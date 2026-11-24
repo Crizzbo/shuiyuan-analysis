@@ -24,6 +24,7 @@ import type {
   ComprehensiveFinanceSuiteData,
   TerminalNewsItem,
   TerminalTasksConfigData,
+  FullComplianceAuditReport,
 } from '../types/api'
 
 const BASE_URL = '' // 相对路径，由 Vite proxy 或 Python 网关同源处理
@@ -316,5 +317,32 @@ export const api = {
     request<SettingsData>('/api/terminal/ledger/verify', {
       method: 'POST',
       body: JSON.stringify({ action: 'verify' }),
+    }),
+
+  // 15. 分数据维度深度合规审计与规则质检
+  getDataIntegrityAudit: () => request<FullComplianceAuditReport>('/api/audit/data-integrity'),
+  remediateAuditAnomaly: (params: {
+    item_id: string
+    action: string
+    ticker?: string
+    market?: string
+    note?: string
+  }) =>
+    request<any>('/api/audit/remediate', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }),
+
+  // 16. 前台业务更改采集状态 (补数状态、任务状态、校准状态)
+  updateCollectionStatus: (params: {
+    target: 'replenishment' | 'task' | 'kline_calibration'
+    ticker?: string
+    status: string
+    market?: string
+    task_id?: string
+  }) =>
+    request<any>('/api/collection/status/update', {
+      method: 'POST',
+      body: JSON.stringify(params),
     }),
 }

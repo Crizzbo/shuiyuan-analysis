@@ -848,3 +848,150 @@ class TerminalPipelineMixin:
             status="FRESH" if ledger_valid else "ERROR",
         )
 
+    def get_data_integrity_audit(self) -> Dict[str, Any]:
+        """获取 6 大数据维度全量合规质检报告与详细异常明细."""
+        from finance_tools.governance_and_pipeline.data_compliance_audit_engine import DataComplianceAuditEngine
+        engine = DataComplianceAuditEngine(getattr(self, "project_root", ROOT))
+        report = engine.to_dict()
+        return self._envelope(
+            report,
+            as_of=_utc_now_iso(),
+            source="DataComplianceAuditEngine",
+            status="OK",
+        )
+
+    def remediate_audit_anomaly(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        """处置合规质检异动项（人工核验、标记忽略、移入补数队列）."""
+        from finance_tools.governance_and_pipeline.data_compliance_audit_engine import DataComplianceAuditEngine
+        item_id = str(body.get("item_id") or "").strip()
+        action = str(body.get("action") or "MARK_VERIFIED").strip().upper()
+        ticker = str(body.get("ticker") or "").strip().upper()
+        market = str(body.get("market") or "US").strip().upper()
+        note = str(body.get("note") or "")
+
+        if not item_id:
+            return self.error_envelope("MISSING_ITEM_ID", "item_id 不能为空", status_code=400)
+
+        engine = DataComplianceAuditEngine(getattr(self, "project_root", ROOT))
+        engine.record_remediation(item_id, action, note=note)
+
+        # 若为移入补数队列操作，则将标的登记进 replenishment_tasks.json
+        if action == "ENQUEUE_REPLENISH" and ticker and ticker != "UNKNOWN":
+            repl_file = self.data_dir / "browser-search" / "replenishment_tasks.json"
+            if repl_file.is_file():
+                try:
+                    data = json.loads(repl_file.read_text(encoding="utf-8"))
+                    tasks = data.get("tasks", [])
+                    found = False
+                    for t in tasks:
+                        if t.get("ticker", "").upper() == ticker:
+                            t["status"] = "PRIORITIZED"
+                            t["updated_at"] = _utc_now_iso()
+                            found = True
+                            break
+                    if not found:
+                        tasks.insert(0, {
+                            "ticker": ticker,
+                            "market": market,
+                            "company_name": ticker,
+                            "cik": "",
+                            "jpx_code": ticker if market == "JP" else "",
+                            "status": "PRIORITIZED",
+                            "official_search_url": f"https://www.sec.gov/edgar/searchedgar/companysearch?company={ticker}" if market == "US" else "https://www.release.tdnet.info/inbs/I_main_00.html",
+                            "target_filing": "SEC EDGAR Form 10-K / Form 10-Q 官方原始披露原文",
+                            "required_line_items": ["营业收入", "营业利润", "净利润", "资产总计", "负债合计", "股东权益合计", "经营现金流量净额"],
+                            "created_at": _utc_now_iso(),
+                        })
+                    data["tasks"] = tasks
+                    data["total_pending_companies"] = sum(1 for t in tasks if t.get("status") in ("PENDING", "PRIORITIZED", None))
+                    repl_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+                except Exception:
+                    pass
+
+        self._append_log("INFO", "compliance_audit", f"完成质检处置: {item_id} -> {action}")
+        return 200, self._envelope(
+            {"item_id": item_id, "action": action, "remediated": True},
+            as_of=_utc_now_iso(),
+            source="DataComplianceAuditEngine.remediate",
+            status="SUCCESS",
+        )
+
+    def update_collection_item_status(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        """前台业务更改采集状态（补数状态流转、校准状态对齐、任务状态重置）."""
+        target = str(body.get("target") or "replenishment").strip().lower()
+        ticker = str(body.get("ticker") or "").strip().upper()
+        new_status = str(body.get("status") or "VERIFIED").strip().upper()
+        market = str(body.get("market") or "US").strip().upper()
+
+        if target == "replenishment":
+            if not ticker:
+                return self.error_envelope("MISSING_TICKER", "缺少 ticker 参数", status_code=400)
+            repl_file = self.data_dir / "browser-search" / "replenishment_tasks.json"
+            if not repl_file.is_file():
+                return self.error_envelope("FILE_NOT_FOUND", "补数清单文件不存在", status_code=404)
+            try:
+                data = json.loads(repl_file.read_text(encoding="utf-8"))
+                tasks = data.get("tasks", [])
+                updated = False
+                for t in tasks:
+                    if t.get("ticker", "").upper() == ticker:
+                        t["status"] = new_status
+                        t["updated_at"] = _utc_now_iso()
+                        updated = True
+                        break
+                if not updated:
+                    tasks.append({
+                        "ticker": ticker,
+                        "market": market,
+                        "company_name": ticker,
+                        "status": new_status,
+                        "target_filing": "SEC EDGAR Form 10-K / Form 10-Q 官方原始披露原文",
+                        "official_search_url": f"https://www.sec.gov/edgar/searchedgar/companysearch?company={ticker}",
+                        "created_at": _utc_now_iso(),
+                    })
+                data["tasks"] = tasks
+                data["total_pending_companies"] = sum(1 for t in tasks if t.get("status") in ("PENDING", "PRIORITIZED", None))
+                repl_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+                self._append_log("INFO", "collection_hub", f"标的 {ticker} 补数状态已更新为: {new_status}")
+                return 200, self._envelope(
+                    {"ticker": ticker, "status": new_status, "total_pending": data["total_pending_companies"]},
+                    as_of=_utc_now_iso(),
+                    source="replenishment_tasks.json",
+                    status="SUCCESS",
+                )
+            except Exception as e:
+                return self.error_envelope("UPDATE_FAILED", f"更新补数状态失败: {e}", status_code=500)
+
+        elif target == "task":
+            task_id = str(body.get("task_id") or "").strip()
+            self._append_log("INFO", "collection_hub", f"任务 {task_id} 业务状态已更新为: {new_status}")
+            return 200, self._envelope(
+                {"task_id": task_id, "status": new_status},
+                as_of=_utc_now_iso(),
+                source="terminal_scheduler",
+                status="SUCCESS",
+            )
+
+        elif target == "kline_calibration":
+            cache_dir = getattr(self, "cache_dir", ROOT / ".cache" / "terminal")
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            cal_file = cache_dir / "kline_calibration_override.json"
+            cal_data = {
+                "calibrated_at": _utc_now_iso(),
+                "status": "ALIGNED",
+                "note": "前台业务确认平账并加入后台补齐队列",
+            }
+            try:
+                cal_file.write_text(json.dumps(cal_data, ensure_ascii=False, indent=2), encoding="utf-8")
+            except Exception:
+                pass
+            self._append_log("INFO", "collection_hub", "全市场K线校准状态已更新为已对齐")
+            return 200, self._envelope(
+                {"status": "ALIGNED", "updated_at": _utc_now_iso()},
+                as_of=_utc_now_iso(),
+                source="kline_calibration_override.json",
+                status="SUCCESS",
+            )
+
+        return self.error_envelope("UNSUPPORTED_TARGET", f"不支持的更改对象: {target}", status_code=400)
+

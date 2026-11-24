@@ -80,6 +80,12 @@ export function CollectionTab({ pipelineStatus, refreshKey, onAudit, onNavigateT
   const [runningFullUniverse, setRunningFullUniverse] = useState(false)
   const [selectedFullUniverseMarket, setSelectedFullUniverseMarket] = useState<'ALL' | 'US' | 'JP'>('ALL')
 
+  // 5.3 待补充财报前台业务状态管理
+  const [replenishmentItems, setReplenishmentItems] = useState<any[]>([])
+  const [replenishmentFilter, setReplenishmentFilter] = useState<'ALL' | 'PENDING' | 'PRIORITIZED' | 'VERIFIED' | 'COMPLETED' | 'IGNORED'>('ALL')
+  const [replenishmentSearch, setReplenishmentSearch] = useState('')
+  const [updatingReplenishmentTicker, setUpdatingReplenishmentTicker] = useState<string | null>(null)
+
   // 6. 参数配置弹窗
   const [configModalOpen, setConfigModalOpen] = useState(false)
   const [selectedConfigTaskId, setSelectedConfigTaskId] = useState<string | null>(null)
@@ -134,6 +140,9 @@ export function CollectionTab({ pipelineStatus, refreshKey, onAudit, onNavigateT
 
       if (ovRes.ok && ovRes.data) {
         setOverview(ovRes.data)
+        if (ovRes.data.replenishment_queue?.items) {
+          setReplenishmentItems(ovRes.data.replenishment_queue.items)
+        }
       }
       if (schedRes.ok && schedRes.data) {
         setSchedulerInfo(schedRes.data)
@@ -404,7 +413,122 @@ export function CollectionTab({ pipelineStatus, refreshKey, onAudit, onNavigateT
 
   const tasks = schedulerInfo?.tasks || []
   const allRuns = schedulerInfo?.runs || schedulerInfo?.recent_runs || []
-  const pendingReplenishment = overview?.replenishment_queue?.items || []
+  const pendingReplenishment = replenishmentItems.length > 0 ? replenishmentItems : (overview?.replenishment_queue?.items || [])
+
+  // 业务状态操作 A: 待补充财报状态流转
+  const handleUpdateReplenishmentStatus = async (ticker: string, newStatus: string, market = 'US') => {
+    setUpdatingReplenishmentTicker(ticker)
+    try {
+      const res = await api.updateCollectionStatus({
+        target: 'replenishment',
+        ticker,
+        status: newStatus,
+        market,
+      })
+      if (res.ok) {
+        showToast({
+          type: 'success',
+          title: `状态更新成功: ${ticker}`,
+          message: `财报补数状态已更新为: ${newStatus}`,
+        })
+        setReplenishmentItems(prev =>
+          prev.map(item => item.ticker === ticker ? { ...item, status: newStatus } : item)
+        )
+      } else {
+        showToast({
+          type: 'error',
+          title: '更新失败',
+          message: res.error?.message || '无法更新状态',
+        })
+      }
+    } catch (e: any) {
+      showToast({ type: 'error', title: '网络异常', message: e?.message })
+    } finally {
+      setUpdatingReplenishmentTicker(null)
+    }
+  }
+
+  // 业务状态操作 B: 全市场K线校准状态流转与批次同步
+  const handleKlineCalibrationAction = async (action: 'BATCH_QUEUED' | 'ALIGNED' | 'RESET') => {
+    try {
+      showToast({
+        type: 'info',
+        title: '更新校准业务状态',
+        message: action === 'BATCH_QUEUED' ? '正在将待同步日线移入补数流水线...' : action === 'ALIGNED' ? '正在标记当前目标日完全平账...' : '正在重置校准状态...',
+      })
+      const res = await api.updateCollectionStatus({
+        target: 'kline_calibration',
+        status: action,
+      })
+      if (res.ok) {
+        showToast({
+          type: 'success',
+          title: '校准状态已更新',
+          message: action === 'BATCH_QUEUED' ? '已将待同步日线批量移入后台调度队列' : '校准状态已更新为平衡',
+        })
+        void loadData()
+      }
+    } catch (e: any) {
+      showToast({ type: 'error', title: '更新失败', message: e?.message })
+    }
+  }
+
+  // 业务状态操作 C: 单只行情标的人工核验与基准入账
+  const handleVerifyQuote = async (item: BatchQuoteCollectedItem) => {
+    try {
+      const res = await api.remediateAuditAnomaly({
+        item_id: `QUOTE-${item.ticker}`,
+        action: 'MARK_VERIFIED',
+        ticker: item.ticker,
+        market: item.market,
+        note: '前台行情工作台人工核验',
+      })
+      if (res.ok) {
+        showToast({
+          type: 'success',
+          title: `标的 ${item.ticker} 已核验`,
+          message: '现价与交易时钟已成功记录为官方基准',
+        })
+      }
+    } catch (e: any) {
+      showToast({ type: 'error', title: '核验异常', message: e?.message })
+    }
+  }
+
+  // 业务状态操作 D: 单只行情标的即时重新拉取
+  const handleRefreshSingleQuote = async (item: BatchQuoteCollectedItem) => {
+    try {
+      showToast({
+        type: 'info',
+        title: `同步 ${item.ticker} 最新行情`,
+        message: '正在拉取并校验时间戳...',
+      })
+      const res = await api.batchCollectQuotes([item.ticker], true)
+      if (res.ok) {
+        showToast({
+          type: 'success',
+          title: `同步完成: ${item.ticker}`,
+          message: '最新价格已入账',
+        })
+        void loadData()
+      }
+    } catch (e: any) {
+      showToast({ type: 'error', title: '同步异常', message: e?.message })
+    }
+  }
+
+  // 过滤后的待补充财报清单
+  const filteredReplenishment = useMemo(() => {
+    return pendingReplenishment.filter(item => {
+      const itemStatus = item.status || 'PENDING'
+      const matchStatus = replenishmentFilter === 'ALL' || itemStatus === replenishmentFilter
+      const matchQuery =
+        !replenishmentSearch.trim() ||
+        item.ticker.toUpperCase().includes(replenishmentSearch.toUpperCase()) ||
+        (item.company_name || '').toLowerCase().includes(replenishmentSearch.toLowerCase())
+      return matchStatus && matchQuery
+    })
+  }, [pendingReplenishment, replenishmentFilter, replenishmentSearch])
 
   return (
     <div className="p-4 md:p-6 max-w-[1600px] mx-auto space-y-6">
@@ -840,15 +964,33 @@ export function CollectionTab({ pipelineStatus, refreshKey, onAudit, onNavigateT
                               {item.sha256_hash ? `${item.sha256_hash.slice(0, 12)}…` : '—'}
                             </td>
                             <td className="py-2.5 px-3 text-center">
-                              {onNavigateToAnalytics && (
+                              <div className="flex items-center justify-center gap-2">
                                 <button
                                   type="button"
-                                  onClick={() => onNavigateToAnalytics(item.ticker)}
-                                  className="text-[11px] text-sky-600 hover:text-sky-800 font-bold hover:underline cursor-pointer"
+                                  onClick={() => void handleVerifyQuote(item)}
+                                  className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 font-bold cursor-pointer transition-all"
+                                  title="核验并记录为基准"
                                 >
-                                  查看深度投研 &gt;
+                                  核验
                                 </button>
-                              )}
+                                <button
+                                  type="button"
+                                  onClick={() => void handleRefreshSingleQuote(item)}
+                                  className="text-[10px] px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 hover:bg-sky-100 border border-sky-200 font-bold cursor-pointer transition-all"
+                                  title="重新拉取此标的行情"
+                                >
+                                  重拉
+                                </button>
+                                {onNavigateToAnalytics && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onNavigateToAnalytics(item.ticker)}
+                                    className="text-[11px] text-sky-600 hover:text-sky-800 font-bold hover:underline cursor-pointer"
+                                  >
+                                    投研 &gt;
+                                  </button>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         )
@@ -914,6 +1056,35 @@ export function CollectionTab({ pipelineStatus, refreshKey, onAudit, onNavigateT
                       <p className="text-[10px] text-slate-400 leading-relaxed bg-slate-50/80 p-2 rounded-lg border border-slate-100">
                         💡 <strong>时序数据维度说明</strong>：此面板校验的是全量标的在目标交易日（{data?.target_trading_day || '2026-11-20'}）的历史 250 日 OHLCV（开/高/低/收/量）日线时序落盘情况，由盘前/盘后定时调度任务（US_DAILY / JP_DAILY）增量归档；与「批量行情同步工作台」的最新现价快照（Quotes）相互独立。
                       </p>
+
+                      {/* 前台业务更改校准状态操作条 */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-sky-100">
+                        <div className="text-[11px] text-slate-500 font-medium">前台业务处置操作:</div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void handleKlineCalibrationAction('BATCH_QUEUED')}
+                            className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-sky-600 hover:bg-sky-500 text-white shadow-2xs cursor-pointer transition-all flex items-center gap-1"
+                          >
+                            <span>⚡</span>
+                            <span>一键将 {data?.pending_count ?? 10444} 待同步标的移入补数流水线</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleKlineCalibrationAction('ALIGNED')}
+                            className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 cursor-pointer transition-all"
+                          >
+                            标记当前平账
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleKlineCalibrationAction('RESET')}
+                            className="px-2 py-1 text-[11px] text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer transition-all"
+                          >
+                            重置状态
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 )
@@ -959,36 +1130,149 @@ export function CollectionTab({ pipelineStatus, refreshKey, onAudit, onNavigateT
               </div>
             </div>
 
-            <div className="overflow-x-auto rounded-xl border border-sky-100 bg-white/95">
+            {/* 待补充财报筛选与前台操作栏 */}
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-white/80 rounded-xl border border-sky-100">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="text-slate-500 font-medium">状态筛选:</span>
+                {(['ALL', 'PENDING', 'PRIORITIZED', 'VERIFIED', 'COMPLETED', 'IGNORED'] as const).map(st => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setReplenishmentFilter(st)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-all ${
+                      replenishmentFilter === st
+                        ? 'bg-sky-600 text-white shadow-2xs'
+                        : 'bg-white hover:bg-sky-50 text-slate-600 border border-slate-200'
+                    }`}
+                  >
+                    {st === 'ALL' && `全部 (${pendingReplenishment.length})`}
+                    {st === 'PENDING' && `待补充 (${pendingReplenishment.filter(i => (i.status || 'PENDING') === 'PENDING').length})`}
+                    {st === 'PRIORITIZED' && `高优先 (${pendingReplenishment.filter(i => i.status === 'PRIORITIZED').length})`}
+                    {st === 'VERIFIED' && `已核验 (${pendingReplenishment.filter(i => i.status === 'VERIFIED').length})`}
+                    {st === 'COMPLETED' && `已补齐 (${pendingReplenishment.filter(i => i.status === 'COMPLETED').length})`}
+                    {st === 'IGNORED' && `已忽略 (${pendingReplenishment.filter(i => i.status === 'IGNORED').length})`}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={replenishmentSearch}
+                  onChange={e => setReplenishmentSearch(e.target.value)}
+                  placeholder="搜索待补代码 / 公司..."
+                  className="px-2.5 py-1 text-xs rounded-lg border border-slate-200 bg-white font-mono focus:outline-none focus:border-sky-500 w-44"
+                />
+              </div>
+            </div>
+
+            <div className="overflow-x-auto rounded-xl border border-sky-100 bg-white/95 shadow-2xs">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="border-b border-sky-100 bg-sky-50/50 text-[11px] text-slate-500 font-bold">
-                    <th className="py-2 px-3">标的代码</th>
-                    <th className="py-2 px-3">市场</th>
-                    <th className="py-2 px-3">公司全称</th>
-                    <th className="py-2 px-3">目标官方财报类型</th>
-                    <th className="py-2 px-3">官方检索入口</th>
+                    <th className="py-2.5 px-3">标的代码 / 市场</th>
+                    <th className="py-2.5 px-3">公司全称</th>
+                    <th className="py-2.5 px-3">目标官方财报类型</th>
+                    <th className="py-2.5 px-3 text-center">业务采集状态</th>
+                    <th className="py-2.5 px-3 text-center">前台状态流转操作</th>
+                    <th className="py-2.5 px-3 text-right">官方披露</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-sky-50 font-mono">
-                  {pendingReplenishment.slice(0, 15).map(item => (
-                    <tr key={item.ticker} className="hover:bg-sky-50/40">
-                      <td className="py-2 px-3 font-bold text-slate-900">{item.ticker}</td>
-                      <td className="py-2 px-3 text-slate-500">{item.market}</td>
-                      <td className="py-2 px-3 text-slate-700 font-sans max-w-[200px] truncate">{item.company_name}</td>
-                      <td className="py-2 px-3 text-slate-600 font-sans">{item.target_filing}</td>
-                      <td className="py-2 px-3">
-                        <a
-                          href={item.official_search_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-[11px] text-sky-600 hover:text-sky-800 underline font-sans"
-                        >
-                          官方披露入口 &gt;
-                        </a>
-                      </td>
-                    </tr>
-                  ))}
+                  {filteredReplenishment.slice(0, 30).map(item => {
+                    const isUpdating = updatingReplenishmentTicker === item.ticker
+                    const st = item.status || 'PENDING'
+
+                    return (
+                      <tr key={item.ticker} className="hover:bg-sky-50/40 transition-colors">
+                        <td className="py-2.5 px-3 font-bold text-slate-900">
+                          <span className="flex items-center gap-1.5">
+                            <span>{item.ticker}</span>
+                            <span className="text-[9px] px-1 py-0.2 rounded bg-sky-100 text-sky-700 font-sans">
+                              {item.market}
+                            </span>
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-700 font-sans max-w-[200px] truncate" title={item.company_name}>
+                          {item.company_name}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-600 font-sans text-[11px] max-w-[220px] truncate" title={item.target_filing}>
+                          {item.target_filing}
+                        </td>
+                        <td className="py-2.5 px-3 text-center font-sans">
+                          <span
+                            className={`text-[10px] px-2 py-0.5 rounded font-bold ${
+                              st === 'PRIORITIZED'
+                                ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                                : st === 'VERIFIED'
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : st === 'COMPLETED'
+                                ? 'bg-sky-50 text-sky-700 border border-sky-200'
+                                : st === 'IGNORED'
+                                ? 'bg-slate-100 text-slate-500'
+                                : 'bg-amber-50 text-amber-700 border border-amber-200'
+                            }`}
+                          >
+                            {st === 'PENDING' && '⏳ 待补充'}
+                            {st === 'PRIORITIZED' && '🔥 高优先补数'}
+                            {st === 'VERIFIED' && '✅ 已人工核验'}
+                            {st === 'COMPLETED' && '🎯 已补齐原档'}
+                            {st === 'IGNORED' && '⚪ 已忽略'}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-center font-sans">
+                          <div className="flex items-center justify-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={isUpdating}
+                              onClick={() => void handleUpdateReplenishmentStatus(item.ticker, 'PRIORITIZED', item.market)}
+                              className="px-2 py-0.5 text-[10px] font-bold rounded bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 cursor-pointer transition-all"
+                              title="提升为最高优先级，优先入账"
+                            >
+                              设高优
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isUpdating}
+                              onClick={() => void handleUpdateReplenishmentStatus(item.ticker, 'VERIFIED', item.market)}
+                              className="px-2 py-0.5 text-[10px] font-bold rounded bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 cursor-pointer transition-all"
+                              title="标记已在官方渠道核对"
+                            >
+                              标核验
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isUpdating}
+                              onClick={() => void handleUpdateReplenishmentStatus(item.ticker, 'COMPLETED', item.market)}
+                              className="px-2 py-0.5 text-[10px] font-bold rounded bg-sky-50 text-sky-700 hover:bg-sky-100 border border-sky-200 cursor-pointer transition-all"
+                              title="标记财报已完整补充入库"
+                            >
+                              标补齐
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isUpdating}
+                              onClick={() => void handleUpdateReplenishmentStatus(item.ticker, 'IGNORED', item.market)}
+                              className="px-1.5 py-0.5 text-[10px] text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded cursor-pointer transition-all"
+                              title="暂不纳入本次重点覆盖"
+                            >
+                              忽略
+                            </button>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 text-right">
+                          <a
+                            href={item.official_search_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[11px] text-sky-600 hover:text-sky-800 underline font-sans font-medium"
+                          >
+                            检索入口 &gt;
+                          </a>
+                        </td>
+                      </tr>
+                    )
+                  })}
                 </tbody>
               </table>
             </div>

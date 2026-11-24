@@ -1091,3 +1091,70 @@ export interface TerminalTasksConfigData {
   [key: string]: any
 }
 
+// 11. 分数据合规质检与审计规则
+export interface AuditRuleResult {
+  rule_id: string
+  name_zh: string
+  dimension: string
+  description: string
+  standard: string
+  status: 'PASS' | 'WARNING' | 'FAIL' | 'INCOMPLETE'
+  checked_count: number
+  passed_count: number
+  issue_count: number
+  pass_rate_pct: number
+  details: string
+}
+
+export interface DataAnomalyItem {
+  item_id: string
+  dimension: 'QUOTES' | 'OHLCV' | 'FILINGS' | 'MACRO' | 'RADAR' | 'LEDGER'
+  ticker: string
+  market: string
+  issue_type: 'CORRUPT' | 'INCOMPLETE' | 'STALE' | 'UNBALANCED' | 'QUARANTINED'
+  severity: 'ERROR' | 'WARNING' | 'INFO'
+  title: string
+  description: string
+  current_value: string
+  expected_standard: string
+  detected_at: string
+  remediation_action: 'ENQUEUE_REPLENISH' | 'RECOLLECT' | 'MARK_VERIFIED' | 'IGNORE'
+  status: 'PENDING' | 'VERIFIED' | 'RESOLVED' | 'IGNORED'
+}
+
+export interface DimensionAuditSummary {
+  dimension: string
+  name_zh: string
+  health_score: number
+  status: 'HEALTHY' | 'WARNING' | 'ANOMALOUS'
+  total_records: number
+  rule_count: number
+  passed_rules: number
+  corrupt_count: number
+  incomplete_count: number
+  warning_count: number
+  rules: AuditRuleResult[]
+}
+
+export interface FullComplianceAuditReport {
+  audited_at: string
+  overall_health_score: number
+  overall_status: 'PERFECT' | 'HEALTHY' | 'WARNING' | 'ANOMALOUS'
+  total_records_checked: number
+  total_anomalies_count: number
+  total_corrupt_count: number
+  total_incomplete_count: number
+  dimensions: Record<string, DimensionAuditSummary>
+  anomalies: DataAnomalyItem[]
+}
+
+export interface ReplenishmentTaskItem {
+  ticker: string
+  market: string
+  company_name: string
+  target_filing?: string
+  official_search_url?: string
+  status?: 'PENDING' | 'PRIORITIZED' | 'VERIFIED' | 'COMPLETED' | 'IGNORED'
+  updated_at?: string
+}
+

@@ -24,6 +24,19 @@ export function TaskConfigModal({
   const [jsonError, setJsonError] = useState<string | null>(null)
   const [isRawJsonMode, setIsRawJsonMode] = useState<boolean>(false)
 
+  // 新增参数临时状态
+  const [newParamKey, setNewParamKey] = useState('')
+  const [newParamValue, setNewParamValue] = useState('')
+
+  // 常用 Cron 排程预设模板
+  const CRON_PRESETS = [
+    { label: '周二至周六 08:00 (美股收盘)', cron: '0 8 * * 2-6' },
+    { label: '周一至周五 16:00 (日股收盘)', cron: '0 16 * * 1-5' },
+    { label: '每小时整点脉冲', cron: '0 * * * *' },
+    { label: '每 30 分钟轮询', cron: '*/30 * * * *' },
+    { label: '交易日开盘前 07:00', cron: '0 7 * * 1-5' },
+  ]
+
   const loadConfig = async () => {
     try {
       setLoading(true)
@@ -53,13 +66,69 @@ export function TaskConfigModal({
     }
   }, [isOpen, selectedTaskId])
 
-  // 当切换选中任务时，同步更新 jsonText
+  // 切换任务
   const handleSelectTask = (taskId: string) => {
     setActiveTaskId(taskId)
     setJsonError(null)
+    setNewParamKey('')
+    setNewParamValue('')
     if (fullConfig?.tasks?.[taskId]) {
       setJsonText(JSON.stringify(fullConfig.tasks[taskId], null, 2))
     }
+  }
+
+  // 更新当前任务的部分属性
+  const updateCurrentTaskPartial = (updates: Record<string, any>) => {
+    if (!fullConfig?.tasks?.[activeTaskId]) return
+    const updatedTask = {
+      ...fullConfig.tasks[activeTaskId],
+      ...updates,
+    }
+    const updatedFull = {
+      ...fullConfig,
+      tasks: {
+        ...fullConfig.tasks,
+        [activeTaskId]: updatedTask,
+      },
+    }
+    setFullConfig(updatedFull)
+    setJsonText(JSON.stringify(updatedTask, null, 2))
+    setJsonError(null)
+  }
+
+  // 更新当前任务的运行参数 (params)
+  const updateTaskParam = (key: string, value: any) => {
+    const currentParams = fullConfig?.tasks?.[activeTaskId]?.params || {}
+    const updatedParams = {
+      ...currentParams,
+      [key]: value,
+    }
+    updateCurrentTaskPartial({ params: updatedParams })
+  }
+
+  // 删除当前任务的参数
+  const deleteTaskParam = (key: string) => {
+    const currentParams = { ...(fullConfig?.tasks?.[activeTaskId]?.params || {}) }
+    delete currentParams[key]
+    updateCurrentTaskPartial({ params: currentParams })
+  }
+
+  // 添加自定义参数
+  const handleAddCustomParam = () => {
+    const k = newParamKey.trim()
+    if (!k) {
+      showToast({ type: 'warning', title: '参数名不能为空', message: '请输入自定义参数名' })
+      return
+    }
+    let val: any = newParamValue.trim()
+    if (val === 'true' || val === 'TRUE') val = true
+    else if (val === 'false' || val === 'FALSE') val = false
+    else if (!isNaN(Number(val)) && val !== '') val = Number(val)
+
+    updateTaskParam(k, val)
+    setNewParamKey('')
+    setNewParamValue('')
+    showToast({ type: 'success', title: '已添加参数', message: `参数 [${k}] 已就绪` })
   }
 
   // 处理文本域中的 JSON 编辑
@@ -69,7 +138,6 @@ export function TaskConfigModal({
     try {
       const parsed = JSON.parse(text)
       setJsonError(null)
-      // 同步回 fullConfig 临时状态
       setFullConfig((prev: any) => {
         if (!prev) return prev
         return {
@@ -85,7 +153,7 @@ export function TaskConfigModal({
     }
   }
 
-  // 保存配置到后端持久化
+  // 保存配置到后端持久化 (config/terminal_tasks.json)
   const handleSave = async () => {
     if (jsonError) {
       showToast({
@@ -98,7 +166,6 @@ export function TaskConfigModal({
 
     try {
       setSaving(true)
-      // 确保当前 activeTask 的 jsonText 得到应用
       const currentTaskConfig = JSON.parse(jsonText)
       const updatedConfig = {
         ...fullConfig,
@@ -113,7 +180,7 @@ export function TaskConfigModal({
       if (res.ok) {
         showToast({
           type: 'success',
-          title: '任务配置已保存',
+          title: '任务配置已保存生效',
           message: `[${currentTaskConfig.name_zh || activeTaskId}] 参数已成功保存至 config/terminal_tasks.json`,
         })
         onConfigSaved?.()
@@ -141,23 +208,26 @@ export function TaskConfigModal({
   const tasksMap = fullConfig?.tasks || {}
   const taskKeys = Object.keys(tasksMap)
   const currentTask = tasksMap[activeTaskId] || {}
+  const currentParams = currentTask.params || {}
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
-      <div className="bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in duration-200">
+      <div className="bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl w-full max-w-5xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in duration-200">
         {/* 顶部标题栏 */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--border-color)] bg-[var(--bg-card)]">
           <div className="flex items-center gap-3">
-            <SettingsIcon className="w-5 h-5 text-slate-700" />
+            <span className="p-2 rounded-xl bg-sky-100 text-sky-700">
+              <SettingsIcon className="w-5 h-5" />
+            </span>
             <div>
               <h2 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
-                <span>数据运营任务参数配置</span>
+                <span>数据运营任务参数化配置中心</span>
                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 font-mono font-medium">
                   config/terminal_tasks.json
                 </span>
               </h2>
               <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                配置各数据任务的调度排程、批处理规模、过滤规则与执行阈值。
+                前端参数化配置与持久化：动态修改排程 Cron、并发线程数、批处理大小、超时时限与报警阈值。
               </p>
             </div>
           </div>
@@ -169,12 +239,12 @@ export function TaskConfigModal({
           </button>
         </div>
 
-        {/* 内容主体：左侧任务列表 + 右侧参数详情与 JSON 编辑器 */}
+        {/* 内容主体：左侧任务导航 + 右侧参数表单 */}
         <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
-          {/* 左侧任务导航 */}
+          {/* 左侧任务列表 */}
           <div className="w-full md:w-64 border-r border-[var(--border-color)] bg-[var(--bg-card)]/50 p-3 overflow-y-auto space-y-1.5 shrink-0">
             <div className="text-[11px] font-semibold text-[var(--text-muted)] px-2 py-1 mb-1">
-              8 项运营任务清单
+              全盘任务清单 ({taskKeys.length} 项)
             </div>
             {taskKeys.map((k) => {
               const t = tasksMap[k]
@@ -187,7 +257,7 @@ export function TaskConfigModal({
                   onClick={() => handleSelectTask(k)}
                   className={`w-full text-left p-2.5 rounded-xl transition-all cursor-pointer flex flex-col gap-1 border ${
                     isSelected
-                      ? 'bg-[#176249]/10 border-[#176249] text-[var(--text-primary)] shadow-sm'
+                      ? 'bg-sky-50 border-sky-400 text-slate-900 shadow-xs'
                       : 'border-transparent hover:bg-[var(--surface-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
@@ -196,30 +266,30 @@ export function TaskConfigModal({
                     <span
                       className={`text-[9px] px-1.5 py-0.2 rounded font-mono ${
                         isCollection
-                          ? 'bg-slate-100 text-slate-700'
-                          : 'bg-[#176249]/10 text-[#176249]'
+                          ? 'bg-amber-100 text-amber-800'
+                          : 'bg-sky-100 text-sky-800'
                       }`}
                     >
                       {isCollection ? '采集轨' : '核对轨'}
                     </span>
                   </div>
                   <div className="text-[10px] text-[var(--text-muted)] font-mono truncate">
-                    {t.schedule?.display_zh || t.schedule?.cron_expr || '按需'}
+                    {t.schedule?.display_zh || t.schedule?.cron_expr || '按需触发'}
                   </div>
                 </button>
               )
             })}
           </div>
 
-          {/* 右侧详情与编辑区域 */}
+          {/* 右侧参数配置表单 */}
           <div className="flex-1 flex flex-col overflow-y-auto p-5 space-y-4">
             {loading ? (
               <div className="flex-1 flex items-center justify-center p-12">
-                <div className="w-6 h-6 border-2 border-[#176249] border-t-transparent rounded-full animate-spin" />
+                <div className="w-6 h-6 border-2 border-sky-500 border-t-transparent rounded-full animate-spin" />
               </div>
             ) : (
               <>
-                {/* 任务头信息 */}
+                {/* 任务头信息栏与模式切换 */}
                 <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 bg-[var(--bg-card)] rounded-xl border border-[var(--border-color)]">
                   <div>
                     <div className="flex items-center gap-2">
@@ -228,6 +298,15 @@ export function TaskConfigModal({
                       </span>
                       <span className="text-[10px] px-2 py-0.5 rounded font-mono bg-gray-500/15 text-[var(--text-muted)]">
                         ID: {activeTaskId}
+                      </span>
+                      <span
+                        className={`text-[10px] px-2 py-0.5 rounded font-bold ${
+                          currentTask.enabled !== false
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-slate-100 text-slate-500'
+                        }`}
+                      >
+                        {currentTask.enabled !== false ? '● 已启用' : '○ 已停用'}
                       </span>
                     </div>
                     <div className="text-xs text-[var(--text-secondary)] mt-1">
@@ -239,82 +318,350 @@ export function TaskConfigModal({
                     <button
                       type="button"
                       onClick={() => setIsRawJsonMode(!isRawJsonMode)}
-                      className="px-2.5 py-1 text-xs rounded-lg border border-[var(--border-color)] bg-[var(--surface-color)] hover:border-[#176249] text-[var(--text-secondary)] hover:text-[#176249] cursor-pointer transition-all"
+                      className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-sky-200 bg-white hover:bg-sky-50 text-sky-700 cursor-pointer transition-all shadow-2xs"
                     >
-                      {isRawJsonMode ? '切换结构化视图' : '查看/编辑完整 JSON'}
+                      {isRawJsonMode ? '切换参数化表单视图' : '查看/编辑完整 JSON'}
                     </button>
                   </div>
                 </div>
 
-                {/* 结构化参数展示 / 快速调整 */}
+                {/* 模式 A：参数化交互表单 */}
                 {!isRawJsonMode ? (
                   <div className="space-y-4">
-                    {/* 基础运行属性 */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="p-3 bg-[var(--bg-card)] rounded-lg border border-[var(--border-color)]/70">
-                        <div className="text-[11px] text-[var(--text-muted)] font-medium">执行轨道</div>
-                        <div className="text-xs font-semibold text-[var(--text-primary)] mt-0.5">
-                          {currentTask.track === 'DATA_COLLECTION'
-                            ? '外部增量数据采集 (Track 2)'
-                            : '本地核对与同步任务 (Track 1)'}
+                    {/* 1. 基础属性配置 */}
+                    <div className="p-4 bg-[var(--bg-card)] rounded-xl border border-[var(--border-color)] space-y-3">
+                      <div className="text-xs font-bold text-slate-900">1. 基础任务属性与状态控制</div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                          <label className="text-[11px] text-[var(--text-muted)] font-medium block mb-1">
+                            任务状态 (调度开关)
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => updateCurrentTaskPartial({ enabled: !currentTask.enabled })}
+                            className={`w-full py-2 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 border ${
+                              currentTask.enabled !== false
+                                ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                                : 'bg-slate-100 text-slate-600 border-slate-300'
+                            }`}
+                          >
+                            <span>{currentTask.enabled !== false ? '已启用 (SCHEDULED)' : '已暂停 (PAUSED)'}</span>
+                          </button>
                         </div>
-                      </div>
 
-                      <div className="p-3 bg-[var(--bg-card)] rounded-lg border border-[var(--border-color)]/70">
-                        <div className="text-[11px] text-[var(--text-muted)] font-medium">调度排程 (Cron)</div>
-                        <div className="text-xs font-mono font-semibold text-[var(--text-primary)] mt-0.5">
-                          {currentTask.schedule?.display_zh} ({currentTask.schedule?.cron_expr})
+                        <div>
+                          <label className="text-[11px] text-[var(--text-muted)] font-medium block mb-1">
+                            任务中文名称
+                          </label>
+                          <input
+                            type="text"
+                            value={currentTask.name_zh || ''}
+                            onChange={(e) => updateCurrentTaskPartial({ name_zh: e.target.value })}
+                            className="w-full px-3 py-2 text-xs rounded-lg border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-primary)] focus:outline-none focus:border-sky-500 font-sans"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="text-[11px] text-[var(--text-muted)] font-medium block mb-1">
+                            执行轨道 (Execution Track)
+                          </label>
+                          <select
+                            value={currentTask.track || 'DATA_COLLECTION'}
+                            onChange={(e) => updateCurrentTaskPartial({ track: e.target.value })}
+                            className="w-full px-3 py-2 text-xs rounded-lg border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-primary)] focus:outline-none focus:border-sky-500 font-sans"
+                          >
+                            <option value="DATA_COLLECTION">外部增量数据采集 (Track 2)</option>
+                            <option value="LOCAL_AUDIT_SYNC">本地核对与同步任务 (Track 1)</option>
+                          </select>
                         </div>
                       </div>
                     </div>
 
-                    {/* 核心参数字典 */}
-                    <div className="p-4 bg-[var(--bg-card)] rounded-xl border border-[var(--border-color)]/80 space-y-3">
-                      <div className="text-xs font-bold text-[var(--text-primary)] flex items-center justify-between">
-                        <span>业务运行参数 (Runtime Parameters)</span>
-                        <span className="text-[10px] text-[var(--text-muted)] font-mono">
-                          {Object.keys(currentTask.params || {}).length} 项配置
+                    {/* 2. 调度计划排程 (Cron 与快速预设) */}
+                    <div className="p-4 bg-[var(--bg-card)] rounded-xl border border-[var(--border-color)] space-y-3">
+                      <div className="text-xs font-bold text-slate-900 flex items-center justify-between">
+                        <span>2. 调度计划与定时排程 (Cron Schedule)</span>
+                        <span className="text-[10px] text-slate-400 font-mono">
+                          当前: {currentTask.schedule?.cron_expr || '按需'}
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                        {Object.entries(currentTask.params || {}).map(([pkey, pval]) => (
-                          <div
-                            key={pkey}
-                            className="p-2.5 rounded bg-[var(--surface-color)] border border-[var(--border-color)] flex flex-col justify-between"
-                          >
-                            <span className="text-[11px] text-[var(--text-muted)] font-mono">{pkey}</span>
-                            <span className="text-xs font-bold font-mono text-[var(--text-primary)] mt-1">
-                              {typeof pval === 'boolean'
-                                ? pval
-                                  ? 'TRUE'
-                                  : 'FALSE'
-                                : String(pval)}
-                            </span>
-                          </div>
-                        ))}
+                      {/* 快速预设模板胶囊 */}
+                      <div className="space-y-1">
+                        <div className="text-[10px] text-slate-500">常用排程预设模板 (点击快速填入):</div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {CRON_PRESETS.map((p) => (
+                            <button
+                              key={p.cron}
+                              type="button"
+                              onClick={() => {
+                                updateCurrentTaskPartial({
+                                  schedule: {
+                                    ...(currentTask.schedule || {}),
+                                    cron_expr: p.cron,
+                                    display_zh: p.label,
+                                    type: 'CRON',
+                                  },
+                                })
+                              }}
+                              className="px-2.5 py-1 text-[11px] rounded-lg border border-sky-100 bg-white hover:bg-sky-50 text-slate-700 cursor-pointer transition-all shadow-2xs font-mono"
+                            >
+                              {p.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                        <div>
+                          <label className="text-[11px] text-[var(--text-muted)] font-medium block mb-1">
+                            Cron 表达式 (标准 5 段式)
+                          </label>
+                          <input
+                            type="text"
+                            value={currentTask.schedule?.cron_expr || ''}
+                            onChange={(e) => {
+                              updateCurrentTaskPartial({
+                                schedule: {
+                                  ...(currentTask.schedule || {}),
+                                  cron_expr: e.target.value,
+                                },
+                              })
+                            }}
+                            placeholder="如: 0 8 * * 2-6"
+                            className="w-full px-3 py-2 text-xs rounded-lg border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-primary)] font-mono focus:outline-none focus:border-sky-500"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="text-[11px] text-[var(--text-muted)] font-medium block mb-1">
+                            排程界面展示文案
+                          </label>
+                          <input
+                            type="text"
+                            value={currentTask.schedule?.display_zh || ''}
+                            onChange={(e) => {
+                              updateCurrentTaskPartial({
+                                schedule: {
+                                  ...(currentTask.schedule || {}),
+                                  display_zh: e.target.value,
+                                },
+                              })
+                            }}
+                            placeholder="如: 周二至周六 08:00 JST"
+                            className="w-full px-3 py-2 text-xs rounded-lg border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-primary)] font-sans focus:outline-none focus:border-sky-500"
+                          />
+                        </div>
                       </div>
                     </div>
 
-                    <div className="text-[11px] text-[var(--text-muted)] italic">
-                      提示：点击右上角「查看/编辑完整 JSON」可自由增删字段并调整 Cron 表达式或批次上限。
+                    {/* 3. 业务运行核心参数 (Parameterized Runtime Params) */}
+                    <div className="p-4 bg-[var(--bg-card)] rounded-xl border border-[var(--border-color)] space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div className="text-xs font-bold text-slate-900">
+                          3. 业务运行参数化配置 (Runtime Parameters)
+                        </div>
+                        <span className="text-[10px] text-slate-400 font-mono">
+                          {Object.keys(currentParams).length} 项参数
+                        </span>
+                      </div>
+
+                      {/* 动态常用控件区 */}
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        {/* 批处理切片规模 */}
+                        {('chunk_batch_size' in currentParams || 'batch_size' in currentParams || 'chunk_size' in currentParams) && (
+                          <div>
+                            <label className="text-[11px] text-[var(--text-muted)] font-medium block mb-1">
+                              批处理切片规模 (Chunk Size)
+                            </label>
+                            <input
+                              type="number"
+                              value={currentParams.chunk_batch_size ?? currentParams.batch_size ?? currentParams.chunk_size ?? 50}
+                              onChange={(e) => {
+                                const val = parseInt(e.target.value, 10) || 50
+                                if ('chunk_batch_size' in currentParams) updateTaskParam('chunk_batch_size', val)
+                                else if ('batch_size' in currentParams) updateTaskParam('batch_size', val)
+                                else updateTaskParam('chunk_size', val)
+                              }}
+                              className="w-full px-3 py-2 text-xs rounded-lg border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-primary)] font-mono focus:outline-none focus:border-sky-500"
+                            />
+                          </div>
+                        )}
+
+                        {/* 超时时限 */}
+                        {('timeout_seconds' in currentParams || 'timeout' in currentParams) && (
+                          <div>
+                            <label className="text-[11px] text-[var(--text-muted)] font-medium block mb-1">
+                              执行超时时限 (秒)
+                            </label>
+                            <input
+                              type="number"
+                              value={currentParams.timeout_seconds ?? currentParams.timeout ?? 180}
+                              onChange={(e) => {
+                                const val = parseInt(e.target.value, 10) || 180
+                                updateTaskParam('timeout_seconds', val)
+                              }}
+                              className="w-full px-3 py-2 text-xs rounded-lg border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-primary)] font-mono focus:outline-none focus:border-sky-500"
+                            />
+                          </div>
+                        )}
+
+                        {/* 目标市场过滤 */}
+                        {'market_filter' in currentParams && (
+                          <div>
+                            <label className="text-[11px] text-[var(--text-muted)] font-medium block mb-1">
+                              资产池市场筛选 (Market Filter)
+                            </label>
+                            <select
+                              value={currentParams.market_filter || 'ALL'}
+                              onChange={(e) => updateTaskParam('market_filter', e.target.value)}
+                              className="w-full px-3 py-2 text-xs rounded-lg border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-primary)] font-sans focus:outline-none focus:border-sky-500"
+                            >
+                              <option value="ALL">🌐 美日全量 (ALL 14,897家)</option>
+                              <option value="US">🇺🇸 仅美股 (US 10,450家)</option>
+                              <option value="JP">🇯🇵 仅日股 (JP 4,447家)</option>
+                            </select>
+                          </div>
+                        )}
+
+                        {/* 自动流式估值开关 */}
+                        {'auto_stream_valuation' in currentParams && (
+                          <div>
+                            <label className="text-[11px] text-[var(--text-muted)] font-medium block mb-1">
+                              自动流式估值走廊推演
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => updateTaskParam('auto_stream_valuation', !currentParams.auto_stream_valuation)}
+                              className={`w-full py-2 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 border ${
+                                currentParams.auto_stream_valuation
+                                  ? 'bg-sky-600 text-white border-sky-600'
+                                  : 'bg-slate-100 text-slate-600 border-slate-300'
+                              }`}
+                            >
+                              <span>{currentParams.auto_stream_valuation ? '● 自动推演 (开启)' : '○ 仅初筛 (关闭)'}</span>
+                            </button>
+                          </div>
+                        )}
+
+                        {/* VIX 预警阈值 */}
+                        {'vix_alert_threshold' in currentParams && (
+                          <div>
+                            <label className="text-[11px] text-[var(--text-muted)] font-medium block mb-1">
+                              VIX 市场恐慌预警阈值
+                            </label>
+                            <input
+                              type="number"
+                              step="0.5"
+                              value={currentParams.vix_alert_threshold ?? 25.0}
+                              onChange={(e) => updateTaskParam('vix_alert_threshold', parseFloat(e.target.value) || 25.0)}
+                              className="w-full px-3 py-2 text-xs rounded-lg border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-primary)] font-mono focus:outline-none focus:border-sky-500"
+                            />
+                          </div>
+                        )}
+
+                        {/* 单源抓取条数上限 */}
+                        {'fetch_limit_per_source' in currentParams && (
+                          <div>
+                            <label className="text-[11px] text-[var(--text-muted)] font-medium block mb-1">
+                              单源抓取上限 (条)
+                            </label>
+                            <input
+                              type="number"
+                              value={currentParams.fetch_limit_per_source ?? 30}
+                              onChange={(e) => updateTaskParam('fetch_limit_per_source', parseInt(e.target.value, 10) || 30)}
+                              className="w-full px-3 py-2 text-xs rounded-lg border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-primary)] font-mono focus:outline-none focus:border-sky-500"
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      {/* 全量参数键值列表与自由编辑 */}
+                      <div className="pt-2 border-t border-[var(--border-color)] space-y-2">
+                        <div className="text-[11px] text-slate-500 font-medium">全量参数细目与实时编辑:</div>
+                        <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                          {Object.entries(currentParams).map(([k, v]) => (
+                            <div
+                              key={k}
+                              className="flex items-center gap-2 p-2 bg-[var(--surface-color)] rounded-lg border border-[var(--border-color)] text-xs"
+                            >
+                              <span className="font-mono text-slate-600 font-bold w-44 truncate" title={k}>
+                                {k}
+                              </span>
+                              <input
+                                type="text"
+                                value={typeof v === 'object' ? JSON.stringify(v) : String(v)}
+                                onChange={(e) => {
+                                  const textVal = e.target.value
+                                  let finalVal: any = textVal
+                                  if (textVal === 'true') finalVal = true
+                                  else if (textVal === 'false') finalVal = false
+                                  else if (!isNaN(Number(textVal)) && textVal.trim() !== '') finalVal = Number(textVal)
+                                  else if (textVal.startsWith('[') || textVal.startsWith('{')) {
+                                    try {
+                                      finalVal = JSON.parse(textVal)
+                                    } catch {
+                                      // 保持字符串
+                                    }
+                                  }
+                                  updateTaskParam(k, finalVal)
+                                }}
+                                className="flex-1 px-2.5 py-1 text-xs rounded border border-slate-200 bg-white font-mono text-slate-800 focus:outline-none focus:border-sky-500"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => deleteTaskParam(k)}
+                                className="text-slate-400 hover:text-rose-600 px-1.5 py-1 rounded hover:bg-slate-100 cursor-pointer text-xs"
+                                title="删除该参数"
+                              >
+                                ✕
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* 添加自定义参数 */}
+                      <div className="pt-2 border-t border-dashed border-[var(--border-color)] flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={newParamKey}
+                          onChange={(e) => setNewParamKey(e.target.value)}
+                          placeholder="新参数名 (如 max_workers)"
+                          className="w-44 px-2.5 py-1 text-xs rounded-lg border border-slate-200 bg-white font-mono focus:outline-none focus:border-sky-500"
+                        />
+                        <input
+                          type="text"
+                          value={newParamValue}
+                          onChange={(e) => setNewParamValue(e.target.value)}
+                          placeholder="参数初始值 (如 4)"
+                          className="flex-1 px-2.5 py-1 text-xs rounded-lg border border-slate-200 bg-white font-mono focus:outline-none focus:border-sky-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleAddCustomParam}
+                          className="px-3 py-1 bg-sky-600 hover:bg-sky-500 text-white rounded-lg text-xs font-bold shadow-2xs cursor-pointer transition-all"
+                        >
+                          + 添加参数
+                        </button>
+                      </div>
                     </div>
                   </div>
                 ) : (
-                  /* 完整 JSON 文本编辑器 */
+                  /* 模式 B：完整 JSON 编辑器 */
                   <div className="flex-1 flex flex-col space-y-2">
                     <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
-                      <span>可直接在此编辑当前任务的 JSON 配置，点击保存即写入任务配置：</span>
+                      <span>可直接在此编辑当前任务的原始 JSON 配置，保存后自动同步持久化落盘：</span>
                       {jsonError && <span className="text-rose-600 font-medium">{jsonError}</span>}
                     </div>
                     <textarea
                       value={jsonText}
                       onChange={handleJsonChange}
-                      rows={14}
+                      rows={16}
                       className={`w-full font-mono text-xs p-3.5 rounded-xl bg-[var(--bg-card)] border focus:outline-none transition-colors leading-relaxed ${
                         jsonError
                           ? 'border-rose-500 text-rose-600'
-                          : 'border-[var(--border-color)] text-[var(--text-primary)] focus:border-[#176249]'
+                          : 'border-[var(--border-color)] text-[var(--text-primary)] focus:border-sky-500'
                       }`}
                     />
                   </div>
@@ -327,7 +674,7 @@ export function TaskConfigModal({
         {/* 底部操作栏 */}
         <div className="px-6 py-3.5 border-t border-[var(--border-color)] bg-[var(--bg-card)] flex items-center justify-between">
           <div className="text-xs text-[var(--text-muted)]">
-            配置文件: <code className="font-mono text-[var(--text-secondary)]">config/terminal_tasks.json</code>
+            配置文件目标: <code className="font-mono text-slate-700">config/terminal_tasks.json</code>
           </div>
 
           <div className="flex items-center gap-2.5">
@@ -342,7 +689,7 @@ export function TaskConfigModal({
               type="button"
               disabled={saving || !!jsonError || loading}
               onClick={handleSave}
-              className="px-5 py-1.5 rounded-lg bg-[#176249] hover:bg-[#14533e] active:scale-95 text-white text-xs font-semibold shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center gap-1.5"
+              className="px-5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 active:scale-95 text-white text-xs font-semibold shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center gap-1.5"
             >
               {saving ? (
                 <>

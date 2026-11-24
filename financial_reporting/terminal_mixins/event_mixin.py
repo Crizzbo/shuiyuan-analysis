@@ -462,8 +462,10 @@ class TerminalEventMixin:
                 "company_name": t.get("company_name"),
                 "target_filing": t.get("target_filing"),
                 "official_search_url": t.get("official_search_url"),
+                "status": t.get("status", "PENDING"),
+                "updated_at": t.get("updated_at"),
             }
-            for t in (repl_tasks.get("tasks") or [])[:25]
+            for t in (repl_tasks.get("tasks") or [])[:50]
         ]
 
         policy = LifecyclePolicyConfig()

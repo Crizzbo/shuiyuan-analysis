@@ -153,7 +153,7 @@ class DataReadinessTracker:
                 total_completed_count=0,
                 data_source_summary="暂无可识别的行情批次",
                 market_session_note="待补数",
-                banner_text="本地暂无可用的行情批次。",
+                banner_text="本地暂无行情数据，无可用的行情批次。",
             )
             _READINESS_CACHE[raw_path_str] = {"mtime": current_mtime, "cached_at": now_ts, "snapshot": snap}
             return snap

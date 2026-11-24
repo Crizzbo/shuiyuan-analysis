@@ -397,6 +397,10 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(200, svc.get_settings())
                 return
 
+            if path in ("/api/audit/data-integrity", "/api/audit/integrity"):
+                self._send_json(200, svc.get_data_integrity_audit())
+                return
+
             if path in ("/api/tasks/config", "/api/terminal/tasks/config"):
                 cfg = svc.get_terminal_tasks_config()
                 self._send_json(200, svc._envelope(cfg, as_of="", source="config/terminal_tasks.json", status="OK"))
@@ -570,6 +574,14 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
 
             if path in ("/api/tasks/config", "/api/terminal/tasks/config"):
                 self._send_json(*svc.update_terminal_tasks_config(body))
+                return
+
+            if path in ("/api/audit/remediate", "/api/audit/action"):
+                self._send_json(*svc.remediate_audit_anomaly(body))
+                return
+
+            if path in ("/api/collection/status/update", "/api/collection/items/status"):
+                self._send_json(*svc.update_collection_item_status(body))
                 return
 
             if path in ("/api/events/distill", "/api/terminal/events/distill"):

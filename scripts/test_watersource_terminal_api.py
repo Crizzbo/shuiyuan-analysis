@@ -811,6 +811,54 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
             self.assertIn("core_param_reflection", m)
             self.assertGreater(len(m["core_param_reflection"]), 5)
 
+    def test_data_compliance_audit_and_status_management_endpoints(self) -> None:
+        """测试 6 大数据维度合规质检报告与前台业务状态更改端点."""
+        # 1. 验证 GET /api/audit/data-integrity
+        code, res = self._http_json("/api/audit/data-integrity")
+        self.assertEqual(code, 200)
+        self.assertTrue(res["ok"])
+        data = res["data"]
+        self.assertIn("overall_health_score", data)
+        self.assertIn("dimensions", data)
+        self.assertIn("anomalies", data)
+        self.assertEqual(len(data["dimensions"]), 6)
+        for dim_key in ("QUOTES", "OHLCV", "FILINGS", "MACRO", "RADAR", "LEDGER"):
+            self.assertIn(dim_key, data["dimensions"])
+            dim = data["dimensions"][dim_key]
+            self.assertIn("health_score", dim)
+            self.assertIn("rules", dim)
+            self.assertGreater(len(dim["rules"]), 0)
+
+        # 2. 验证 POST /api/audit/remediate
+        code_rem, res_rem = self._http_json(
+            "/api/audit/remediate",
+            method="POST",
+            body={"item_id": "TEST_ANOM_001", "action": "MARK_VERIFIED", "ticker": "AAPL"},
+        )
+        self.assertEqual(code_rem, 200)
+        self.assertTrue(res_rem["ok"])
+        self.assertTrue(res_rem["data"]["remediated"])
+
+        # 3. 验证 POST /api/collection/status/update
+        code_upd, res_upd = self._http_json(
+            "/api/collection/status/update",
+            method="POST",
+            body={"target": "replenishment", "ticker": "HONA", "status": "VERIFIED"},
+        )
+        self.assertEqual(code_upd, 200)
+        self.assertTrue(res_upd["ok"])
+        self.assertEqual(res_upd["data"]["status"], "VERIFIED")
+
+        # 4. 验证 K 线对账校准状态更新
+        code_cal, res_cal = self._http_json(
+            "/api/collection/status/update",
+            method="POST",
+            body={"target": "kline_calibration", "status": "ALIGNED"},
+        )
+        self.assertEqual(code_cal, 200)
+        self.assertTrue(res_cal["ok"])
+        self.assertEqual(res_cal["data"]["status"], "ALIGNED")
+
 
 if __name__ == "__main__":
     unittest.main()

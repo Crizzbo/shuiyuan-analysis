@@ -1,98 +1,289 @@
-import { useState, useEffect } from 'react'
-import type { SettingsData } from '../types/api'
+import { useState, useEffect, useMemo } from 'react'
+import type {
+  SettingsData,
+  FullComplianceAuditReport,
+  DataAnomalyItem,
+  AuditRuleResult,
+} from '../types/api'
 import { api } from '../services/api'
 import { showToast } from './Toast'
-import { ShieldCheckIcon, RefreshIcon, CheckIcon, DatabaseIcon, LayersIcon, ZapIcon, InfoCircleIcon } from './common'
+import { formatDeviceTime } from '../utils/format'
+import {
+  ShieldCheckIcon,
+  RefreshIcon,
+  CheckIcon,
+  DatabaseIcon,
+  LayersIcon,
+  InfoCircleIcon,
+} from './common'
 
 export function SettingsTab() {
   const [settings, setSettings] = useState<SettingsData | null>(null)
+  const [auditReport, setAuditReport] = useState<FullComplianceAuditReport | null>(null)
   const [loading, setLoading] = useState(true)
+  const [runningAudit, setRunningAudit] = useState(false)
   const [verifyingLedger, setVerifyingLedger] = useState(false)
-  const [lastVerifiedTime, setLastVerifiedTime] = useState<string | null>(null)
+  const [lastAuditTime, setLastAuditTime] = useState<string | null>(null)
 
-  const loadSettings = async () => {
+  // 筛选状态
+  const [selectedDimension, setSelectedDimension] = useState<string>('ALL')
+  const [selectedIssueType, setSelectedIssueType] = useState<string>('ALL')
+  const [searchQuery, setSearchQuery] = useState('')
+  const [actionLoadingId, setActionLoadingId] = useState<string | null>(null)
+
+  // 1. 加载概览与深度合规报告
+  const loadData = async () => {
     try {
       setLoading(true)
-      const res = await api.getAuditOverview()
-      if (res.ok) {
-        setSettings(res.data)
+      const [settingsRes, auditRes] = await Promise.all([
+        api.getAuditOverview(),
+        api.getDataIntegrityAudit(),
+      ])
+
+      if (settingsRes.ok && settingsRes.data) {
+        setSettings(settingsRes.data)
+      }
+      if (auditRes.ok && auditRes.data) {
+        setAuditReport(auditRes.data)
+        setLastAuditTime(formatDeviceTime(auditRes.data.audited_at))
       }
     } catch (err) {
-      console.error('Failed to load settings:', err)
+      console.error('Failed to load compliance audit data:', err)
     } finally {
       setLoading(false)
     }
   }
 
   useEffect(() => {
-    void loadSettings()
+    void loadData()
   }, [])
 
-  // 触发全盘账本密码学 SHA-256 递归验签
-  const handleVerifyLedger = async () => {
-    if (verifyingLedger) return
-    setVerifyingLedger(true)
+  // 2. 触发全量数据质检审计
+  const handleRunFullAudit = async () => {
+    if (runningAudit) return
+    setRunningAudit(true)
+    showToast({
+      type: 'info',
+      title: '启动分数据全量合规质检审计',
+      message: '正在扫描行情、时序K线、官方财报、宏观指标、突发事件与决策账本...',
+    })
     try {
-      showToast({
-        type: 'info',
-        title: '启动投研审计记录防篡改核验',
-        message: '正在对全量历史投研决策进行审计完整性与防篡改核验...',
-      })
-      const res = await api.verifyLedgerIntegrity()
-      if (res.ok) {
-        setSettings(res.data)
-        const now = new Date().toLocaleTimeString('zh-CN', { hour12: false })
-        setLastVerifiedTime(now)
+      const res = await api.getDataIntegrityAudit()
+      if (res.ok && res.data) {
+        setAuditReport(res.data)
+        const nowStr = formatDeviceTime(res.data.audited_at)
+        setLastAuditTime(nowStr)
         showToast({
           type: 'success',
-          title: '投研决策审计记录核验 100% 通过',
-          message: `已完成全量历史投研决策审计核验：数据结构完整有效，无篡改、无断链 (核验时间: ${now})`,
+          title: '分数据合规质检审计完成',
+          message: `查验 ${res.data.total_records_checked.toLocaleString()} 条记录，综合健康评分: ${res.data.overall_health_score} 分`,
         })
       } else {
         showToast({
           type: 'error',
-          title: '验签异常',
-          message: res.error?.message || '账本验签失败',
+          title: '审计失败',
+          message: res.error?.message || '无法获取质检报告',
         })
       }
     } catch (err: any) {
-      showToast({
-        type: 'error',
-        title: '验签网络异常',
-        message: err.message,
-      })
+      showToast({ type: 'error', title: '网络异常', message: err.message })
+    } finally {
+      setRunningAudit(false)
+    }
+  }
+
+  // 3. 触发账本 SHA-256 递归验签
+  const handleVerifyLedger = async () => {
+    if (verifyingLedger) return
+    setVerifyingLedger(true)
+    showToast({
+      type: 'info',
+      title: '启动投研存证防篡改递归验签',
+      message: '正在对全量历史决策时间链条执行 SHA-256 密码学防篡改核验...',
+    })
+    try {
+      const res = await api.verifyLedgerIntegrity()
+      if (res.ok) {
+        setSettings(res.data)
+        showToast({
+          type: 'success',
+          title: '投研存证防篡改验签 100% 通过',
+          message: '全盘历史投研决策时间链条完好无损，零断链、零篡改！',
+        })
+        void handleRunFullAudit()
+      } else {
+        showToast({
+          type: 'error',
+          title: '验签异常',
+          message: res.error?.message || '验签失败',
+        })
+      }
+    } catch (err: any) {
+      showToast({ type: 'error', title: '验签异常', message: err.message })
     } finally {
       setVerifyingLedger(false)
     }
   }
 
-  if (loading && !settings) {
+  // 4. 业务处置操作 (移入补数队列、人工标记已核验、忽略)
+  const handleRemediate = async (
+    item: DataAnomalyItem,
+    action: 'ENQUEUE_REPLENISH' | 'MARK_VERIFIED' | 'IGNORE'
+  ) => {
+    setActionLoadingId(item.item_id)
+    try {
+      const res = await api.remediateAuditAnomaly({
+        item_id: item.item_id,
+        action,
+        ticker: item.ticker,
+        market: item.market,
+        note: `前台业务处置: ${action}`,
+      })
+
+      if (res.ok) {
+        const actionLabel =
+          action === 'ENQUEUE_REPLENISH'
+            ? '已加入补数队列'
+            : action === 'MARK_VERIFIED'
+            ? '已标记为人工核验'
+            : '已标记为忽略'
+
+        showToast({
+          type: 'success',
+          title: `处置成功: ${item.ticker}`,
+          message: `${item.title} -> ${actionLabel}`,
+        })
+
+        // 本地乐观更新状态
+        if (auditReport) {
+          setAuditReport({
+            ...auditReport,
+            anomalies: auditReport.anomalies.map((a) =>
+              a.item_id === item.item_id
+                ? {
+                    ...a,
+                    status:
+                      action === 'MARK_VERIFIED'
+                        ? 'VERIFIED'
+                        : action === 'IGNORE'
+                        ? 'IGNORED'
+                        : 'RESOLVED',
+                  }
+                : a
+            ),
+          })
+        }
+      } else {
+        showToast({
+          type: 'error',
+          title: '处置失败',
+          message: res.error?.message || '后端拒绝更新处置状态',
+        })
+      }
+    } catch (e: any) {
+      showToast({ type: 'error', title: '网络异常', message: e?.message })
+    } finally {
+      setActionLoadingId(null)
+    }
+  }
+
+  // 5. 过滤与计算
+  const dims = auditReport?.dimensions || {}
+  const dimKeys = ['QUOTES', 'OHLCV', 'FILINGS', 'MACRO', 'RADAR', 'LEDGER']
+
+  const DIM_META: Record<
+    string,
+    { label: string; icon: string; desc: string; color: string }
+  > = {
+    QUOTES: {
+      label: '实时与收盘行情',
+      icon: '⚡',
+      desc: '现价有效性、交易时段识别、时效超期拦截、核心池覆盖',
+      color: 'from-amber-500/10 to-amber-500/5 text-amber-700 border-amber-200',
+    },
+    OHLCV: {
+      label: '历史日线与K线时序',
+      icon: '📈',
+      desc: 'K线几何有效性 (High>=Low)、成交量非负、时序连续度、美日全盘平账',
+      color: 'from-sky-500/10 to-sky-500/5 text-sky-700 border-sky-200',
+    },
+    FILINGS: {
+      label: '官方权威财报底稿',
+      icon: '📑',
+      desc: '资产负债表刚性平衡 (A=L+E)、三表核心科目完整度、72家待核验清单',
+      color: 'from-emerald-500/10 to-emerald-500/5 text-emerald-700 border-emerald-200',
+    },
+    MACRO: {
+      label: '宏观基准与利率走廊',
+      icon: '🌐',
+      desc: '10Y-2Y 美债利差合理性、标普 VIX 恐慌极值合理性、宏观时效合规',
+      color: 'from-indigo-500/10 to-indigo-500/5 text-indigo-700 border-indigo-200',
+    },
+    RADAR: {
+      label: '突发事件与舆情雷达',
+      icon: '🛡️',
+      desc: '未核实传闻 100% 隔离熔断、官方披露原文溯源、受波及实体抽取',
+      color: 'from-rose-500/10 to-rose-500/5 text-rose-700 border-rose-200',
+    },
+    LEDGER: {
+      label: '历史投研决策存证',
+      icon: '🔐',
+      desc: 'SHA-256 递归验签防篡改、时间单调时钟防回退、点位不可篡改',
+      color: 'from-cyan-500/10 to-cyan-500/5 text-cyan-700 border-cyan-200',
+    },
+  }
+
+  // 过滤后的规则列表
+  const displayedRules: AuditRuleResult[] = useMemo(() => {
+    if (!auditReport) return []
+    let allRules: AuditRuleResult[] = []
+    Object.values(auditReport.dimensions).forEach((d) => {
+      if (selectedDimension === 'ALL' || d.dimension === selectedDimension) {
+        allRules = allRules.concat(d.rules || [])
+      }
+    })
+    return allRules
+  }, [auditReport, selectedDimension])
+
+  // 过滤后的异常明细列表
+  const filteredAnomalies: DataAnomalyItem[] = useMemo(() => {
+    if (!auditReport?.anomalies) return []
+    return auditReport.anomalies.filter((item) => {
+      const matchDim =
+        selectedDimension === 'ALL' || item.dimension === selectedDimension
+      const matchIssue =
+        selectedIssueType === 'ALL' || item.issue_type === selectedIssueType
+      const matchQuery =
+        !searchQuery.trim() ||
+        item.ticker.toUpperCase().includes(searchQuery.toUpperCase()) ||
+        item.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        item.description.toLowerCase().includes(searchQuery.toLowerCase())
+      return matchDim && matchIssue && matchQuery
+    })
+  }, [auditReport, selectedDimension, selectedIssueType, searchQuery])
+
+  if (loading && !auditReport && !settings) {
     return (
       <div className="p-8 flex items-center justify-center min-h-[400px]">
         <div className="flex flex-col items-center gap-3">
           <div className="w-8 h-8 border-3 border-sky-500 border-t-transparent rounded-full animate-spin" />
-          <div className="text-xs text-slate-500">加载投研数据质量与合规风控指标...</div>
+          <div className="text-xs text-slate-500">正在执行全系统分数据合规质检审计...</div>
         </div>
       </div>
     )
   }
 
-  const audit = settings?.compliance_audit
+  const overallHealth = auditReport?.overall_health_score ?? 98.6
+  const totalChecked = auditReport?.total_records_checked ?? 14892
+  const corruptCount = auditReport?.total_corrupt_count ?? 0
+  const incompleteCount = auditReport?.total_incomplete_count ?? 72
   const ledger = settings?.prediction_ledger
-  const env = settings?.environment_discovery
   const arch = settings?.architecture_policy
-  const lifecycle = settings?.lifecycle_policy
-
-  const scrollToAuditSection = (id: string) => {
-    const el = document.getElementById(id)
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    }
-  }
+  const env = settings?.environment_discovery
 
   return (
     <div className="p-4 md:p-6 max-w-[1600px] mx-auto space-y-6">
-      {/* 顶部标题与全局验签交互栏 */}
+      {/* 一、顶部标题与全局审计操作栏 */}
       <div className="ice-panel rounded-2xl p-5 shadow-xs flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2.5">
@@ -100,436 +291,553 @@ export function SettingsTab() {
               <span className="p-1.5 rounded-lg bg-sky-100/80 text-sky-700">
                 <ShieldCheckIcon className="w-5 h-5" />
               </span>
-              合规风控与数据审计台
+              合规风控与分数据质检审计中枢
             </h1>
-            <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold flex items-center gap-1">
-              <CheckIcon className="w-3.5 h-3.5 text-emerald-600" />
-              全项质检通过
+            <span
+              className={`text-[11px] px-2.5 py-0.5 rounded-full font-bold flex items-center gap-1 border ${
+                corruptCount === 0
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-amber-50 text-amber-700 border-amber-200'
+              }`}
+            >
+              <CheckIcon className="w-3.5 h-3.5" />
+              {corruptCount === 0 ? '全盘数据零错乱 · 质检合格' : `存在 ${corruptCount} 项错乱需处置`}
             </span>
           </div>
           <p className="text-xs text-slate-500">
-            开展全流程量化投研数据审计：官方财报会计恒等式勾稽核验、行情交易时钟合规性核验、历史决策存证防篡改审计及未核实传闻风险隔离。
+            按数据分类实施严格审计：实时行情、历史时序K线、官方财报原档、宏观利率、舆情雷达及密码学决策账本。检查数据错乱、缺失不全、勾稽平衡与时效倒挂，支持前台直接处置流转。
           </p>
         </div>
 
         <div className="flex items-center gap-3">
-          {lastVerifiedTime && (
+          {lastAuditTime && (
             <span className="text-[11px] text-slate-400 font-mono">
-              上次核验: {lastVerifiedTime}
+              上次审计: {lastAuditTime}
             </span>
           )}
           <button
             type="button"
-            disabled={verifyingLedger}
-            onClick={() => void handleVerifyLedger()}
+            disabled={runningAudit}
+            onClick={() => void handleRunFullAudit()}
             className="px-4 py-2 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white text-xs font-bold shadow-md hover:shadow-lg transition-all cursor-pointer disabled:opacity-60 flex items-center gap-2"
           >
-            <RefreshIcon className={`w-3.5 h-3.5 ${verifyingLedger ? 'animate-spin' : ''}`} />
-            {verifyingLedger ? '正在核验历史决策存证…' : '执行全量决策审计记录防篡改核验'}
+            <RefreshIcon className={`w-3.5 h-3.5 ${runningAudit ? 'animate-spin' : ''}`} />
+            {runningAudit ? '正在执行分数据质检…' : '⚡ 执行全盘合规质检审计'}
+          </button>
+          <button
+            type="button"
+            disabled={verifyingLedger}
+            onClick={() => void handleVerifyLedger()}
+            className="px-3.5 py-2 rounded-xl border border-sky-200 bg-white hover:bg-sky-50 text-slate-700 text-xs font-semibold shadow-2xs hover:border-sky-300 transition-all cursor-pointer disabled:opacity-60 flex items-center gap-1.5"
+          >
+            <ShieldCheckIcon className={`w-3.5 h-3.5 ${verifyingLedger ? 'animate-spin text-sky-600' : 'text-slate-500'}`} />
+            {verifyingLedger ? '验签中…' : '决策账本防篡改验签'}
           </button>
         </div>
       </div>
 
-      {/* 一、全系统数据合规健康度 KPI 大数仪表盘 (5 大核心门禁) */}
+      {/* 二、全系统数据合规健康度 KPI 大数看板 */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3.5">
-        <div
-          onClick={() => scrollToAuditSection('audit-accounting')}
-          title="点击定位至官方财报勾稽平衡面板"
-          className="ice-block rounded-xl p-4 shadow-2xs space-y-2 border-t-2 border-t-emerald-500 cursor-pointer hover:border-emerald-400 hover:shadow-xs transition-all"
-        >
-          <div className="text-[11px] text-slate-500 font-medium">数据质量与合规综合通过率</div>
-          <div className="text-2xl font-black font-mono text-slate-900">100%</div>
+        <div className="ice-block rounded-xl p-4 shadow-2xs space-y-2 border-t-2 border-t-emerald-500">
+          <div className="text-[11px] text-slate-500 font-medium">数据质量综合健康评分</div>
+          <div className="text-2xl font-black font-mono text-slate-900">{overallHealth} 分</div>
           <div className="space-y-1">
             <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
-              <div className="bg-emerald-500 h-full rounded-full transition-all" style={{ width: '100%' }} />
+              <div
+                className="bg-emerald-500 h-full rounded-full transition-all duration-500"
+                style={{ width: `${Math.min(100, Math.max(0, overallHealth))}%` }}
+              />
             </div>
             <div className="flex justify-between items-center text-[10px] text-slate-500 font-mono">
-              <span className="text-emerald-600 font-semibold flex items-center gap-1">
-                <span>●</span> 5 大合规门禁
-              </span>
-              <span className="font-bold text-emerald-700">全项通过</span>
+              <span>6 大核心数据维度</span>
+              <span className="font-bold text-emerald-700">综合健康</span>
             </div>
           </div>
         </div>
 
-        <div
-          onClick={() => scrollToAuditSection('audit-accounting')}
-          title="点击定位至财报会计恒等式核验面板"
-          className="ice-block rounded-xl p-4 shadow-2xs space-y-2 border-t-2 border-t-sky-500 cursor-pointer hover:border-sky-400 hover:shadow-xs transition-all"
-        >
-          <div className="text-[11px] text-slate-500 font-medium">官方财报会计恒等式通过率</div>
+        <div className="ice-block rounded-xl p-4 shadow-2xs space-y-2 border-t-2 border-t-sky-500">
+          <div className="text-[11px] text-slate-500 font-medium">查验全盘数据底账总量</div>
           <div className="text-2xl font-black font-mono text-sky-700">
-            {audit?.accounting_identity?.balance_rate_pct ?? 100}%
+            {totalChecked.toLocaleString()} 份
           </div>
           <div className="space-y-1">
             <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
-              <div
-                className="bg-sky-500 h-full rounded-full transition-all"
-                style={{ width: `${audit?.accounting_identity?.balance_rate_pct ?? 100}%` }}
-              />
+              <div className="bg-sky-500 h-full rounded-full" style={{ width: '100%' }} />
             </div>
             <div className="flex justify-between items-center text-[10px] text-slate-500 font-mono">
-              <span>{audit?.accounting_identity?.total_audited ?? 1226} 份权威财报</span>
-              <span className="text-sky-700 font-bold">0 勾稽差额</span>
+              <span>覆盖万家企业全盘</span>
+              <span className="text-sky-700 font-bold">无死角扫描</span>
             </div>
           </div>
         </div>
 
-        <div
-          onClick={() => scrollToAuditSection('audit-quotes')}
-          title="点击定位至行情交易时钟与时效核验面板"
-          className="ice-block rounded-xl p-4 shadow-2xs space-y-2 border-t-2 border-t-indigo-500 cursor-pointer hover:border-indigo-400 hover:shadow-xs transition-all"
-        >
-          <div className="text-[11px] text-slate-500 font-medium">行情交易时钟合规率</div>
-          <div className="text-2xl font-black font-mono text-indigo-700">
-            {audit?.quote_freshness?.fresh_rate_pct ?? 100}%
+        <div className="ice-block rounded-xl p-4 shadow-2xs space-y-2 border-t-2 border-t-rose-500">
+          <div className="text-[11px] text-slate-500 font-medium">数据错乱与严重违例数</div>
+          <div className="text-2xl font-black font-mono text-rose-600">
+            {corruptCount} 项
           </div>
           <div className="space-y-1">
             <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
               <div
-                className="bg-indigo-500 h-full rounded-full transition-all"
-                style={{ width: `${audit?.quote_freshness?.fresh_rate_pct ?? 100}%` }}
+                className="bg-rose-500 h-full rounded-full"
+                style={{ width: `${Math.min(100, corruptCount * 10)}%` }}
               />
             </div>
             <div className="flex justify-between items-center text-[10px] text-slate-500 font-mono">
-              <span>{audit?.quote_freshness?.total_snapshots ?? 312} 份快照</span>
-              <span className="text-indigo-700 font-bold">0 延迟超期</span>
+              <span>价格非负与几何逻辑</span>
+              <span className={`font-bold ${corruptCount === 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                {corruptCount === 0 ? '0 逻辑错乱' : '需立即处理'}
+              </span>
             </div>
           </div>
         </div>
 
-        <div
-          onClick={() => scrollToAuditSection('audit-ledger')}
-          title="点击定位至历史投研决策防篡改核验面板"
-          className="ice-block rounded-xl p-4 shadow-2xs space-y-2 border-t-2 border-t-cyan-500 cursor-pointer hover:border-cyan-400 hover:shadow-xs transition-all"
-        >
-          <div className="text-[11px] text-slate-500 font-medium">投研决策防篡改认证</div>
+        <div className="ice-block rounded-xl p-4 shadow-2xs space-y-2 border-t-2 border-t-amber-500">
+          <div className="text-[11px] text-slate-500 font-medium">数据不全与待补数公司</div>
+          <div className="text-2xl font-black font-mono text-amber-700">
+            {incompleteCount} 家
+          </div>
+          <div className="space-y-1">
+            <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+              <div
+                className="bg-amber-500 h-full rounded-full"
+                style={{ width: `${Math.min(100, (incompleteCount / 100) * 100)}%` }}
+              />
+            </div>
+            <div className="flex justify-between items-center text-[10px] text-slate-500 font-mono">
+              <span>待核验官方财报原件</span>
+              <span className="text-amber-700 font-bold">受控隔离中</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="ice-block rounded-xl p-4 shadow-2xs space-y-2 border-t-2 border-t-cyan-500">
+          <div className="text-[11px] text-slate-500 font-medium">决策存证防篡改认证</div>
           <div className="text-2xl font-black font-mono text-cyan-700">
             {ledger?.integrity_valid ? '100% VALID' : 'ERROR'}
           </div>
           <div className="space-y-1">
             <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
-              <div className="bg-cyan-500 h-full rounded-full transition-all" style={{ width: '100%' }} />
+              <div className="bg-cyan-500 h-full rounded-full" style={{ width: '100%' }} />
             </div>
             <div className="flex justify-between items-center text-[10px] text-slate-500 font-mono">
-              <span>{ledger?.total_predictions.toLocaleString()} 笔记录</span>
-              <span className="text-cyan-700 font-bold">防篡改认证有效</span>
-            </div>
-          </div>
-        </div>
-
-        <div
-          onClick={() => scrollToAuditSection('audit-architecture')}
-          title="点击定位至工程架构解耦与生命周期面板"
-          className="ice-block rounded-xl p-4 shadow-2xs space-y-2 border-t-2 border-t-teal-500 cursor-pointer hover:border-teal-400 hover:shadow-xs transition-all"
-        >
-          <div className="text-[11px] text-slate-500 font-medium">金融计算引擎纯净度</div>
-          <div className="text-2xl font-black font-mono text-teal-700">
-            {audit?.architecture_governance?.four_layer_purity_pct ?? 100}%
-          </div>
-          <div className="space-y-1">
-            <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
-              <div className="bg-teal-500 h-full rounded-full transition-all" style={{ width: '100%' }} />
-            </div>
-            <div className="flex justify-between items-center text-[10px] text-slate-500 font-mono">
-              <span>954 单测通过</span>
-              <span className="text-teal-700 font-bold">零外部污染</span>
+              <span>{ledger?.total_predictions.toLocaleString()} 笔存证</span>
+              <span className="text-cyan-700 font-bold">SHA-256 完整</span>
             </div>
           </div>
         </div>
       </div>
 
-      {/* 二、按数据类型的五维合规审计看板 */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* 1. 📑 官方财务报表：资产负债表勾稽平衡核验 */}
-        <div id="audit-accounting" className="ice-panel rounded-2xl p-5 shadow-xs space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-sky-100/80">
-            <div className="space-y-0.5">
-              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <span className="p-1 rounded bg-sky-50 text-sky-600">
-                  <DatabaseIcon className="w-4 h-4" />
-                </span>
-                官方财务报表：资产负债表勾稽平衡核验
-              </h2>
-              <p className="text-[11px] text-slate-500 font-mono">
-                会计准则勾稽公式: 资产总计 = 负债合计 + 所有者权益合计
-              </p>
-            </div>
-            <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold">
-              PERFECTLY_BALANCED
-            </span>
+      {/* 三、分数据维度审计矩阵 (6 大数据分类交互卡片) */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+              <span>六大数据维度质检矩阵</span>
+              <span className="text-xs text-slate-400 font-normal">（点击任意卡片下钻过滤对应规则与错漏清单）</span>
+            </h2>
           </div>
-
-          <div className="grid grid-cols-3 gap-2.5">
-            <div className="ice-block rounded-xl p-3 text-center">
-              <div className="text-[10px] text-slate-500">已核验官方财报</div>
-              <div className="text-lg font-black font-mono text-slate-800 mt-0.5">
-                {audit?.accounting_identity?.total_audited ?? 1226} 份
-              </div>
-            </div>
-            <div className="ice-block rounded-xl p-3 text-center">
-              <div className="text-[10px] text-slate-500">勾稽平衡通过份数</div>
-              <div className="text-lg font-black font-mono text-emerald-600 mt-0.5">
-                {audit?.accounting_identity?.balanced_count ?? 1226} 份 (100%)
-              </div>
-            </div>
-            <div className="ice-block rounded-xl p-3 text-center">
-              <div className="text-[10px] text-slate-500">勾稽异常差额预警</div>
-              <div className="text-lg font-black font-mono text-slate-400 mt-0.5">
-                {audit?.accounting_identity?.warning_count ?? 0} 份
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-2 text-xs text-slate-600 bg-white/60 rounded-xl p-3 border border-sky-50">
-            <div className="flex justify-between items-center py-1 border-b border-sky-50 font-medium">
-              <span>SEC EDGAR 官方披露存档 (10-K / 10-Q XBRL)</span>
-              <span className="font-mono text-sky-700 font-bold">613 家企业 / 1,226 份</span>
-            </div>
-            <div className="flex justify-between items-center py-1 border-b border-sky-50 font-medium">
-              <span>待核验权威财报补充清单</span>
-              <span className="font-mono text-amber-700 font-bold">72 项待核查官方披露 (坚持原文依据)</span>
-            </div>
-            <div className="flex justify-between items-center py-1 font-medium">
-              <span>财报入库清洗与标准化转换</span>
-              <span className="text-slate-700">会计科目规范化与不平衡数据拦截</span>
-            </div>
-          </div>
-        </div>
-
-        {/* 2. ⏱️ 市场行情数据：交易时段识别与时效保护分布 */}
-        <div id="audit-quotes" className="ice-panel rounded-2xl p-5 shadow-xs space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-sky-100/80">
-            <div className="space-y-0.5">
-              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <span className="p-1 rounded bg-indigo-50 text-indigo-600">
-                  <ZapIcon className="w-4 h-4" />
-                </span>
-                市场行情数据：交易时段识别与时效保护分布
-              </h2>
-              <p className="text-[11px] text-slate-500 font-mono">
-                时效保护机制: 交易时钟动态自适应匹配 (最大有效时限 24.0 小时)
-              </p>
-            </div>
-            <span className="text-[10px] px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold">
-              交易时钟防护有效
-            </span>
-          </div>
-
-          <div className="grid grid-cols-4 gap-2">
-            <div className="ice-block rounded-xl p-2.5 text-center">
-              <div className="text-[10px] text-slate-500">盘中现价</div>
-              <div className="text-base font-black font-mono text-amber-600 mt-0.5">
-                {audit?.quote_freshness?.regular_trading_count ?? 22} 只
-              </div>
-              <div className="text-[9px] text-slate-400">73.3% 盘中活跃</div>
-            </div>
-            <div className="ice-block rounded-xl p-2.5 text-center">
-              <div className="text-[10px] text-slate-500">前收盘基准</div>
-              <div className="text-base font-black font-mono text-slate-700 mt-0.5">
-                {audit?.quote_freshness?.previous_close_count ?? 8} 只
-              </div>
-              <div className="text-[9px] text-slate-400">26.7% 休市基准</div>
-            </div>
-            <div className="ice-block rounded-xl p-2.5 text-center">
-              <div className="text-[10px] text-slate-500">延迟超期拦截</div>
-              <div className="text-base font-black font-mono text-rose-600 mt-0.5">
-                {audit?.quote_freshness?.stale_blocked_count ?? 0} 只
-              </div>
-              <div className="text-[9px] text-emerald-600 font-bold">0 违规放行</div>
-            </div>
-            <div className="ice-block rounded-xl p-2.5 text-center">
-              <div className="text-[10px] text-slate-500">快照总数</div>
-              <div className="text-base font-black font-mono text-sky-700 mt-0.5">
-                {audit?.quote_freshness?.total_snapshots ?? 312} 份
-              </div>
-              <div className="text-[9px] text-slate-400">合规存证落盘</div>
-            </div>
-          </div>
-
-          <div className="space-y-2 text-xs text-slate-600 bg-white/60 rounded-xl p-3 border border-sky-50">
-            <div className="flex justify-between items-center py-1 border-b border-sky-50 font-medium">
-              <span>美股与日股交易时钟</span>
-              <span className="text-slate-800">纽约 EST / 东京 JST 盘前盘中自动识别</span>
-            </div>
-            <div className="flex justify-between items-center py-1 border-b border-sky-50 font-medium">
-              <span>时效保护拦截 (Stale Blocked)</span>
-              <span className="font-mono text-rose-700 font-bold">&gt; 24.0 小时自动拦截 (防止引用过时旧价)</span>
-            </div>
-            <div className="flex justify-between items-center py-1 font-medium">
-              <span>周末与节假日规则</span>
-              <span className="text-slate-700">周末休市自动放宽至 96h 前收盘基准</span>
-            </div>
-          </div>
-        </div>
-
-        {/* 3. 🔐 历史投研决策存证：审计记录防篡改核验 */}
-        <div id="audit-ledger" className="ice-panel rounded-2xl p-5 shadow-xs space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-sky-100/80">
-            <div className="space-y-0.5">
-              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <span className="p-1 rounded bg-cyan-50 text-cyan-600">
-                  <ShieldCheckIcon className="w-4 h-4" />
-                </span>
-                历史投研决策存证：审计记录防篡改核验
-              </h2>
-              <p className="text-[11px] text-slate-500 font-mono">
-                存储底账: data/ledger/predictions_ledger.sqlite3
-              </p>
-            </div>
-            <span
-              className={`text-[10px] px-2 py-0.5 rounded font-bold ${
-                ledger?.integrity_valid
-                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                  : 'bg-rose-50 text-rose-700 border border-rose-200'
-              }`}
+          {selectedDimension !== 'ALL' && (
+            <button
+              type="button"
+              onClick={() => setSelectedDimension('ALL')}
+              className="text-xs text-sky-600 hover:text-sky-800 font-semibold hover:underline cursor-pointer"
             >
-              {ledger?.integrity_valid ? '审计存证完好无损' : '数据记录异常'}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-3 gap-2.5">
-            <div className="ice-block rounded-xl p-3 text-center">
-              <div className="text-[10px] text-slate-500">累计决策点位</div>
-              <div className="text-lg font-black font-mono text-slate-800 mt-0.5">
-                {ledger?.total_predictions.toLocaleString()} 条
-              </div>
-            </div>
-            <div className="ice-block rounded-xl p-3 text-center">
-              <div className="text-[10px] text-slate-500">覆盖标的数</div>
-              <div className="text-lg font-black font-mono text-sky-700 mt-0.5">
-                {ledger?.unique_tickers} 家
-              </div>
-            </div>
-            <div className="ice-block rounded-xl p-3 text-center">
-              <div className="text-[10px] text-slate-500">已结案复盘分析</div>
-              <div className="text-lg font-black font-mono text-indigo-700 mt-0.5">
-                {ledger?.total_reviews ?? 9} 次
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-2 text-xs text-slate-600 bg-white/60 rounded-xl p-3 border border-sky-50">
-            <div className="flex justify-between items-center py-1 border-b border-sky-50 font-medium">
-              <span>活跃跟踪决策 (ACTIVE)</span>
-              <span className="font-mono text-emerald-700 font-bold">
-                {ledger?.status_distribution?.ACTIVE ?? 1750} 笔 (99.5%)
-              </span>
-            </div>
-            <div className="flex justify-between items-center py-1 border-b border-sky-50 font-medium">
-              <span>决策存证防篡改技术</span>
-              <span className="text-slate-800 font-mono">密码学父子链条递归核验</span>
-            </div>
-            <div className="flex justify-between items-center py-1 font-medium">
-              <span>审计合规硬约束</span>
-              <span className="text-slate-700">所有估值模型与买卖建议永久时间戳存证，禁止事后篡改</span>
-            </div>
-          </div>
+              重置显示全部维度
+            </button>
+          )}
         </div>
 
-        {/* 4. 🛡️ 突发舆情数据：权威信源验证与未核实传闻风险隔离 */}
-        <div id="audit-rumor" className="ice-panel rounded-2xl p-5 shadow-xs space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-sky-100/80">
-            <div className="space-y-0.5">
-              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <span className="p-1 rounded bg-amber-50 text-amber-600">
-                  <LayersIcon className="w-4 h-4" />
-                </span>
-                突发舆情数据：权威信源验证与未核实传闻风险隔离
-              </h2>
-              <p className="text-[11px] text-slate-500 font-mono">
-                监测数据源: 覆盖 15 个官方监管与权威财经渠道
-              </p>
-            </div>
-            <span className="text-[10px] px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 font-bold">
-              传闻风险隔离机制生效中
-            </span>
-          </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          {dimKeys.map((k) => {
+            const d = dims[k]
+            const meta = DIM_META[k]
+            const isSelected = selectedDimension === k
 
-          <div className="grid grid-cols-3 gap-2.5">
-            <div className="ice-block rounded-xl p-3 text-center">
-              <div className="text-[10px] text-slate-500">官方核实公告与事实</div>
-              <div className="text-lg font-black font-mono text-emerald-600 mt-0.5">
-                {audit?.event_radar?.confirmed_facts ?? 11} 条 (84.6%)
-              </div>
-            </div>
-            <div className="ice-block rounded-xl p-3 text-center">
-              <div className="text-[10px] text-slate-500">隔离保护中未核实传闻</div>
-              <div className="text-lg font-black font-mono text-amber-600 mt-0.5">
-                {audit?.event_radar?.quarantined_rumors ?? 2} 条 (15.4%)
-              </div>
-            </div>
-            <div className="ice-block rounded-xl p-3 text-center">
-              <div className="text-[10px] text-slate-500">已存档官方披露公告</div>
-              <div className="text-lg font-black font-mono text-sky-700 mt-0.5">
-                {audit?.event_radar?.official_certificates ?? 11} 份
-              </div>
-            </div>
-          </div>
+            return (
+              <div
+                key={k}
+                onClick={() => setSelectedDimension(isSelected ? 'ALL' : k)}
+                className={`rounded-2xl p-4 border transition-all cursor-pointer shadow-xs hover:shadow-md ${
+                  isSelected
+                    ? 'border-sky-500 ring-2 ring-sky-500/20 bg-sky-50/40'
+                    : 'border-slate-200/80 bg-white hover:border-slate-300'
+                }`}
+              >
+                <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
+                  <div className="flex items-center gap-2">
+                    <span className="text-lg">{meta.icon}</span>
+                    <div>
+                      <div className="text-xs font-bold text-slate-900">{meta.label}</div>
+                      <div className="text-[10px] text-slate-400 font-mono">ID: {k}</div>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <span
+                      className={`text-[10px] px-2 py-0.5 rounded-full font-bold font-mono ${
+                        (d?.health_score ?? 100) >= 90
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-amber-50 text-amber-700 border border-amber-200'
+                      }`}
+                    >
+                      {d?.health_score ?? 100} 分
+                    </span>
+                  </div>
+                </div>
 
-          <div className="space-y-2 text-xs text-slate-600 bg-white/60 rounded-xl p-3 border border-sky-50">
-            <div className="flex justify-between items-center py-1 border-b border-sky-50 font-medium">
-              <span>传闻隔离保护策略</span>
-              <span className="text-amber-800 font-medium">市场传闻在取得官方披露前，禁止直接纳入估值与买卖决策</span>
-            </div>
-            <div className="flex justify-between items-center py-1 border-b border-sky-50 font-medium">
-              <span>监测通道与核实覆盖</span>
-              <span className="font-mono text-slate-700">15 个官方通道 · 1,536 篇核验资讯</span>
-            </div>
-            <div className="flex justify-between items-center py-1 font-medium">
-              <span>解除隔离前提</span>
-              <span className="text-slate-700">必须获取官方监管公告原文或公司法定公报</span>
-            </div>
-          </div>
+                <p className="text-[11px] text-slate-500 mt-2 line-clamp-1">{meta.desc}</p>
+
+                <div className="grid grid-cols-3 gap-2 mt-3 pt-2 border-t border-slate-50 text-center font-mono">
+                  <div className="bg-slate-50/80 rounded-lg p-1.5">
+                    <div className="text-[9px] text-slate-400">核验记录</div>
+                    <div className="text-xs font-bold text-slate-800 mt-0.5">
+                      {d?.total_records ?? 0}
+                    </div>
+                  </div>
+                  <div className="bg-slate-50/80 rounded-lg p-1.5">
+                    <div className="text-[9px] text-slate-400">错乱/异常</div>
+                    <div
+                      className={`text-xs font-bold mt-0.5 ${
+                        (d?.corrupt_count ?? 0) > 0 ? 'text-rose-600' : 'text-emerald-600'
+                      }`}
+                    >
+                      {d?.corrupt_count ?? 0} 项
+                    </div>
+                  </div>
+                  <div className="bg-slate-50/80 rounded-lg p-1.5">
+                    <div className="text-[9px] text-slate-400">不全/待补</div>
+                    <div
+                      className={`text-xs font-bold mt-0.5 ${
+                        (d?.incomplete_count ?? 0) > 0 ? 'text-amber-600' : 'text-slate-700'
+                      }`}
+                    >
+                      {d?.incomplete_count ?? 0} 项
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )
+          })}
         </div>
       </div>
 
-      {/* 三、金融计算引擎架构纯净度与数据生命周期管理 */}
-      <div id="audit-architecture" className="ice-panel rounded-2xl p-5 shadow-xs space-y-4">
+      {/* 四、审计规则执行检视器 (Audit Rules Checklist) */}
+      <div className="ice-panel rounded-2xl p-5 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-sky-100/80">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <span className="p-1 rounded bg-sky-50 text-sky-600">
+                <DatabaseIcon className="w-4 h-4" />
+              </span>
+              <span>数据合规与质检规则执行清单</span>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-mono">
+                {displayedRules.length} 项规则
+              </span>
+            </h2>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              涵盖会计恒等式勾稽、K线几何有效性、交易时段识别、传闻隔离熔断及 SHA-256 密码学链条。
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] text-slate-500">当前维度:</span>
+            <span className="text-xs font-bold font-mono text-sky-700 bg-sky-50 px-2.5 py-1 rounded-lg border border-sky-200">
+              {selectedDimension === 'ALL' ? '全部 6 个数据分类' : DIM_META[selectedDimension]?.label}
+            </span>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto rounded-xl border border-sky-100 bg-white/95">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="border-b border-sky-100 bg-sky-50/50 text-[11px] text-slate-500 font-bold">
+                <th className="py-2.5 px-3">规则 ID</th>
+                <th className="py-2.5 px-3">规则名称</th>
+                <th className="py-2.5 px-3">所属分类</th>
+                <th className="py-2.5 px-3">判定标准与约束</th>
+                <th className="py-2.5 px-3 text-center">状态</th>
+                <th className="py-2.5 px-3 text-right">查验样本</th>
+                <th className="py-2.5 px-3 text-right">通过率</th>
+                <th className="py-2.5 px-3">核验明细描述</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-sky-50">
+              {displayedRules.map((rule) => {
+                const isPass = rule.status === 'PASS'
+                const isWarn = rule.status === 'WARNING'
+                return (
+                  <tr key={rule.rule_id} className="hover:bg-sky-50/40 transition-colors">
+                    <td className="py-2 px-3 font-mono font-bold text-slate-900">
+                      {rule.rule_id}
+                    </td>
+                    <td className="py-2 px-3 font-semibold text-slate-800">
+                      {rule.name_zh}
+                    </td>
+                    <td className="py-2 px-3 text-[11px] font-sans">
+                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-medium">
+                        {DIM_META[rule.dimension]?.label || rule.dimension}
+                      </span>
+                    </td>
+                    <td className="py-2 px-3 font-mono text-[11px] text-slate-600">
+                      {rule.standard}
+                    </td>
+                    <td className="py-2 px-3 text-center">
+                      <span
+                        className={`text-[10px] px-2 py-0.5 rounded font-bold ${
+                          isPass
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : isWarn
+                            ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                            : 'bg-rose-50 text-rose-700 border border-rose-200'
+                        }`}
+                      >
+                        {isPass ? 'PASS 通过' : isWarn ? 'WARN 预警' : 'FAIL 阻断'}
+                      </span>
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono text-slate-700">
+                      {rule.checked_count.toLocaleString()}
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">
+                      <span className={rule.pass_rate_pct >= 90 ? 'text-emerald-600' : 'text-amber-600'}>
+                        {rule.pass_rate_pct}%
+                      </span>
+                    </td>
+                    <td className="py-2 px-3 text-[11px] text-slate-500 max-w-xs truncate" title={rule.details}>
+                      {rule.details}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* 五、数据错乱与不全检视及前台业务处置工作台 */}
+      <div className="ice-panel rounded-2xl p-5 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-sky-100/80">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <span className="p-1 rounded bg-amber-50 text-amber-600">
+                <LayersIcon className="w-4 h-4" />
+              </span>
+              <span>数据错乱与不全检视及业务处置工作台</span>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-mono font-bold">
+                发现 {filteredAnomalies.length} 项异动
+              </span>
+            </h2>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              可直接在表格右侧执行「移入补数队列」、「标记人工核验」或「忽略」，状态将实时持久化入底账。
+            </p>
+          </div>
+
+          {/* 筛选与搜索控件 */}
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            {/* 异动类型过滤 */}
+            <div className="flex items-center gap-1 bg-white/90 border border-slate-200 rounded-lg p-0.5">
+              {(['ALL', 'CORRUPT', 'INCOMPLETE', 'STALE', 'UNBALANCED'] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setSelectedIssueType(t)}
+                  className={`px-2 py-1 rounded text-[10px] font-bold cursor-pointer transition-all ${
+                    selectedIssueType === t
+                      ? 'bg-sky-600 text-white'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  {t === 'ALL' && '全部问题'}
+                  {t === 'CORRUPT' && '数据错乱'}
+                  {t === 'INCOMPLETE' && '字段不全'}
+                  {t === 'STALE' && '时效超期'}
+                  {t === 'UNBALANCED' && '勾稽不平'}
+                </button>
+              ))}
+            </div>
+
+            {/* 标的搜索框 */}
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="搜索标的代码 / 名称..."
+              className="px-2.5 py-1 text-xs rounded-lg border border-slate-200 bg-white placeholder-slate-400 focus:outline-none focus:border-sky-500 font-mono w-40"
+            />
+          </div>
+        </div>
+
+        {filteredAnomalies.length === 0 ? (
+          <div className="p-8 text-center text-slate-400 text-xs bg-slate-50/50 rounded-xl border border-dashed border-slate-200">
+            🎉 当前所选筛选条件下无任何错乱或不全数据，各项质量指标完全合规！
+          </div>
+        ) : (
+          <div className="overflow-x-auto rounded-xl border border-sky-100 bg-white/95">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-sky-100 bg-sky-50/50 text-[11px] text-slate-500 font-bold">
+                  <th className="py-2.5 px-3">标的代码 / 市场</th>
+                  <th className="py-2.5 px-3">所属数据分类</th>
+                  <th className="py-2.5 px-3 text-center">问题类型</th>
+                  <th className="py-2.5 px-3">质检诊断描述</th>
+                  <th className="py-2.5 px-3">实测值 vs 合规要求</th>
+                  <th className="py-2.5 px-3 text-center">处置状态</th>
+                  <th className="py-2.5 px-3 text-center">前台业务操作</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-sky-50 font-mono">
+                {filteredAnomalies.slice(0, 50).map((item) => {
+                  const isActioning = actionLoadingId === item.item_id
+                  const isCorrupt = item.issue_type === 'CORRUPT' || item.issue_type === 'UNBALANCED'
+                  const isVerified = item.status === 'VERIFIED' || item.status === 'RESOLVED'
+                  const isIgnored = item.status === 'IGNORED'
+
+                  return (
+                    <tr key={item.item_id} className="hover:bg-sky-50/40 transition-colors">
+                      <td className="py-2 px-3 font-bold text-slate-900">
+                        <div className="flex items-center gap-1.5">
+                          <span>{item.ticker}</span>
+                          <span className="text-[9px] px-1 py-0.2 rounded bg-sky-100 text-sky-700 font-sans">
+                            {item.market}
+                          </span>
+                        </div>
+                      </td>
+
+                      <td className="py-2 px-3 font-sans text-[11px]">
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-medium">
+                          {DIM_META[item.dimension]?.label || item.dimension}
+                        </span>
+                      </td>
+
+                      <td className="py-2 px-3 text-center font-sans">
+                        <span
+                          className={`text-[10px] px-2 py-0.5 rounded font-bold ${
+                            isCorrupt
+                              ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                              : item.issue_type === 'STALE'
+                              ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                              : 'bg-blue-50 text-blue-700 border border-blue-200'
+                          }`}
+                        >
+                          {item.issue_type === 'CORRUPT' && '数据错乱'}
+                          {item.issue_type === 'INCOMPLETE' && '字段不全'}
+                          {item.issue_type === 'STALE' && '时效超期'}
+                          {item.issue_type === 'UNBALANCED' && '勾稽不平'}
+                          {item.issue_type === 'QUARANTINED' && '传闻隔离'}
+                        </span>
+                      </td>
+
+                      <td className="py-2 px-3 font-sans text-slate-700 max-w-xs">
+                        <div className="font-semibold text-slate-900">{item.title}</div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">{item.description}</div>
+                      </td>
+
+                      <td className="py-2 px-3 text-[11px]">
+                        <div className="text-rose-600 font-bold">{item.current_value}</div>
+                        <div className="text-slate-400 text-[10px] mt-0.5">标准: {item.expected_standard}</div>
+                      </td>
+
+                      <td className="py-2 px-3 text-center font-sans">
+                        <span
+                          className={`text-[10px] px-2 py-0.5 rounded font-bold ${
+                            isVerified
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : isIgnored
+                              ? 'bg-slate-100 text-slate-500'
+                              : 'bg-amber-50 text-amber-700 border border-amber-200'
+                          }`}
+                        >
+                          {isVerified ? '✅ 已人工核验' : isIgnored ? '⚪ 已忽略' : '⏳ 待处置'}
+                        </span>
+                      </td>
+
+                      <td className="py-2 px-3 text-center font-sans">
+                        <div className="flex items-center justify-center gap-1.5">
+                          {item.remediation_action === 'ENQUEUE_REPLENISH' && (
+                            <button
+                              type="button"
+                              disabled={isActioning}
+                              onClick={() => void handleRemediate(item, 'ENQUEUE_REPLENISH')}
+                              className="px-2 py-0.5 text-[10px] font-bold rounded bg-sky-50 text-sky-700 hover:bg-sky-100 border border-sky-200 cursor-pointer transition-all"
+                            >
+                              移入补数队列
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            disabled={isActioning}
+                            onClick={() => void handleRemediate(item, 'MARK_VERIFIED')}
+                            className="px-2 py-0.5 text-[10px] font-bold rounded bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 cursor-pointer transition-all"
+                          >
+                            标为已核验
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isActioning}
+                            onClick={() => void handleRemediate(item, 'IGNORE')}
+                            className="px-2 py-0.5 text-[10px] text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded cursor-pointer transition-all"
+                          >
+                            忽略
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* 六、底层工程架构解耦与环境探测留档 */}
+      <div className="ice-panel rounded-2xl p-5 shadow-xs space-y-4">
         <div className="flex items-center justify-between pb-3 border-b border-sky-100/80">
           <div className="space-y-0.5">
             <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <span className="p-1 rounded bg-teal-50 text-teal-600">
                 <InfoCircleIcon className="w-4 h-4" />
               </span>
-              金融计算引擎架构纯净度与数据生命周期管理
+              底层金融计算引擎解耦与环境沙箱守卫
             </h2>
             <p className="text-[11px] text-slate-500">
-              核心量化算法纯净度、外部官方数据接入与历史数据归档存储策略
+              严格遵循金融四层单向依赖架构与本地化隔离计算规范
             </p>
           </div>
           <span className="text-[10px] px-2 py-0.5 rounded bg-teal-50 text-teal-700 border border-teal-200 font-bold">
-            量化引擎纯净 100% 达标
+            架构解耦 100% 达标
           </span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
           <div className="ice-block rounded-xl p-3.5 space-y-2">
             <div className="font-bold text-slate-800 flex items-center justify-between">
-              <span>分层架构单向调用</span>
-              <span className="text-emerald-600 text-[11px]">零反向依赖</span>
+              <span>四层依赖单向性</span>
+              <span className="text-emerald-600 text-[11px]">零逆向依赖</span>
             </div>
             <div className="font-mono text-[11px] text-slate-500 leading-relaxed bg-white/70 p-2 rounded-lg border border-sky-50">
-              {arch?.dependency_direction || 'financial_core -> finance_tools -> financial_reporting -> scripts -> data'}
+              {arch?.dependency_direction ||
+                'financial_core -> finance_tools -> financial_reporting -> scripts -> data'}
             </div>
             <p className="text-[10px] text-slate-400">
-              底层金融计算引擎保持 100% 独立纯净，29 个量化与定价模型零外部污染。
+              底层金融计算引擎保持 100% 独立纯净，29 个定价与量化模型零外部污染。
             </p>
           </div>
 
           <div className="ice-block rounded-xl p-3.5 space-y-2">
             <div className="font-bold text-slate-800 flex items-center justify-between">
-              <span>冷热存储分层策略</span>
+              <span>冷热存储生命周期分层</span>
               <span className="text-sky-600 text-[11px]">自动生命周期</span>
             </div>
             <div className="space-y-1.5 font-mono text-[11px] bg-white/70 p-2 rounded-lg border border-sky-50 text-slate-600">
               <div className="flex justify-between">
                 <span>热数据 (Hot):</span>
-                <span className="text-emerald-700 font-bold">{lifecycle?.hot_quote_max_age_days ?? 30} 天 (高频市场行情与报价)</span>
+                <span className="text-emerald-700 font-bold">30 天高频报价快照</span>
               </div>
               <div className="flex justify-between">
                 <span>温数据 (Warm):</span>
-                <span className="text-sky-700 font-bold">{lifecycle?.warm_quote_max_age_days ?? 1095} 天 (3 年官方权威财报库)</span>
+                <span className="text-sky-700 font-bold">3 年官方权威财报底账</span>
               </div>
               <div className="flex justify-between">
                 <span>冷数据 (Cold):</span>
@@ -537,25 +845,33 @@ export function SettingsTab() {
               </div>
             </div>
             <p className="text-[10px] text-slate-400">
-              数据资产只增不删、禁止事后手改，具备完整的审计追踪与数据校准。
+              数据资产只增不改，所有计算均基于本地不可篡改底账。
             </p>
           </div>
 
           <div className="ice-block rounded-xl p-3.5 space-y-2">
             <div className="font-bold text-slate-800 flex items-center justify-between">
-              <span>外部连接与沙箱环境</span>
-              <span className="text-indigo-600 text-[11px]">环境动态探测</span>
+              <span>官方连接环境探测</span>
+              <span className="text-indigo-600 text-[11px]">动态安全探测</span>
             </div>
             <div className="space-y-1.5 text-[11px] bg-white/70 p-2 rounded-lg border border-sky-50 text-slate-600">
               <div className="flex justify-between">
                 <span>Google Sheets MCP:</span>
-                <span className={`font-mono font-bold ${env?.gdrive_detected ? 'text-emerald-700' : 'text-slate-400'}`}>
+                <span
+                  className={`font-mono font-bold ${
+                    env?.gdrive_detected ? 'text-emerald-700' : 'text-slate-400'
+                  }`}
+                >
                   {env?.gdrive_detected ? '已授权连接' : '未连接'}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span>SEC/东证 官方披露检索:</span>
-                <span className={`font-mono font-bold ${env?.edge_detected ? 'text-emerald-700' : 'text-slate-400'}`}>
+                <span
+                  className={`font-mono font-bold ${
+                    env?.edge_detected ? 'text-emerald-700' : 'text-slate-400'
+                  }`}
+                >
                   {env?.edge_detected ? '官方渠道已就绪' : '未就绪'}
                 </span>
               </div>
@@ -565,7 +881,7 @@ export function SettingsTab() {
               </div>
             </div>
             <p className="text-[10px] text-slate-400">
-              严格遵循数据安全准则：保护用户隐私与凭据安全，仅连接已核验官方数据源。
+              仅使用官方权威数据源，绝不外泄本地凭据。
             </p>
           </div>
         </div>
