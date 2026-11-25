@@ -328,21 +328,17 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 px-4 bg-sky-950/40 backdrop-blur-sm transition-all"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 px-4 bg-sky-950/45 dark:bg-slate-950/70 backdrop-blur-sm transition-all"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl bg-[rgba(240,248,255,0.96)] border border-sky-300/80 rounded-2xl shadow-2xl overflow-hidden flex flex-col text-[var(--text-primary)] animate-in fade-in zoom-in-95 duration-150"
-        style={{
-          boxShadow:
-            'inset 0 1.5px 2px rgba(255, 255, 255, 0.95), inset 0 -1.5px 2px rgba(186, 230, 253, 0.3), 0 25px 50px -12px rgba(12, 74, 110, 0.35)',
-        }}
+        className="w-full max-w-2xl bg-[var(--surface-color)] dark:bg-[#091c2d]/95 border border-sky-300/80 dark:border-sky-500/35 rounded-2xl shadow-2xl overflow-hidden flex flex-col text-[var(--text-primary)] animate-in fade-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={handleKeyDown}
       >
         {/* 顶部搜索输入框 */}
-        <div className="flex items-center px-4 py-3.5 border-b border-sky-200/80 bg-white/70 gap-3">
-          <SearchIcon className="w-5 h-5 text-sky-600 shrink-0" />
+        <div className="flex items-center px-4 py-3.5 border-b border-sky-200/80 dark:border-sky-800/60 bg-white/75 dark:bg-slate-900/70 gap-3">
+          <SearchIcon className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0" />
           <input
             ref={inputRef}
             type="text"
@@ -358,11 +354,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               }
             }}
             placeholder="全盘检索代码、公司名称、重大事件或输入指令 (如 NVDA, 苹果, 7203, 1~6)..."
-            className="flex-1 bg-transparent border-0 outline-none text-sm text-[var(--text-primary)] placeholder-sky-900/40 font-medium"
+            className="flex-1 bg-transparent border-0 outline-none text-sm text-[var(--text-primary)] placeholder-sky-900/40 dark:placeholder-sky-200/40 font-medium"
           />
           {loading && (
-            <span className="text-xs text-sky-600 animate-pulse flex items-center gap-1 font-mono">
-              <span className="w-1.5 h-1.5 rounded-full bg-sky-600 animate-ping" />
+            <span className="text-xs text-sky-600 dark:text-sky-400 animate-pulse flex items-center gap-1 font-mono">
+              <span className="w-1.5 h-1.5 rounded-full bg-sky-600 dark:bg-sky-400 animate-ping" />
               检索中
             </span>
           )}
@@ -376,12 +372,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                 setSelectedIndex(0)
                 setLoading(false)
               }}
-              className="p-1 rounded-md text-sky-700/60 hover:text-sky-900 hover:bg-sky-100 transition-colors"
+              className="p-1 rounded-md text-sky-700/60 dark:text-sky-300/70 hover:text-sky-900 dark:hover:text-sky-100 hover:bg-sky-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
             >
               <XIcon className="w-3.5 h-3.5" />
             </button>
           )}
-          <kbd className="hidden sm:inline-flex items-center gap-0.5 text-[10px] font-mono px-2 py-0.5 rounded bg-sky-100 text-sky-700 border border-sky-200/80 shadow-2xs">
+          <kbd className="hidden sm:inline-flex items-center gap-0.5 text-[10px] font-mono px-2 py-0.5 rounded bg-sky-100 dark:bg-slate-800 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-700/60 shadow-2xs">
             ESC
           </kbd>
         </div>
@@ -407,7 +403,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               return (
                 <React.Fragment key={item.id}>
                   {isFirstOfGroup && (
-                    <div className="px-3 pt-2.5 pb-1 text-[10px] font-bold text-sky-800/80 uppercase tracking-wider flex items-center gap-1.5">
+                    <div className="px-3 pt-2.5 pb-1 text-[10px] font-bold text-sky-800/80 dark:text-sky-300/80 uppercase tracking-wider flex items-center gap-1.5">
                       <span className="w-1 h-3 rounded-full bg-sky-500" />
                       <span>{groupLabels[item.type]}</span>
                     </div>
@@ -421,11 +417,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                       className={`flex items-center justify-between px-3.5 py-2 rounded-xl cursor-pointer transition-all my-0.5 ${
                         isSelected
                           ? 'bg-sky-500/15 border-l-4 border-sky-600 pl-2.5 shadow-2xs'
-                          : 'hover:bg-sky-50/70 border-l-4 border-transparent'
+                          : 'hover:bg-sky-50/70 dark:hover:bg-slate-800/60 border-l-4 border-transparent'
                       }`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-7 h-7 rounded-lg bg-sky-100/80 border border-sky-200/80 flex items-center justify-center shrink-0">
+                        <div className="w-7 h-7 rounded-lg bg-sky-100/80 dark:bg-sky-950/60 border border-sky-200/80 dark:border-sky-800/60 flex items-center justify-center shrink-0">
                           {item.icon}
                         </div>
                         <div className="truncate">
@@ -439,11 +435,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         {item.shortcut && (
-                          <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white border border-sky-200 text-sky-800 shadow-2xs">
+                          <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--bg-card)] border border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-300 shadow-2xs">
                             {item.shortcut}
                           </kbd>
                         )}
-                        {isSelected && <CornerDownLeftIcon className="w-3.5 h-3.5 text-sky-600" />}
+                        {isSelected && <CornerDownLeftIcon className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />}
                       </div>
                     </div>
                   )}
@@ -456,27 +452,27 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                       className={`flex items-center justify-between px-3.5 py-2 rounded-xl cursor-pointer transition-all my-0.5 ${
                         isSelected
                           ? 'bg-sky-500/15 border-l-4 border-sky-600 pl-2.5 shadow-2xs'
-                          : 'hover:bg-sky-50/70 border-l-4 border-transparent'
+                          : 'hover:bg-sky-50/70 dark:hover:bg-slate-800/60 border-l-4 border-transparent'
                       }`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 flex flex-col items-center justify-center shrink-0 font-mono font-bold text-xs text-emerald-800">
+                        <div className="w-8 h-8 rounded-lg bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800/60 flex flex-col items-center justify-center shrink-0 font-mono font-bold text-xs text-sky-800 dark:text-sky-300">
                           <span>{item.ticker.slice(0, 4)}</span>
                         </div>
                         <div className="truncate">
                           <div className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-2">
-                            <span className="font-mono text-sky-950 font-black">{item.ticker}</span>
+                            <span className="font-mono text-sky-950 dark:text-sky-200 font-black">{item.ticker}</span>
                             <span
                               className={`text-[9px] px-1.5 py-0.2 rounded font-bold ${
                                 item.market === 'US'
-                                  ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                                  : 'bg-red-50 text-red-700 border border-red-200'
+                                  ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800'
+                                  : 'bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800'
                               }`}
                             >
                               {item.market}
                             </span>
                             {item.vcp_code && (
-                              <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-50 text-amber-700 border border-amber-200 font-mono font-semibold">
+                              <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-mono font-semibold">
                                 VCP临界
                               </span>
                             )}
@@ -500,7 +496,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                             </span>
                           </div>
                         )}
-                        {isSelected && <CornerDownLeftIcon className="w-3.5 h-3.5 text-sky-600" />}
+                        {isSelected && <CornerDownLeftIcon className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />}
                       </div>
                     </div>
                   )}
@@ -513,12 +509,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                       className={`flex items-center justify-between px-3.5 py-2 rounded-xl cursor-pointer transition-all my-0.5 ${
                         isSelected
                           ? 'bg-amber-500/15 border-l-4 border-amber-600 pl-2.5 shadow-2xs'
-                          : 'hover:bg-amber-50/70 border-l-4 border-transparent'
+                          : 'hover:bg-amber-50/70 dark:hover:bg-amber-950/30 border-l-4 border-transparent'
                       }`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-7 h-7 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center shrink-0">
-                          <TargetIcon className="w-3.5 h-3.5 text-amber-600" />
+                        <div className="w-7 h-7 rounded-lg bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800/60 flex items-center justify-center shrink-0">
+                          <TargetIcon className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                         </div>
                         <div className="truncate">
                           <div className="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-2">
@@ -526,8 +522,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                             <span
                               className={`text-[9px] px-1.5 py-0.2 rounded font-bold font-mono ${
                                 item.severity === 'P0'
-                                  ? 'bg-red-100 text-red-800 border border-red-300'
-                                  : 'bg-amber-100 text-amber-800 border border-amber-200'
+                                  ? 'bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300 border border-red-300 dark:border-red-800'
+                                  : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800'
                               }`}
                             >
                               {item.severity}
@@ -538,7 +534,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                           </div>
                         </div>
                       </div>
-                      {isSelected && <CornerDownLeftIcon className="w-3.5 h-3.5 text-amber-600 shrink-0" />}
+                      {isSelected && <CornerDownLeftIcon className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />}
                     </div>
                   )}
                 </React.Fragment>
@@ -548,23 +544,23 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         </div>
 
         {/* 底部键盘快捷键提示 */}
-        <div className="px-4 py-2.5 bg-sky-100/60 border-t border-sky-200/70 flex items-center justify-between text-[11px] text-[var(--text-muted)] font-mono">
+        <div className="px-4 py-2.5 bg-sky-100/60 dark:bg-slate-900/90 border-t border-sky-200/70 dark:border-sky-800/60 flex items-center justify-between text-[11px] text-[var(--text-muted)] font-mono">
           <div className="flex items-center gap-4">
             <span className="flex items-center gap-1">
-              <kbd className="px-1.5 py-0.5 rounded bg-white text-sky-800 border border-sky-200">↑↓</kbd>
+              <kbd className="px-1.5 py-0.5 rounded bg-[var(--bg-card)] text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-800">↑↓</kbd>
               <span>导航</span>
             </span>
             <span className="flex items-center gap-1">
-              <kbd className="px-1.5 py-0.5 rounded bg-white text-sky-800 border border-sky-200">↵</kbd>
+              <kbd className="px-1.5 py-0.5 rounded bg-[var(--bg-card)] text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-800">↵</kbd>
               <span>执行/直达</span>
             </span>
             <span className="flex items-center gap-1">
-              <kbd className="px-1.5 py-0.5 rounded bg-white text-sky-800 border border-sky-200">1~6</kbd>
+              <kbd className="px-1.5 py-0.5 rounded bg-[var(--bg-card)] text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-800">1~6</kbd>
               <span>切屏</span>
             </span>
           </div>
-          <div className="text-[10px] text-sky-800 font-sans">
-            按 <kbd className="px-1 py-0.2 rounded bg-white border border-sky-200">ESC</kbd> 退出
+          <div className="text-[10px] text-sky-800 dark:text-sky-300 font-sans">
+            按 <kbd className="px-1 py-0.2 rounded bg-[var(--bg-card)] border border-sky-200 dark:border-sky-800">ESC</kbd> 退出
           </div>
         </div>
       </div>

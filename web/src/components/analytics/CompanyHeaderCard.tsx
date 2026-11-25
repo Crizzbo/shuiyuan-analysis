@@ -41,8 +41,8 @@ export function CompanyHeaderCard({
   }, [quote, curPrice])
 
   return (
-    <div id="sec-header" className="scroll-mt-16 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl p-5 shadow-sm space-y-4">
-      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 pb-4 border-b border-[var(--border-color)]">
+    <div id="sec-header" className="scroll-mt-16 ice-panel rounded-2xl p-5 shadow-xs space-y-4">
+      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 pb-4 border-b border-sky-200/60 dark:border-sky-800/50">
         <div>
           <div className="flex items-center gap-3">
             <h2 className="text-2xl font-black font-mono text-[var(--text-primary)]">
@@ -79,29 +79,29 @@ export function CompanyHeaderCard({
             </div>
           </div>
 
-          <span className="text-xs px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200 font-semibold font-mono">
+          <span className="text-xs px-2.5 py-1 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-semibold font-mono">
             {toChinese(quote?.session_type) || '盘中时段'}
           </span>
 
           {/* 资产类别状态徽章 */}
           {analysis.asset_category === 'Broad_Or_Sector_ETF' || Boolean(analysis.multi_asset_profile?.etf_profile) ? (
-            <span className="text-xs px-2.5 py-1 rounded-full font-semibold border bg-purple-50 text-purple-700 border-purple-200">
+            <span className="text-xs px-2.5 py-1 rounded-full font-semibold border bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800">
               ETF 成分股穿透就绪
             </span>
           ) : analysis.asset_category === 'Gold_And_Commodity' || Boolean(analysis.multi_asset_profile?.commodity_profile) ? (
-            <span className="text-xs px-2.5 py-1 rounded-full font-semibold border bg-amber-50 text-amber-700 border-amber-200">
+            <span className="text-xs px-2.5 py-1 rounded-full font-semibold border bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800">
               100% 伦敦金库实物配置
             </span>
           ) : analysis.asset_category === 'Dividend_And_Defensive' || Boolean(analysis.multi_asset_profile?.dividend_profile) ? (
-            <span className="text-xs px-2.5 py-1 rounded-full font-semibold border bg-emerald-50 text-emerald-700 border-emerald-200">
+            <span className="text-xs px-2.5 py-1 rounded-full font-semibold border bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800">
               高质量自由现金流红利
             </span>
           ) : (
             <span
               className={`text-xs px-2.5 py-1 rounded-full font-semibold border ${
                 probes?.financial_audit?.balance_sheet_balanced
-                  ? 'bg-slate-100 text-slate-700 border-slate-200'
-                  : 'bg-rose-50 text-rose-600 border-rose-200'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                  : 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 border-rose-200 dark:border-rose-800'
               }`}
             >
               {probes?.financial_audit?.balance_sheet_balanced ? '资产负债表平衡通过' : '资产负债表待复核'}
@@ -111,10 +111,10 @@ export function CompanyHeaderCard({
       </div>
 
       {/* 标的数据完备度与行情时钟状态栏 */}
-      <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div className="ice-block rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-bold text-[11px] text-[var(--text-secondary)] flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-[#176249] animate-pulse" />
+            <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse" />
             <span>标的概况:</span>
           </span>
           <span className="px-2 py-0.5 rounded bg-[var(--surface-color)] text-[var(--text-primary)] border border-[var(--border-color)] font-mono text-[11px] font-bold">
@@ -123,7 +123,7 @@ export function CompanyHeaderCard({
 
           {analysis.asset_category === 'Broad_Or_Sector_ETF' || Boolean(analysis.multi_asset_profile?.etf_profile) ? (
             <>
-              <span className="px-2 py-0.5 rounded border font-mono text-[11px] bg-purple-50 text-purple-700 border-purple-200 font-semibold">
+              <span className="px-2 py-0.5 rounded border font-mono text-[11px] bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-500/35 font-semibold">
                 穿透: {analysis.multi_asset_profile?.etf_profile?.holdings_count || 503} 只成分股
               </span>
               <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono text-[11px] font-semibold">
@@ -184,7 +184,7 @@ export function CompanyHeaderCard({
           type="button"
           disabled={recollectingTicker}
           onClick={() => void onRecollectStock(analysis.ticker)}
-          className="px-2.5 py-1 rounded bg-[#176249] hover:bg-[#14533e] text-white text-xs font-semibold cursor-pointer disabled:opacity-50 transition-all flex items-center gap-1.5 shrink-0 shadow-sm"
+          className="px-3 py-1 rounded-lg bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 transition-all flex items-center gap-1.5 shrink-0 shadow-xs"
         >
           {recollectingTicker ? (
             <>
@@ -467,7 +467,7 @@ export function CompanyHeaderCard({
                     <span className="font-bold text-xs text-[var(--text-primary)]">
                       {vital.title}
                     </span>
-                    <span className="text-[9px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 border border-slate-200 font-medium shrink-0">
+                    <span className="text-[9px] px-1.5 py-0.2 rounded bg-sky-50 dark:bg-slate-800 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-slate-700 font-medium shrink-0">
                       {vital.role}
                     </span>
                   </div>

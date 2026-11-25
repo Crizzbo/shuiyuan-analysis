@@ -159,7 +159,7 @@ export function CollectionTab({
         : `日股全量 (${jpUniverseCount.toLocaleString()} 家)`
     showToast({
       type: 'info',
-      title: `🌐 默认一键跑完全盘: ${mktName}`,
+      title: `默认一键跑完全盘: ${mktName}`,
       message: '正在分批切片（每表 50 只）并流式并发入账，边渲染边存证...',
     })
     const timer = window.setInterval(() => {
@@ -183,7 +183,7 @@ export function CollectionTab({
         })
         showToast({
           type: 'success',
-          title: '🎯 全盘万家标的抽取成功！',
+          title: '全盘万家标的抽取成功',
           message: res.data.message || `已成功入账 ${streamData.total_tickers_collected} 条权威报价`,
         })
         void loadData()
@@ -398,35 +398,35 @@ export function CollectionTab({
 
   return (
     <div className="p-4 md:p-6 max-w-[1600px] mx-auto space-y-6">
-      <div className="ice-panel rounded-2xl p-5 shadow-xs flex flex-wrap items-center justify-between gap-4">
+      <div className="ice-panel rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-xl font-black text-slate-900 tracking-tight flex items-center gap-2">
-              <span className="p-1.5 rounded-lg bg-sky-100/80 text-sky-700">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-xl font-black text-[var(--text-primary)] tracking-tight flex items-center gap-2">
+              <span className="p-1.5 rounded-lg bg-sky-100/80 dark:bg-sky-900/50 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-sky-500/30">
                 <DatabaseIcon className="w-5 h-5" />
               </span>
               数据中心与自动化调度台
             </h1>
-            <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200 font-bold">
+            <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-500/35 font-bold">
               核心投研数据资产全景
             </span>
           </div>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-[var(--text-secondary)]">
             集中管理全流程量化投研数据资产：覆盖实时与收盘行情、历史K线、官方权威财报、宏观利率、行业突发舆情与历史投研决策存证。
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 font-mono text-xs">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-semibold">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/35 text-[11px] font-semibold">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
             全端自动同步已就绪
           </span>
-          <span className="text-slate-500">定时守护调度:</span>
+          <span className="text-[var(--text-muted)]">定时守护调度:</span>
           <span
-            className={`px-2 py-0.5 rounded font-bold ${
+            className={`px-2 py-0.5 rounded font-bold border ${
               schedulerInfo?.automatic_enabled
-                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                : 'bg-slate-100 text-slate-600 border border-slate-200'
+                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/35'
+                : 'bg-[var(--bg-card)] text-[var(--text-muted)] border-[var(--border-color)]'
             }`}
           >
             {schedulerInfo?.automatic_enabled ? '已开启' : '已暂停'}
@@ -435,7 +435,7 @@ export function CollectionTab({
             type="button"
             disabled={togglingAutomatic || !schedulerInfo}
             onClick={() => void handleToggleAutomatic()}
-            className="ml-1 px-3 py-1 rounded-lg border border-sky-200 bg-white hover:bg-sky-50 text-sky-800 text-[11px] font-bold cursor-pointer disabled:opacity-50 transition-colors"
+            className="ml-1 px-3 py-1 rounded-lg border border-sky-200/80 dark:border-sky-500/30 bg-[var(--bg-card)] hover:bg-sky-50 dark:hover:bg-sky-900/30 text-sky-800 dark:text-sky-300 text-[11px] font-bold cursor-pointer disabled:opacity-50 transition-colors"
           >
             {schedulerInfo?.automatic_enabled ? '暂停自动守护' : '开启自动守护'}
           </button>
@@ -451,14 +451,16 @@ export function CollectionTab({
         onAudit={onAudit}
       />
 
-      <div className="ice-panel rounded-2xl p-5 shadow-xs space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-sky-100">
-          <div className="flex items-center gap-2">
+      <div className="ice-panel rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border-color)]">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setOperationTab('quotes')}
               className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                operationTab === 'quotes' ? 'bg-sky-600 text-white shadow-xs' : 'bg-white/80 hover:bg-sky-50 text-slate-600 border border-sky-100'
+                operationTab === 'quotes'
+                  ? 'bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-xs'
+                  : 'bg-[var(--bg-card)] hover:bg-sky-50 dark:hover:bg-sky-900/30 text-[var(--text-secondary)] border border-[var(--border-color)]'
               }`}
             >
               <ZapIcon className="w-3.5 h-3.5" />
@@ -469,13 +471,19 @@ export function CollectionTab({
               type="button"
               onClick={() => setOperationTab('reconciliation')}
               className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                operationTab === 'reconciliation' ? 'bg-sky-600 text-white shadow-xs' : 'bg-white/80 hover:bg-sky-50 text-slate-600 border border-sky-100'
+                operationTab === 'reconciliation'
+                  ? 'bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-xs'
+                  : 'bg-[var(--bg-card)] hover:bg-sky-50 dark:hover:bg-sky-900/30 text-[var(--text-secondary)] border border-[var(--border-color)]'
               }`}
             >
               <LayersIcon className="w-3.5 h-3.5" />
               <span>全市场K线数据校准</span>
               {reconciliation?.us && (
-                <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-sky-100 text-sky-800 font-mono">
+                <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
+                  operationTab === 'reconciliation'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-sky-100 dark:bg-sky-900/50 text-sky-800 dark:text-sky-300'
+                }`}>
                   {reconciliation.us.coverage_rate_pct}%
                 </span>
               )}
@@ -485,18 +493,24 @@ export function CollectionTab({
               type="button"
               onClick={() => setOperationTab('filings_queue')}
               className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                operationTab === 'filings_queue' ? 'bg-sky-600 text-white shadow-xs' : 'bg-white/80 hover:bg-sky-50 text-slate-600 border border-sky-100'
+                operationTab === 'filings_queue'
+                  ? 'bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-xs'
+                  : 'bg-[var(--bg-card)] hover:bg-sky-50 dark:hover:bg-sky-900/30 text-[var(--text-secondary)] border border-[var(--border-color)]'
               }`}
             >
               <DatabaseIcon className="w-3.5 h-3.5" />
               <span>待补充权威财报清单</span>
-              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-800 font-mono">
+              <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
+                operationTab === 'filings_queue'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+              }`}>
                 {overview?.replenishment_queue?.total_pending ?? pendingReplenishment.length}
               </span>
             </button>
           </div>
 
-          <div className="text-[11px] text-slate-400 font-mono">
+          <div className="text-[11px] text-[var(--text-muted)] font-mono">
             {operationTab === 'quotes' && '数据分类: 实时行情与收盘报价'}
             {operationTab === 'reconciliation' && '数据分类: 全市场 250 日量化K线时序校准'}
             {operationTab === 'filings_queue' && '数据分类: SEC EDGAR / TDnet 官方权威财报原档'}

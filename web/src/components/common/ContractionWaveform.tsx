@@ -70,7 +70,7 @@ export const ContractionWaveform: React.FC<ContractionWaveformProps> = ({
           <span className="text-[11px] font-normal text-[var(--text-muted)]">波动收缩收敛形态</span>
         </div>
         <div className="flex items-center gap-1.5 font-mono text-[10px]">
-          <span className="px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold">
+          <span className="px-1.5 py-0.2 rounded bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/35 font-bold">
             {isStage2 ? '第二阶段主升浪' : '均线整理中'}
           </span>
           {currentPrice && (
@@ -80,7 +80,7 @@ export const ContractionWaveform: React.FC<ContractionWaveformProps> = ({
           )}
           {pivotPrice && (
             <span className="text-[var(--text-secondary)]">
-              枢轴: <span className="font-bold text-rose-600">${pivotPrice.toFixed(2)}</span>
+              枢轴: <span className="font-bold text-rose-600 dark:text-rose-400">${pivotPrice.toFixed(2)}</span>
             </span>
           )}
         </div>

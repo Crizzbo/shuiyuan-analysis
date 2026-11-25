@@ -161,7 +161,7 @@ export function DashboardTab({ onNavigateTab, onSelectEvent, onSelectTicker, ref
     return (
       <div className="p-8 flex items-center justify-center min-h-[400px]">
         <div className="flex flex-col items-center gap-3">
-          <div className="w-8 h-8 border-3 border-[#176249] border-t-transparent rounded-full animate-spin" />
+          <div className="w-8 h-8 border-3 border-sky-500 border-t-transparent rounded-full animate-spin" />
           <div className="text-sm text-[var(--text-muted)]">正在汇集全市场每日量化统计、板块天梯与宏观指标...</div>
         </div>
       </div>

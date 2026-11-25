@@ -1,4 +1,13 @@
 import type { CollectionOverviewData } from '../../types/api'
+import {
+  CompassIcon,
+  CpuIcon,
+  DatabaseIcon,
+  GlobeIcon,
+  TargetIcon,
+  TrendUpIcon,
+  ZapIcon,
+} from '../common'
 
 interface DataInventoryOverviewProps {
   overview: CollectionOverviewData | null
@@ -44,13 +53,13 @@ export function DataInventoryOverview({
   return (
     <div className="space-y-2.5">
       <div className="flex items-center justify-between px-1">
-        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+        <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
+          <span className="w-1.5 h-1.5 rounded-full bg-sky-500 animate-pulse" />
           <span>全市场投研核心数据资产盘点</span>
         </h2>
-        <span className="text-[11px] text-slate-400 font-mono flex items-center gap-1">
-          <span className="text-slate-400">最后同步:</span>
-          <span className="text-slate-600 dark:text-slate-300 font-semibold">{overview?.readiness?.latest_timestamp_utc || '实时更新'}</span>
+        <span className="text-[11px] text-[var(--text-muted)] font-mono flex items-center gap-1">
+          <span>最后同步:</span>
+          <span className="text-[var(--text-secondary)] font-semibold">{overview?.readiness?.latest_timestamp_utc || '实时更新'}</span>
         </span>
       </div>
 
@@ -59,17 +68,20 @@ export function DataInventoryOverview({
         <div
           onClick={() => onSelectOperationTab('reconciliation')}
           title="点击查看全市场行情与财报校准概览"
-          className={`ice-block rounded-xl p-3 shadow-2xs space-y-1.5 border-t-2 border-t-blue-500 cursor-pointer hover:border-blue-400 hover:shadow-xs transition-all ${
-            operationTab === 'reconciliation' ? 'ring-2 ring-blue-400/80 bg-blue-50/20' : ''
+          className={`ice-block rounded-xl p-3 shadow-2xs space-y-1.5 border-t-2 border-t-blue-500 cursor-pointer hover:border-blue-400 transition-all ${
+            operationTab === 'reconciliation' ? 'ring-2 ring-blue-400/80 bg-blue-50/40 dark:bg-sky-950/40' : ''
           }`}
         >
-          <div className="text-[10px] text-slate-500 font-medium">🧭 全市场覆盖标的池</div>
-          <div className="text-xl font-black font-mono text-slate-900 leading-tight">
+          <div className="text-[10px] text-[var(--text-muted)] font-medium flex items-center gap-1">
+            <CompassIcon className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+            <span className="truncate">全市场覆盖标的池</span>
+          </div>
+          <div className="text-xl font-black font-mono text-[var(--text-primary)] leading-tight">
             {inventory?.universe?.total ? inventory.universe.total.toLocaleString() : '14,892'}
           </div>
           {/* 动态比例进度条 */}
           <div className="space-y-1">
-            <div className="w-full bg-slate-100 rounded-full h-1.5 flex overflow-hidden">
+            <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 flex overflow-hidden">
               <div
                 className="bg-blue-500 h-full transition-all"
                 style={{ width: `${usUniversePct}%` }}
@@ -81,7 +93,7 @@ export function DataInventoryOverview({
                 title={`日股标的: ${inventory?.universe?.jp_count?.toLocaleString() || '4,447'} (${jpUniversePct}%)`}
               />
             </div>
-            <div className="flex justify-between items-center text-[9px] font-mono text-slate-500">
+            <div className="flex justify-between items-center text-[9px] font-mono text-[var(--text-muted)]">
               <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-blue-500" />美 {usUniversePct}%</span>
               <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-amber-400" />日 {jpUniversePct}%</span>
             </div>
@@ -92,25 +104,28 @@ export function DataInventoryOverview({
         <div
           onClick={() => onSelectOperationTab('filings_queue')}
           title="点击查看待补充官方财报清单"
-          className={`ice-block rounded-xl p-3 shadow-2xs space-y-1.5 border-t-2 border-t-sky-500 cursor-pointer hover:border-sky-400 hover:shadow-xs transition-all ${
-            operationTab === 'filings_queue' ? 'ring-2 ring-sky-400/80 bg-sky-50/20' : ''
+          className={`ice-block rounded-xl p-3 shadow-2xs space-y-1.5 border-t-2 border-t-sky-500 cursor-pointer hover:border-sky-400 transition-all ${
+            operationTab === 'filings_queue' ? 'ring-2 ring-sky-400/80 bg-sky-50/40 dark:bg-sky-950/40' : ''
           }`}
         >
-          <div className="text-[10px] text-slate-500 font-medium">📑 官方权威财报库</div>
-          <div className="text-xl font-black font-mono text-sky-700 leading-tight">
+          <div className="text-[10px] text-[var(--text-muted)] font-medium flex items-center gap-1">
+            <DatabaseIcon className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+            <span className="truncate">官方权威财报库</span>
+          </div>
+          <div className="text-xl font-black font-mono text-sky-700 dark:text-sky-300 leading-tight">
             {inventory?.filings?.total ? inventory.filings.total.toLocaleString() : '1,226'}
           </div>
           {/* 动态覆盖率进度条 */}
           <div className="space-y-1">
-            <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+            <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
               <div
                 className="bg-sky-500 h-full rounded-full transition-all"
                 style={{ width: `${filingsCovPct}%` }}
                 title={`已入库公司覆盖率: ${filingsCovPct}%`}
               />
             </div>
-            <div className="flex justify-between items-center text-[9px] font-mono text-slate-500">
-              <span className="text-sky-700 font-bold">{filingsCovPct}% 覆盖</span>
+            <div className="flex justify-between items-center text-[9px] font-mono text-[var(--text-muted)]">
+              <span className="text-sky-700 dark:text-sky-300 font-bold">{filingsCovPct}% 覆盖</span>
               <span>{inventory?.filings?.covered_companies ?? 613}/{filingsTotal} 家</span>
             </div>
           </div>
@@ -120,21 +135,24 @@ export function DataInventoryOverview({
         <div
           onClick={() => onSelectOperationTab('quotes')}
           title="点击进入批量行情同步工作台"
-          className={`ice-block rounded-xl p-3 shadow-2xs space-y-1.5 border-t-2 border-t-emerald-500 cursor-pointer hover:border-emerald-400 hover:shadow-xs transition-all ${
-            operationTab === 'quotes' ? 'ring-2 ring-emerald-400/80 bg-emerald-50/20' : ''
+          className={`ice-block rounded-xl p-3 shadow-2xs space-y-1.5 border-t-2 border-t-emerald-500 cursor-pointer hover:border-emerald-400 transition-all ${
+            operationTab === 'quotes' ? 'ring-2 ring-emerald-400/80 bg-emerald-50/30 dark:bg-emerald-950/30' : ''
           }`}
         >
-          <div className="text-[10px] text-slate-500 font-medium">📈 市场实时与收盘行情</div>
-          <div className="text-xl font-black font-mono text-emerald-700 leading-tight">
+          <div className="text-[10px] text-[var(--text-muted)] font-medium flex items-center gap-1">
+            <TrendUpIcon className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+            <span className="truncate">市场实时与收盘行情</span>
+          </div>
+          <div className="text-xl font-black font-mono text-emerald-700 dark:text-emerald-300 leading-tight">
             {inventory?.quotes?.total ? inventory.quotes.total.toLocaleString() : '3,450'}
           </div>
           {/* 进度条与新鲜度 */}
           <div className="space-y-1">
-            <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+            <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
               <div className="bg-emerald-500 h-full rounded-full transition-all" style={{ width: '100%' }} title="交易时钟核验通过率: 100%" />
             </div>
-            <div className="flex justify-between items-center text-[9px] font-mono text-slate-500">
-              <span className="text-emerald-700 font-bold">{inventory?.quotes?.precision_pass_rate_pct ?? 100}% 达标</span>
+            <div className="flex justify-between items-center text-[9px] font-mono text-[var(--text-muted)]">
+              <span className="text-emerald-700 dark:text-emerald-300 font-bold">{inventory?.quotes?.precision_pass_rate_pct ?? 100}% 达标</span>
               <span>{inventory?.quotes?.active_pool ?? 31} 重点监控标的</span>
             </div>
           </div>
@@ -142,13 +160,16 @@ export function DataInventoryOverview({
 
         {/* 4. 初筛切片产物 */}
         <div className="ice-block rounded-xl p-3 shadow-2xs space-y-1.5 border-t-2 border-t-indigo-500">
-          <div className="text-[10px] text-slate-500 font-medium">⚡ 250日量化选股池</div>
-          <div className="text-xl font-black font-mono text-indigo-700 leading-tight">
+          <div className="text-[10px] text-[var(--text-muted)] font-medium flex items-center gap-1">
+            <ZapIcon className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+            <span className="truncate">250日量化选股池</span>
+          </div>
+          <div className="text-xl font-black font-mono text-indigo-700 dark:text-indigo-300 leading-tight">
             {inventory?.screening?.total_chunks ?? 150}
           </div>
           {/* 动态切片分布进度条 */}
           <div className="space-y-1">
-            <div className="w-full bg-slate-100 rounded-full h-1.5 flex overflow-hidden">
+            <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 flex overflow-hidden">
               <div
                 className="bg-indigo-500 h-full transition-all"
                 style={{ width: `${usScreenPct}%` }}
@@ -160,9 +181,9 @@ export function DataInventoryOverview({
                 title={`日股分组: ${inventory?.screening?.jp_chunks ?? 45} (${jpScreenPct}%)`}
               />
             </div>
-            <div className="flex justify-between items-center text-[9px] font-mono text-slate-500">
-              <span className="text-indigo-700 font-bold">美股 {inventory?.screening?.us_chunks ?? 105} 组</span>
-              <span className="text-teal-700 font-bold">日股 {inventory?.screening?.jp_chunks ?? 45} 组</span>
+            <div className="flex justify-between items-center text-[9px] font-mono text-[var(--text-muted)]">
+              <span className="text-indigo-700 dark:text-indigo-300 font-bold">美股 {inventory?.screening?.us_chunks ?? 105} 组</span>
+              <span className="text-teal-700 dark:text-teal-300 font-bold">日股 {inventory?.screening?.jp_chunks ?? 45} 组</span>
             </div>
           </div>
         </div>
@@ -171,19 +192,22 @@ export function DataInventoryOverview({
         <div
           onClick={() => onSelectOperationTab('quotes')}
           title="点击查看宏观利率与基准快照"
-          className="ice-block rounded-xl p-3 shadow-2xs space-y-1.5 border-t-2 border-t-teal-500 cursor-pointer hover:border-teal-400 hover:shadow-xs transition-all"
+          className="ice-block rounded-xl p-3 shadow-2xs space-y-1.5 border-t-2 border-t-teal-500 cursor-pointer hover:border-teal-400 transition-all"
         >
-          <div className="text-[10px] text-slate-500 font-medium">🌐 宏观与基准利率</div>
-          <div className="text-xl font-black font-mono text-teal-700 leading-tight">
+          <div className="text-[10px] text-[var(--text-muted)] font-medium flex items-center gap-1">
+            <GlobeIcon className="w-3.5 h-3.5 text-teal-500 shrink-0" />
+            <span className="truncate">宏观与基准利率</span>
+          </div>
+          <div className="text-xl font-black font-mono text-teal-700 dark:text-teal-300 leading-tight">
             {inventory?.macro?.total_series ?? 10}
           </div>
           {/* 进度条与序列就绪 */}
           <div className="space-y-1">
-            <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+            <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
               <div className="bg-teal-500 h-full rounded-full transition-all" style={{ width: '100%' }} title="核心利率序列就绪: 10/10" />
             </div>
-            <div className="flex justify-between items-center text-[9px] font-mono text-slate-500">
-              <span className="text-teal-700 font-bold">10/10 就绪</span>
+            <div className="flex justify-between items-center text-[9px] font-mono text-[var(--text-muted)]">
+              <span className="text-teal-700 dark:text-teal-300 font-bold">10/10 就绪</span>
               <span>TIPS/利差</span>
             </div>
           </div>
@@ -191,17 +215,20 @@ export function DataInventoryOverview({
 
         {/* 6. 突发事件雷达 */}
         <div className="ice-block rounded-xl p-3 shadow-2xs space-y-1.5 border-t-2 border-t-rose-500">
-          <div className="text-[10px] text-slate-500 font-medium">⚡ 突发事件雷达</div>
-          <div className="text-xl font-black font-mono text-rose-600 leading-tight">
+          <div className="text-[10px] text-[var(--text-muted)] font-medium flex items-center gap-1">
+            <ZapIcon className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+            <span className="truncate">突发事件雷达</span>
+          </div>
+          <div className="text-xl font-black font-mono text-rose-600 dark:text-rose-400 leading-tight">
             {inventory?.events?.channels ?? 15} <span className="text-xs font-normal">通道</span>
           </div>
           {/* 进度条与通道活跃度 */}
           <div className="space-y-1">
-            <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+            <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
               <div className="bg-rose-500 h-full rounded-full transition-all" style={{ width: '100%' }} title="监控通道活跃率: 100%" />
             </div>
-            <div className="flex justify-between items-center text-[9px] font-mono text-slate-500">
-              <span className="text-rose-700 font-bold">{inventory?.events?.channels ?? 15} 通道活跃</span>
+            <div className="flex justify-between items-center text-[9px] font-mono text-[var(--text-muted)]">
+              <span className="text-rose-700 dark:text-rose-300 font-bold">{inventory?.events?.channels ?? 15} 通道活跃</span>
               <span>{inventory?.events?.processed_hashes ? `${(inventory.events.processed_hashes / 1000).toFixed(1)}k` : '1.5k'} 篇已核实资讯</span>
             </div>
           </div>
@@ -211,15 +238,18 @@ export function DataInventoryOverview({
         <div
           onClick={onAudit}
           title="点击前往合规审计查看历史研判复盘与存证核验"
-          className="ice-block rounded-xl p-3 shadow-2xs space-y-1.5 border-t-2 border-t-cyan-500 cursor-pointer hover:border-cyan-400 hover:shadow-xs transition-all"
+          className="ice-block rounded-xl p-3 shadow-2xs space-y-1.5 border-t-2 border-t-cyan-500 cursor-pointer hover:border-cyan-400 transition-all"
         >
-          <div className="text-[10px] text-slate-500 font-medium">🎯 历史投研决策存证</div>
-          <div className="text-xl font-black font-mono text-cyan-700 leading-tight">
+          <div className="text-[10px] text-[var(--text-muted)] font-medium flex items-center gap-1">
+            <TargetIcon className="w-3.5 h-3.5 text-cyan-500 shrink-0" />
+            <span className="truncate">历史投研决策存证</span>
+          </div>
+          <div className="text-xl font-black font-mono text-cyan-700 dark:text-cyan-300 leading-tight">
             {inventory?.ledger?.total ? inventory.ledger.total.toLocaleString() : '1,759'}
           </div>
           {/* 动态活跃度进度条 */}
           <div className="space-y-1">
-            <div className="w-full bg-slate-100 rounded-full h-1.5 flex overflow-hidden">
+            <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 flex overflow-hidden">
               <div
                 className="bg-cyan-500 h-full transition-all"
                 style={{ width: `${ledgerActivePct}%` }}
@@ -231,8 +261,8 @@ export function DataInventoryOverview({
                 title={`结案复盘: ${inventory?.ledger?.resolved ?? 9}`}
               />
             </div>
-            <div className="flex justify-between items-center text-[9px] font-mono text-slate-500">
-              <span className="text-cyan-700 font-bold">{ledgerActivePct}% 活跃</span>
+            <div className="flex justify-between items-center text-[9px] font-mono text-[var(--text-muted)]">
+              <span className="text-cyan-700 dark:text-cyan-300 font-bold">{ledgerActivePct}% 活跃</span>
               <span>{inventory?.ledger?.unique_tickers ?? 168} 标的</span>
             </div>
           </div>
@@ -240,17 +270,20 @@ export function DataInventoryOverview({
 
         {/* 8. 行业知识模型库 */}
         <div className="ice-block rounded-xl p-3 shadow-2xs space-y-1.5 border-t-2 border-t-violet-500">
-          <div className="text-[10px] text-slate-500 font-medium">🧬 行业知识模型</div>
-          <div className="text-xl font-black font-mono text-violet-700 leading-tight">
+          <div className="text-[10px] text-[var(--text-muted)] font-medium flex items-center gap-1">
+            <CpuIcon className="w-3.5 h-3.5 text-violet-500 shrink-0" />
+            <span className="truncate">行业知识模型</span>
+          </div>
+          <div className="text-xl font-black font-mono text-violet-700 dark:text-violet-300 leading-tight">
             {inventory?.knowledge?.models ?? 16} <span className="text-xs font-normal">模型</span>
           </div>
           {/* 进度条与覆盖度 */}
           <div className="space-y-1">
-            <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+            <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
               <div className="bg-violet-500 h-full rounded-full transition-all" style={{ width: '100%' }} title="已装配成熟模型: 16" />
             </div>
-            <div className="flex justify-between items-center text-[9px] font-mono text-slate-500">
-              <span className="text-violet-700 font-bold">{inventory?.knowledge?.industries ?? 41} 细分行业</span>
+            <div className="flex justify-between items-center text-[9px] font-mono text-[var(--text-muted)]">
+              <span className="text-violet-700 dark:text-violet-300 font-bold">{inventory?.knowledge?.industries ?? 41} 细分行业</span>
               <span>{inventory?.knowledge?.metrics ?? 146} 指标</span>
             </div>
           </div>

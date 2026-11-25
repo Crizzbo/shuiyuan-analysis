@@ -148,12 +148,15 @@ h2 { font-size: 1rem; font-weight: 700; }
 .text-button { border: 0; padding: 0; color: var(--ice-600); background: transparent; text-align: left; }
 .text-button:hover, summary:hover { text-decoration: underline; }
 
-.badge { flex: none; padding: 4px 9px; border-radius: 6px; background: #e0f2fe; color: #0369a1; font-size: .8rem; }
-.badge.success { background: #e0f2fe; color: #0284c7; border: 1px solid #bae6fd; }
-.badge.warning { background: #fff7ed; color: #c2410c; border: 1px solid #fed7aa; }
-.badge.info { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
-.badge.running, .badge.queued { background: #e0f2fe; color: #075985; }
-.badge.failed, .badge.blocked, .badge.partial_success { background: #fef2f2; color: #b91c1c; }
+@layer components {
+  .badge { flex: none; padding: 3px 8px; border-radius: 6px; background: #e0f2fe; color: #0369a1; font-size: .8rem; }
+  .dark .badge { background: rgba(14, 165, 233, 0.16); color: #7dd3fc; border-color: rgba(56, 189, 248, 0.35); }
+  .badge.success { background: #e0f2fe; color: #0284c7; border: 1px solid #bae6fd; }
+  .badge.warning { background: #fff7ed; color: #c2410c; border: 1px solid #fed7aa; }
+  .badge.info { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+  .badge.running, .badge.queued { background: #e0f2fe; color: #075985; }
+  .badge.failed, .badge.blocked, .badge.partial_success { background: #fef2f2; color: #b91c1c; }
+}
 .error { margin: 12px 0; color: #b91c1c; }
 
 .calculator { display: grid; grid-template-columns: 1.15fr 1fr; gap: 20px; }

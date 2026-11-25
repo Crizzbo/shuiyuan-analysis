@@ -3,6 +3,7 @@ import type { LogItem, LogFileInfo } from '../types/api'
 import { api } from '../services/api'
 import { Pagination } from './Pagination'
 import { formatDeviceTime, toChinese } from '../utils/format'
+import { TerminalIcon } from './common'
 
 interface LogsTabProps {
   realtimeLogs?: LogItem[]
@@ -36,15 +37,15 @@ const MODULE_ZH_MAP: Record<string, string> = {
 }
 
 const MODULE_COLOR_MAP: Record<string, string> = {
-  event_radar: 'bg-[#176249]/20 text-emerald-400 border-[#176249]/40',
-  evidence_verification: 'bg-slate-700/40 text-slate-300 border-slate-600',
-  terminal_scheduler: 'bg-[#176249]/20 text-emerald-300 border-[#176249]/40',
-  terminal_service: 'bg-slate-700/40 text-slate-300 border-slate-600',
-  alert_dispatcher: 'bg-rose-950/60 text-rose-400 border-rose-800/60',
-  market_quotes: 'bg-amber-950/60 text-amber-400 border-amber-800/60',
-  pipeline_orchestrator: 'bg-slate-700/40 text-slate-300 border-slate-600',
-  screening_engine: 'bg-[#176249]/20 text-emerald-400 border-[#176249]/40',
-  audit_ledger: 'bg-amber-950/60 text-amber-300 border-amber-800/60',
+  event_radar: 'bg-sky-950/70 text-sky-300 border-sky-700/50',
+  evidence_verification: 'bg-slate-800/70 text-slate-300 border-slate-600/60',
+  terminal_scheduler: 'bg-cyan-950/70 text-cyan-300 border-cyan-700/50',
+  terminal_service: 'bg-slate-800/70 text-slate-300 border-slate-600/60',
+  alert_dispatcher: 'bg-rose-950/70 text-rose-300 border-rose-800/60',
+  market_quotes: 'bg-amber-950/70 text-amber-300 border-amber-800/60',
+  pipeline_orchestrator: 'bg-slate-800/70 text-slate-300 border-slate-600/60',
+  screening_engine: 'bg-sky-950/70 text-sky-300 border-sky-700/50',
+  audit_ledger: 'bg-amber-950/70 text-amber-300 border-amber-800/60',
 }
 
 export function LogsTab({ realtimeLogs = [], refreshKey }: LogsTabProps) {
@@ -159,25 +160,54 @@ export function LogsTab({ realtimeLogs = [], refreshKey }: LogsTabProps) {
 
   return (
     <div className="p-4 md:p-6 max-w-[1600px] mx-auto space-y-5">
+      {/* 顶部主题指挥横幅 */}
+      <div className="ice-panel rounded-2xl p-5 shadow-xs flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#0284c7] via-[#0369a1] to-[#082f49] border border-[#38bdf8]/40 flex items-center justify-center text-white shadow-xs shrink-0">
+            <TerminalIcon className="w-5 h-5 text-sky-200" />
+          </div>
+          <div className="space-y-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-xl font-black text-[var(--text-primary)] tracking-tight">
+                系统日志与实时运维审计台
+              </h1>
+              <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-bold font-mono">
+                data/logs/ · 10MB 轮转
+              </span>
+            </div>
+            <p className="text-xs text-[var(--text-muted)]">
+              集中查看终端服务、调度任务、事件雷达、公报核验与预警分发的物理落盘日志及 SSE 实时推流。
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2.5 font-mono text-xs shrink-0">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 text-[11px] font-semibold">
+            <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse" />
+            SSE 实时推流就绪
+          </span>
+        </div>
+      </div>
+
       {/* 1. 物理专属落盘日志文件状态总览 */}
       {logFiles.length > 0 && (
-        <div className="bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl p-4 shadow-sm">
-          <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-[var(--border-color)]">
+        <div className="ice-panel rounded-2xl p-4 shadow-xs">
+          <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-sky-200/60 dark:border-sky-800/50">
             <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-[#176249]" />
+              <span className="w-2 h-2 rounded-full bg-sky-500" />
               <h3 className="text-xs font-bold text-[var(--text-primary)]">
-                物理专属日志文件落盘体系 (data/logs/ · 10MB 自动轮转)
+                物理专属日志文件落盘体系
               </h3>
             </div>
             <span className="text-[11px] text-[var(--text-muted)] font-mono">
               共挂载 {logFiles.length} 个专属分流通道
             </span>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5">
             {logFiles.map((f) => (
               <div
                 key={f.filename}
-                className="bg-[var(--bg-card)] border border-[var(--border-color)] hover:border-slate-300 rounded-lg p-2.5 flex flex-col justify-between transition-all"
+                className="ice-block rounded-xl p-2.5 flex flex-col justify-between transition-all hover:border-sky-400/70"
                 title={`物理文件路径: ${f.path}`}
               >
                 <div className="text-[11px] font-bold font-mono text-[var(--text-primary)] truncate">
@@ -185,7 +215,13 @@ export function LogsTab({ realtimeLogs = [], refreshKey }: LogsTabProps) {
                 </div>
                 <div className="flex items-center justify-between mt-1.5 text-[10px]">
                   <span className="text-[var(--text-muted)] font-mono">{f.size_formatted}</span>
-                  <span className={`px-1.5 py-0.2 rounded font-medium ${f.exists ? 'bg-[#176249]/10 text-[#176249]' : 'bg-slate-100 text-slate-500'}`}>
+                  <span
+                    className={`px-1.5 py-0.2 rounded font-medium ${
+                      f.exists
+                        ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800'
+                        : 'bg-[var(--bg-card)] text-[var(--text-muted)] border border-[var(--border-color)]'
+                    }`}
+                  >
                     {f.exists ? '落盘正常' : '待初始化'}
                   </span>
                 </div>
@@ -196,7 +232,7 @@ export function LogsTab({ realtimeLogs = [], refreshKey }: LogsTabProps) {
       )}
 
       {/* 2. 头部过滤控制栏 (级别 + 专属模块 + 检索) */}
-      <div className="bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl p-4 space-y-3 shadow-sm">
+      <div className="ice-panel rounded-2xl p-4 space-y-3 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           {/* 日志级别筛选 */}
           <div className="flex items-center gap-1.5 text-xs">
@@ -214,10 +250,10 @@ export function LogsTab({ realtimeLogs = [], refreshKey }: LogsTabProps) {
                   setLevelFilter(lvl.id)
                   setCurrentPage(1)
                 }}
-                className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                   levelFilter === lvl.id
-                    ? 'bg-[#176249] text-white shadow-sm'
-                    : 'bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-slate-100 border border-transparent hover:border-slate-200'
+                    ? 'bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-xs'
+                    : 'bg-[var(--bg-card)]/90 text-[var(--text-secondary)] hover:bg-sky-50 dark:hover:bg-slate-800 border border-sky-200/70 dark:border-sky-800/60'
                 }`}
               >
                 {lvl.label}
@@ -238,7 +274,7 @@ export function LogsTab({ realtimeLogs = [], refreshKey }: LogsTabProps) {
                   setCurrentPage(1)
                 }
               }}
-              className="bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-color)] rounded-lg px-3 py-1.5 text-xs w-64 focus:outline-none focus:border-[#176249] hover:border-slate-300"
+              className="bg-[var(--bg-card)] text-[var(--text-primary)] border border-sky-200/80 dark:border-sky-800/60 rounded-lg px-3 py-1.5 text-xs w-64 focus:outline-none focus:border-sky-500 hover:border-sky-300"
             />
             <button
               type="button"
@@ -246,7 +282,7 @@ export function LogsTab({ realtimeLogs = [], refreshKey }: LogsTabProps) {
                 setAppliedQuery(searchQuery.trim())
                 setCurrentPage(1)
               }}
-              className="px-3 py-1.5 bg-[#176249] hover:bg-[#124e3a] text-white rounded-lg text-xs cursor-pointer shadow-sm transition-all"
+              className="px-3.5 py-1.5 bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white rounded-lg text-xs font-semibold cursor-pointer shadow-xs transition-all"
             >
               筛选
             </button>
@@ -259,7 +295,7 @@ export function LogsTab({ realtimeLogs = [], refreshKey }: LogsTabProps) {
                 setModuleFilter('ALL')
                 setCurrentPage(1)
               }}
-              className="px-2.5 py-1.5 bg-[var(--bg-card)] text-[var(--text-secondary)] rounded-lg text-xs hover:bg-slate-100 border border-[var(--border-color)] cursor-pointer transition-all"
+              className="px-2.5 py-1.5 bg-[var(--bg-card)] text-[var(--text-secondary)] rounded-lg text-xs hover:bg-sky-50 dark:hover:bg-slate-800 border border-sky-200/70 dark:border-sky-800/60 cursor-pointer transition-all"
             >
               重置
             </button>
@@ -267,7 +303,7 @@ export function LogsTab({ realtimeLogs = [], refreshKey }: LogsTabProps) {
         </div>
 
         {/* 专属模块 (Module) 快捷切档药丸 */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--border-color)]/60 text-xs">
+        <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-sky-200/60 dark:border-sky-800/50 text-xs">
           <span className="text-[11px] text-[var(--text-muted)] mr-1">专属模块:</span>
           {allModuleOptions.map((mod) => (
             <button
@@ -279,8 +315,8 @@ export function LogsTab({ realtimeLogs = [], refreshKey }: LogsTabProps) {
               }}
               className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
                 moduleFilter === mod.id
-                  ? 'bg-[#176249] text-white shadow-sm'
-                  : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border border-[var(--border-color)] hover:border-[#176249]'
+                  ? 'bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-xs'
+                  : 'bg-[var(--bg-card)]/90 text-[var(--text-secondary)] border border-sky-200/70 dark:border-sky-800/60 hover:border-sky-400 hover:text-sky-700 dark:hover:text-sky-300'
               }`}
             >
               <span>{mod.label}</span>
@@ -289,44 +325,44 @@ export function LogsTab({ realtimeLogs = [], refreshKey }: LogsTabProps) {
         </div>
       </div>
 
-      {/* 3. 终端风格控制台日志流水 */}
-      <div className="bg-[#090d16] border border-[#27354b] rounded-xl p-4 font-mono text-xs shadow-inner min-h-[500px] max-h-[70vh] overflow-y-auto">
-        <div className="flex items-center justify-between pb-3 border-b border-gray-800 text-[11px] text-gray-500 mb-2">
+      {/* 3. 极夜玄冰风格控制台日志流水 */}
+      <div className="bg-[#06111a] border border-sky-500/25 rounded-2xl p-4 font-mono text-xs shadow-inner min-h-[500px] max-h-[70vh] overflow-y-auto">
+        <div className="flex items-center justify-between pb-3 border-b border-sky-900/60 text-[11px] text-slate-400 mb-2">
           <span>系统运行日志（共收录 {combinedLogs.length} 条记录）</span>
-          <span className="flex items-center gap-1.5 text-emerald-400">
-            <span className="w-2 h-2 rounded-full bg-[#176249] animate-pulse" />
+          <span className="flex items-center gap-1.5 text-sky-400">
+            <span className="w-2 h-2 rounded-full bg-sky-400 animate-pulse" />
             SSE 实时推流已就绪
           </span>
         </div>
 
         {loading && logs.length === 0 ? (
-          <div className="text-gray-500 py-12 text-center flex items-center justify-center gap-2">
-            <span className="w-3.5 h-3.5 border-2 border-[#176249] border-t-transparent rounded-full animate-spin" />
+          <div className="text-slate-400 py-12 text-center flex items-center justify-center gap-2">
+            <span className="w-3.5 h-3.5 border-2 border-sky-500 border-t-transparent rounded-full animate-spin" />
             正在调取各专属模块日志审计流...
           </div>
         ) : pagedLogs.length === 0 ? (
-          <div className="text-gray-500 py-12 text-center">
+          <div className="text-slate-400 py-12 text-center">
             暂无匹配条件的日志记录
           </div>
         ) : (
           <div className="space-y-1.5">
             {pagedLogs.map((log) => {
-              const modCls = MODULE_COLOR_MAP[log.module] || 'bg-gray-700/20 text-gray-400 border-gray-700/30'
+              const modCls = MODULE_COLOR_MAP[log.module] || 'bg-slate-800/60 text-slate-300 border-slate-700/50'
               return (
                 <div
                   key={log.log_id}
-                  className="flex items-start gap-2.5 py-1 border-b border-gray-800/30 hover:bg-gray-800/20 px-2 rounded leading-relaxed transition-colors"
+                  className="flex items-start gap-2.5 py-1 border-b border-sky-950/60 hover:bg-sky-950/40 px-2 rounded leading-relaxed transition-colors"
                 >
-                  <span className="text-gray-500 shrink-0 text-[11px] font-mono">
+                  <span className="text-slate-500 shrink-0 text-[11px] font-mono">
                     {formatDeviceTime(log.timestamp)}
                   </span>
                   <span
                     className={`px-1.5 py-0.2 rounded text-[10px] font-bold shrink-0 ${
                       log.level === 'ERROR'
-                        ? 'bg-rose-950/60 text-rose-400 border border-rose-800/60'
+                        ? 'bg-rose-950/70 text-rose-300 border border-rose-800/60'
                         : log.level === 'WARN'
-                        ? 'bg-amber-950/60 text-amber-400 border border-amber-800/60'
-                        : 'bg-emerald-950/60 text-emerald-400 border border-emerald-800/60'
+                        ? 'bg-amber-950/70 text-amber-300 border border-amber-800/60'
+                        : 'bg-sky-950/70 text-sky-300 border border-sky-800/60'
                     }`}
                   >
                     {{ INFO: '信息', WARN: '预警', ERROR: '异常' }[log.level] ?? log.level}
@@ -340,8 +376,8 @@ export function LogsTab({ realtimeLogs = [], refreshKey }: LogsTabProps) {
                   >
                     {log.task ? toChinese(log.task) : (MODULE_ZH_MAP[log.module] || log.module)}
                   </button>
-                  <span className="min-w-0 text-gray-200 break-words flex-1">
-                    {log.status && <span className="text-gray-400 font-semibold">{toChinese(log.status)} · </span>}
+                  <span className="min-w-0 text-slate-200 break-words flex-1">
+                    {log.status && <span className="text-slate-400 font-semibold">{toChinese(log.status)} · </span>}
                     {log.message}
                     {log.run_id && (
                       <button
@@ -365,15 +401,13 @@ export function LogsTab({ realtimeLogs = [], refreshKey }: LogsTabProps) {
       </div>
 
       {/* 4. 分页控制 */}
-      <div className="bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl p-3 shadow-sm">
-        <Pagination
-          currentPage={currentPage}
-          totalPages={totalPages}
-          totalItems={totalItems}
-          pageSize={pageSize}
-          onPageChange={setCurrentPage}
-        />
-      </div>
+      <Pagination
+        currentPage={currentPage}
+        totalPages={totalPages}
+        totalItems={totalItems}
+        pageSize={pageSize}
+        onPageChange={setCurrentPage}
+      />
     </div>
   )
 }

@@ -194,16 +194,16 @@ export function TaskConfigModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
-      <div className="bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl w-full max-w-5xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in duration-200">
+      <div className="bg-[var(--surface-color)] dark:bg-[#091c2d] border border-sky-200/80 dark:border-sky-500/30 rounded-2xl w-full max-w-5xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in duration-200">
         <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--border-color)] bg-[var(--bg-card)]">
           <div className="flex items-center gap-3">
-            <span className="p-2 rounded-xl bg-sky-100 text-sky-700">
+            <span className="p-2 rounded-xl bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800/60">
               <SettingsIcon className="w-5 h-5" />
             </span>
             <div>
               <h2 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
                 <span>数据运营任务参数化配置中心</span>
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 font-mono font-medium">
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-50 dark:bg-slate-800 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-mono font-medium">
                   config/terminal_tasks.json
                 </span>
               </h2>
@@ -237,15 +237,17 @@ export function TaskConfigModal({
                   onClick={() => handleSelectTask(k)}
                   className={`w-full text-left p-2.5 rounded-xl transition-all cursor-pointer flex flex-col gap-1 border ${
                     isSelected
-                      ? 'bg-sky-50 border-sky-400 text-slate-900 shadow-xs'
+                      ? 'bg-sky-50 dark:bg-sky-950/60 border-sky-400 dark:border-sky-500 text-[var(--text-primary)] shadow-xs'
                       : 'border-transparent hover:bg-[var(--surface-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-1.5">
                     <span className="text-xs font-bold truncate">{t.name_zh || k}</span>
                     <span
-                      className={`text-[9px] px-1.5 py-0.2 rounded font-mono ${
-                        isCollection ? 'bg-amber-100 text-amber-800' : 'bg-sky-100 text-sky-800'
+                      className={`text-[9px] px-1.5 py-0.2 rounded font-mono shrink-0 whitespace-nowrap ${
+                        isCollection
+                          ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                          : 'bg-sky-100 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300'
                       }`}
                     >
                       {isCollection ? '采集轨' : '核对轨'}
@@ -278,8 +280,8 @@ export function TaskConfigModal({
                       <span
                         className={`text-[10px] px-2 py-0.5 rounded font-bold ${
                           currentTask.enabled !== false
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : 'bg-slate-100 text-slate-500'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
                         }`}
                       >
                         {currentTask.enabled !== false ? '● 已启用' : '○ 已停用'}
@@ -291,7 +293,7 @@ export function TaskConfigModal({
                   <button
                     type="button"
                     onClick={() => setIsRawJsonMode(!isRawJsonMode)}
-                    className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-sky-200 bg-white hover:bg-sky-50 text-sky-700 cursor-pointer transition-all shadow-2xs"
+                    className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-sky-200 dark:border-sky-800 bg-[var(--surface-color)] hover:bg-sky-50 dark:hover:bg-slate-800 text-sky-700 dark:text-sky-300 cursor-pointer transition-all shadow-2xs"
                   >
                     {isRawJsonMode ? '切换参数化表单视图' : '查看/编辑完整 JSON'}
                   </button>
@@ -300,7 +302,7 @@ export function TaskConfigModal({
                 {!isRawJsonMode ? (
                   <div className="space-y-4">
                     <div className="p-4 bg-[var(--bg-card)] rounded-xl border border-[var(--border-color)] space-y-3">
-                      <div className="text-xs font-bold text-slate-900">1. 基础任务属性与状态控制</div>
+                      <div className="text-xs font-bold text-[var(--text-primary)]">1. 基础任务属性与状态控制</div>
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <div>
                           <label className="text-[11px] text-[var(--text-muted)] font-medium block mb-1">
@@ -311,8 +313,8 @@ export function TaskConfigModal({
                             onClick={() => updateCurrentTaskPartial({ enabled: !currentTask.enabled })}
                             className={`w-full py-2 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 border ${
                               currentTask.enabled !== false
-                                ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
-                                : 'bg-slate-100 text-slate-600 border-slate-300'
+                                ? 'bg-gradient-to-r from-sky-600 to-blue-600 text-white border-sky-600 shadow-2xs'
+                                : 'bg-[var(--surface-color)] text-[var(--text-secondary)] border-[var(--border-color)]'
                             }`}
                           >
                             <span>{currentTask.enabled !== false ? '已启用 (SCHEDULED)' : '已暂停 (PAUSED)'}</span>
@@ -348,15 +350,15 @@ export function TaskConfigModal({
                     </div>
 
                     <div className="p-4 bg-[var(--bg-card)] rounded-xl border border-[var(--border-color)] space-y-3">
-                      <div className="text-xs font-bold text-slate-900 flex items-center justify-between">
+                      <div className="text-xs font-bold text-[var(--text-primary)] flex items-center justify-between">
                         <span>2. 调度计划与定时排程 (Cron Schedule)</span>
-                        <span className="text-[10px] text-slate-400 font-mono">
+                        <span className="text-[10px] text-[var(--text-muted)] font-mono">
                           当前: {currentTask.schedule?.cron_expr || '按需'}
                         </span>
                       </div>
 
                       <div className="space-y-1">
-                        <div className="text-[10px] text-slate-500">常用排程预设模板 (点击快速填入):</div>
+                        <div className="text-[10px] text-[var(--text-muted)]">常用排程预设模板 (点击快速填入):</div>
                         <div className="flex flex-wrap gap-1.5">
                           {CRON_PRESETS.map((p) => (
                             <button
@@ -372,7 +374,7 @@ export function TaskConfigModal({
                                   },
                                 })
                               }
-                              className="px-2.5 py-1 text-[11px] rounded-lg border border-sky-100 bg-white hover:bg-sky-50 text-slate-700 cursor-pointer transition-all shadow-2xs font-mono"
+                              className="px-2.5 py-1 text-[11px] rounded-lg border border-sky-200/80 dark:border-sky-800/60 bg-[var(--surface-color)] hover:bg-sky-50 dark:hover:bg-slate-800 text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300 cursor-pointer transition-all shadow-2xs font-mono"
                             >
                               {p.label}
                             </button>
@@ -419,8 +421,8 @@ export function TaskConfigModal({
 
                     <div className="p-4 bg-[var(--bg-card)] rounded-xl border border-[var(--border-color)] space-y-3">
                       <div className="flex items-center justify-between">
-                        <div className="text-xs font-bold text-slate-900">3. 业务运行参数化配置 (Runtime Parameters)</div>
-                        <span className="text-[10px] text-slate-400 font-mono">
+                        <div className="text-xs font-bold text-[var(--text-primary)]">3. 业务运行参数化配置 (Runtime Parameters)</div>
+                        <span className="text-[10px] text-[var(--text-muted)] font-mono">
                           {Object.keys(currentParams).length} 项参数
                         </span>
                       </div>
@@ -469,9 +471,9 @@ export function TaskConfigModal({
                               onChange={(e) => updateTaskParam('market_filter', e.target.value)}
                               className="w-full px-3 py-2 text-xs rounded-lg border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-primary)] font-sans focus:outline-none focus:border-sky-500"
                             >
-                              <option value="ALL">🌐 美日全量 (ALL)</option>
-                              <option value="US">🇺🇸 仅美股 (US)</option>
-                              <option value="JP">🇯🇵 仅日股 (JP)</option>
+                              <option value="ALL">美日全量 (ALL)</option>
+                              <option value="US">仅美股 (US)</option>
+                              <option value="JP">仅日股 (JP)</option>
                             </select>
                           </div>
                         )}
@@ -487,7 +489,7 @@ export function TaskConfigModal({
                               className={`w-full py-2 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 border ${
                                 currentParams.auto_stream_valuation
                                   ? 'bg-sky-600 text-white border-sky-600'
-                                  : 'bg-slate-100 text-slate-600 border-slate-300'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700'
                               }`}
                             >
                               <span>{currentParams.auto_stream_valuation ? '● 自动推演 (开启)' : '○ 仅初筛 (关闭)'}</span>
@@ -526,14 +528,14 @@ export function TaskConfigModal({
                       </div>
 
                       <div className="pt-2 border-t border-[var(--border-color)] space-y-2">
-                        <div className="text-[11px] text-slate-500 font-medium">全量参数细目与实时编辑:</div>
+                        <div className="text-[11px] text-[var(--text-muted)] font-medium">全量参数细目与实时编辑:</div>
                         <div className="space-y-1.5 max-h-48 overflow-y-auto">
                           {Object.entries(currentParams).map(([k, v]) => (
                             <div
                               key={k}
                               className="flex items-center gap-2 p-2 bg-[var(--surface-color)] rounded-lg border border-[var(--border-color)] text-xs"
                             >
-                              <span className="font-mono text-slate-600 font-bold w-44 truncate" title={k}>
+                              <span className="font-mono text-[var(--text-secondary)] font-bold w-44 truncate" title={k}>
                                 {k}
                               </span>
                               <input
@@ -554,12 +556,12 @@ export function TaskConfigModal({
                                   }
                                   updateTaskParam(k, finalVal)
                                 }}
-                                className="flex-1 px-2.5 py-1 text-xs rounded border border-slate-200 bg-white font-mono text-slate-800 focus:outline-none focus:border-sky-500"
+                                className="flex-1 px-2.5 py-1 text-xs rounded border border-[var(--border-color)] bg-[var(--bg-card)] font-mono text-[var(--text-primary)] focus:outline-none focus:border-sky-500"
                               />
                               <button
                                 type="button"
                                 onClick={() => deleteTaskParam(k)}
-                                className="text-slate-400 hover:text-rose-600 px-1.5 py-1 rounded hover:bg-slate-100 cursor-pointer text-xs"
+                                className="text-[var(--text-muted)] hover:text-rose-600 px-1.5 py-1 rounded hover:bg-[var(--bg-card)] cursor-pointer text-xs"
                                 title="删除该参数"
                               >
                                 ✕
@@ -575,14 +577,14 @@ export function TaskConfigModal({
                           value={newParamKey}
                           onChange={(e) => setNewParamKey(e.target.value)}
                           placeholder="新参数名 (如 max_workers)"
-                          className="w-44 px-2.5 py-1 text-xs rounded-lg border border-slate-200 bg-white font-mono focus:outline-none focus:border-sky-500"
+                          className="w-44 px-2.5 py-1 text-xs rounded-lg border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-primary)] font-mono focus:outline-none focus:border-sky-500"
                         />
                         <input
                           type="text"
                           value={newParamValue}
                           onChange={(e) => setNewParamValue(e.target.value)}
                           placeholder="参数初始值 (如 4)"
-                          className="flex-1 px-2.5 py-1 text-xs rounded-lg border border-slate-200 bg-white font-mono focus:outline-none focus:border-sky-500"
+                          className="flex-1 px-2.5 py-1 text-xs rounded-lg border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-primary)] font-mono focus:outline-none focus:border-sky-500"
                         />
                         <button
                           type="button"
@@ -619,7 +621,7 @@ export function TaskConfigModal({
 
         <div className="px-6 py-3.5 border-t border-[var(--border-color)] bg-[var(--bg-card)] flex items-center justify-between">
           <div className="text-xs text-[var(--text-muted)]">
-            配置文件目标: <code className="font-mono text-slate-700">config/terminal_tasks.json</code>
+            配置文件目标: <code className="font-mono text-[var(--text-secondary)]">config/terminal_tasks.json</code>
           </div>
 
           <div className="flex items-center gap-2.5">

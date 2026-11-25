@@ -9,23 +9,23 @@ export interface InfoTooltipProps {
   title: string
   children: ReactNode
   size?: 'sm' | 'md'
-  tone?: 'slate' | 'emerald' | 'rose'
+  tone?: 'slate' | 'ice' | 'rose'
   panelClassName?: string
   preferredAlign?: 'auto' | 'left' | 'right' | 'center'
 }
 
-const TONE_CLASSES: Record<'slate' | 'emerald' | 'rose', { active: string; idle: string }> = {
+const TONE_CLASSES: Record<'slate' | 'ice' | 'rose', { active: string; idle: string }> = {
   slate: {
-    active: 'bg-slate-700 text-white shadow-sm border-slate-700',
-    idle: 'bg-[var(--surface-color)] hover:bg-slate-200 text-[var(--text-muted)] hover:text-slate-800 border border-[var(--border-color)]',
+    active: 'bg-slate-700 dark:bg-sky-600 text-white shadow-sm border-slate-700 dark:border-sky-500',
+    idle: 'bg-[var(--surface-color)] hover:bg-sky-50 dark:hover:bg-slate-800 text-[var(--text-muted)] hover:text-slate-800 dark:hover:text-sky-200 border border-[var(--border-color)]',
   },
-  emerald: {
-    active: 'bg-[#176249] text-white shadow-sm border-[#176249]',
-    idle: 'bg-[var(--surface-color)] hover:bg-slate-100 text-[var(--text-muted)] hover:text-[#176249] border border-[var(--border-color)] hover:border-slate-300',
+  ice: {
+    active: 'bg-sky-600 text-white shadow-sm border-sky-600',
+    idle: 'bg-[var(--surface-color)] hover:bg-sky-50 dark:hover:bg-slate-800 text-[var(--text-muted)] hover:text-sky-700 dark:hover:text-sky-300 border border-[var(--border-color)] hover:border-sky-300 dark:hover:border-sky-700',
   },
   rose: {
     active: 'bg-rose-500 text-white shadow-sm border-rose-500',
-    idle: 'bg-[var(--surface-color)] hover:bg-rose-50 text-[var(--text-muted)] hover:text-rose-500 border border-[var(--border-color)]',
+    idle: 'bg-[var(--surface-color)] hover:bg-rose-50 dark:hover:bg-rose-950/60 text-[var(--text-muted)] hover:text-rose-500 border border-[var(--border-color)]',
   },
 }
 
@@ -38,7 +38,7 @@ export function InfoTooltip({
   title,
   children,
   size = 'sm',
-  tone = 'emerald',
+  tone = 'ice',
   panelClassName = 'w-64 p-3',
   preferredAlign = 'auto',
 }: InfoTooltipProps) {

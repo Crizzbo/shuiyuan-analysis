@@ -9,6 +9,7 @@ import type {
 import { api } from '../services/api'
 import { formatDeviceTime } from '../utils/format'
 import { getErrorMessage, showToast } from '../utils/toast'
+import { BarChartIcon, CoinsIcon, ShieldCheckIcon, RocketIcon } from './common'
 import { CandidateListSidebar } from './analytics/CandidateListSidebar'
 import { CompanyHeaderCard } from './analytics/CompanyHeaderCard'
 import { MultiAssetPenetrationCard } from './analytics/MultiAssetPenetrationCard'
@@ -325,24 +326,30 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
   const quote = analysis?.quote
 
   return (
-    <div className="p-4 md:p-6 max-w-[1600px] mx-auto">
-      {/* 顶部精简买方工作台状态栏 */}
-      <div className="bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl px-4 py-2.5 mb-4 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-[#176249] animate-pulse" />
-          <h1 className="font-bold text-[var(--text-primary)] text-xs flex items-center gap-1.5">
-            <span>标的深度投研与估值模型</span>
-            <span className="text-[10px] px-2 py-0.2 rounded-full bg-slate-100 text-slate-700 border border-slate-200 font-mono font-bold">
-              全量 14,892 标的
-            </span>
-          </h1>
-          <span className="text-[11px] text-[var(--text-muted)] hidden lg:inline">
-            | 官方财报核验 · 多阶段现金流折现 (DCF) · 核心财务与风险指标
-          </span>
+    <div className="p-4 md:p-6 max-w-[1600px] mx-auto space-y-5">
+      {/* 顶部「冰与火」主题个股投研指挥横幅 */}
+      <div className="ice-panel rounded-2xl p-5 shadow-xs flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#0284c7] via-[#0369a1] to-[#082f49] border border-[#38bdf8]/40 flex items-center justify-center text-white shadow-xs shrink-0">
+            <BarChartIcon className="w-5 h-5 text-sky-200" />
+          </div>
+          <div className="space-y-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-xl font-black text-[var(--text-primary)] tracking-tight">
+                标的深度投研与估值模型台
+              </h1>
+              <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-bold font-mono">
+                全量 14,892 标的
+              </span>
+            </div>
+            <p className="text-xs text-[var(--text-muted)]">
+              官方财报三表平账核验 · 多阶段自由现金流折现 (DCF) · 25 项买方级定量风险与护城河透视
+            </p>
+          </div>
         </div>
-        <div className="text-[10px] text-[var(--text-muted)] font-mono flex items-center gap-2.5">
-          <span className="text-[#176249] font-semibold flex items-center gap-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#176249]" />
+        <div className="text-[11px] text-[var(--text-muted)] font-mono flex flex-wrap items-center gap-2.5">
+          <span className="text-sky-700 dark:text-sky-300 font-semibold flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-50/90 dark:bg-sky-950/60 border border-sky-200/80 dark:border-sky-800">
+            <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse" />
             <span>财务报表平衡通过</span>
           </span>
           <span>·</span>
@@ -353,10 +360,10 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
       </div>
 
       {/* 移动端/窄视口快速折叠标的池指示条 */}
-      <div className="lg:hidden mb-3 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl p-2.5 flex items-center justify-between shadow-2xs">
+      <div className="lg:hidden ice-panel rounded-xl p-2.5 flex items-center justify-between shadow-2xs">
         <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
-          <span className="w-2 h-2 rounded-full bg-[#176249]" />
-          <span>当前标的: <span className="font-mono font-bold text-[#176249]">{selectedTicker || '未选择'}</span></span>
+          <span className="w-2 h-2 rounded-full bg-sky-500" />
+          <span>当前标的: <span className="font-mono font-bold text-sky-700 dark:text-sky-300">{selectedTicker || '未选择'}</span></span>
           {analysis?.company_name && (
             <span className="text-[11px] text-[var(--text-muted)] truncate max-w-[130px] sm:max-w-xs">
               · {analysis.company_name}
@@ -366,7 +373,7 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
         <button
           type="button"
           onClick={() => setShowMobileSidebar(prev => !prev)}
-          className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--bg-card)] border border-[var(--border-color)] text-[#176249] hover:bg-[#176249]/10 cursor-pointer transition-all flex items-center gap-1 shrink-0"
+          className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--bg-card)] border border-sky-200/80 dark:border-sky-800 text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-slate-800 cursor-pointer transition-all flex items-center gap-1 shrink-0"
         >
           <span>{showMobileSidebar ? '收起标的池 ✕' : '切换标的 (14,892家) ▼'}</span>
         </button>
@@ -402,13 +409,13 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
         {/* 右侧：个股深度研究与多模型估值主工作台 */}
         <div className="lg:col-span-8 xl:col-span-9 space-y-5">
           {/* 顶层标的工作台导航与快捷锚点栏 */}
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-[var(--surface-color)] dark:bg-slate-900/95 border border-[var(--border-color)] p-2.5 rounded-xl shadow-xs sticky top-[49px] z-30 backdrop-blur-md">
+          <div className="ice-panel flex flex-wrap items-center justify-between gap-3 p-2.5 rounded-xl shadow-xs sticky top-[49px] z-30">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] text-[var(--text-muted)] font-medium mr-1">标的工作台导航:</span>
+              <span className="text-[11px] text-[var(--text-muted)] font-medium mr-1">工作台导航:</span>
               <button
                 type="button"
                 onClick={() => scrollToSection('sec-header')}
-                className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--bg-card)] hover:bg-slate-100 text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-color)] cursor-pointer transition-all flex items-center"
+                className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--bg-card)]/90 hover:bg-sky-50 dark:hover:bg-slate-800 text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300 border border-sky-200/70 dark:border-sky-800/60 cursor-pointer transition-all flex items-center"
               >
                 <span>标的概览</span>
               </button>
@@ -416,61 +423,70 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
                 <button
                   type="button"
                   onClick={() => scrollToSection('sec-multi-asset')}
-                  className="px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 cursor-pointer transition-all flex items-center gap-1.5 shadow-sm"
+                  className="px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-100 text-amber-800 dark:text-amber-300 border border-amber-300/80 dark:border-amber-800 cursor-pointer transition-all flex items-center gap-1.5 shadow-2xs"
                 >
+                  {analysis.asset_category === 'Broad_Or_Sector_ETF' ? (
+                    <BarChartIcon className="w-3.5 h-3.5" />
+                  ) : analysis.asset_category === 'Gold_And_Commodity' ? (
+                    <CoinsIcon className="w-3.5 h-3.5" />
+                  ) : analysis.asset_category === 'Dividend_And_Defensive' ? (
+                    <ShieldCheckIcon className="w-3.5 h-3.5" />
+                  ) : (
+                    <RocketIcon className="w-3.5 h-3.5" />
+                  )}
                   <span>
                     {analysis.asset_category === 'Broad_Or_Sector_ETF'
-                      ? '📊 ETF穿透分析'
+                      ? 'ETF穿透分析'
                       : analysis.asset_category === 'Gold_And_Commodity'
-                      ? '🪙 黄金与实际利率'
+                      ? '黄金与实际利率'
                       : analysis.asset_category === 'Dividend_And_Defensive'
-                      ? '🛡️ 红利安全造血'
-                      : '🚀 多资产专有通道'}
+                      ? '红利安全造血'
+                      : '多资产专有通道'}
                   </span>
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => scrollToSection('sec-dcf')}
-                className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--bg-card)] hover:bg-slate-100 text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-color)] cursor-pointer transition-all flex items-center"
+                className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--bg-card)]/90 hover:bg-sky-50 dark:hover:bg-slate-800 text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300 border border-sky-200/70 dark:border-sky-800/60 cursor-pointer transition-all flex items-center"
               >
                 <span>多阶段DCF估值</span>
               </button>
               <button
                 type="button"
                 onClick={() => scrollToSection('sec-models-25')}
-                className="px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 cursor-pointer transition-all flex items-center gap-1.5 shadow-sm"
+                className="px-2.5 py-1 rounded-lg text-xs font-bold bg-sky-50/90 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900/70 text-sky-900 dark:text-sky-200 border border-sky-200 dark:border-sky-800 cursor-pointer transition-all flex items-center gap-1.5 shadow-2xs"
               >
                 <span>25项量化指标</span>
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-[#176249] text-white">
+                <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-gradient-to-r from-sky-600 to-blue-600 text-white font-mono">
                   {suite24Data?.total_models ? `${suite24Data.total_models}项` : '25项'}
                 </span>
               </button>
               <button
                 type="button"
                 onClick={() => scrollToSection('sec-financials')}
-                className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--bg-card)] hover:bg-slate-100 text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-color)] cursor-pointer transition-all flex items-center"
+                className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--bg-card)]/90 hover:bg-sky-50 dark:hover:bg-slate-800 text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300 border border-sky-200/70 dark:border-sky-800/60 cursor-pointer transition-all flex items-center"
               >
                 <span>官方三表底稿</span>
               </button>
               <button
                 type="button"
                 onClick={() => scrollToSection('sec-moat')}
-                className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--bg-card)] hover:bg-slate-100 text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-color)] cursor-pointer transition-all flex items-center"
+                className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--bg-card)]/90 hover:bg-sky-50 dark:hover:bg-slate-800 text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300 border border-sky-200/70 dark:border-sky-800/60 cursor-pointer transition-all flex items-center"
               >
                 <span>护城河与供应链</span>
               </button>
               <button
                 type="button"
                 onClick={() => scrollToSection('sec-probes')}
-                className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--bg-card)] hover:bg-slate-100 text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-color)] cursor-pointer transition-all flex items-center"
+                className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--bg-card)]/90 hover:bg-sky-50 dark:hover:bg-slate-800 text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300 border border-sky-200/70 dark:border-sky-800/60 cursor-pointer transition-all flex items-center"
               >
                 <span>财务结构与风险诊断</span>
               </button>
               <button
                 type="button"
                 onClick={() => scrollToSection('sec-radar')}
-                className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--bg-card)] hover:bg-slate-100 text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-color)] cursor-pointer transition-all flex items-center"
+                className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--bg-card)]/90 hover:bg-sky-50 dark:hover:bg-slate-800 text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300 border border-sky-200/70 dark:border-sky-800/60 cursor-pointer transition-all flex items-center"
               >
                 <span>关联舆情雷达</span>
               </button>
@@ -478,7 +494,7 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
 
             <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] font-mono">
               <span>当前标的:</span>
-              <span className="font-bold text-[var(--text-primary)] px-2 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)]">
+              <span className="font-bold text-sky-700 dark:text-sky-300 px-2 py-0.5 rounded bg-sky-50/80 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800">
                 {selectedTicker}
               </span>
               <span>·</span>
@@ -487,8 +503,8 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
           </div>
 
           {loadingAnalysis ? (
-            <div className="p-16 text-center text-xs text-[var(--text-muted)] bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl space-y-3">
-              <div className="w-8 h-8 border-3 border-[#176249] border-t-transparent rounded-full animate-spin mx-auto" />
+            <div className="ice-panel p-16 text-center text-xs text-[var(--text-muted)] rounded-2xl space-y-3">
+              <div className="w-8 h-8 border-3 border-sky-500 border-t-transparent rounded-full animate-spin mx-auto" />
               <div className="text-sm font-semibold text-[var(--text-primary)]">
                 正在调取官方财报并计算多阶段现金流折现 (DCF) 内在价值…
               </div>
@@ -497,14 +513,14 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
               </p>
             </div>
           ) : analysisError ? (
-            <div className="p-8 text-center text-rose-700 bg-rose-50 border border-rose-200 rounded-xl space-y-3">
+            <div className="p-8 text-center text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-2xl space-y-3">
               <div className="text-sm font-bold">获取标的深度研报失败</div>
               <p className="text-xs opacity-90">{analysisError}</p>
               <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => loadAnalysis(selectedTicker)}
-                  className="px-3 py-1.5 rounded-md bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-color)] text-xs font-medium cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-color)] text-xs font-medium cursor-pointer"
                 >
                   重新加载
                 </button>
@@ -512,7 +528,7 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
                   type="button"
                   disabled={recollectingTicker}
                   onClick={() => void handleRecollectStock(selectedTicker)}
-                  className="px-3.5 py-1.5 rounded-md bg-[#176249] hover:bg-[#14533e] text-white text-xs font-semibold cursor-pointer disabled:opacity-50 transition-all flex items-center gap-1.5"
+                  className="px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 transition-all flex items-center gap-1.5 shadow-xs"
                 >
                   {recollectingTicker ? (
                     <>

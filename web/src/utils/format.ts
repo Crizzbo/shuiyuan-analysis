@@ -143,25 +143,25 @@ export const numberFormatter = new Intl.NumberFormat('zh-CN', { maximumFractionD
 export function getStatusBadge(status?: string): { text: string; cls: string } {
   switch (status) {
     case 'RUNNING':
-      return { text: '运行中', cls: 'bg-[#176249]/15 text-[#176249] border border-[#176249]/30 animate-pulse' }
+      return { text: '运行中', cls: 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-500/40 animate-pulse' }
     case 'QUEUED':
-      return { text: '排队中', cls: 'bg-slate-100 text-slate-700 border border-slate-200' }
+      return { text: '排队中', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700' }
     case 'SUCCESS':
-      return { text: '已完成', cls: 'bg-[#176249]/10 text-[#176249] border border-[#176249]/25' }
+      return { text: '已完成', cls: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-700' }
     case 'PARTIAL_SUCCESS':
-      return { text: '部分完成', cls: 'bg-amber-50 text-amber-700 border border-amber-200' }
+      return { text: '部分完成', cls: 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-700' }
     case 'FAILED':
-      return { text: '执行失败', cls: 'bg-rose-50 text-rose-700 border border-rose-200' }
+      return { text: '执行失败', cls: 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-700' }
     case 'STOPPED':
-      return { text: '已停止', cls: 'bg-slate-100 text-slate-600 border border-slate-200' }
+      return { text: '已停止', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700' }
     case 'STOPPING':
-      return { text: '正在停止', cls: 'bg-amber-50 text-amber-700 border border-amber-200' }
+      return { text: '正在停止', cls: 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-700' }
     case 'BLOCKED':
-      return { text: '待核查', cls: 'bg-amber-50 text-amber-800 border border-amber-200' }
+      return { text: '待核查', cls: 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-700' }
     case 'CANCELLED':
-      return { text: '已取消', cls: 'bg-slate-100 text-slate-500 border border-slate-200' }
+      return { text: '已取消', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700' }
     default:
-      return { text: toChinese(status) || '待机就绪', cls: 'bg-slate-100 text-slate-700 border border-slate-200' }
+      return { text: toChinese(status) || '待机就绪', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700' }
   }
 }
 
@@ -242,7 +242,7 @@ export function formatCredibilityTier(tier?: string): { text: string; cls: strin
   const t = String(tier || '').trim()
   switch (t) {
     case 'Tier1_Official_Regulatory':
-      return { text: '官方原发 (一级)', cls: 'bg-[#176249]/10 dark:bg-[#176249]/25 text-[#176249] dark:text-emerald-400 border border-[#176249]/25 dark:border-[#176249]/40' }
+      return { text: '官方原发 (一级)', cls: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-700' }
     case 'Tier2_Issuer_Direct':
       return { text: '企业直发 (二级)', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700' }
     case 'Tier3_Mainstream_Wire':

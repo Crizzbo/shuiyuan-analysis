@@ -33,7 +33,7 @@ export function SepaFunnelAndSentimentCard({
       <div className="ice-panel rounded-xl p-4 shadow-sm space-y-3.5">
         <div className="flex items-center justify-between pb-2.5 border-b border-[var(--border-color)]/60">
           <div className="flex items-center gap-2">
-            <FilterIcon className="w-4 h-4 text-[#176249]" />
+            <FilterIcon className="w-4 h-4 text-sky-600 dark:text-sky-400" />
             <h3 className="text-xs font-bold text-[var(--text-primary)]">
               SEPA 主升浪选股统计漏斗
             </h3>
@@ -78,11 +78,13 @@ export function SepaFunnelAndSentimentCard({
                   <div className="flex items-center justify-between text-[11px]">
                     <div className="flex items-center gap-1.5">
                       <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[9px] font-bold ${
-                        i === 4 ? 'bg-gradient-to-r from-amber-500 to-rose-600 text-white shadow-xs' : 'bg-slate-100 text-slate-700'
+                        i === 4
+                          ? 'bg-gradient-to-r from-amber-500 to-rose-600 text-white shadow-xs'
+                          : 'bg-sky-100 dark:bg-sky-900/50 text-sky-700 dark:text-sky-300'
                       }`}>
                         {i + 1}
                       </span>
-                      <span className={`font-medium ${i === 4 ? 'text-rose-600 font-bold' : 'text-[var(--text-secondary)]'}`}>
+                      <span className={`font-medium ${i === 4 ? 'text-rose-600 dark:text-rose-400 font-bold' : 'text-[var(--text-secondary)]'}`}>
                         {f.stage}
                       </span>
                     </div>
@@ -90,18 +92,18 @@ export function SepaFunnelAndSentimentCard({
                       {f.count.toLocaleString()} 家 <span className="text-[var(--text-muted)] text-[10px]">({f.pct})</span>
                     </span>
                   </div>
-                  <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
+                  <div className="w-full bg-slate-200/80 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
                     <div
                       className={`h-full rounded-full transition-all duration-500 ${
                         i === 4
                           ? 'bg-gradient-to-r from-amber-500 to-rose-600'
                           : i === 0
-                          ? 'bg-slate-300'
+                          ? 'bg-slate-300 dark:bg-slate-700'
                           : i === 1
-                          ? 'bg-[#176249]/40'
+                          ? 'bg-sky-300 dark:bg-sky-800'
                           : i === 2
-                          ? 'bg-[#176249]/70'
-                          : 'bg-[#176249]'
+                          ? 'bg-sky-500 dark:bg-sky-600'
+                          : 'bg-sky-600 dark:bg-sky-500'
                       }`}
                       style={{ width: f.barW }}
                     />
@@ -116,7 +118,7 @@ export function SepaFunnelAndSentimentCard({
         <div className="space-y-2 pt-2 border-t border-[var(--border-color)]/60">
           <div className="flex items-center justify-between text-xs font-semibold text-[var(--text-secondary)]">
             <span>临界突破 VCP 精选标的 ({funnel.top_candidates.length}席)</span>
-            <span className="text-[10px] text-[#176249] font-medium">点击进入分析 &rarr;</span>
+            <span className="text-[10px] text-sky-700 dark:text-sky-300 font-medium">点击进入分析 &rarr;</span>
           </div>
           <div className="space-y-2">
             {funnel.top_candidates.map((c: any) => (
@@ -130,10 +132,10 @@ export function SepaFunnelAndSentimentCard({
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <span className="font-mono font-bold text-xs text-[var(--text-primary)] group-hover:text-[#176249] transition-colors">
+                    <span className="font-mono font-bold text-xs text-[var(--text-primary)] group-hover:text-sky-700 dark:group-hover:text-sky-300 transition-colors">
                       {c.ticker}
                     </span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded font-medium bg-[#176249]/10 text-[#176249] border border-[#176249]/25">
+                    <span className="text-[10px] px-1.5 py-0.2 rounded font-medium bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
                       {c.vcp_contraction_stages}次收缩 VCP
                     </span>
                     <span className="text-[11px] text-[var(--text-secondary)] font-medium truncate">
@@ -226,7 +228,7 @@ export function SepaFunnelAndSentimentCard({
                   <InfoTooltip
                     title={`${item.title} 详细说明`}
                     size="sm"
-                    tone="emerald"
+                    tone="ice"
                     panelClassName="w-60 p-3"
                   >
                     <div className="flex items-center justify-between border-b border-[var(--border-color)]/60 pb-1.5 mb-1.5">
@@ -239,13 +241,13 @@ export function SepaFunnelAndSentimentCard({
                     </p>
                     {item.param_reflection && (
                       <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
-                        <span className="font-semibold text-[#176249]">【参数反映情况】：</span>
+                        <span className="font-semibold text-sky-700 dark:text-sky-300">【参数反映情况】：</span>
                         {item.param_reflection}
                       </div>
                     )}
                     <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/40 flex items-center justify-between text-[10px] text-[var(--text-muted)] font-mono">
                       <span>读数: <strong className="text-[var(--text-primary)]">{item.value}</strong></span>
-                      <span>定性: <span className="text-[#176249] font-semibold">{item.sub}</span></span>
+                      <span>定性: <span className="text-sky-700 dark:text-sky-300 font-semibold">{item.sub}</span></span>
                     </div>
                   </InfoTooltip>
                 </div>
@@ -276,16 +278,16 @@ export function SepaFunnelAndSentimentCard({
               type="button"
               onClick={onExtractNews}
               disabled={isExtractingNews}
-              className="text-[10px] px-2 py-0.5 rounded bg-[var(--bg-card)] hover:bg-slate-100 text-slate-700 border border-slate-200 hover:text-[#176249] hover:border-[#176249]/40 cursor-pointer transition-all flex items-center gap-1"
+              className="text-[10px] px-2.5 py-0.5 rounded-lg bg-[var(--bg-card)] hover:bg-sky-50 dark:hover:bg-slate-800 text-[var(--text-secondary)] border border-sky-200/70 dark:border-sky-800/60 hover:text-sky-700 dark:hover:text-sky-300 hover:border-sky-400 cursor-pointer transition-all flex items-center gap-1"
               title="即时核验与抽取官方最新公报"
             >
-              <ZapIcon className={`w-3 h-3 text-slate-600 ${isExtractingNews ? 'animate-spin' : ''}`} />
+              <ZapIcon className={`w-3 h-3 text-sky-600 dark:text-sky-400 ${isExtractingNews ? 'animate-spin' : ''}`} />
               <span>{isExtractingNews ? '抽取中...' : '即时抽取'}</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigateTab('intelligence')}
-              className="text-[10px] text-[var(--text-secondary)] hover:text-[#176249] hover:underline cursor-pointer"
+              className="text-[10px] text-sky-700 dark:text-sky-300 hover:underline cursor-pointer font-medium"
             >
               全部 &rarr;
             </button>

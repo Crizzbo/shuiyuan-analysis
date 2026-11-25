@@ -12,10 +12,10 @@ export function QuantitativeProbesCard({ probes }: QuantitativeProbesCardProps) 
   const vcpCode = sepa?.vcp_contraction_footprint || 'VCP-4T'
 
   return (
-    <div id="sec-probes" className="scroll-mt-16 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl p-5 shadow-sm space-y-4">
-      <div className="flex items-center justify-between pb-3 border-b border-[var(--border-color)]">
+    <div id="sec-probes" className="scroll-mt-16 ice-panel rounded-2xl p-5 space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[var(--border-color)]">
         <div className="flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-[#176249]" />
+          <span className="w-2.5 h-2.5 rounded-full bg-sky-500 shadow-[0_0_8px_rgba(14,165,233,0.45)]" />
           <h3 className="text-sm font-bold text-[var(--text-primary)]">
             财务结构与定量诊断探针
           </h3>
@@ -27,15 +27,15 @@ export function QuantitativeProbesCard({ probes }: QuantitativeProbesCardProps) 
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* 1. 资产负债表会计恒等式核验 */}
-        <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-lg p-4 flex flex-col justify-between">
+        <div className="ice-block rounded-xl p-4 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-[var(--text-primary)]">1. 财报真伪与勾稽核验</span>
               <span
                 className={`text-[10px] px-2 py-0.5 rounded font-semibold ${
                   probes?.financial_audit?.balance_sheet_balanced
-                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                    : 'bg-rose-50 text-rose-700 border border-rose-200'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/35'
+                    : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/35'
                 }`}
               >
                 {probes?.financial_audit?.balance_sheet_balanced ? '勾稽通过 · 报表无篡改' : '勾稽待复核'}
@@ -57,15 +57,15 @@ export function QuantitativeProbesCard({ probes }: QuantitativeProbesCardProps) 
         </div>
 
         {/* 2. 信用风险与偿债能力 (KMV-Merton) */}
-        <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-lg p-4 flex flex-col justify-between">
+        <div className="ice-block rounded-xl p-4 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-[var(--text-primary)]">2. 债务偿付与违约安全度</span>
               <span
                 className={`text-[10px] px-2 py-0.5 rounded font-semibold ${
                   probes?.credit_kmv_probe?.distance_to_default_DD !== undefined
-                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                    : 'bg-slate-100 text-slate-600 border border-slate-200'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/35'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
                 }`}
               >
                 {probes?.credit_kmv_probe?.distance_to_default_DD !== undefined ? '信用极优 · 违约风险趋零' : '现金充裕 · 净现金结构'}
@@ -85,10 +85,10 @@ export function QuantitativeProbesCard({ probes }: QuantitativeProbesCardProps) 
         </div>
 
         {/* 3. 趋势形态与买点结构 (SEPA) 结合 VCP 动态微波形 */}
-        <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-lg p-3 flex flex-col justify-between space-y-2">
+        <div className="ice-block rounded-xl p-3 flex flex-col justify-between space-y-2">
           <div className="flex items-center justify-between px-1">
             <span className="text-xs font-semibold text-[var(--text-primary)]">3. 技术买点与形态收敛</span>
-            <span className="text-[10px] px-2 py-0.5 rounded font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+            <span className="text-[10px] px-2 py-0.5 rounded font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/35">
               第二阶段主升浪
             </span>
           </div>
@@ -105,17 +105,17 @@ export function QuantitativeProbesCard({ probes }: QuantitativeProbesCardProps) 
         </div>
 
         {/* 4. 法证会计与防舞弊诊断 (Beneish M-Score 8因子) */}
-        <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-lg p-4 flex flex-col justify-between">
+        <div className="ice-block rounded-xl p-4 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-[var(--text-primary)]">4. 财务舞弊与粉饰排查</span>
               <span
                 className={`text-[10px] px-2 py-0.5 rounded font-semibold ${
                   probes?.forensics_m_score_probe?.is_manipulation_suspect
-                    ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                    ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/35'
                     : probes?.forensics_m_score_probe?.m_score !== undefined
-                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                    : 'bg-slate-100 text-slate-500 border border-slate-200'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/35'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
                 }`}
               >
                 {probes?.forensics_m_score_probe?.is_manipulation_suspect
@@ -137,15 +137,15 @@ export function QuantitativeProbesCard({ probes }: QuantitativeProbesCardProps) 
         </div>
 
         {/* 5. 反向 DCF 市场预期增速 (Reverse DCF 5-Year Implied FCF CAGR) */}
-        <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-lg p-4 flex flex-col justify-between">
+        <div className="ice-block rounded-xl p-4 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-[var(--text-primary)]">5. 股价隐含成长预期</span>
               <span
                 className={`text-[10px] px-2 py-0.5 rounded font-semibold ${
                   probes?.reverse_dcf_probe?.status === 'CONVERGED'
-                    ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                    : 'bg-slate-100 text-slate-500 border border-slate-200'
+                    ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/35'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
                 }`}
               >
                 {probes?.reverse_dcf_probe?.status === 'CONVERGED' ? '市场成长预期苛刻' : '待输入正向FCF'}
@@ -163,15 +163,15 @@ export function QuantitativeProbesCard({ probes }: QuantitativeProbesCardProps) 
         </div>
 
         {/* 6. 存货运转与周转天数 (DIO Efficiency Probe) */}
-        <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-lg p-4 flex flex-col justify-between">
+        <div className="ice-block rounded-xl p-4 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-[var(--text-primary)]">6. 存货运转与滞销风险</span>
               <span
                 className={`text-[10px] px-2 py-0.5 rounded font-semibold ${
                   probes?.inventory_dio_probe?.estimated_dio_days !== undefined
-                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                    : 'bg-slate-100 text-slate-500 border border-slate-200'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/35'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
                 }`}
               >
                 {probes?.inventory_dio_probe?.estimated_dio_days !== undefined ? '供应链运转健康' : '轻资产/无实体存货'}

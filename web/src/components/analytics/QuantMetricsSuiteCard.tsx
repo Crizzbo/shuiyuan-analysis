@@ -42,8 +42,8 @@ export function QuantMetricsSuiteCard({
     <div id="sec-models-25" className="scroll-mt-16">
       <div className="space-y-4">
         {loadingSuite24 ? (
-          <div className="p-12 text-center text-xs text-[var(--text-muted)] bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl space-y-3">
-            <div className="w-8 h-8 border-3 border-[#176249] border-t-transparent rounded-full animate-spin mx-auto" />
+          <div className="ice-panel p-12 text-center text-xs text-[var(--text-muted)] rounded-2xl space-y-3">
+            <div className="w-8 h-8 border-3 border-sky-500 border-t-transparent rounded-full animate-spin mx-auto" />
             <div className="text-sm font-semibold text-[var(--text-primary)]">
               正在穿透核验 25 项核心金融量化指标…
             </div>
@@ -52,18 +52,18 @@ export function QuantMetricsSuiteCard({
             </p>
           </div>
         ) : suite24Data ? (
-          <div className="bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl p-4 md:p-5 shadow-sm space-y-4">
+          <div className="ice-panel rounded-2xl p-4 md:p-5 space-y-4">
             {/* 顶栏：标题 + 重新测算 */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-[var(--border-color)]">
               <div className="flex items-center gap-3">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#176249]" />
+                <span className="w-2.5 h-2.5 rounded-full bg-sky-500 shadow-[0_0_8px_rgba(14,165,233,0.45)]" />
                 <div>
                   <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
                     <span>核心金融量化指标体系</span>
-                    <span className="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 font-medium font-mono">
+                    <span className="text-xs px-2 py-0.5 rounded bg-sky-50/90 dark:bg-slate-800/90 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-slate-700 font-medium font-mono">
                       {suite24Data.total_models} 项指标
                     </span>
-                    <span className="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200 font-mono font-bold">
+                    <span className="text-xs px-2 py-0.5 rounded bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-color)] font-mono font-bold">
                       {suite24Data.ticker}
                     </span>
                   </div>
@@ -77,7 +77,7 @@ export function QuantMetricsSuiteCard({
                 <button
                   type="button"
                   onClick={() => void onReloadSuite24(selectedTicker)}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 flex items-center gap-1.5 transition-all cursor-pointer shadow-xs"
+                  className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--bg-card)] hover:bg-sky-50 dark:hover:bg-sky-900/30 text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300 border border-[var(--border-color)] hover:border-sky-300 dark:hover:border-sky-500/40 flex items-center gap-1.5 transition-all cursor-pointer shadow-xs"
                 >
                   <RefreshIcon className="w-3.5 h-3.5" />
                   <span>重新核算指标</span>
@@ -93,7 +93,7 @@ export function QuantMetricsSuiteCard({
                   title: '分析指标覆盖',
                   value: `${suite24Data.total_models} 项指标`,
                   sub: '多维度交叉核算',
-                  valColor: 'text-slate-800',
+                  valColor: 'text-[var(--text-primary)]',
                   role: '指标完整度',
                   detail: '覆盖估值定价、资本成本、偿债预警、财报质量、流动性与现金流造血。',
                   param_reflection: '多维度核心财务与估值指标交叉验证，提供综合分析依据。',
@@ -103,7 +103,7 @@ export function QuantMetricsSuiteCard({
                   title: '数据测算响应',
                   value: `${suite24Data.total_execution_ms.toFixed(1)} ms`,
                   sub: '本地实时计算',
-                  valColor: 'text-slate-800',
+                  valColor: 'text-[var(--text-primary)]',
                   role: '计算性能',
                   detail: '由底层量化计算引擎执行完成，无远程请求延迟。',
                   param_reflection: '毫秒级本地实时响应，确保分析数据时效性。',
@@ -113,7 +113,7 @@ export function QuantMetricsSuiteCard({
                   title: '计算模型边界',
                   value: '正常收敛',
                   sub: '参数区间合规',
-                  valColor: 'text-[#176249]',
+                  valColor: 'text-sky-700 dark:text-sky-300',
                   role: '模型稳定性',
                   detail: '内嵌无套利条件、极值收敛与参数合法性约束，避免极端输入失真。',
                   param_reflection: '输入参数均在合理金融阈值区间内，测算结果收敛有效。',
@@ -123,7 +123,7 @@ export function QuantMetricsSuiteCard({
                   title: '资产负债表勾稽',
                   value: '勾稽平衡',
                   sub: '资产 = 负债 + 股东权益',
-                  valColor: 'text-[#176249]',
+                  valColor: 'text-sky-700 dark:text-sky-300',
                   role: '报表核对',
                   detail: '官方财报资产负债表三表勾稽平衡核验。',
                   param_reflection: '期末资产总计严格等于负债与股东权益合计，报表勾稽准确。',
@@ -132,21 +132,21 @@ export function QuantMetricsSuiteCard({
                 return (
                   <div
                     key={item.id}
-                    className="bg-[var(--bg-card)] p-3 rounded-lg border border-[var(--border-color)]/60 relative group shadow-sm flex flex-col justify-between"
+                    className="ice-block p-3 rounded-xl relative group flex flex-col justify-between"
                   >
                     <div className="flex items-center justify-between gap-1">
                       <div className="text-[10px] text-[var(--text-muted)] font-medium">{item.title}</div>
                       <InfoTooltip
                         title={`${item.title} 详细说明`}
                         size="sm"
-                        tone="slate"
+                        tone="ice"
                         panelClassName="w-64 p-3"
                       >
                         <div className="flex items-center justify-between border-b border-[var(--border-color)]/60 pb-1.5 mb-1.5">
                           <span className="font-bold text-xs text-[var(--text-primary)]">
                             {item.title}
                           </span>
-                          <span className="text-[9px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 border border-slate-200 font-medium shrink-0">
+                          <span className="text-[9px] px-1.5 py-0.2 rounded bg-sky-50/90 dark:bg-slate-800/90 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-slate-700 font-medium shrink-0">
                             {item.role}
                           </span>
                         </div>
@@ -169,15 +169,15 @@ export function QuantMetricsSuiteCard({
             </div>
 
             {/* 核心量化指标 · 投研文字总览 */}
-            <div className="bg-[var(--bg-card)] border border-[var(--border-color)]/80 rounded-xl p-4 md:p-5 space-y-3.5">
+            <div className="ice-block rounded-xl p-4 md:p-5 space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-color)]/60">
                 <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-[#176249]" />
+                  <span className="w-2 h-2 rounded-full bg-sky-500" />
                   <h4 className="text-xs font-bold text-[var(--text-primary)]">
                     核心量化指标 · 投研文字总览
                   </h4>
                 </div>
-                <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-slate-100 text-slate-700 border border-slate-200 font-mono">
+                <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-sky-50/90 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-500/30 font-mono">
                   25 项指标交叉核算
                 </span>
               </div>
@@ -185,13 +185,13 @@ export function QuantMetricsSuiteCard({
               {/* 4 大维度文字剖析卡片 */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                 {/* 1. 估值定价与预期差 */}
-                <div className="p-3.5 rounded-lg bg-[var(--surface-color)] border border-[var(--border-color)]/60 space-y-2">
+                <div className="p-3.5 rounded-xl bg-[var(--surface-color)] border border-[var(--border-color)]/70 space-y-2">
                   <div className="flex items-center justify-between font-bold text-[var(--text-primary)]">
                     <span className="flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-slate-400" />
+                      <span className="w-2 h-2 rounded-full bg-sky-400" />
                       <span>估值定价与市场预期差</span>
                     </span>
-                    <span className="text-[10px] font-mono text-slate-700">
+                    <span className="text-[10px] font-mono text-[var(--text-secondary)]">
                       {mDcf?.output_summary?.split('·')?.[0]?.trim() || 'DCF估值'}
                     </span>
                   </div>
@@ -202,13 +202,13 @@ export function QuantMetricsSuiteCard({
                 </div>
 
                 {/* 2. 资本效率与杜邦造血 */}
-                <div className="p-3.5 rounded-lg bg-[var(--surface-color)] border border-[var(--border-color)]/60 space-y-2">
+                <div className="p-3.5 rounded-xl bg-[var(--surface-color)] border border-[var(--border-color)]/70 space-y-2">
                   <div className="flex items-center justify-between font-bold text-[var(--text-primary)]">
                     <span className="flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-slate-400" />
+                      <span className="w-2 h-2 rounded-full bg-sky-400" />
                       <span>资本效率与杜邦拆解</span>
                     </span>
-                    <span className="text-[10px] font-mono text-slate-700">
+                    <span className="text-[10px] font-mono text-[var(--text-secondary)]">
                       {mDupont?.output_summary?.split('·')?.[0]?.trim() || '高资本回报'}
                     </span>
                   </div>
@@ -219,13 +219,13 @@ export function QuantMetricsSuiteCard({
                 </div>
 
                 {/* 3. 偿债信用与资产负债表勾稽 */}
-                <div className="p-3.5 rounded-lg bg-[var(--surface-color)] border border-[var(--border-color)]/60 space-y-2">
+                <div className="p-3.5 rounded-xl bg-[var(--surface-color)] border border-[var(--border-color)]/70 space-y-2">
                   <div className="flex items-center justify-between font-bold text-[var(--text-primary)]">
                     <span className="flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-slate-400" />
+                      <span className="w-2 h-2 rounded-full bg-sky-400" />
                       <span>资产负债结构与偿债分析</span>
                     </span>
-                    <span className="text-[10px] font-mono text-slate-700">
+                    <span className="text-[10px] font-mono text-[var(--text-secondary)]">
                       {mAltman?.output_summary?.split('·')?.[1]?.trim() || '安全区间'}
                     </span>
                   </div>
@@ -236,13 +236,13 @@ export function QuantMetricsSuiteCard({
                 </div>
 
                 {/* 4. 现金流创造与盈利质量 */}
-                <div className="p-3.5 rounded-lg bg-[var(--surface-color)] border border-[var(--border-color)]/60 space-y-2">
+                <div className="p-3.5 rounded-xl bg-[var(--surface-color)] border border-[var(--border-color)]/70 space-y-2">
                   <div className="flex items-center justify-between font-bold text-[var(--text-primary)]">
                     <span className="flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-slate-400" />
+                      <span className="w-2 h-2 rounded-full bg-sky-400" />
                       <span>自由现金流与盈利质量</span>
                     </span>
-                    <span className="text-[10px] font-mono text-slate-700">
+                    <span className="text-[10px] font-mono text-[var(--text-secondary)]">
                       {mBuffett?.output_summary?.split('·')?.[0]?.trim() || '现金造血良好'}
                     </span>
                   </div>
@@ -267,8 +267,8 @@ export function QuantMetricsSuiteCard({
                 onClick={() => setShowDetailedIndicators(!showDetailedIndicators)}
                 className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 shadow-sm ${
                   showDetailedIndicators
-                    ? 'bg-[var(--bg-card)] hover:bg-[var(--border-color)] text-[var(--text-secondary)] border border-[var(--border-color)]'
-                    : 'bg-[#176249] hover:bg-[#14533e] text-white'
+                    ? 'bg-[var(--bg-card)] hover:bg-sky-50 dark:hover:bg-sky-900/30 text-[var(--text-secondary)] border border-[var(--border-color)]'
+                    : 'bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white'
                 }`}
               >
                 <span>{showDetailedIndicators ? '▲ 收起 25 项量化指标详细底稿' : '▼ 展开查看 25 项量化指标详细底稿 (点击展开)'}</span>
@@ -300,8 +300,8 @@ export function QuantMetricsSuiteCard({
                         onClick={() => setSuiteCategoryFilter(cat.key)}
                         className={`text-xs px-2.5 py-1 rounded-lg transition-all cursor-pointer font-medium ${
                           suiteCategoryFilter === cat.key
-                            ? 'bg-[#176249] text-white shadow-sm'
-                            : 'bg-slate-100 text-slate-700 hover:text-slate-900 border border-slate-200'
+                            ? 'bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-sm'
+                            : 'bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-color)] hover:border-sky-300 dark:hover:border-sky-500/40'
                         }`}
                       >
                         {cat.label}
@@ -312,7 +312,7 @@ export function QuantMetricsSuiteCard({
                   <button
                     type="button"
                     onClick={() => setAllModelsExpanded(!allModelsExpanded)}
-                    className="text-xs px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition-all font-medium cursor-pointer shrink-0 flex items-center gap-1"
+                    className="text-xs px-3 py-1 rounded-lg bg-[var(--bg-card)] hover:bg-sky-50 dark:hover:bg-sky-900/30 text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300 border border-[var(--border-color)] transition-all font-medium cursor-pointer shrink-0 flex items-center gap-1"
                   >
                     <span>{allModelsExpanded ? '收起全部参数矩阵' : '全量展开参数矩阵'}</span>
                     {allModelsExpanded ? <ChevronUpIcon className="w-3 h-3" /> : <ChevronDownIcon className="w-3 h-3" />}
@@ -330,13 +330,13 @@ export function QuantMetricsSuiteCard({
                       return (
                         <div
                           key={m.model_id}
-                          className="bg-[var(--bg-card)] border border-slate-200 hover:border-slate-400 rounded-xl p-4 flex flex-col justify-between transition-all shadow-sm space-y-3"
+                          className="ice-block hover:border-sky-400/60 dark:hover:border-sky-500/50 rounded-xl p-4 flex flex-col justify-between transition-all space-y-3"
                         >
                           <div className="space-y-3">
                             {/* 卡片顶部：编号、指标名称、感叹号与状态 */}
                             <div className="flex items-start justify-between gap-2">
                               <div className="flex items-center gap-2 relative min-w-0">
-                                <span className="text-xs font-mono font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 shrink-0">
+                                <span className="text-xs font-mono font-bold px-1.5 py-0.5 rounded bg-sky-50/90 dark:bg-slate-800/90 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-slate-700 shrink-0">
                                   #{idx + 1 < 10 ? `0${idx + 1}` : idx + 1}
                                 </span>
                                 <h5 className="text-xs font-bold text-[var(--text-primary)] leading-tight truncate">
@@ -346,7 +346,7 @@ export function QuantMetricsSuiteCard({
                                 <InfoTooltip
                                   title={`${m.name_zh} 指标定位与参数反映情况`}
                                   size="sm"
-                                  tone="slate"
+                                  tone="ice"
                                   panelClassName="w-80 p-3.5 space-y-2"
                                 >
                                   <div className="flex items-center justify-between border-b border-[var(--border-color)]/60 pb-1.5">
@@ -358,7 +358,7 @@ export function QuantMetricsSuiteCard({
                                         {m.name_zh}
                                       </span>
                                     </div>
-                                    <span className="text-[9px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 border border-slate-200 font-medium shrink-0">
+                                    <span className="text-[9px] px-1.5 py-0.2 rounded bg-sky-50/90 dark:bg-slate-800/90 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-slate-700 font-medium shrink-0">
                                       {m.category}
                                     </span>
                                   </div>
@@ -369,8 +369,8 @@ export function QuantMetricsSuiteCard({
                                   </div>
 
                                   {m.executive_takeaway && (
-                                    <div className="text-[11px] text-[var(--text-secondary)] leading-relaxed bg-[var(--bg-card)]/80 border-l-2 border-[#176249] p-2 rounded-r-lg space-y-0.5">
-                                      <span className="text-[10px] font-bold text-[#176249] block">【投研研判与启示】：</span>
+                                    <div className="text-[11px] text-[var(--text-secondary)] leading-relaxed bg-[var(--bg-card)]/80 border-l-2 border-sky-500 p-2 rounded-r-lg space-y-0.5">
+                                      <span className="text-[10px] font-bold text-sky-700 dark:text-sky-300 block">【投研研判与启示】：</span>
                                       <p>{m.executive_takeaway}</p>
                                     </div>
                                   )}
@@ -386,7 +386,7 @@ export function QuantMetricsSuiteCard({
                                 <span className="text-[10px] px-1.5 py-0.2 rounded font-mono text-[var(--text-muted)] bg-[var(--surface-color)] border border-[var(--border-color)]">
                                   {m.execution_ms.toFixed(1)} ms
                                 </span>
-                                <span className="flex items-center gap-0.5 text-[10px] px-1.5 py-0.2 rounded font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                <span className="flex items-center gap-0.5 text-[10px] px-1.5 py-0.2 rounded font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/35">
                                   <CheckIcon className="w-2.5 h-2.5" />
                                   <span>已核验</span>
                                 </span>
@@ -413,80 +413,80 @@ export function QuantMetricsSuiteCard({
                                   <span className="font-semibold text-[var(--text-secondary)] text-[11px] flex items-center gap-1">
                                     <span>参数构成 ({params.length} 项)</span>
                                   </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setExpandedModelIds(prev => ({
-                                        ...prev,
-                                        [m.model_id]: !isExpanded,
-                                      }))
-                                    }}
-                                    className="text-[11px] text-slate-700 hover:text-slate-900 font-medium cursor-pointer flex items-center gap-1"
-                                  >
-                                    <span>{isExpanded ? '收起参数' : '展开参数解读'}</span>
-                                    {isExpanded ? <ChevronUpIcon className="w-3 h-3" /> : <ChevronDownIcon className="w-3 h-3" />}
-                                  </button>
-                                </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setExpandedModelIds(prev => ({
+                                          ...prev,
+                                          [m.model_id]: !isExpanded,
+                                        }))
+                                      }}
+                                      className="text-[11px] text-sky-700 dark:text-sky-300 hover:text-sky-900 dark:hover:text-sky-100 font-medium cursor-pointer flex items-center gap-1"
+                                    >
+                                      <span>{isExpanded ? '收起参数' : '展开参数解读'}</span>
+                                      {isExpanded ? <ChevronUpIcon className="w-3 h-3" /> : <ChevronDownIcon className="w-3 h-3" />}
+                                    </button>
+                                  </div>
 
-                                {isExpanded && (
-                                  <div className="space-y-2 pt-1">
-                                    {params.map((param, pIdx) => {
-                                      const statusBg =
-                                        param.status_level === 'safe'
-                                          ? 'bg-slate-100 text-slate-700 border-slate-200'
-                                          : param.status_level === 'warning'
-                                          ? 'bg-amber-50 text-amber-700 border-amber-200'
-                                          : param.status_level === 'critical'
-                                          ? 'bg-rose-50 text-rose-700 border-rose-200'
-                                          : 'bg-slate-100 text-slate-700 border-slate-200'
+                                  {isExpanded && (
+                                    <div className="space-y-2 pt-1">
+                                      {params.map((param, pIdx) => {
+                                        const statusBg =
+                                          param.status_level === 'safe'
+                                            ? 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-500/35'
+                                            : param.status_level === 'warning'
+                                            ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/35'
+                                            : param.status_level === 'critical'
+                                            ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/35'
+                                            : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
 
-                                      const statusText =
-                                        param.status_level === 'safe'
-                                          ? '正常'
-                                          : param.status_level === 'warning'
-                                          ? '关注'
-                                          : param.status_level === 'critical'
-                                          ? '警惕'
-                                          : '参考'
+                                        const statusText =
+                                          param.status_level === 'safe'
+                                            ? '正常'
+                                            : param.status_level === 'warning'
+                                            ? '关注'
+                                            : param.status_level === 'critical'
+                                            ? '警惕'
+                                            : '参考'
 
-                                      return (
-                                        <div
-                                          key={param.param_key || pIdx}
-                                          className="bg-[var(--surface-color)] border border-[var(--border-color)]/70 rounded-lg p-2.5 space-y-1.5 text-xs"
-                                        >
-                                          <div className="flex flex-wrap items-center justify-between gap-2">
-                                            <div className="flex items-center gap-1.5 min-w-0">
-                                              <span className="font-bold text-[var(--text-primary)] text-[11px]">
-                                                {param.param_name}
-                                              </span>
-                                              <span className="text-[9px] font-mono text-[var(--text-muted)]">
-                                                ({param.param_key})
-                                              </span>
+                                        return (
+                                          <div
+                                            key={param.param_key || pIdx}
+                                            className="bg-[var(--surface-color)] border border-[var(--border-color)]/70 rounded-lg p-2.5 space-y-1.5 text-xs"
+                                          >
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                              <div className="flex items-center gap-1.5 min-w-0">
+                                                <span className="font-bold text-[var(--text-primary)] text-[11px]">
+                                                  {param.param_name}
+                                                </span>
+                                                <span className="text-[9px] font-mono text-[var(--text-muted)]">
+                                                  ({param.param_key})
+                                                </span>
+                                              </div>
+                                              <div className="flex items-center gap-1.5 shrink-0">
+                                                <span className="font-mono font-bold text-xs text-[var(--text-primary)]">
+                                                  {param.param_value}
+                                                </span>
+                                                <span className={`text-[9px] px-1.5 py-0.2 rounded border font-medium ${statusBg}`}>
+                                                  {statusText}
+                                                </span>
+                                              </div>
                                             </div>
-                                            <div className="flex items-center gap-1.5 shrink-0">
-                                              <span className="font-mono font-bold text-xs text-[var(--text-primary)]">
-                                                {param.param_value}
-                                              </span>
-                                              <span className={`text-[9px] px-1.5 py-0.2 rounded border font-medium ${statusBg}`}>
-                                                {statusText}
-                                              </span>
+
+                                            <div className="text-[10px] text-[var(--text-muted)] flex items-center gap-1.5">
+                                              <span>基准:</span>
+                                              <span className="font-mono text-[var(--text-primary)]">{param.benchmark_range}</span>
                                             </div>
-                                          </div>
 
-                                          <div className="text-[10px] text-[var(--text-muted)] flex items-center gap-1.5">
-                                            <span>基准:</span>
-                                            <span className="font-mono text-[var(--text-primary)]">{param.benchmark_range}</span>
-                                          </div>
+                                            <div className="text-[10px] text-[var(--text-secondary)] bg-[var(--bg-card)] p-1.5 rounded border border-[var(--border-color)]/40 leading-relaxed">
+                                              <span className="text-[var(--text-primary)] font-semibold">【参数反映情况】：</span>
+                                              {param.economic_intuition}
+                                            </div>
 
-                                          <div className="text-[10px] text-[var(--text-secondary)] bg-[var(--bg-card)] p-1.5 rounded border border-[var(--border-color)]/40 leading-relaxed">
-                                            <span className="text-slate-700 font-semibold">【参数反映情况】：</span>
-                                            {param.economic_intuition}
-                                          </div>
-
-                                          <div className="text-[10px] text-[var(--text-primary)] leading-relaxed pl-2 border-l-2 border-slate-400 py-0.5">
-                                            <span className="text-slate-800 font-semibold">【分析启示】：</span>
-                                            {param.decision_implication}
-                                          </div>
+                                            <div className="text-[10px] text-[var(--text-primary)] leading-relaxed pl-2 border-l-2 border-sky-400/70 py-0.5">
+                                              <span className="text-sky-700 dark:text-sky-300 font-semibold">【分析启示】：</span>
+                                              {param.decision_implication}
+                                            </div>
                                         </div>
                                       )
                                     })}
@@ -503,14 +503,14 @@ export function QuantMetricsSuiteCard({
             )}
           </div>
         ) : (
-          <div className="p-10 text-center text-xs text-[var(--text-muted)] bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl space-y-3">
+          <div className="ice-panel p-10 text-center text-xs text-[var(--text-muted)] rounded-2xl space-y-3">
             <div className="text-sm font-semibold text-[var(--text-primary)]">
               尚未加载标的 {selectedTicker} 的量化指标数据
             </div>
             <button
               type="button"
               onClick={() => void onReloadSuite24(selectedTicker)}
-              className="px-4 py-2 rounded-lg bg-[#176249] hover:bg-[#14533e] text-white font-bold text-xs cursor-pointer"
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white font-bold text-xs cursor-pointer shadow-sm transition-all"
             >
               立即全量运算 25 项量化指标
             </button>

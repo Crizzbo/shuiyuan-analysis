@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { api } from '../services/api'
 import type { TaskSchedulerInfo } from '../types/api'
-import { showToast } from '../utils/toast'
+import { getErrorMessage, showToast } from '../utils/toast'
 
 interface Props {
   schedulerInfo?: TaskSchedulerInfo | null
@@ -77,18 +77,18 @@ export function TaskDispatcherPanel({ schedulerInfo, onTaskCompleted, onManage, 
           message: res.error?.message || '调度器未能执行该任务',
         })
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       showToast({
         type: 'error',
         title: '请求异常',
-        message: err.message || '网络连接或后端异常',
+        message: getErrorMessage(err),
       })
     } finally {
       setRunningTaskId(null)
     }
   }
 
-  // 🎯 指定个股全维度一键数据拉取与财报勾稽核验
+  // 指定个股全维度一键数据拉取与财报勾稽核验
   async function handleCollectSingleStock(tickerToRun: string) {
     const symbol = tickerToRun.trim().toUpperCase()
     if (!symbol) {
@@ -120,11 +120,11 @@ export function TaskDispatcherPanel({ schedulerInfo, onTaskCompleted, onManage, 
           message: res.error?.message || '无法获取该标的数据',
         })
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       showToast({
         type: 'error',
         title: '请求异常',
-        message: err.message || '网络连接或调度服务异常',
+        message: getErrorMessage(err),
       })
     } finally {
       setSingleStockBusy(false)
@@ -135,18 +135,66 @@ export function TaskDispatcherPanel({ schedulerInfo, onTaskCompleted, onManage, 
     return runningTaskId === taskId || active.some(r => r.task === taskId && (r.status === 'RUNNING' || r.status === 'QUEUED'))
   }
 
+  const CORE_CHANNELS = [
+    {
+      id: 'QUOTE_COLLECT',
+      title: '最新行情与时效核验',
+      tag: '现价维度',
+      desc: '获取标的最新现价与收盘基准，执行 24 小时行情时效核验，为 DCF 估值提供基准现价。',
+      actionLabel: '立即拉取',
+      runningLabel: '拉取中…',
+      toastName: '最新行情与时效核验',
+    },
+    {
+      id: 'FINANCE_CALC',
+      title: '官方三表底稿与报表勾稽',
+      tag: '财报维度',
+      desc: 'SEC 10-K / 东证决算短信底稿核验 (资产=负债+权益)，核算 FCF 与净负债。',
+      actionLabel: '立即核算',
+      runningLabel: '核算中…',
+      toastName: '官方三表底稿与报表勾稽',
+    },
+    {
+      id: 'STOCK_SCREENING',
+      title: 'SEPA 趋势与形态初筛',
+      tag: '形态维度',
+      desc: '基于价量时序执行 Minervini 趋势模板与 VCP 波动收缩形态过滤，筛选上升趋势标的。',
+      actionLabel: '执行初筛',
+      runningLabel: '初筛中…',
+      toastName: 'SEPA主升浪初筛',
+    },
+    {
+      id: 'INDICATOR_UPDATE',
+      title: '宏观折现率与标的 WACC',
+      tag: '资本成本',
+      desc: '接入 10Y 美债基准与期限利差，动态测算标的专属 WACC 资本成本与多阶段折现率。',
+      actionLabel: '刷新参数',
+      runningLabel: '更新中…',
+      toastName: '宏观折现率更新',
+    },
+    {
+      id: 'OFFICIAL_NEWS',
+      title: '官方资讯与微观事件雷达',
+      tag: '催化剂维度',
+      desc: 'SEC / FED 官方资讯分时归档，提炼供应链传导与个股营运利润 ΔEBIT 冲击。',
+      actionLabel: '提取公告',
+      runningLabel: '抽取中…',
+      toastName: '官方资讯与事件雷达',
+    },
+  ] as const
+
   return (
-    <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-color)] p-3 shadow-sm space-y-3">
-      {/* 顶部总控条 (去运维化极简胶囊) */}
-      <div className={`flex flex-wrap items-center justify-between gap-3 ${expanded ? 'pb-3 border-b border-[var(--border-color)]' : ''}`}>
+    <div className="ice-panel rounded-2xl p-4 shadow-xs space-y-3.5">
+      {/* 顶部总控条 */}
+      <div className={`flex flex-wrap items-center justify-between gap-3 ${expanded ? 'pb-3 border-b border-sky-200/60 dark:border-sky-800/50' : ''}`}>
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-[#176249] animate-pulse" />
+            <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse" />
             <span className="font-bold text-xs text-[var(--text-primary)]">
               投研数据调度中枢
             </span>
           </div>
-          <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#176249]/10 text-[#176249] border border-[#176249]/25 font-medium">
+          <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-medium">
             分时调度已开启 · 10大任务通道正常
           </span>
         </div>
@@ -158,13 +206,13 @@ export function TaskDispatcherPanel({ schedulerInfo, onTaskCompleted, onManage, 
             value={customTicker}
             onChange={e => setCustomTicker(e.target.value.toUpperCase())}
             placeholder="代码 (如 NVDA, 8035)..."
-            className="w-28 text-xs font-mono font-bold rounded-md border border-[var(--border-color)] bg-[var(--bg-card)] px-2 py-1 text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-[#176249] hover:border-slate-300"
+            className="w-28 text-xs font-mono font-bold rounded-lg border border-sky-200/80 dark:border-sky-800/60 bg-[var(--bg-card)] px-2.5 py-1 text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-sky-500"
           />
           <button
             type="button"
             disabled={singleStockBusy}
             onClick={() => void handleCollectSingleStock(customTicker)}
-            className="px-2.5 py-1 rounded-md bg-[#176249] hover:bg-[#124e3a] text-white text-xs font-semibold cursor-pointer disabled:opacity-50 transition-all flex items-center gap-1 shadow-sm"
+            className="px-3 py-1 rounded-lg bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 transition-all flex items-center gap-1 shadow-xs"
           >
             {singleStockBusy ? (
               <>
@@ -182,7 +230,7 @@ export function TaskDispatcherPanel({ schedulerInfo, onTaskCompleted, onManage, 
             type="button"
             disabled={busy || !schedulerInfo}
             onClick={() => void submitMaster('start')}
-            className="px-2.5 py-1 rounded-md bg-[#176249] hover:bg-[#14533e] text-white text-xs font-semibold cursor-pointer disabled:opacity-50 transition-all flex items-center gap-1 shadow-sm"
+            className="px-3 py-1 rounded-lg bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 transition-all flex items-center gap-1 shadow-xs"
           >
             <span>全量核对</span>
           </button>
@@ -193,9 +241,9 @@ export function TaskDispatcherPanel({ schedulerInfo, onTaskCompleted, onManage, 
             aria-checked={automatic}
             disabled={busy || !schedulerInfo?.automatic_available}
             onClick={() => void submitMaster('automatic')}
-            className={`px-2.5 py-1 rounded-md border text-xs font-semibold cursor-pointer disabled:opacity-50 transition-all ${
+            className={`px-2.5 py-1 rounded-lg border text-xs font-semibold cursor-pointer disabled:opacity-50 transition-all ${
               automatic
-                ? 'bg-[#176249]/15 text-[#176249] border-[#176249]/40 hover:bg-[#176249]/20'
+                ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-300 dark:border-sky-700 hover:bg-sky-100'
                 : 'bg-[var(--bg-card)] text-[var(--text-muted)] border-[var(--border-color)] hover:text-[var(--text-primary)]'
             }`}
           >
@@ -205,7 +253,7 @@ export function TaskDispatcherPanel({ schedulerInfo, onTaskCompleted, onManage, 
           <button
             type="button"
             onClick={() => setExpanded(!expanded)}
-            className="text-xs text-[#176249] hover:underline font-medium px-1.5 py-1 cursor-pointer"
+            className="text-xs text-sky-700 dark:text-sky-300 hover:underline font-medium px-1.5 py-1 cursor-pointer"
           >
             {expanded ? '收起详情 ▲' : '展开基石调度 ▼'}
           </button>
@@ -213,7 +261,7 @@ export function TaskDispatcherPanel({ schedulerInfo, onTaskCompleted, onManage, 
           <button
             type="button"
             onClick={onManage}
-            className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] px-1.5 py-1 cursor-pointer"
+            className="text-xs text-[var(--text-muted)] hover:text-sky-700 dark:hover:text-sky-300 px-1.5 py-1 cursor-pointer"
           >
             数据中心 →
           </button>
@@ -222,12 +270,10 @@ export function TaskDispatcherPanel({ schedulerInfo, onTaskCompleted, onManage, 
 
       {expanded && (
         <div className="space-y-4 pt-1">
-          {/* ========================================================================= */}
-          {/* 重点一：指定标的数据拉取与报表核验 (精准单票采集入口) */}
-          {/* ========================================================================= */}
-          <div className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 space-y-3">
+          {/* 重点一：指定标的数据拉取与报表核验 */}
+          <div className="ice-block rounded-xl p-4 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-sm font-bold text-[var(--text-primary)]">
                   指定标的数据拉取与报表核验
                 </span>
@@ -235,7 +281,7 @@ export function TaskDispatcherPanel({ schedulerInfo, onTaskCompleted, onManage, 
                   一键同步：基准报价 · 官方财报平衡 · 250日均线 · 现金流折现 (DCF)
                 </span>
               </div>
-              <div className="text-[11px] text-[var(--text-muted)]">
+              <div className="text-[11px] text-[var(--text-muted)] font-mono">
                 支持美股 (SEC) 与日股 (东证) 任意有效标的
               </div>
             </div>
@@ -246,14 +292,14 @@ export function TaskDispatcherPanel({ schedulerInfo, onTaskCompleted, onManage, 
                 value={customTicker}
                 onChange={e => setCustomTicker(e.target.value.toUpperCase())}
                 placeholder="输入代码 (如 NVDA, AAPL, MSFT, 8035, 6857)..."
-                className="w-48 text-xs font-mono font-bold rounded-lg border border-[var(--border-color)] bg-[var(--surface-color)] px-3 py-1.5 text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-[#176249]"
+                className="w-48 text-xs font-mono font-bold rounded-lg border border-sky-200/80 dark:border-sky-800/60 bg-[var(--surface-color)] px-3 py-1.5 text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-sky-500"
               />
 
               <button
                 type="button"
                 disabled={singleStockBusy}
                 onClick={() => void handleCollectSingleStock(customTicker)}
-                className="px-3.5 py-1.5 rounded-lg bg-[#176249] hover:bg-[#14533e] text-white text-xs font-semibold cursor-pointer disabled:opacity-50 transition-all flex items-center gap-1.5 shadow-sm"
+                className="px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 transition-all flex items-center gap-1.5 shadow-xs"
               >
                 {singleStockBusy ? (
                   <>
@@ -261,9 +307,7 @@ export function TaskDispatcherPanel({ schedulerInfo, onTaskCompleted, onManage, 
                     <span>正在拉取与核验 {customTicker}...</span>
                   </>
                 ) : (
-                  <>
-                    <span>立即拉取与核验</span>
-                  </>
+                  <span>立即拉取与核验</span>
                 )}
               </button>
 
@@ -277,7 +321,7 @@ export function TaskDispatcherPanel({ schedulerInfo, onTaskCompleted, onManage, 
                       setCustomTicker(item.ticker)
                       void handleCollectSingleStock(item.ticker)
                     }}
-                    className="px-2 py-0.5 rounded bg-[var(--surface-color)] hover:bg-slate-100 border border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-all"
+                    className="px-2 py-0.5 rounded-md bg-[var(--surface-color)] hover:bg-sky-50 dark:hover:bg-slate-800 border border-sky-200/70 dark:border-sky-800/60 text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300 cursor-pointer transition-all font-mono"
                   >
                     {item.ticker}
                   </button>
@@ -286,87 +330,57 @@ export function TaskDispatcherPanel({ schedulerInfo, onTaskCompleted, onManage, 
             </div>
           </div>
 
-          {/* ========================================================================= */}
-          {/* 重点二：核心数据通道与维护任务 (可分别独立触发更新) */}
-          {/* ========================================================================= */}
+          {/* 重点二：核心数据通道与维护任务 */}
           <div>
             <div className="flex items-center justify-between pb-2">
               <span className="text-xs font-bold text-[var(--text-secondary)]">
                 核心数据通道与维护任务（可分别独立触发更新）
               </span>
-              <span className="text-[11px] text-[var(--text-muted)]">
+              <span className="text-[11px] text-[var(--text-muted)] font-mono">
                 {active.length > 0 ? `当前 ${active.length} 项任务执行中` : '所有数据通道就绪'}
               </span>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {/* 1. 现价与时效核验 */}
-              <div className="p-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] flex flex-col justify-between gap-2">
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-                      <span>最新行情与时效核验</span>
-                    </span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 border border-slate-200">
-                      现价维度
-                    </span>
+              {CORE_CHANNELS.map((ch) => (
+                <div key={ch.id} className="ice-block rounded-xl p-3 flex flex-col justify-between gap-2">
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-sky-500" />
+                        <span>{ch.title}</span>
+                      </span>
+                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                        {ch.tag}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[var(--text-muted)] mt-1 line-clamp-2">
+                      {ch.desc}
+                    </p>
                   </div>
-                  <p className="text-[11px] text-[var(--text-muted)] mt-1 line-clamp-2">
-                    获取标的最新现价与收盘基准，执行 24 小时行情时效核验，为 DCF 估值提供基准现价。
-                  </p>
-                </div>
-                <div className="flex items-center justify-between pt-1 border-t border-[var(--border-color)]/60 text-[10px]">
-                  <span className="text-[var(--text-muted)] font-mono">QUOTE_COLLECT</span>
-                  <button
-                    type="button"
-                    disabled={isTaskRunning('QUOTE_COLLECT')}
-                    onClick={() => void submitSingleTask('QUOTE_COLLECT', '最新行情与时效核验')}
-                    className="px-2.5 py-1 rounded bg-[#176249] hover:bg-[#14533e] text-white font-medium cursor-pointer disabled:opacity-50"
-                  >
-                    {isTaskRunning('QUOTE_COLLECT') ? '拉取中…' : '立即拉取'}
-                  </button>
-                </div>
-              </div>
-
-              {/* 2. 官方三表底稿与报表勾稽 */}
-              <div className="p-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] flex flex-col justify-between gap-2">
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-                      <span>官方三表底稿与报表勾稽</span>
-                    </span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 border border-slate-200">
-                      财报维度
-                    </span>
+                  <div className="flex items-center justify-between pt-1.5 border-t border-sky-200/50 dark:border-sky-800/40 text-[10px]">
+                    <span className="text-[var(--text-muted)] font-mono">{ch.id}</span>
+                    <button
+                      type="button"
+                      disabled={isTaskRunning(ch.id)}
+                      onClick={() => void submitSingleTask(ch.id, ch.toastName)}
+                      className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white font-semibold cursor-pointer disabled:opacity-50 transition-all shadow-2xs"
+                    >
+                      {isTaskRunning(ch.id) ? ch.runningLabel : ch.actionLabel}
+                    </button>
                   </div>
-                  <p className="text-[11px] text-[var(--text-muted)] mt-1 line-clamp-2">
-                    SEC 10-K / 东证决算短信底稿核验 (资产=负债+权益)，核算 FCF 与净负债。
-                  </p>
                 </div>
-                <div className="flex items-center justify-between pt-1 border-t border-[var(--border-color)]/60 text-[10px]">
-                  <span className="text-[var(--text-muted)] font-mono">FINANCE_CALC</span>
-                  <button
-                    type="button"
-                    disabled={isTaskRunning('FINANCE_CALC')}
-                    onClick={() => void submitSingleTask('FINANCE_CALC', '官方三表底稿与报表勾稽')}
-                    className="px-2.5 py-1 rounded bg-[#176249] hover:bg-[#14533e] text-white font-medium cursor-pointer disabled:opacity-50"
-                  >
-                    {isTaskRunning('FINANCE_CALC') ? '核算中…' : '立即核算'}
-                  </button>
-                </div>
-              </div>
+              ))}
 
-              {/* 3. 250日历史日K量价 */}
-              <div className="p-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] flex flex-col justify-between gap-2">
+              {/* 双市场 250 日历史日K量价快捷卡 */}
+              <div className="ice-block rounded-xl p-3 flex flex-col justify-between gap-2">
                 <div>
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-sky-500" />
                       <span>250日历史日K量价</span>
                     </span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 border border-slate-200">
+                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
                       量价维度
                     </span>
                   </div>
@@ -374,14 +388,14 @@ export function TaskDispatcherPanel({ schedulerInfo, onTaskCompleted, onManage, 
                     归档 250 天历史日线 OHLCV，计算 50/150/200 日均线与成交量变化。
                   </p>
                 </div>
-                <div className="flex items-center justify-between pt-1 border-t border-[var(--border-color)]/60 text-[10px]">
+                <div className="flex items-center justify-between pt-1.5 border-t border-sky-200/50 dark:border-sky-800/40 text-[10px]">
                   <span className="text-[var(--text-muted)] font-mono">US/JP_DAILY</span>
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
                       disabled={isTaskRunning('US_DAILY')}
                       onClick={() => void submitSingleTask('US_DAILY', '美股日K量价')}
-                      className="px-2 py-1 rounded bg-[#176249] hover:bg-[#14533e] text-white font-medium cursor-pointer disabled:opacity-50"
+                      className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white font-semibold cursor-pointer disabled:opacity-50 transition-all shadow-2xs"
                     >
                       {isTaskRunning('US_DAILY') ? '美股…' : '美股日K'}
                     </button>
@@ -389,98 +403,11 @@ export function TaskDispatcherPanel({ schedulerInfo, onTaskCompleted, onManage, 
                       type="button"
                       disabled={isTaskRunning('JP_DAILY')}
                       onClick={() => void submitSingleTask('JP_DAILY', '日股日K量价')}
-                      className="px-2 py-1 rounded bg-[#176249] hover:bg-[#14533e] text-white font-medium cursor-pointer disabled:opacity-50"
+                      className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white font-semibold cursor-pointer disabled:opacity-50 transition-all shadow-2xs"
                     >
                       {isTaskRunning('JP_DAILY') ? '日股…' : '日股日K'}
                     </button>
                   </div>
-                </div>
-              </div>
-
-              {/* 4. SEPA 主升浪形态初筛 */}
-              <div className="p-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] flex flex-col justify-between gap-2">
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-                      <span>SEPA 趋势与形态初筛</span>
-                    </span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 border border-slate-200">
-                      形态维度
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-[var(--text-muted)] mt-1 line-clamp-2">
-                    基于价量时序执行 Minervini 趋势模板与 VCP 波动收缩形态过滤，筛选上升趋势标的。
-                  </p>
-                </div>
-                <div className="flex items-center justify-between pt-1 border-t border-[var(--border-color)]/60 text-[10px]">
-                  <span className="text-[var(--text-muted)] font-mono">STOCK_SCREENING</span>
-                  <button
-                    type="button"
-                    disabled={isTaskRunning('STOCK_SCREENING')}
-                    onClick={() => void submitSingleTask('STOCK_SCREENING', 'SEPA主升浪初筛')}
-                    className="px-2.5 py-1 rounded bg-[#176249] hover:bg-[#14533e] text-white font-medium cursor-pointer disabled:opacity-50"
-                  >
-                    {isTaskRunning('STOCK_SCREENING') ? '初筛中…' : '执行初筛'}
-                  </button>
-                </div>
-              </div>
-
-              {/* 5. 宏观无风险利率与 WACC */}
-              <div className="p-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] flex flex-col justify-between gap-2">
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-                      <span>宏观折现率与标的 WACC</span>
-                    </span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 border border-slate-200">
-                      资本成本
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-[var(--text-muted)] mt-1 line-clamp-2">
-                    接入 10Y 美债基准与期限利差，动态测算标的专属 WACC 资本成本与多阶段折现率。
-                  </p>
-                </div>
-                <div className="flex items-center justify-between pt-1 border-t border-[var(--border-color)]/60 text-[10px]">
-                  <span className="text-[var(--text-muted)] font-mono">INDICATOR_UPDATE</span>
-                  <button
-                    type="button"
-                    disabled={isTaskRunning('INDICATOR_UPDATE')}
-                    onClick={() => void submitSingleTask('INDICATOR_UPDATE', '宏观折现率更新')}
-                    className="px-2.5 py-1 rounded bg-[#176249] hover:bg-[#14533e] text-white font-medium cursor-pointer disabled:opacity-50"
-                  >
-                    {isTaskRunning('INDICATOR_UPDATE') ? '更新中…' : '刷新参数'}
-                  </button>
-                </div>
-              </div>
-
-              {/* 6. 官方资讯与事件雷达 */}
-              <div className="p-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] flex flex-col justify-between gap-2">
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-                      <span>官方资讯与微观事件雷达</span>
-                    </span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 border border-slate-200">
-                      催化剂维度
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-[var(--text-muted)] mt-1 line-clamp-2">
-                    SEC / FED 官方资讯分时归档，提炼供应链传导与个股营运利润 ΔEBIT 冲击。
-                  </p>
-                </div>
-                <div className="flex items-center justify-between pt-1 border-t border-[var(--border-color)]/60 text-[10px]">
-                  <span className="text-[var(--text-muted)] font-mono">OFFICIAL_NEWS</span>
-                  <button
-                    type="button"
-                    disabled={isTaskRunning('OFFICIAL_NEWS')}
-                    onClick={() => void submitSingleTask('OFFICIAL_NEWS', '官方资讯与事件雷达')}
-                    className="px-2.5 py-1 rounded bg-[#176249] hover:bg-[#14533e] text-white font-medium cursor-pointer disabled:opacity-50"
-                  >
-                    {isTaskRunning('OFFICIAL_NEWS') ? '抽取中…' : '提取公告'}
-                  </button>
                 </div>
               </div>
             </div>

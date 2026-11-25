@@ -54,17 +54,17 @@ interface MacroCompassCardProps {
 function getStatusBadge(status?: string) {
   switch (status) {
     case 'FRESH':
-      return { text: '盘中实时', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' }
+      return { text: '盘中实时', cls: 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/35' }
     case 'PREVIOUS_CLOSE':
-      return { text: '前收盘基准', cls: 'bg-slate-100 text-slate-700 border-slate-200' }
+      return { text: '前收盘基准', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700' }
     case 'STALE_BLOCKED':
-      return { text: '前收盘基准', cls: 'bg-slate-100 text-slate-700 border-slate-200' }
+      return { text: '前收盘基准', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700' }
     case 'NOT_CONFIGURED':
-      return { text: '待配置源', cls: 'bg-slate-100 text-slate-500 border-slate-200' }
+      return { text: '待配置源', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700' }
     case 'NO_QUOTE':
-      return { text: '待补行情', cls: 'bg-slate-100 text-slate-500 border-slate-200' }
+      return { text: '待补行情', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700' }
     default:
-      return { text: '前收盘基准', cls: 'bg-slate-100 text-slate-500 border-slate-200' }
+      return { text: '前收盘基准', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700' }
   }
 }
 
@@ -91,7 +91,7 @@ export function MacroCompassCard({
               <h2 className="text-base font-bold text-[var(--text-primary)]">
                 全球双市场宏观罗盘与大盘体温研判
               </h2>
-              <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-[#176249]/10 text-[#176249] border border-[#176249]/20 font-mono">
+              <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-mono">
                 美日跨市宏观
               </span>
             </div>
@@ -114,21 +114,21 @@ export function MacroCompassCard({
             <span className="text-xs font-bold text-[var(--text-primary)]">
               大盘定性：{marketRegime?.regime_title || '高息中枢定价约束 · 结构性主升浪分化扩散'}
             </span>
-            <span className="text-[10px] px-2 py-0.5 rounded font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+            <span className="text-[10px] px-2 py-0.5 rounded font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
               {marketRegime?.regime_status_zh || '波动警戒 (VIX 28.18)'}
             </span>
           </div>
           <button
             type="button"
             onClick={() => onNavigateTab('intelligence')}
-            className="text-xs text-slate-700 hover:text-slate-900 hover:underline cursor-pointer flex items-center gap-1 font-medium"
+            className="text-xs text-sky-700 dark:text-sky-300 hover:text-sky-900 dark:hover:text-sky-200 hover:underline cursor-pointer flex items-center gap-1 font-medium"
           >
             <span>驱动事件雷达</span>
             <span>&rarr;</span>
           </button>
         </div>
-        <div className="flex items-start gap-1.5 text-xs text-slate-700 font-medium">
-          <LightBulbIcon className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
+        <div className="flex items-start gap-1.5 text-xs text-[var(--text-secondary)] font-medium">
+          <LightBulbIcon className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
           <span>策略指引：{marketRegime?.strategy_guidance || '全市场涨跌比处于 1.8 偏多顺风区间，但宏观利率锚高位压制估值倍数；仓位上限维持 3-4 成精选布局，聚焦通过 SEPA 严筛的 VCP 紧绷收缩标的。'}</span>
         </div>
         <div className="text-[11px] text-[var(--text-muted)] font-mono pt-1 border-t border-[var(--border-color)]/40 flex flex-wrap gap-x-4 gap-y-1">
@@ -163,7 +163,7 @@ export function MacroCompassCard({
               >
                 <div>
                   <div className="flex items-center justify-between gap-1">
-                    <span className="font-mono font-bold text-xs text-[var(--text-primary)] group-hover:text-[#176249] transition-colors">
+                    <span className="font-mono font-bold text-xs text-[var(--text-primary)] group-hover:text-sky-700 dark:group-hover:text-sky-300 transition-colors">
                       {idx.ticker}
                     </span>
 
@@ -259,7 +259,7 @@ export function MacroCompassCard({
                     <InfoTooltip
                       title={`${g.nameZh} 详细说明`}
                       size="sm"
-                      tone="emerald"
+                      tone="ice"
                       panelClassName="w-64 p-3"
                     >
                       <div className="flex items-center justify-between border-b border-[var(--border-color)]/60 pb-1.5 mb-1.5">
@@ -271,7 +271,7 @@ export function MacroCompassCard({
                             {g.nameZh}
                           </span>
                         </div>
-                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 border border-slate-200 font-medium shrink-0">
+                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-sky-50 dark:bg-slate-800 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-slate-700 font-medium shrink-0">
                           {g.role}
                         </span>
                       </div>
@@ -280,7 +280,7 @@ export function MacroCompassCard({
                       </p>
                       {g.param_reflection && (
                         <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
-                          <span className="font-semibold text-[#176249]">【参数读数反映情况】：</span>
+                          <span className="font-semibold text-sky-700 dark:text-sky-300">【参数读数反映情况】：</span>
                           {g.param_reflection}
                         </div>
                       )}
@@ -288,7 +288,7 @@ export function MacroCompassCard({
                         <span>当前读数: <strong className="text-[var(--text-primary)]">{g.value}</strong></span>
                         <span>状态: <span className={
                           g.tone === 'warning' ? 'text-amber-500 font-semibold' :
-                          g.tone === 'good' ? 'text-[#176249] font-semibold' :
+                          g.tone === 'good' ? 'text-sky-700 dark:text-sky-300 font-semibold' :
                           'text-[var(--text-primary)] font-semibold'
                         }>{g.status}</span></span>
                       </div>
@@ -303,9 +303,9 @@ export function MacroCompassCard({
                 <div className="mt-1.5 flex items-center justify-between gap-1 pt-1 border-t border-[var(--border-color)]/40">
                   <span className="text-[9px] text-[var(--text-muted)] font-mono truncate">{g.id}</span>
                   <span className={`text-[9px] px-1 py-0.2 rounded font-medium border ${
-                    g.tone === 'warning' ? 'text-amber-700 bg-amber-50 border-amber-200' :
-                    g.tone === 'good' ? 'text-emerald-700 bg-emerald-50 border-emerald-200' :
-                    'text-slate-700 bg-slate-100 border-slate-200'
+                    g.tone === 'warning' ? 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-500/35' :
+                    g.tone === 'good' ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-500/35' :
+                    'text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
                   }`}>
                     {g.status}
                   </span>

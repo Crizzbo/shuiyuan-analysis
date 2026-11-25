@@ -48,12 +48,12 @@ export function CandidateListSidebar({
   onRecollectStock,
 }: CandidateListSidebarProps) {
   return (
-    <div className="lg:col-span-4 xl:col-span-3 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl shadow-sm flex flex-col overflow-hidden lg:sticky lg:top-4 self-start">
+    <div className="lg:col-span-4 xl:col-span-3 ice-panel rounded-2xl shadow-xs flex flex-col overflow-hidden lg:sticky lg:top-4 self-start">
       {/* 左栏头部：统计与市场切换 */}
-      <div className="p-3.5 border-b border-[var(--border-color)] space-y-2.5 bg-[var(--bg-card)]">
+      <div className="p-3.5 border-b border-sky-200/60 dark:border-sky-800/50 space-y-2.5 bg-[var(--bg-card)]/80">
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-[#176249]" />
+            <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse" />
             标的资产池索引
           </span>
           <span className="text-[11px] font-mono text-[var(--text-muted)]">
@@ -62,7 +62,7 @@ export function CandidateListSidebar({
         </div>
 
         {/* 市场过滤胶囊 */}
-        <div className="grid grid-cols-3 gap-1 bg-[var(--surface-color)] p-0.5 rounded-lg border border-[var(--border-color)]">
+        <div className="grid grid-cols-3 gap-1 bg-[var(--surface-color)] p-0.5 rounded-lg border border-sky-200/70 dark:border-sky-800/60">
           {(['ALL', 'US', 'JP'] as const).map(m => (
             <button
               key={m}
@@ -70,8 +70,8 @@ export function CandidateListSidebar({
               onClick={() => onMarketChange(m)}
               className={`py-1 text-xs font-semibold rounded transition-all cursor-pointer text-center ${
                 marketFilter === m
-                  ? 'bg-[#176249] text-white shadow-sm'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  ? 'bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-xs'
+                  : 'text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300'
               }`}
             >
               {m === 'ALL' ? '全部' : m === 'US' ? '美股' : '日股'}
@@ -80,7 +80,7 @@ export function CandidateListSidebar({
         </div>
 
         {/* 多资产自适应分类过滤胶囊 */}
-        <div className="grid grid-cols-5 gap-0.5 sm:gap-1 bg-[var(--surface-color)] p-0.5 rounded-lg border border-[var(--border-color)]">
+        <div className="grid grid-cols-5 gap-0.5 sm:gap-1 bg-[var(--surface-color)] p-0.5 rounded-lg border border-sky-200/70 dark:border-sky-800/60">
           {ASSET_CATEGORIES.map(cat => (
             <button
               key={cat.id}
@@ -88,8 +88,8 @@ export function CandidateListSidebar({
               onClick={() => onAssetCategoryChange(cat.id)}
               className={`py-1 px-0.5 text-[10px] font-semibold rounded transition-all cursor-pointer text-center truncate ${
                 assetCategoryFilter === cat.id
-                  ? 'bg-[#176249] text-white shadow-xs'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  ? 'bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-xs'
+                  : 'text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300'
               }`}
               title={cat.label}
             >
@@ -105,7 +105,7 @@ export function CandidateListSidebar({
             value={searchQuery}
             onChange={e => onSearchChange(e.target.value)}
             placeholder="搜索代码或名称 (如 NVDA, 8035)..."
-            className="w-full text-xs rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] px-3 py-1.5 pr-16 text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-[#176249]"
+            className="w-full text-xs rounded-lg border border-sky-200/80 dark:border-sky-800/60 bg-[var(--bg-card)] px-3 py-1.5 pr-16 text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-sky-500"
           />
           {searchQuery && (
             <button
@@ -119,7 +119,7 @@ export function CandidateListSidebar({
           )}
           <button
             type="submit"
-            className="absolute right-1 text-xs text-[#176249] hover:bg-[#176249]/10 px-2 py-0.5 rounded font-medium cursor-pointer"
+            className="absolute right-1 text-xs text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/60 px-2 py-0.5 rounded font-medium cursor-pointer"
           >
             搜索
           </button>
@@ -131,7 +131,7 @@ export function CandidateListSidebar({
               type="button"
               disabled={recollectingTicker}
               onClick={() => void onRecollectStock(searchQuery.trim().toUpperCase())}
-              className="px-2 py-0.5 rounded bg-[#176249]/10 text-[#176249] hover:bg-[#176249]/20 font-medium cursor-pointer border border-[#176249]/30 shrink-0"
+              className="px-2 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 hover:bg-sky-100 font-medium cursor-pointer border border-sky-200 dark:border-sky-800 shrink-0"
             >
               在调度中拉取数据
             </button>
@@ -140,10 +140,10 @@ export function CandidateListSidebar({
       </div>
 
       {/* 标的卡片列表 */}
-      <div className="divide-y divide-[var(--border-color)] max-h-[680px] overflow-y-auto scrollbar-thin">
+      <div className="divide-y divide-sky-200/50 dark:divide-sky-800/40 max-h-[680px] overflow-y-auto scrollbar-thin">
         {loadingCandidates ? (
           <div className="p-8 text-center text-xs text-[var(--text-muted)] space-y-2">
-            <div className="w-5 h-5 border-2 border-[#176249] border-t-transparent rounded-full animate-spin mx-auto" />
+            <div className="w-5 h-5 border-2 border-sky-500 border-t-transparent rounded-full animate-spin mx-auto" />
             <div>正在检索资产池索引…</div>
           </div>
         ) : !candidatesData?.candidates || candidatesData.candidates.length === 0 ? (
@@ -163,8 +163,8 @@ export function CandidateListSidebar({
                 onClick={() => onSelectTicker(item.ticker)}
                 className={`w-full text-left p-3 transition-all cursor-pointer flex flex-col gap-1.5 ${
                   isSelected
-                    ? 'bg-[#176249]/15 dark:bg-[#176249]/35 border-l-4 border-l-[#176249] shadow-2xs'
-                    : 'hover:bg-slate-100/70 dark:hover:bg-slate-800/60'
+                    ? 'bg-sky-500/12 dark:bg-sky-500/20 border-l-4 border-l-sky-500 shadow-2xs'
+                    : 'hover:bg-sky-50/70 dark:hover:bg-slate-800/60'
                 }`}
               >
                 <div className="flex items-center justify-between">
@@ -217,7 +217,7 @@ export function CandidateListSidebar({
                         安全边际
                       </span>
                     ) : (
-                      <span className="px-1.5 py-0.2 rounded bg-cyan-50 text-cyan-700 border border-cyan-200 font-mono text-[9px]">
+                      <span className="px-1.5 py-0.2 rounded bg-cyan-50 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-800 font-mono text-[9px]">
                         成长动量
                       </span>
                     )}

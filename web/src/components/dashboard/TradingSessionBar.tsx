@@ -25,19 +25,19 @@ export function TradingSessionBar({
     <>
       <div className="ice-panel rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs shadow-sm">
         <div className="flex flex-wrap items-center gap-2.5">
-          <span className="w-2 h-2 rounded-full bg-[#176249] animate-pulse" />
+          <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse" />
           <span className="font-bold text-[var(--text-primary)]">双市场交易时段状态</span>
           <span className="text-[var(--text-muted)]">|</span>
           <div className="flex flex-wrap items-center gap-3 text-[var(--text-secondary)] font-mono">
             <span className="flex items-center gap-1.5">
               <span className="text-[var(--text-muted)]">美股:</span>
-              <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 border border-slate-200 font-sans text-[11px]">
+              <span className="px-1.5 py-0.2 rounded bg-[var(--bg-card)] text-[var(--text-secondary)] border border-[var(--border-color)] font-sans text-[11px]">
                 已收盘 (前收盘基准)
               </span>
             </span>
             <span className="flex items-center gap-1.5">
               <span className="text-[var(--text-muted)]">日股:</span>
-              <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 border border-slate-200 font-sans text-[11px]">
+              <span className="px-1.5 py-0.2 rounded bg-[var(--bg-card)] text-[var(--text-secondary)] border border-[var(--border-color)] font-sans text-[11px]">
                 已收盘 (前收盘基准)
               </span>
             </span>
@@ -51,14 +51,14 @@ export function TradingSessionBar({
           <button
             type="button"
             onClick={onToggleDispatcher}
-            className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+            className="text-[11px] text-[var(--text-muted)] hover:text-sky-700 dark:hover:text-sky-300 cursor-pointer"
           >
             {showDispatcher ? '收起任务面板 ↑' : '后台数据任务 ↓'}
           </button>
           <button
             type="button"
             onClick={() => onNavigateTab('collection')}
-            className="px-2.5 py-1 rounded-md bg-[var(--bg-card)] hover:bg-slate-100 text-slate-700 border border-slate-200 hover:text-[#176249] hover:border-[#176249]/40 font-medium cursor-pointer transition-all"
+            className="px-2.5 py-1 rounded-lg bg-[var(--bg-card)] hover:bg-sky-50 dark:hover:bg-slate-800 text-[var(--text-secondary)] border border-sky-200/80 dark:border-sky-800/60 hover:text-sky-700 dark:hover:text-sky-300 hover:border-sky-400 font-medium cursor-pointer transition-all"
           >
             数据中心 →
           </button>

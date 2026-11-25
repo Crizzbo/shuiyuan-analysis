@@ -6,9 +6,9 @@ export function MoatAndSupplyChainCard({ aiQual }: MoatAndSupplyChainCardProps) 
   return (
     <div id="sec-moat" className="scroll-mt-16 grid grid-cols-1 xl:grid-cols-12 gap-5">
       {/* 商业模式与护城河 */}
-      <div className="xl:col-span-8 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl p-5 shadow-sm space-y-4">
-        <div className="flex items-center gap-2 pb-3 border-b border-[var(--border-color)]">
-          <span className="w-2 h-2 rounded-full bg-[#176249]" />
+      <div className="xl:col-span-8 ice-panel rounded-2xl p-5 shadow-xs space-y-4">
+        <div className="flex items-center gap-2 pb-3 border-b border-sky-200/60 dark:border-sky-800/50">
+          <span className="w-2 h-2 rounded-full bg-sky-500" />
           <h3 className="text-sm font-bold text-[var(--text-primary)]">
             商业模式与护城河壁垒剖析
           </h3>
@@ -57,8 +57,8 @@ export function MoatAndSupplyChainCard({ aiQual }: MoatAndSupplyChainCardProps) 
       </div>
 
       {/* 上下游供应链结构 */}
-      <div className="xl:col-span-4 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl p-5 shadow-sm space-y-4">
-        <div className="flex items-center gap-2 pb-3 border-b border-[var(--border-color)]">
+      <div className="xl:col-span-4 ice-panel rounded-2xl p-5 shadow-xs space-y-4">
+        <div className="flex items-center gap-2 pb-3 border-b border-sky-200/60 dark:border-sky-800/50">
           <span className="w-2 h-2 rounded-full bg-rose-500" />
           <h3 className="text-sm font-bold text-[var(--text-primary)]">
             产业链上下游集中度
