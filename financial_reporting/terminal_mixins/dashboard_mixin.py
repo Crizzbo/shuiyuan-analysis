@@ -38,6 +38,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from financial_core.engines.data_lifecycle_engine import LifecyclePolicyConfig
+from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 from financial_core.engines.filing_mapper import OfficialFilingMapper
 from financial_core.engines.prediction_ledger import PredictionLedger
 from financial_core.pipeline.information_pipeline_board_engine import (
@@ -160,11 +161,24 @@ def _parse_event_datetime(dt_str: Optional[str]) -> Tuple[str, str, str, datetim
 
 class TerminalDashboardMixin:
     """大盘统计、宏观仪表盘雷达与核心资产卡片领域 Mixin."""
-    def get_core_equities_valuation_cards(self) -> List[Dict[str, Any]]:
+    def get_core_equities_valuation_cards(
+        self,
+        quotes_map: Optional[Dict[str, Any]] = None,
+        as_of_iso: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
         """获取核心权重标的（美股科技核心/芯片龙头与日股代表企业）的量化估值决策卡片."""
-        import time
         now = time.time()
-        if hasattr(self, "_cached_core_cards") and self._cached_core_cards and (now - getattr(self, "_cached_core_cards_time", 0) < 300):
+        if quotes_map is None:
+            quotes_map, as_of_iso = self._read_latest_raw_quotes()
+        else:
+            as_of_iso = as_of_iso or _utc_now_iso()
+
+        if (
+            hasattr(self, "_cached_core_cards")
+            and self._cached_core_cards
+            and getattr(self, "_cached_core_cards_asof", None) == as_of_iso
+            and (now - getattr(self, "_cached_core_cards_time", 0) < 120)
+        ):
             return self._cached_core_cards
 
         target_tickers = [
@@ -172,7 +186,14 @@ class TerminalDashboardMixin:
             ("GOOGL", "US"), ("META", "US"), ("AMD", "US"), ("AVGO", "US"),
             ("8035", "JP"), ("6857", "JP"), ("9984", "JP")
         ]
-        quotes_map, _ = self._read_latest_raw_quotes()
+        ledger_valid = True
+        try:
+            ledger_valid, _ = PredictionLedger(
+                db_path=self.data_dir / "ledger" / "predictions_ledger.sqlite3"
+            ).verify_integrity()
+        except Exception:
+            ledger_valid = False
+
         cards = []
         for ticker, market in target_tickers:
             q_info = quotes_map.get(ticker) or {}
@@ -198,7 +219,11 @@ class TerminalDashboardMixin:
             }
 
             try:
-                code, val_res = self.auto_calculate_company_valuation(ticker)
+                if not ledger_valid:
+                    raise ValueError("预测账本验签失败")
+                code, val_res = self.auto_calculate_company_valuation(
+                    ticker, quotes_map=quotes_map, as_of_iso=as_of_iso, skip_ledger_verify=True,
+                )
                 if code == 200 and val_res.get("data"):
                     v_data = val_res["data"]
                     c_data = v_data.get("valuation_corridor") or {}
@@ -230,7 +255,7 @@ class TerminalDashboardMixin:
                     card["fundamentals"] = {
                         "free_cash_flow_formatted": raw_tab.get("free_cash_flow", "待核算"),
                         "net_cash_status": "已审计底账 (三表刚性平衡)",
-                        "wacc_pct": "待 JGB 无风险利率",
+                        "wacc_pct": "待无风险利率对齐",
                         "gross_margin": raw_tab.get("gross_profit", "已核验"),
                     }
             except Exception:
@@ -239,6 +264,7 @@ class TerminalDashboardMixin:
             cards.append(card)
 
         self._cached_core_cards = cards
+        self._cached_core_cards_asof = as_of_iso
         self._cached_core_cards_time = now
         return cards
 
@@ -583,10 +609,21 @@ class TerminalDashboardMixin:
         for meta in benchmarks_meta:
             ticker = meta["ticker"]
             q = quote_by_ticker.get(ticker)
-            raw_p = q.get("price") if q else None
-            price_val = float(raw_p) if raw_p is not None else meta["default_price"]
+            raw_p = (q.get("price") if q and q.get("price") is not None else (q.get("raw_price") if q else None)) if q else None
+            price_val = float(raw_p) if isinstance(raw_p, (int, float)) and raw_p > 0 else meta["default_price"]
             sym = meta["symbol"]
-            formatted_price = f"{sym}{price_val:,.2f}" if meta["currency"] == "USD" else f"{sym}{price_val:,.2f}"
+            formatted_price = f"{sym}{price_val:,.2f}"
+
+            chg_num = q.get("change") if q else None
+            chg_pct_num = q.get("change_percent") if q else None
+            if isinstance(chg_num, (int, float)) and isinstance(chg_pct_num, (int, float)):
+                chg_str = f"+{chg_num:.2f}" if chg_num >= 0 else f"{chg_num:.2f}"
+                chg_pct_str = f"+{chg_pct_num:.2f}%" if chg_pct_num >= 0 else f"{chg_pct_num:.2f}%"
+                is_up_val = bool(chg_num >= 0)
+            else:
+                chg_str = meta["change"]
+                chg_pct_str = meta["change_pct"]
+                is_up_val = bool(meta["is_up"])
 
             data_status = (q.get("data_status") if q else None) or "PREVIOUS_CLOSE"
             status_zh_map = {
@@ -603,9 +640,9 @@ class TerminalDashboardMixin:
                 "name_zh": meta["name_zh"],
                 "price": price_val,
                 "formatted_price": formatted_price,
-                "change": meta["change"],
-                "change_pct": meta["change_pct"],
-                "is_up": meta["is_up"],
+                "change": chg_str,
+                "change_pct": chg_pct_str,
+                "is_up": is_up_val,
                 "data_status": data_status,
                 "data_status_zh": data_status_zh,
                 "role": meta["role"],
@@ -617,106 +654,154 @@ class TerminalDashboardMixin:
             })
         return result
 
-    def _build_macro_gauges(self) -> List[Dict[str, Any]]:
+    def _build_macro_gauges(
+        self,
+        indicators_list: Optional[List[Dict[str, Any]]] = None,
+        quotes_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    ) -> List[Dict[str, Any]]:
+        ind_by_id = {x.get("id"): x for x in (indicators_list or []) if x.get("id")}
+        q_map = quotes_map or {}
+
+        def _pick_num(ind_id: str, fallback: float) -> Tuple[float, str, str]:
+            ind = ind_by_id.get(ind_id) or {}
+            q = q_map.get(ind_id) or {}
+            val = ind.get("value")
+            status = ind.get("data_status")
+            as_of = str(ind.get("as_of") or "")
+            if val is None:
+                val = q.get("price") if q.get("price") is not None else q.get("raw_price")
+                status = q.get("data_status") or status
+                as_of = str(q.get("timestamp_iso") or as_of)
+            if isinstance(val, (int, float)) and math.isfinite(val):
+                return float(val), (status or "PREVIOUS_CLOSE"), as_of
+            return fallback, "ARCHIVED_BASELINE", as_of
+
+        def _status_zh(st: str) -> str:
+            return {
+                "FRESH": "实时",
+                "PREVIOUS_CLOSE": "前收盘基准",
+                "STALE_BLOCKED": "前收盘基准",
+                "ARCHIVED_BASELINE": "归档基准",
+            }.get(st, "前收盘基准")
+
+        vix_val, vix_st, vix_dt = _pick_num("^VIX", 28.18)
+        tnx_val, tnx_st, tnx_dt = _pick_num("^TNX", 4.42)
+        if tnx_st == "ARCHIVED_BASELINE" and "DGS10" in ind_by_id and isinstance(ind_by_id["DGS10"].get("value"), (int, float)):
+            tnx_val = float(ind_by_id["DGS10"]["value"])
+            tnx_st = ind_by_id["DGS10"].get("data_status") or "ARCHIVED_BASELINE"
+            tnx_dt = str(ind_by_id["DGS10"].get("as_of") or tnx_dt)
+        dxy_val, dxy_st, dxy_dt = _pick_num("DXY", 105.80)
+        spread_val, spread_st, spread_dt = _pick_num("T10Y2Y", 0.27)
+        spread_bps = round(spread_val * 100.0) if abs(spread_val) < 10.0 else round(spread_val)
+        n225_val, n225_st, n225_dt = _pick_num("^N225VI", 24.35)
+        effr_val, effr_st, effr_dt = _pick_num("EFFR", 3.88)
+
         return [
             {
                 "id": "^VIX",
                 "name_zh": "标普500波动率指数",
-                "value": "28.18",
-                "display_value": "28.18",
+                "value": f"{vix_val:.2f}",
+                "display_value": f"{vix_val:.2f}",
                 "role": "恐慌期权溢价定价",
-                "status": "波动警戒",
-                "status_code": "HIGH_VOLATILITY",
-                "tone": "warning",
+                "status": "波动警戒" if vix_val >= 25.0 else "平稳区间",
+                "status_code": "HIGH_VOLATILITY" if vix_val >= 25.0 else "NORMAL",
+                "tone": "warning" if vix_val >= 25.0 else "good",
                 "detail": "衡量标普500期权未来30天年化波动预期；读数高于25通常指示市场处于震荡或对冲避险买盘激增区间。",
-                "param_reflection": "读数高于25进入波动警戒区，反映美股标普500期权买方防守对冲溢价显著上升，市场正为潜在黑天鹅或突发事件定价。",
-                "data_status": "PREVIOUS_CLOSE",
-                "data_status_zh": "前收盘基准",
+                "param_reflection": f"当前 VIX={vix_val:.2f}（时点 {vix_dt[:10] or '近期'}），{'处于波动警戒区，期权防守溢价较高。' if vix_val >= 25.0 else '处于平稳常态波动区间。'}",
+                "data_status": vix_st,
+                "data_status_zh": _status_zh(vix_st),
             },
             {
                 "id": "^TNX",
                 "name_zh": "美债十年期收益率",
-                "value": "4.48%",
-                "display_value": "4.48%",
+                "value": f"{tnx_val:.2f}%",
+                "display_value": f"{tnx_val:.2f}%",
                 "role": "全球无风险折现率基石",
-                "status": "高位震荡",
-                "status_code": "ELEVATED_RATE",
-                "tone": "warning",
-                "detail": "全球长端资产定价锚点与 DCF 核心无风险折现率；收益率上行会对高估值长久期科技股形成显著倍数杀估值压制。",
-                "param_reflection": "10年期美债收益率处 4.48% 中高位，反映无风险折现率高企，对远期高现金流贴现资产（如科技成长股）造成估值分母端持续压制。",
-                "data_status": "PREVIOUS_CLOSE",
-                "data_status_zh": "前收盘基准",
+                "status": "高位震荡" if tnx_val >= 4.0 else "温和中性",
+                "status_code": "ELEVATED_RATE" if tnx_val >= 4.0 else "NORMAL_RATE",
+                "tone": "warning" if tnx_val >= 4.0 else "accent",
+                "detail": "全球长端资产定价锚点与 DCF 核心无风险折现率；收益率上行会对高估值长久期科技股形成倍数压制。",
+                "param_reflection": f"10年期美债收益率处 {tnx_val:.2f}%（时点 {tnx_dt[:10] or '近期'}），作为 WACC 资本成本分母锚。",
+                "data_status": tnx_st,
+                "data_status_zh": _status_zh(tnx_st),
             },
             {
                 "id": "DXY",
                 "name_zh": "美元指数 (DXY)",
-                "value": "106.82",
-                "display_value": "106.82",
+                "value": f"{dxy_val:.2f}",
+                "display_value": f"{dxy_val:.2f}",
                 "role": "全球离岸流动性格局",
-                "status": "高位偏强",
-                "status_code": "STRONG_DOLLAR",
+                "status": "高位偏强" if dxy_val >= 103.0 else "中性平稳",
+                "status_code": "STRONG_DOLLAR" if dxy_val >= 103.0 else "NEUTRAL_DOLLAR",
                 "tone": "accent",
-                "detail": "衡量美元对一篮子主要贸易伙伴货币走势；美元走强对非美资产与大宗商品估值带来被动汇兑与资金回流压力。",
-                "param_reflection": "美元指数处于 106.82 偏强区间，反映全球离岸美元流动性紧缩，非美资产面临资本外流与汇兑贬值压力。",
-                "data_status": "PREVIOUS_CLOSE",
-                "data_status_zh": "前收盘基准",
+                "detail": "衡量美元对主要贸易伙伴货币走势；美元走强对非美资产与大宗商品带来汇兑与资金回流压力。",
+                "param_reflection": f"美元指数处于 {dxy_val:.2f}（时点 {dxy_dt[:10] or '近期'}），反映全球美元流动性松紧。",
+                "data_status": dxy_st,
+                "data_status_zh": _status_zh(dxy_st),
             },
             {
                 "id": "T10Y2Y",
                 "name_zh": "美债 10Y-2Y 利差",
-                "value": "+12 bps",
-                "display_value": "+12 bps",
+                "value": f"{'+' if spread_bps >= 0 else ''}{spread_bps} bps",
+                "display_value": f"{'+' if spread_bps >= 0 else ''}{spread_bps} bps",
                 "role": "收益率曲线倒挂状态",
-                "status": "微幅走阔",
-                "status_code": "NORMALIZING",
-                "tone": "good",
-                "detail": "传统衰退预警利差；脱离深倒挂走向陡峭化，反映长端通胀溢价重建或短端降息预期逐渐发酵。",
-                "param_reflection": "利差保持 +12 bps 微幅走阔正值，反映美债收益率曲线脱离深度倒挂，降息周期下长短端期限利差正走向正常化形态。",
-                "data_status": "PREVIOUS_CLOSE",
-                "data_status_zh": "前收盘基准",
+                "status": "正斜率走阔" if spread_bps >= 0 else "倒挂警报",
+                "status_code": "NORMALIZING" if spread_bps >= 0 else "INVERTED",
+                "tone": "good" if spread_bps >= 0 else "warning",
+                "detail": "传统衰退预警利差；正向走阔反映长端通胀溢价重建与期限结构正常化。",
+                "param_reflection": f"利差保持 {'+' if spread_bps >= 0 else ''}{spread_bps} bps（观察期 {spread_dt[:10] or '归档'}）。",
+                "data_status": spread_st,
+                "data_status_zh": _status_zh(spread_st),
             },
             {
                 "id": "^N225VI",
                 "name_zh": "日经平均波动率",
-                "value": "24.35",
-                "display_value": "24.35",
+                "value": f"{n225_val:.2f}",
+                "display_value": f"{n225_val:.2f}",
                 "role": "日本市场风险溢价",
-                "status": "中性偏紧",
-                "status_code": "MODERATE_RISK",
+                "status": "中性偏紧" if n225_val >= 22.0 else "平稳",
+                "status_code": "MODERATE_RISK" if n225_val >= 22.0 else "NORMAL",
                 "tone": "accent",
-                "detail": "衡量日本股票市场期权隐含波动水平；指示东京市场机构投资者对日元汇率与央行加息节奏的情绪博弈。",
-                "param_reflection": "日经波动率位于 24.35 中性偏紧区间，反映东京市场对日元汇率异动与日银加息预期的博弈处于可控震荡范围。",
-                "data_status": "PREVIOUS_CLOSE",
-                "data_status_zh": "前收盘基准",
+                "detail": "衡量日本股票市场期权隐含波动水平；指示东京市场对日元汇率与央行政策预期的情绪博弈。",
+                "param_reflection": f"日经波动率位于 {n225_val:.2f}（时点 {n225_dt[:10] or '近期'}）。",
+                "data_status": n225_st,
+                "data_status_zh": _status_zh(n225_st),
             },
             {
                 "id": "EFFR",
                 "name_zh": "有效联邦基金利率",
-                "value": "4.83%",
-                "display_value": "4.83%",
+                "value": f"{effr_val:.2f}%",
+                "display_value": f"{effr_val:.2f}%",
                 "role": "短端流动性中枢基准",
-                "status": "限制性区间",
-                "status_code": "RESTRICTIVE",
-                "tone": "warning",
-                "detail": "美联储隔夜无担保借贷基准中枢；决定全市场货币基金无风险收益率与银行同业流动性成本。",
-                "param_reflection": "读数 4.83% 紧贴美联储降息后目标利率区间，反映银行间无风险隔夜拆借资金成本处于稳步下行传导通道。",
-                "data_status": "PREVIOUS_CLOSE",
-                "data_status_zh": "前收盘基准",
+                "status": "限制性区间" if effr_val >= 3.5 else "中性偏松",
+                "status_code": "RESTRICTIVE" if effr_val >= 3.5 else "ACCOMMODATIVE",
+                "tone": "warning" if effr_val >= 4.0 else "accent",
+                "detail": "美联储隔夜无担保借贷基准中枢；决定全市场无风险收益率与银行同业流动性成本。",
+                "param_reflection": f"FRED 最新 EFFR={effr_val:.2f}%（观察期 {effr_dt[:10] or '近期'}）。",
+                "data_status": effr_st,
+                "data_status_zh": _status_zh(effr_st),
             },
         ]
 
     def _build_trading_sessions(self, readiness: Dict[str, Any]) -> Dict[str, Any]:
-        latest_date = readiness.get("latest_date_str") or "2026-11-14"
+        from zoneinfo import ZoneInfo
+        now_utc = datetime.now(timezone.utc)
+        us_now = now_utc.astimezone(ZoneInfo("America/New_York"))
+        jp_now = now_utc.astimezone(ZoneInfo("Asia/Tokyo"))
+        us_day = ExchangeCalendarEngine.resolve_target_trading_day("US", us_now).isoformat()
+        jp_day = ExchangeCalendarEngine.resolve_target_trading_day("JP", jp_now).isoformat()
+        latest_date = readiness.get("latest_date_str") or us_day
+
         return {
             "benchmark_date": latest_date,
-            "benchmark_note": "全量官方收盘统计 (前收盘基准)",
+            "benchmark_note": f"美股参考 {us_day} · 日股参考 {jp_day} (前收盘基准)",
             "us": {
                 "market": "US",
                 "name_zh": "美股市场 (NYSE/NASDAQ)",
                 "session_status": "CLOSED",
                 "session_status_zh": "前收盘基准 (闭市)",
                 "is_open": False,
-                "trading_day": "2026-11-13",
+                "trading_day": us_day,
                 "timezone": "America/New_York",
                 "status_tone": "info",
             },
@@ -726,25 +811,46 @@ class TerminalDashboardMixin:
                 "session_status": "CLOSED",
                 "session_status_zh": "前收盘基准 (闭市)",
                 "is_open": False,
-                "trading_day": "2026-11-13",
+                "trading_day": jp_day,
                 "timezone": "Asia/Tokyo",
                 "status_tone": "info",
             },
         }
 
-    def _build_market_regime(self) -> Dict[str, Any]:
+    def _build_market_regime(
+        self,
+        market_stats: Optional[Dict[str, Any]] = None,
+        quotes_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
+        ms = market_stats or {}
+        adv_dec = ms.get("advance_decline") or {}
+        us_b = adv_dec.get("us") or {}
+        jp_b = adv_dec.get("jp") or {}
+        hl = (ms.get("ma_penetration") or {}).get("high_low") or {}
+        q_vix = (quotes_map or {}).get("^VIX") or {}
+        vix_val = q_vix.get("price") or q_vix.get("raw_price") or (ms.get("capital_and_sentiment") or {}).get("vix") or 28.18
+        try:
+            vix_num = float(vix_val)
+        except Exception:
+            vix_num = 28.18
+        net_exp = int(hl.get("net_expansion") or 0)
+        us_ad = us_b.get("ad_ratio", 1.0)
+        jp_ad = jp_b.get("ad_ratio", 1.0)
+        us_med = us_b.get("median_return_pct", "+0.00%")
+        jp_med = jp_b.get("median_return_pct", "+0.00%")
         return {
-            "regime_title": "高息中枢定价约束 · 结构性主升浪分化扩散",
-            "regime_status": "VOLATILITY_ALERT",
-            "regime_status_zh": "波动警戒 (VIX 28.18)",
-            "regime_tone": "warning",
-            "strategy_guidance": "全市场涨跌比处于 1.8 偏多顺风区间，但宏观利率锚高位压制估值倍数；仓位上限维持 3-4 成精选布局，聚焦通过 SEPA 严筛的 VCP 紧绷收缩标的。",
-            "adr_us": "1.79 (中位数 +0.65%)",
-            "adr_jp": "0.69 (中位数 -0.15%)",
-            "net_highs_52w": "+119 席",
+            "regime_title": "高息中枢定价约束 · 结构性主升浪分化扩散" if vix_num >= 22.0 else "流动性常态运行 · 主升浪动量拓展",
+            "regime_status": "VOLATILITY_ALERT" if vix_num >= 25.0 else "NORMAL",
+            "regime_status_zh": f"{'波动警戒' if vix_num >= 25.0 else '平稳运行'} (VIX {vix_num:.2f})",
+            "regime_tone": "warning" if vix_num >= 25.0 else "good",
+            "strategy_guidance": f"当前美股涨跌比 {us_ad}、日股 {jp_ad}；{'波动率偏高期严控仓位与止损边界，聚焦 VCP 紧绷收缩标的。' if vix_num >= 25.0 else '市场环境稳健，顺应 SEPA 第二阶段主升浪筛选枢轴买点。'}",
+            "adr_us": f"{us_ad} (中位数 {us_med})",
+            "adr_jp": f"{jp_ad} (中位数 {jp_med})",
+            "net_highs_52w": f"{'+' if net_exp >= 0 else ''}{net_exp} 席",
         }
 
     def get_dashboard_summary(self) -> Dict[str, Any]:
+        quotes_map, as_of_iso = self._read_latest_raw_quotes()
         quotes_res = self.get_market_quotes(market="ALL")
         ind_res = self.get_latest_indicators()
         events_res = self.get_events(limit=8)
@@ -753,16 +859,28 @@ class TerminalDashboardMixin:
         col_res = self.get_collection_overview()
 
         q_data = quotes_res["data"]
+        ind_list = ind_res["data"].get("indicators", [])
         ev_data = events_res["data"]
         pipe_data = pipe_res["data"]
         col_data = col_res["data"]
         sev = ev_data.get("severity_counts", {})
         sepa_b = ind_res["data"].get("sepa_breadth", {})
 
+        market_stats = self.get_market_statistics()
         benchmarks = self._build_benchmark_indices(q_data.get("all_quotes", []))
-        macro_gauges = self._build_macro_gauges()
+        macro_gauges = self._build_macro_gauges(ind_list, quotes_map)
         trading_sessions = self._build_trading_sessions(col_data.get("readiness", {}))
-        market_regime = self._build_market_regime()
+        market_regime = self._build_market_regime(market_stats, quotes_map)
+
+        qualified_meta = _safe_read_json(self.data_dir / "screening" / "qualified_candidates.json", {})
+        sepa_total = qualified_meta.get("total_qualified_count")
+        sepa_val = f"{sepa_total}" if isinstance(sepa_total, int) and sepa_total > 0 else "待核验"
+        sepa_unit = "只" if isinstance(sepa_total, int) and sepa_total > 0 else ""
+        sepa_sub = (
+            f"枢轴就绪 {qualified_meta.get('tier0_pivot_ready_count', 0)} 只 · 观察池 {qualified_meta.get('tier1_watchlist_count', 0)} 只"
+            if isinstance(sepa_total, int) and sepa_total > 0
+            else "等待真实日线 OHLCV 批次"
+        )
 
         kpis = [
             {
@@ -770,16 +888,16 @@ class TerminalDashboardMixin:
                 "label": "最新行情就绪标的",
                 "value": q_data.get("total_ready_assets", 0),
                 "unit": "只",
-                "subtext": f"含 {len(q_data.get('stale_blocked_tickers', []))} 只超期阻断 ({', '.join(q_data.get('stale_blocked_tickers', [])) or '无'})",
+                "subtext": f"含 {len(q_data.get('stale_blocked_tickers', []))} 只超期阻断" if len(q_data.get('stale_blocked_tickers', [])) > 5 else f"含 {len(q_data.get('stale_blocked_tickers', []))} 只超期阻断 ({', '.join(q_data.get('stale_blocked_tickers', [])) or '无'})",
                 "tone": "warning" if q_data.get("stale_blocked_tickers") else "good",
             },
             {
                 "id": "kpi_sepa_pivot",
                 "label": "SEPA 全市场初筛",
-                "value": "待核验",
-                "unit": "",
-                "subtext": "等待真实日线 OHLCV 批次",
-                "tone": "accent",
+                "value": sepa_val,
+                "unit": sepa_unit,
+                "subtext": sepa_sub,
+                "tone": "good" if sepa_unit else "accent",
             },
             {
                 "id": "kpi_events_total",
@@ -855,7 +973,7 @@ class TerminalDashboardMixin:
                         "jp": scheduler.reconciliation_summary("JP") if scheduler else None,
                     } if scheduler else None,
                 },
-                "indicators": ind_res["data"].get("indicators", []),
+                "indicators": ind_list,
                 "sepa_breadth": sepa_b,
                 "events_summary": {
                     "total_events": ev_data.get("total_events", 0),
@@ -864,8 +982,8 @@ class TerminalDashboardMixin:
                     "top_events": ev_data.get("events", [])[:5],
                 },
                 "pipeline": pipe_data,
-                "core_equities_valuation": self.get_core_equities_valuation_cards(),
-                "market_statistics": self.get_market_statistics(),
+                "core_equities_valuation": self.get_core_equities_valuation_cards(quotes_map=quotes_map, as_of_iso=as_of_iso),
+                "market_statistics": market_stats,
                 "recent_logs": logs_res["data"].get("logs", [])[:8],
             },
             as_of=quotes_res["meta"]["as_of"],

@@ -674,7 +674,15 @@ class TerminalScheduler:
         raw_items = []
         for res in results:
             if res.get("status") == "collected":
-                recs = res.get("records") or []
+                recs = res.get("records")
+                if recs is None and res.get("result_path"):
+                    try:
+                        rp = project_path(res["result_path"])
+                        if rp.is_file():
+                            recs = json.loads(rp.read_bytes()).get("records") or []
+                    except (OSError, ValueError, json.JSONDecodeError):
+                        recs = []
+                recs = recs or []
                 origin = next(iter(res.get("artifacts", [])), {}).get("origin_url", "")
                 for r in recs:
                     t = r.get("title")
@@ -693,13 +701,12 @@ class TerminalScheduler:
         major_count = 0
         if raw_items:
             try:
-                from finance_tools.event_radar_collector import EventRadarCollector
                 collector = EventRadarCollector()
                 cycle_res = collector.run_collection_cycle(raw_feed_items=raw_items)
                 distill_count = cycle_res.get("summarized_count", 0)
                 major_count = cycle_res.get("p0_p1_triggered_count", 0)
-            except Exception:
-                pass
+            except Exception as exc:
+                logging.getLogger(__name__).warning("事件雷达提炼失败: %s", exc)
 
         status = "SUCCESS" if collected and collected == len(jobs) else "PARTIAL_SUCCESS" if collected else "BLOCKED"
         message = (

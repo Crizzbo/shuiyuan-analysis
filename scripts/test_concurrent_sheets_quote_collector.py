@@ -230,6 +230,22 @@ class TestConcurrentSheetsQuoteCollector(unittest.TestCase):
         self.assertIn("NVDA", tickers_saved)
         self.assertIn("7203", tickers_saved)
 
+    def test_parse_sheet_tradetime_iso_est_edt_jp(self):
+        """测试 parse_sheet_tradetime 按冬令时 EST / 夏令时 EDT / 东证 JST 严格输出 ISO 8601 UTC."""
+        from finance_tools.governance_and_pipeline.concurrent_sheets_quote_collector import ConcurrentSheetsQuoteCollector
+        self.assertEqual(
+            ConcurrentSheetsQuoteCollector.parse_sheet_tradetime("2026-11-24 16:00:01", "US"),
+            "2026-11-24T21:00:01Z",
+        )
+        self.assertEqual(
+            ConcurrentSheetsQuoteCollector.parse_sheet_tradetime("2026/07/15 下午4:00:00", "US"),
+            "2026-07-15T20:00:00Z",
+        )
+        self.assertEqual(
+            ConcurrentSheetsQuoteCollector.parse_sheet_tradetime("2026-11-25 15:30:00", "JP"),
+            "2026-11-25T06:30:00Z",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

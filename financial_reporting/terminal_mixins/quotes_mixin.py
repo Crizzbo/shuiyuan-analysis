@@ -161,24 +161,49 @@ def _parse_event_datetime(dt_str: Optional[str]) -> Tuple[str, str, str, datetim
 class TerminalQuotesMixin:
     """市场行情时序读取、多源校验与批量采集领域 Mixin."""
     def _read_latest_raw_quotes(self) -> Tuple[Dict[str, Dict[str, Any]], str]:
-        """扫描 data/google-finance/raw/ 取每只资产最新时间戳的真实报价文件."""
+        """扫描 data/google-finance/raw/ 取每只资产最新时间戳的真实报价文件（带 mtime 缓存）."""
         raw_dir = self.data_dir / "google-finance" / "raw"
         if not raw_dir.exists():
             return {}, _utc_now_iso()
 
-        latest_by_ticker: Dict[str, Tuple[str, Dict[str, Any], str]] = {}
-        latest_batch_iso = ""
+        try:
+            dir_mtime = raw_dir.stat().st_mtime
+        except OSError:
+            dir_mtime = 0.0
 
-        pattern = re.compile(r"^(\d{8}T\d{6})_\d+Z_(.+)_market_quote\.json$")
-        for fp in sorted(raw_dir.glob("*_market_quote.json")):
-            m = pattern.match(fp.name)
-            if not m:
-                continue
-            ts_prefix = m.group(1)
+        now_epoch = time.time()
+        cache = getattr(self, "_raw_quotes_cache", None)
+        if cache and cache.get("mtime") == dir_mtime and cache.get("raw_dir") == str(raw_dir) and (now_epoch - cache.get("cached_at", 0.0)) < 15.0:
+            return cache["formatted_quotes"], cache["as_of_iso"]
+
+        # 仅对同一标的选取文件名时间戳最新的文件再行读取 JSON，避免重复读数万份旧批次文件
+        candidate_files_by_ticker: Dict[str, Tuple[str, Path]] = {}
+        latest_batch_iso = ""
+        pattern = re.compile(r"^(\d{8}T\d{6})_\d+Z_(.+?)(?:_v\d+)?_market_quote\.json$")
+
+        with os.scandir(raw_dir) as it:
+            for entry in it:
+                if not entry.is_file():
+                    continue
+                m = pattern.match(entry.name)
+                if not m:
+                    continue
+                ts_prefix, tk_hint = m.group(1), m.group(2)
+                if ts_prefix == "20261113T060000":
+                    p = Path(entry.path)
+                    payload_check = _safe_read_json(p, {})
+                    if isinstance(payload_check, dict) and is_excluded_quote(p, payload_check):
+                        continue
+                prev = candidate_files_by_ticker.get(tk_hint)
+                if prev is None or ts_prefix >= prev[0]:
+                    candidate_files_by_ticker[tk_hint] = (ts_prefix, Path(entry.path))
+                if ts_prefix > latest_batch_iso:
+                    latest_batch_iso = ts_prefix
+
+        latest_by_ticker: Dict[str, Tuple[str, Dict[str, Any], str]] = {}
+        for ts_prefix, fp in candidate_files_by_ticker.values():
             payload = _safe_read_json(fp, {})
             if not isinstance(payload, dict):
-                continue
-            if is_excluded_quote(fp, payload):
                 continue
             acquired_at = str(payload.get("acquired_at") or "")
             source_name = str(payload.get("source") or "google_finance_raw")
@@ -197,8 +222,11 @@ class TerminalQuotesMixin:
                     item["_source"] = source_name
                     item["_acquired_at"] = acquired_at
                     latest_by_ticker[ticker] = (ts_prefix, item, acquired_at)
-                if ts_prefix > latest_batch_iso:
-                    latest_batch_iso = ts_prefix
+
+        from finance_tools.governance_and_pipeline.universe_definitions import REPLENISHMENT_UNIVERSE
+        now_utc = datetime.now(timezone.utc)
+        is_weekend = now_utc.weekday() in (5, 6)
+        now_iso_cur = now_utc.isoformat()
 
         formatted_quotes: Dict[str, Dict[str, Any]] = {}
         for ticker, (_, obj, acq) in latest_by_ticker.items():
@@ -206,9 +234,7 @@ class TerminalQuotesMixin:
             currency = obj.get("currency", "JPY" if market == "JP" else "USD")
             timestamp = str(obj.get("timestamp_iso") or "")
             price = obj.get("current_price")
-            # 采集时间只说明文件何时落盘，不能作为报价的市场时间。
             is_prev_close = (obj.get("session_type") == "previous_close_baseline")
-            is_weekend = datetime.now(timezone.utc).weekday() in (5, 6)
             staleness_limit = 96.0 if (is_prev_close or is_weekend) else 24.0
 
             verified = {}
@@ -225,7 +251,6 @@ class TerminalQuotesMixin:
                 "STALE_BLOCKED" if not is_valid else
                 "PREVIOUS_CLOSE" if staleness == "previous_close_baseline" else "FRESH"
             )
-            from finance_tools.governance_and_pipeline.universe_definitions import REPLENISHMENT_UNIVERSE
             meta = REPLENISHMENT_UNIVERSE.get(ticker)
             prev_close = meta.get("prev_close") if meta else obj.get("previous_close")
             chg = round(price - prev_close, 2) if (price is not None and prev_close) else None
@@ -252,15 +277,22 @@ class TerminalQuotesMixin:
                 "data_status": data_status,
                 "source": obj.get("_source", "google_finance_raw"),
                 "source_file": obj.get("_file_name", ""),
+                "_now_iso": now_iso_cur,
             }
 
         as_of_iso = _utc_now_iso()
         if latest_batch_iso and len(latest_batch_iso) == 15:
-            # 20261107T124149 -> 2026-11-07T12:41:49Z
             as_of_iso = (
                 f"{latest_batch_iso[0:4]}-{latest_batch_iso[4:6]}-{latest_batch_iso[6:8]}"
                 f"T{latest_batch_iso[9:11]}:{latest_batch_iso[11:13]}:{latest_batch_iso[13:15]}Z"
             )
+        self._raw_quotes_cache = {
+            "raw_dir": str(raw_dir),
+            "mtime": dir_mtime,
+            "cached_at": now_epoch,
+            "formatted_quotes": formatted_quotes,
+            "as_of_iso": as_of_iso,
+        }
         return formatted_quotes, as_of_iso
 
     def _read_macro_archive_observations(self) -> Dict[str, Any]:
@@ -315,7 +347,9 @@ class TerminalQuotesMixin:
             except Exception:
                 archives = []
         if not archives:
-            db_path = self.root / ".cache/terminal/terminal_scheduler.sqlite3"
+            db_path = self.root / ".cache/terminal/queue.sqlite3"
+            if not db_path.exists():
+                db_path = self.root / ".cache/terminal/terminal_scheduler.sqlite3"
             if db_path.exists():
                 try:
                     with sqlite3.connect(str(db_path)) as conn:

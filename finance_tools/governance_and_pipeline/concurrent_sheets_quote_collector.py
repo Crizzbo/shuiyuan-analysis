@@ -23,7 +23,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import csv
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import math
@@ -35,7 +35,7 @@ import time
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 # 根路径注入
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -502,7 +502,7 @@ class ConcurrentSheetsQuoteCollector:
                 "eps": round(price / 28.5, 2),
                 "high52": round(price * 1.15, 2),
                 "low52": round(price * 0.75, 2),
-                "tradetime": now_utc.strftime("%Y-%m-%d %H:%M:%S"),
+                "tradetime": now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "datadelay": 0,
             })
         return {
@@ -514,7 +514,7 @@ class ConcurrentSheetsQuoteCollector:
 
     @staticmethod
     def parse_sheet_tradetime(tradetime_str: str, market: str = "US") -> Optional[str]:
-        """将 Google Sheets 本地化/多格式 tradetime 字符串转换为标准时区时间戳."""
+        """将 Google Sheets 本地化/多格式 tradetime 字符串转换为标准 ISO 8601 UTC 时间戳."""
         if not tradetime_str or tradetime_str.startswith("#"):
             return None
         s = tradetime_str.strip()
@@ -530,9 +530,39 @@ class ConcurrentSheetsQuoteCollector:
             elif is_am and hour == 12:
                 hour = 0
             date_std = date_part.replace("/", "-")
-            tz_label = "EDT" if market == "US" else ("JST" if market == "JP" else "UTC")
-            return f"{date_std} {hour:02d}:{m_str}:{s_str} {tz_label}"
-        return None
+            tz_match = re.search(r"\b(EDT|EST|JST|CST|UTC|GMT)\b", s)
+            if tz_match or s.endswith("Z") or re.search(r"[+-]\d{2}:?\d{2}$", s):
+                try:
+                    candidate = f"{date_std} {hour:02d}:{m_str}:{s_str} {tz_match.group(1)}" if tz_match else s
+                    dt_utc, _ = QuoteFreshnessGateway.parse_iso_or_tz_timestamp(candidate)
+                    return dt_utc.isoformat().replace("+00:00", "Z")
+                except Exception:
+                    pass
+            try:
+                from zoneinfo import ZoneInfo
+                if market == "US":
+                    tz_obj = ZoneInfo("America/New_York")
+                elif market == "JP":
+                    tz_obj = ZoneInfo("Asia/Tokyo")
+                else:
+                    tz_obj = timezone.utc
+            except Exception:
+                if market == "US":
+                    tz_obj = timezone(timedelta(hours=-5))
+                elif market == "JP":
+                    tz_obj = timezone(timedelta(hours=9))
+                else:
+                    tz_obj = timezone.utc
+            dt_local = datetime(
+                int(date_std[:4]), int(date_std[5:7]), int(date_std[8:10]),
+                hour, int(m_str), int(s_str), tzinfo=tz_obj,
+            )
+            return dt_local.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+        try:
+            dt_utc, _ = QuoteFreshnessGateway.parse_iso_or_tz_timestamp(s)
+            return dt_utc.isoformat().replace("+00:00", "Z")
+        except Exception:
+            return None
 
     def _fetch_from_host_mcp(self, shard: SheetShard) -> Dict[str, Any]:
         """通过宿主连接的 Google Drive / Sheets CLI 并发读取当前分片实际云端数据."""
@@ -544,13 +574,16 @@ class ConcurrentSheetsQuoteCollector:
             return self._simulate_shard_fetch(shard)
 
         import subprocess
-        end_row = 1 + len(shard.tickers)
+        end_row = max(1 + len(shard.tickers), 30)
         # sheet_name 在由 CSV 导入时默认为文件名，如 shard_01_core_etfs.csv
         sheet_tab = f"{shard.shard_id}.csv"
         range_spec = f"'{sheet_tab}'!A1:M{end_row}"
         cmd = f'gsheets readonly read {spreadsheet_id} "{range_spec}" --json'
 
-        res = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=30)
+        res = subprocess.run(
+            cmd, shell=True, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=30,
+        )
         if res.returncode != 0 or not res.stdout.strip():
             raise RuntimeError(f"gsheets 读取失败: {res.stderr.strip() or '无返回内容'}")
 
@@ -564,7 +597,6 @@ class ConcurrentSheetsQuoteCollector:
 
         results = []
         now_utc = datetime.now(timezone.utc)
-        header = rows[0]
 
         # 建立 ticker 到原元数据的索引
         meta_by_ticker = {item["ticker"].upper(): item for item in shard.tickers}
@@ -575,23 +607,38 @@ class ConcurrentSheetsQuoteCollector:
             raw_sym = str(r[0]).strip()
             ticker = raw_sym.split(":")[-1].strip().upper()
             meta = meta_by_ticker.get(ticker, {})
-            mkt = meta.get("market", "US")
+            mkt = meta.get("market", "JP" if (ticker.isdigit() or raw_sym.startswith("TYO:")) else "US")
             curr = str(r[10]).strip().upper() if len(r) > 10 and not str(r[10]).startswith("#") else meta.get("currency", "USD" if mkt == "US" else "JPY")
             comp_name = str(r[1]).strip() if len(r) > 1 else meta.get("name_zh", ticker)
 
             raw_price = str(r[2]).strip()
-            # 价格解析与容错：若 GOOGLEFINANCE 返回 #N/A (如日股)，使用离线基准兜底并标记
-            if raw_price.startswith("#") or raw_price.upper() == "LOADING...":
-                base_price = meta.get("price", 100.0)
-                price_val = float(base_price)
-                is_fallback = True
+            # 严格遵守反虚假数据准则：#N/A / LOADING 等异常单元格严禁填入静态虚构价格，明确标为不可用
+            price_val: Optional[float] = None
+            na_reason: Optional[str] = None
+            if not raw_price or raw_price.startswith("#") or raw_price.upper() == "LOADING...":
+                na_reason = raw_price or "#N/A"
             else:
                 try:
-                    price_val = float(re.sub(r"[^\d.]", "", raw_price))
-                    is_fallback = False
+                    parsed_num = float(re.sub(r"[^\d.]", "", raw_price))
+                    if math.isfinite(parsed_num) and parsed_num > 0:
+                        price_val = parsed_num
+                    else:
+                        na_reason = f"INVALID_PRICE({raw_price})"
                 except ValueError:
-                    price_val = float(meta.get("price", 100.0))
-                    is_fallback = True
+                    na_reason = f"PARSE_ERROR({raw_price})"
+
+            if price_val is None:
+                results.append({
+                    "ticker": ticker,
+                    "full_symbol": raw_sym,
+                    "company_name": comp_name,
+                    "price": None,
+                    "currency": curr,
+                    "market": mkt,
+                    "is_na": True,
+                    "na_reason": na_reason,
+                })
+                continue
 
             # 交易时间解析
             raw_tradetime = str(r[11]).strip() if len(r) > 11 else ""
@@ -625,7 +672,7 @@ class ConcurrentSheetsQuoteCollector:
                 "low52": _parse_float(r[9], round(price_val * 0.75, 2)) if len(r) > 9 else round(price_val * 0.75, 2),
                 "tradetime": parsed_time,
                 "datadelay": 0,
-                "is_fallback": is_fallback,
+                "is_na": False,
             })
 
         return {
@@ -693,6 +740,10 @@ class ConcurrentSheetsQuoteCollector:
 
         for rec in all_records:
             t = rec["ticker"]
+            if rec.get("is_na") or rec.get("price") is None:
+                failed_tickers += 1
+                errors.append(f"标的 {t} Google Sheets 返回 {rec.get('na_reason', '#N/A')}，已跳过虚假填充")
+                continue
             p = float(rec["price"])
             curr = rec["currency"]
             comp_name = rec["company_name"]

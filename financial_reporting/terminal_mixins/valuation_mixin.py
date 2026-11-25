@@ -251,7 +251,13 @@ class TerminalValuationMixin:
         )
 
     def auto_calculate_company_valuation(
-        self, ticker: str, adjustments: Optional[Dict[str, Any]] = None
+        self,
+        ticker: str,
+        adjustments: Optional[Dict[str, Any]] = None,
+        *,
+        quotes_map: Optional[Dict[str, Any]] = None,
+        as_of_iso: Optional[str] = None,
+        skip_ledger_verify: bool = False,
     ) -> Tuple[int, Dict[str, Any]]:
         """全自动带入底层财报、最新行情与宏观基准，执行多阶段 DCF 走廊、WACC 与杜邦比率核算."""
         clean_ticker = ticker.strip().upper()
@@ -261,7 +267,10 @@ class TerminalValuationMixin:
         adjustments = adjustments or {}
 
         # 1. 读取最新行情报价与时效
-        quotes_map, as_of_iso = self._read_latest_raw_quotes()
+        if quotes_map is None:
+            quotes_map, as_of_iso = self._read_latest_raw_quotes()
+        else:
+            as_of_iso = as_of_iso or _utc_now_iso()
         quote_info = quotes_map.get(clean_ticker) or {}
         market = quote_info.get("market") or ("JP" if clean_ticker.isdigit() else "US")
         currency = "JPY" if market == "JP" else "USD"
@@ -300,10 +309,11 @@ class TerminalValuationMixin:
             period_end = period_val
             if not source_filing or not period_end:
                 raise ValueError("缺少财报原档引用或财报期")
-            ledger_valid, ledger_error = PredictionLedger(
-                db_path=self.data_dir / "ledger" / "predictions_ledger.sqlite3").verify_integrity()
-            if not ledger_valid:
-                raise ValueError(f"预测账本验签失败：{ledger_error}")
+            if not skip_ledger_verify:
+                ledger_valid, ledger_error = PredictionLedger(
+                    db_path=self.data_dir / "ledger" / "predictions_ledger.sqlite3").verify_integrity()
+                if not ledger_valid:
+                    raise ValueError(f"预测账本验签失败：{ledger_error}")
         except (ValueError, TypeError, KeyError) as exc:
             return self.error_envelope("VALUATION_INPUT_BLOCKED", f"暂缓自动估值：{exc}", 422)
 

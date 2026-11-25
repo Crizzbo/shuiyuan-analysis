@@ -140,9 +140,9 @@ class MarketQuoteVerifier:
 
     @staticmethod
     def inspect_session(timestamp_iso: str) -> str:
-        """依据 ISO 时间戳解析市场时段状态。"""
+        """依据 ISO 或带时区时间戳解析市场时段状态。"""
         try:
-            dt = datetime.fromisoformat(timestamp_iso.replace("Z", "+00:00"))
+            dt, _ = QuoteFreshnessGateway.parse_iso_or_tz_timestamp(timestamp_iso)
         except Exception as e:
             raise QuoteVerificationError(f"无效的时间戳格式: {timestamp_iso}, 原因: {e}")
 
@@ -176,7 +176,15 @@ class MarketQuoteVerifier:
         now_utc = datetime.now(timezone.utc)
         if not quote_timestamp_iso:
             raise QuoteVerificationError("行情归档必须提供原始采样时间戳")
-        ts_iso = quote_timestamp_iso
+        ts_iso = quote_timestamp_iso.strip()
+        try:
+            datetime.fromisoformat(ts_iso.replace("Z", "+00:00"))
+        except ValueError:
+            try:
+                parsed_utc, _ = QuoteFreshnessGateway.parse_iso_or_tz_timestamp(ts_iso)
+                ts_iso = parsed_utc.isoformat().replace("+00:00", "Z")
+            except ValueError:
+                pass
         session_type = self.inspect_session(ts_iso)
 
         slug = time_slug or now_utc.strftime("%Y%m%dT%H%M%S_%fZ")

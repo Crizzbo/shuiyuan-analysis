@@ -976,18 +976,19 @@ class TerminalPipelineMixin:
             cache_dir = getattr(self, "cache_dir", ROOT / ".cache" / "terminal")
             cache_dir.mkdir(parents=True, exist_ok=True)
             cal_file = cache_dir / "kline_calibration_override.json"
+            eff_status = new_status if new_status in ("ALIGNED", "PENDING", "RESET", "QUEUED") else "ALIGNED"
             cal_data = {
                 "calibrated_at": _utc_now_iso(),
-                "status": "ALIGNED",
-                "note": "前台业务确认平账并加入后台补齐队列",
+                "status": eff_status,
+                "note": f"前台业务状态变更: {eff_status}",
             }
             try:
                 cal_file.write_text(json.dumps(cal_data, ensure_ascii=False, indent=2), encoding="utf-8")
             except Exception:
                 pass
-            self._append_log("INFO", "collection_hub", "全市场K线校准状态已更新为已对齐")
+            self._append_log("INFO", "collection_hub", f"全市场K线校准状态已更新为: {eff_status}")
             return 200, self._envelope(
-                {"status": "ALIGNED", "updated_at": _utc_now_iso()},
+                {"status": eff_status, "updated_at": _utc_now_iso()},
                 as_of=_utc_now_iso(),
                 source="kline_calibration_override.json",
                 status="SUCCESS",
