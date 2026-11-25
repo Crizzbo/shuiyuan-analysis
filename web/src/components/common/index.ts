@@ -9,6 +9,7 @@ export * from './Skeleton';
 export * from './Sparkline';
 export * from './ContractionWaveform';
 export * from './TickerHoverCard';
+export * from './InfoTooltip';
 
 
 

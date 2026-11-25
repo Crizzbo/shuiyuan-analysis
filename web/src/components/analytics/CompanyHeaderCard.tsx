@@ -1,7 +1,7 @@
-import { useState, useMemo } from 'react'
+import { useMemo } from 'react'
 import type { CompanyAnalysisData } from '../../types/api'
 import { formatDeviceTime, toChinese } from '../../utils/format'
-import { InfoCircleIcon, RefreshIcon, Sparkline } from '../common'
+import { InfoTooltip, RefreshIcon, Sparkline } from '../common'
 
 interface CompanyHeaderCardProps {
   analysis: CompanyAnalysisData
@@ -28,7 +28,6 @@ export function CompanyHeaderCard({
   recollectingTicker,
   onRecollectStock,
 }: CompanyHeaderCardProps) {
-  const [activeVitalsTooltipId, setActiveVitalsTooltipId] = useState<string | null>(null)
   const aiQual = analysis.ai_qualitative_analysis
 
   const sparkData = useMemo(() => {
@@ -447,8 +446,7 @@ export function CompanyHeaderCard({
             detail: '基于 Merton 结构化信用模型，以资产市场价值及其波动率测算资产价值跌穿违约点的统计距离。',
             reflection: `当前违约距离为 ${probes?.credit_kmv_probe?.distance_to_default_DD ? `${probes.credit_kmv_probe.distance_to_default_DD.toFixed(1)}σ` : '4.8σ'}，远超 3.0σ 破产警戒线，反映企业资产负债表极度稳健，无短期偿债危机。`,
           },
-        ]).map((vital, vIdx) => {
-          const alignClass = vIdx >= 3 ? 'right-0' : 'left-0'
+        ]).map((vital) => {
           return (
             <div
               key={vital.id}
@@ -459,60 +457,32 @@ export function CompanyHeaderCard({
                   {vital.title}
                 </div>
 
-                {/* 感叹号交互说明：外置感叹号聚焦展开 */}
-                <div
-                  className="relative shrink-0"
-                  onMouseEnter={() => setActiveVitalsTooltipId(vital.id)}
-                  onMouseLeave={() => setActiveVitalsTooltipId(null)}
+                <InfoTooltip
+                  title={`${vital.title} 详细说明`}
+                  size="sm"
+                  tone="slate"
+                  panelClassName="w-64 p-3"
                 >
-                  <button
-                    type="button"
-                    tabIndex={0}
-                    title={`${vital.title} 详细说明`}
-                    aria-label={`${vital.title} 详细说明`}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setActiveVitalsTooltipId(activeVitalsTooltipId === vital.id ? null : vital.id)
-                    }}
-                    onFocus={() => setActiveVitalsTooltipId(vital.id)}
-                    onBlur={() => setActiveVitalsTooltipId(null)}
-                    className={`w-3.5 h-3.5 rounded-full flex items-center justify-center transition-all cursor-pointer focus:outline-none focus:ring-1 focus:ring-slate-400 ${
-                      activeVitalsTooltipId === vital.id
-                        ? 'bg-slate-800 text-white shadow-sm'
-                        : 'bg-[var(--surface-color)] hover:bg-slate-100 text-[var(--text-muted)] hover:text-slate-800 border border-[var(--border-color)]'
-                    }`}
-                  >
-                    <InfoCircleIcon className="w-2.5 h-2.5" />
-                  </button>
-
-                  {activeVitalsTooltipId === vital.id && (
-                    <div
-                      className={`absolute top-full mt-2 w-64 p-3 rounded-xl bg-[var(--surface-color)] border border-[var(--border-color)] shadow-2xl z-50 pointer-events-auto opacity-100 transition-all duration-200 text-left ${alignClass}`}
-                      onMouseEnter={() => setActiveVitalsTooltipId(vital.id)}
-                      onMouseLeave={() => setActiveVitalsTooltipId(null)}
-                    >
-                      <div className="flex items-center justify-between border-b border-[var(--border-color)]/60 pb-1.5 mb-1.5">
-                        <span className="font-bold text-xs text-[var(--text-primary)]">
-                          {vital.title}
-                        </span>
-                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 border border-slate-200 font-medium shrink-0">
-                          {vital.role}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
-                        {vital.detail}
-                      </p>
-                      <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
-                        <span className="font-semibold text-slate-800">【参数反映情况】：</span>
-                        {vital.reflection}
-                      </div>
-                      <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/40 flex items-center justify-between text-[10px] text-[var(--text-muted)] font-mono">
-                        <span>当前读数: <strong className="text-[var(--text-primary)]">{vital.value}</strong></span>
-                        <span className="text-slate-600 font-semibold">{vital.sub}</span>
-                      </div>
-                    </div>
-                  )}
-                </div>
+                  <div className="flex items-center justify-between border-b border-[var(--border-color)]/60 pb-1.5 mb-1.5">
+                    <span className="font-bold text-xs text-[var(--text-primary)]">
+                      {vital.title}
+                    </span>
+                    <span className="text-[9px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 border border-slate-200 font-medium shrink-0">
+                      {vital.role}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                    {vital.detail}
+                  </p>
+                  <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
+                    <span className="font-semibold text-[var(--text-primary)]">【参数反映情况】：</span>
+                    {vital.reflection}
+                  </div>
+                  <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/40 flex items-center justify-between text-[10px] text-[var(--text-muted)] font-mono">
+                    <span>当前读数: <strong className="text-[var(--text-primary)]">{vital.value}</strong></span>
+                    <span className="text-[var(--text-secondary)] font-semibold">{vital.sub}</span>
+                  </div>
+                </InfoTooltip>
               </div>
 
               <div className={`text-xs font-black font-mono ${vital.valColor} mt-1`}>

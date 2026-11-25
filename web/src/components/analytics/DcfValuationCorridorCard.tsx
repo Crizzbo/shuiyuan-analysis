@@ -1,7 +1,6 @@
-import { useState } from 'react'
 import type { FormEvent } from 'react'
 import type { AutomatedValuationData, CompanyAnalysisData } from '../../types/api'
-import { InfoCircleIcon } from '../common'
+import { InfoCircleIcon, InfoTooltip } from '../common'
 
 interface DcfValuationCorridorCardProps {
   activeValuation: AutomatedValuationData | null | undefined
@@ -42,8 +41,6 @@ export function DcfValuationCorridorCard({
   onApplySensitivity,
   onResetSensitivity,
 }: DcfValuationCorridorCardProps) {
-  const [activeScenarioTooltip, setActiveScenarioTooltip] = useState<'floor' | 'base' | 'opt' | null>(null)
-
   const facts = activeValuation?.underlying_facts
   const corridor = activeValuation?.valuation_corridor
   const wacc = activeValuation?.capital_cost_wacc
@@ -258,60 +255,32 @@ export function DcfValuationCorridorCard({
                   {(corridor.conservative_floor as any).scenario_tag || '严苛防御'}
                 </span>
 
-                {/* 感叹号详细说明浮层 */}
-                <div
-                  className="relative"
-                  onMouseEnter={() => setActiveScenarioTooltip('floor')}
-                  onMouseLeave={() => setActiveScenarioTooltip(null)}
+                <InfoTooltip
+                  title="保守底价情景推演说明"
+                  size="sm"
+                  tone="slate"
+                  panelClassName="w-72 p-3.5"
                 >
-                  <button
-                    type="button"
-                    tabIndex={0}
-                    title="保守底价情景推演说明"
-                    aria-label="保守底价情景推演说明"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setActiveScenarioTooltip(activeScenarioTooltip === 'floor' ? null : 'floor')
-                    }}
-                    onFocus={() => setActiveScenarioTooltip('floor')}
-                    onBlur={() => setActiveScenarioTooltip(null)}
-                    className={`w-3.5 h-3.5 rounded-full flex items-center justify-center transition-all cursor-pointer focus:outline-none focus:ring-1 focus:ring-slate-400 ${
-                      activeScenarioTooltip === 'floor'
-                        ? 'bg-slate-800 text-white border-slate-800'
-                        : 'bg-[var(--surface-color)] hover:bg-slate-100 text-[var(--text-muted)] hover:text-slate-800 border border-[var(--border-color)]'
-                    }`}
-                  >
-                    <InfoCircleIcon className="w-2.5 h-2.5" />
-                  </button>
-
-                  {activeScenarioTooltip === 'floor' && (
-                    <div
-                      className="absolute top-full mt-2 left-0 w-72 p-3.5 rounded-xl bg-[var(--surface-color)] border border-[var(--border-color)] shadow-2xl z-50 pointer-events-auto opacity-100 transition-all duration-200 text-left"
-                      onMouseEnter={() => setActiveScenarioTooltip('floor')}
-                      onMouseLeave={() => setActiveScenarioTooltip(null)}
-                    >
-                      <div className="flex items-center justify-between border-b border-[var(--border-color)]/60 pb-1.5 mb-1.5">
-                        <span className="font-bold text-xs text-blue-600">
-                          保守底价情景推演
-                        </span>
-                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-blue-50 text-blue-600 border border-blue-200 font-medium">
-                          {(corridor.conservative_floor as any).scenario_tag || '严苛防御'}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
-                        {corridor.conservative_floor.description}
-                      </p>
-                      <div className="mt-2 p-2 rounded-lg bg-slate-50 border border-slate-200 text-[10px] text-[var(--text-secondary)] leading-relaxed">
-                        <span className="font-semibold text-slate-800">【核心参数反映情况】：</span>
-                        折现率设定为 {corridor.conservative_floor.discount_rate_pct}% 与 永续增长率设定为 {corridor.conservative_floor.terminal_growth_pct}%，反映在宏观紧缩与下游资本开支削减下的压力测试支撑底价，由账面净现金和稳态现金流托底。
-                      </div>
-                      <div className="mt-2.5 pt-1.5 border-t border-[var(--border-color)]/40 text-[10px] text-[var(--text-muted)] font-mono space-y-0.5">
-                        <div>折现率: {corridor.conservative_floor.discount_rate_pct}% | 永续: {corridor.conservative_floor.terminal_growth_pct}%</div>
-                        <div>前3年预测增长: {corridor.conservative_floor.growth_rates_pct.join('%, ')}%</div>
-                      </div>
-                    </div>
-                  )}
-                </div>
+                  <div className="flex items-center justify-between border-b border-[var(--border-color)]/60 pb-1.5 mb-1.5">
+                    <span className="font-bold text-xs text-blue-600">
+                      保守底价情景推演
+                    </span>
+                    <span className="text-[9px] px-1.5 py-0.2 rounded bg-blue-50 text-blue-600 border border-blue-200 font-medium">
+                      {(corridor.conservative_floor as any).scenario_tag || '严苛防御'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                    {corridor.conservative_floor.description}
+                  </p>
+                  <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
+                    <span className="font-semibold text-[var(--text-primary)]">【核心参数反映情况】：</span>
+                    折现率设定为 {corridor.conservative_floor.discount_rate_pct}% 与 永续增长率设定为 {corridor.conservative_floor.terminal_growth_pct}%，反映在宏观紧缩与下游资本开支削减下的压力测试支撑底价，由账面净现金和稳态现金流托底。
+                  </div>
+                  <div className="mt-2.5 pt-1.5 border-t border-[var(--border-color)]/40 text-[10px] text-[var(--text-muted)] font-mono space-y-0.5">
+                    <div>折现率: {corridor.conservative_floor.discount_rate_pct}% | 永续: {corridor.conservative_floor.terminal_growth_pct}%</div>
+                    <div>前3年预测增长: {corridor.conservative_floor.growth_rates_pct.join('%, ')}%</div>
+                  </div>
+                </InfoTooltip>
               </div>
             </div>
 
@@ -337,60 +306,32 @@ export function DcfValuationCorridorCard({
                   {(corridor.base_fair_value as any).scenario_tag || '公允基准'}
                 </span>
 
-                {/* 感叹号详细说明浮层 */}
-                <div
-                  className="relative"
-                  onMouseEnter={() => setActiveScenarioTooltip('base')}
-                  onMouseLeave={() => setActiveScenarioTooltip(null)}
+                <InfoTooltip
+                  title="中性公允价情景推演说明"
+                  size="sm"
+                  tone="emerald"
+                  panelClassName="w-72 p-3.5"
                 >
-                  <button
-                    type="button"
-                    tabIndex={0}
-                    title="中性公允价情景推演说明"
-                    aria-label="中性公允价情景推演说明"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setActiveScenarioTooltip(activeScenarioTooltip === 'base' ? null : 'base')
-                    }}
-                    onFocus={() => setActiveScenarioTooltip('base')}
-                    onBlur={() => setActiveScenarioTooltip(null)}
-                    className={`w-3.5 h-3.5 rounded-full flex items-center justify-center transition-all cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#176249] ${
-                      activeScenarioTooltip === 'base'
-                        ? 'bg-[#176249] text-white border-[#176249]'
-                        : 'bg-[var(--surface-color)] hover:bg-[#176249]/20 text-[var(--text-muted)] hover:text-[#176249] border border-[var(--border-color)]'
-                    }`}
-                  >
-                    <InfoCircleIcon className="w-2.5 h-2.5" />
-                  </button>
-
-                  {activeScenarioTooltip === 'base' && (
-                    <div
-                      className="absolute top-full mt-2 left-1/2 -translate-x-1/2 w-72 p-3.5 rounded-xl bg-[var(--surface-color)] border border-[var(--border-color)] shadow-2xl z-50 pointer-events-auto opacity-100 transition-all duration-200 text-left"
-                      onMouseEnter={() => setActiveScenarioTooltip('base')}
-                      onMouseLeave={() => setActiveScenarioTooltip(null)}
-                    >
-                      <div className="flex items-center justify-between border-b border-[var(--border-color)]/60 pb-1.5 mb-1.5">
-                        <span className="font-bold text-xs text-[#176249]">
-                          中性公允价推演 (估值中枢)
-                        </span>
-                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 border border-slate-200 font-medium">
-                          {(corridor.base_fair_value as any).scenario_tag || '公允基准'}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
-                        {corridor.base_fair_value.description}
-                      </p>
-                      <div className="mt-2 p-2 rounded-lg bg-slate-50 border border-slate-200 text-[10px] text-[var(--text-secondary)] leading-relaxed">
-                        <span className="font-semibold text-slate-800">【核心参数反映情况】：</span>
-                        基准折现率 {corridor.base_fair_value.discount_rate_pct}% 对应行业标准加权资本成本，永续增速 {corridor.base_fair_value.terminal_growth_pct}% 锚定全球长期名义 GDP 增速，反映基于当前三表底账和稳态护城河的内生真实价值。
-                      </div>
-                      <div className="mt-2.5 pt-1.5 border-t border-[var(--border-color)]/40 text-[10px] text-[var(--text-muted)] font-mono space-y-0.5">
-                        <div>WACC 折现率: {corridor.base_fair_value.discount_rate_pct}% | 永续: {corridor.base_fair_value.terminal_growth_pct}%</div>
-                        <div>前3年预测增长: {corridor.base_fair_value.growth_rates_pct.join('%, ')}%</div>
-                      </div>
-                    </div>
-                  )}
-                </div>
+                  <div className="flex items-center justify-between border-b border-[var(--border-color)]/60 pb-1.5 mb-1.5">
+                    <span className="font-bold text-xs text-[#176249]">
+                      中性公允价推演 (估值中枢)
+                    </span>
+                    <span className="text-[9px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 border border-slate-200 font-medium">
+                      {(corridor.base_fair_value as any).scenario_tag || '公允基准'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                    {corridor.base_fair_value.description}
+                  </p>
+                  <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
+                    <span className="font-semibold text-[var(--text-primary)]">【核心参数反映情况】：</span>
+                    基准折现率 {corridor.base_fair_value.discount_rate_pct}% 对应行业标准加权资本成本，永续增速 {corridor.base_fair_value.terminal_growth_pct}% 锚定全球长期名义 GDP 增速，反映基于当前三表底账和稳态护城河的内生真实价值。
+                  </div>
+                  <div className="mt-2.5 pt-1.5 border-t border-[var(--border-color)]/40 text-[10px] text-[var(--text-muted)] font-mono space-y-0.5">
+                    <div>WACC 折现率: {corridor.base_fair_value.discount_rate_pct}% | 永续: {corridor.base_fair_value.terminal_growth_pct}%</div>
+                    <div>前3年预测增长: {corridor.base_fair_value.growth_rates_pct.join('%, ')}%</div>
+                  </div>
+                </InfoTooltip>
               </div>
             </div>
 
@@ -426,60 +367,32 @@ export function DcfValuationCorridorCard({
                   {(corridor.optimistic_target as any).scenario_tag || '景气爆发'}
                 </span>
 
-                {/* 感叹号详细说明浮层 */}
-                <div
-                  className="relative"
-                  onMouseEnter={() => setActiveScenarioTooltip('opt')}
-                  onMouseLeave={() => setActiveScenarioTooltip(null)}
+                <InfoTooltip
+                  title="乐观靶心价情景推演说明"
+                  size="sm"
+                  tone="rose"
+                  panelClassName="w-72 p-3.5"
                 >
-                  <button
-                    type="button"
-                    tabIndex={0}
-                    title="乐观靶心价情景推演说明"
-                    aria-label="乐观靶心价情景推演说明"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setActiveScenarioTooltip(activeScenarioTooltip === 'opt' ? null : 'opt')
-                    }}
-                    onFocus={() => setActiveScenarioTooltip('opt')}
-                    onBlur={() => setActiveScenarioTooltip(null)}
-                    className={`w-3.5 h-3.5 rounded-full flex items-center justify-center transition-all cursor-pointer focus:outline-none focus:ring-1 focus:ring-rose-500 ${
-                      activeScenarioTooltip === 'opt'
-                        ? 'bg-rose-500 text-white border-rose-500'
-                        : 'bg-[var(--surface-color)] hover:bg-rose-50 text-[var(--text-muted)] hover:text-rose-500 border border-[var(--border-color)]'
-                    }`}
-                  >
-                    <InfoCircleIcon className="w-2.5 h-2.5" />
-                  </button>
-
-                  {activeScenarioTooltip === 'opt' && (
-                    <div
-                      className="absolute top-full mt-2 right-0 w-72 p-3.5 rounded-xl bg-[var(--surface-color)] border border-[var(--border-color)] shadow-2xl z-50 pointer-events-auto opacity-100 transition-all duration-200 text-left"
-                      onMouseEnter={() => setActiveScenarioTooltip('opt')}
-                      onMouseLeave={() => setActiveScenarioTooltip(null)}
-                    >
-                      <div className="flex items-center justify-between border-b border-[var(--border-color)]/60 pb-1.5 mb-1.5">
-                        <span className="font-bold text-xs text-rose-600">
-                          乐观靶心价推演
-                        </span>
-                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-rose-50 text-rose-600 border border-rose-200 font-medium">
-                          {(corridor.optimistic_target as any).scenario_tag || '景气爆发'}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
-                        {corridor.optimistic_target.description}
-                      </p>
-                      <div className="mt-2 p-2 rounded-lg bg-slate-50 border border-slate-200 text-[10px] text-[var(--text-secondary)] leading-relaxed">
-                        <span className="font-semibold text-slate-800">【核心参数反映情况】：</span>
-                        折现率设定为 {corridor.optimistic_target.discount_rate_pct}%，永续增速设定为 {corridor.optimistic_target.terminal_growth_pct}%，前3年增速提升至 {corridor.optimistic_target.growth_rates_pct.join('%, ')}%，反映核心业务景气放量情景下的估值上限。
-                      </div>
-                      <div className="mt-2.5 pt-1.5 border-t border-[var(--border-color)]/40 text-[10px] text-[var(--text-muted)] font-mono space-y-0.5">
-                        <div>折现率: {corridor.optimistic_target.discount_rate_pct}% | 永续: {corridor.optimistic_target.terminal_growth_pct}%</div>
-                        <div>前3年预测增长: {corridor.optimistic_target.growth_rates_pct.join('%, ')}%</div>
-                      </div>
-                    </div>
-                  )}
-                </div>
+                  <div className="flex items-center justify-between border-b border-[var(--border-color)]/60 pb-1.5 mb-1.5">
+                    <span className="font-bold text-xs text-rose-600">
+                      乐观靶心价推演
+                    </span>
+                    <span className="text-[9px] px-1.5 py-0.2 rounded bg-rose-50 text-rose-600 border border-rose-200 font-medium">
+                      {(corridor.optimistic_target as any).scenario_tag || '景气爆发'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                    {corridor.optimistic_target.description}
+                  </p>
+                  <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
+                    <span className="font-semibold text-[var(--text-primary)]">【核心参数反映情况】：</span>
+                    折现率设定为 {corridor.optimistic_target.discount_rate_pct}%，永续增速设定为 {corridor.optimistic_target.terminal_growth_pct}%，前3年增速提升至 {corridor.optimistic_target.growth_rates_pct.join('%, ')}%，反映核心业务景气放量情景下的估值上限。
+                  </div>
+                  <div className="mt-2.5 pt-1.5 border-t border-[var(--border-color)]/40 text-[10px] text-[var(--text-muted)] font-mono space-y-0.5">
+                    <div>折现率: {corridor.optimistic_target.discount_rate_pct}% | 永续: {corridor.optimistic_target.terminal_growth_pct}%</div>
+                    <div>前3年预测增长: {corridor.optimistic_target.growth_rates_pct.join('%, ')}%</div>
+                  </div>
+                </InfoTooltip>
               </div>
             </div>
 

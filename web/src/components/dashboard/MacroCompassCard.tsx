@@ -1,8 +1,7 @@
-import { useState } from 'react'
 import type { MarketQuoteItem } from '../../types/api'
 import {
   CompassIcon,
-  InfoCircleIcon,
+  InfoTooltip,
   LightBulbIcon,
   TrendUpIcon,
   TrendDownIcon,
@@ -80,9 +79,6 @@ export function MacroCompassCard({
   ma,
   onNavigateTab,
 }: MacroCompassCardProps) {
-  const [activeTooltipTicker, setActiveTooltipTicker] = useState<string | null>(null)
-  const [activeMacroTooltipId, setActiveMacroTooltipId] = useState<string | null>(null)
-
   return (
     <div className="ice-panel rounded-xl p-5 shadow-sm space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-[var(--border-color)]/60 gap-2">
@@ -154,17 +150,11 @@ export function MacroCompassCard({
           <span className="text-[11px] text-[var(--text-muted)] font-normal">每日逐笔收盘核验为准</span>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {benchmarkIndices.map((idx, index) => {
+          {benchmarkIndices.map((idx) => {
             const q = idx.quote
             const badge = getStatusBadge(idx.data_status || q?.data_status)
             const isUp = idx.is_up ?? true
             const chgPct = idx.change_pct || '+0.00%'
-
-            const alignClass = (index % 4 === 0)
-              ? 'left-0 sm:left-0'
-              : (index % 4 === 3)
-              ? 'right-0 sm:right-0'
-              : 'right-0 sm:left-1/2 sm:-translate-x-1/2'
 
             return (
               <div
@@ -182,67 +172,40 @@ export function MacroCompassCard({
                         {idx.data_status_zh || badge.text}
                       </span>
 
-                      <div
-                        className="relative"
-                        onMouseEnter={() => setActiveTooltipTicker(idx.ticker)}
-                        onMouseLeave={() => setActiveTooltipTicker(null)}
+                      <InfoTooltip
+                        title={`${idx.nameZh} 详细说明`}
+                        size="md"
+                        tone="slate"
+                        panelClassName="w-64 p-3"
                       >
-                        <button
-                          type="button"
-                          tabIndex={0}
-                          title={`${idx.nameZh} 详细说明`}
-                          aria-label={`${idx.nameZh} 详细说明`}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            setActiveTooltipTicker(activeTooltipTicker === idx.ticker ? null : idx.ticker)
-                          }}
-                          onFocus={() => setActiveTooltipTicker(idx.ticker)}
-                          onBlur={() => setActiveTooltipTicker(null)}
-                          className={`w-4 h-4 rounded-full flex items-center justify-center transition-all cursor-pointer focus:outline-none focus:ring-1 focus:ring-slate-400 ${
-                            activeTooltipTicker === idx.ticker
-                              ? 'bg-slate-700 text-white shadow-sm'
-                              : 'bg-[var(--surface-color)] hover:bg-slate-200 text-[var(--text-muted)] hover:text-slate-800 border border-[var(--border-color)]'
-                          }`}
-                        >
-                          <InfoCircleIcon className="w-3 h-3" />
-                        </button>
-
-                        {activeTooltipTicker === idx.ticker && (
-                          <div
-                            className={`absolute top-full mt-2 w-64 p-3 rounded-xl bg-white border border-slate-200 shadow-xl z-50 pointer-events-auto opacity-100 transition-all duration-200 ${alignClass}`}
-                            onMouseEnter={() => setActiveTooltipTicker(idx.ticker)}
-                            onMouseLeave={() => setActiveTooltipTicker(null)}
-                          >
-                            <div className="flex items-center justify-between border-b border-slate-100 pb-1.5 mb-1.5">
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                <span className="font-mono font-bold text-xs text-slate-800">
-                                  {idx.ticker}
-                                </span>
-                                <span className="text-[11px] text-slate-700 font-medium truncate">
-                                  {idx.nameZh}
-                                </span>
-                              </div>
-                              <span className="text-[9px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 border border-slate-200 font-medium shrink-0">
-                                {idx.desc}
-                              </span>
-                            </div>
-                            <p className="text-[11px] text-slate-600 leading-relaxed">
-                              {idx.detail}
-                            </p>
-                            {idx.param_reflection && (
-                              <div className="mt-2 p-2 rounded-lg bg-slate-50 border border-slate-100 text-[10px] text-slate-600 leading-relaxed">
-                                <span className="font-semibold text-slate-800">【参数反映情况】：</span>
-                                {idx.param_reflection}
-                              </div>
-                            )}
-                            <div className="mt-2 pt-1.5 border-t border-slate-100 flex items-center justify-between text-[10px] text-[var(--text-muted)] font-mono">
-                              <span>市场: {idx.market}</span>
-                              <span>货币: {idx.currency}</span>
-                              <span>时效: {idx.data_status_zh || badge.text}</span>
-                            </div>
+                        <div className="flex items-center justify-between border-b border-[var(--border-color)]/60 pb-1.5 mb-1.5">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="font-mono font-bold text-xs text-[var(--text-primary)]">
+                              {idx.ticker}
+                            </span>
+                            <span className="text-[11px] text-[var(--text-secondary)] font-medium truncate">
+                              {idx.nameZh}
+                            </span>
+                          </div>
+                          <span className="text-[9px] px-1.5 py-0.2 rounded bg-[var(--bg-card)] text-[var(--text-secondary)] border border-[var(--border-color)] font-medium shrink-0">
+                            {idx.desc}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                          {idx.detail}
+                        </p>
+                        {idx.param_reflection && (
+                          <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
+                            <span className="font-semibold text-[var(--text-primary)]">【参数反映情况】：</span>
+                            {idx.param_reflection}
                           </div>
                         )}
-                      </div>
+                        <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/60 flex items-center justify-between text-[10px] text-[var(--text-muted)] font-mono">
+                          <span>市场: {idx.market}</span>
+                          <span>货币: {idx.currency}</span>
+                          <span>时效: {idx.data_status_zh || badge.text}</span>
+                        </div>
+                      </InfoTooltip>
                     </div>
                   </div>
 
@@ -281,13 +244,7 @@ export function MacroCompassCard({
           <span className="text-[11px] text-[var(--text-muted)] font-mono font-normal">系统重要性锚点</span>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-          {macroGauges.map((g, index) => {
-            const alignClass = (index % 6 === 0)
-              ? 'left-0'
-              : (index % 6 === 5)
-              ? 'right-0'
-              : 'right-0 sm:left-1/2 sm:-translate-x-1/2'
-
+          {macroGauges.map((g) => {
             return (
               <div
                 key={g.id}
@@ -299,70 +256,43 @@ export function MacroCompassCard({
                       {g.nameZh}
                     </div>
 
-                    <div
-                      className="relative shrink-0"
-                      onMouseEnter={() => setActiveMacroTooltipId(g.id)}
-                      onMouseLeave={() => setActiveMacroTooltipId(null)}
+                    <InfoTooltip
+                      title={`${g.nameZh} 详细说明`}
+                      size="sm"
+                      tone="emerald"
+                      panelClassName="w-64 p-3"
                     >
-                      <button
-                        type="button"
-                        tabIndex={0}
-                        title={`${g.nameZh} 详细说明`}
-                        aria-label={`${g.nameZh} 详细说明`}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          setActiveMacroTooltipId(activeMacroTooltipId === g.id ? null : g.id)
-                        }}
-                        onFocus={() => setActiveMacroTooltipId(g.id)}
-                        onBlur={() => setActiveMacroTooltipId(null)}
-                        className={`w-3.5 h-3.5 rounded-full flex items-center justify-center transition-all cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#176249] ${
-                          activeMacroTooltipId === g.id
-                            ? 'bg-[#176249] text-white shadow-sm'
-                            : 'bg-[var(--surface-color)] hover:bg-slate-100 text-[var(--text-muted)] hover:text-slate-700 border border-[var(--border-color)] hover:border-slate-300'
-                        }`}
-                      >
-                        <InfoCircleIcon className="w-2.5 h-2.5" />
-                      </button>
-
-                      {activeMacroTooltipId === g.id && (
-                        <div
-                          className={`absolute top-full mt-2 w-64 p-3 rounded-xl bg-[var(--surface-color)] border border-[var(--border-color)] shadow-2xl z-50 pointer-events-auto opacity-100 transition-all duration-200 ${alignClass}`}
-                          onMouseEnter={() => setActiveMacroTooltipId(g.id)}
-                          onMouseLeave={() => setActiveMacroTooltipId(null)}
-                        >
-                          <div className="flex items-center justify-between border-b border-[var(--border-color)]/60 pb-1.5 mb-1.5">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="font-mono font-bold text-xs text-[var(--text-primary)]">
-                                {g.id}
-                              </span>
-                              <span className="text-[11px] text-[var(--text-secondary)] font-medium truncate">
-                                {g.nameZh}
-                              </span>
-                            </div>
-                            <span className="text-[9px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 border border-slate-200 font-medium shrink-0">
-                              {g.role}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
-                            {g.detail}
-                          </p>
-                          {g.param_reflection && (
-                            <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
-                              <span className="font-semibold text-[#176249]">【参数读数反映情况】：</span>
-                              {g.param_reflection}
-                            </div>
-                          )}
-                          <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/40 flex items-center justify-between text-[10px] text-[var(--text-muted)] font-mono">
-                            <span>当前读数: <strong className="text-[var(--text-primary)]">{g.value}</strong></span>
-                            <span>状态: <span className={
-                              g.tone === 'warning' ? 'text-amber-500 font-semibold' :
-                              g.tone === 'good' ? 'text-[#176249] font-semibold' :
-                              'text-slate-700 font-semibold'
-                            }>{g.status}</span></span>
-                          </div>
+                      <div className="flex items-center justify-between border-b border-[var(--border-color)]/60 pb-1.5 mb-1.5">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-mono font-bold text-xs text-[var(--text-primary)]">
+                            {g.id}
+                          </span>
+                          <span className="text-[11px] text-[var(--text-secondary)] font-medium truncate">
+                            {g.nameZh}
+                          </span>
+                        </div>
+                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 border border-slate-200 font-medium shrink-0">
+                          {g.role}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                        {g.detail}
+                      </p>
+                      {g.param_reflection && (
+                        <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
+                          <span className="font-semibold text-[#176249]">【参数读数反映情况】：</span>
+                          {g.param_reflection}
                         </div>
                       )}
-                    </div>
+                      <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/40 flex items-center justify-between text-[10px] text-[var(--text-muted)] font-mono">
+                        <span>当前读数: <strong className="text-[var(--text-primary)]">{g.value}</strong></span>
+                        <span>状态: <span className={
+                          g.tone === 'warning' ? 'text-amber-500 font-semibold' :
+                          g.tone === 'good' ? 'text-[#176249] font-semibold' :
+                          'text-[var(--text-primary)] font-semibold'
+                        }>{g.status}</span></span>
+                      </div>
+                    </InfoTooltip>
                   </div>
 
                   <div className="text-base font-black font-mono text-[var(--text-primary)] mt-1 tracking-tight">

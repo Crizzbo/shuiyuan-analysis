@@ -1,9 +1,8 @@
-import { useState } from 'react'
 import type { EventItem } from '../../types/api'
 import {
   FilterIcon,
   ZapIcon,
-  InfoCircleIcon,
+  InfoTooltip,
   EventCard,
 } from '../common'
 
@@ -28,8 +27,6 @@ export function SepaFunnelAndSentimentCard({
   onNavigateTab,
   onSelectTicker,
 }: SepaFunnelAndSentimentCardProps) {
-  const [activeSentimentTooltipId, setActiveSentimentTooltipId] = useState<string | null>(null)
-
   return (
     <div className="lg:col-span-4 space-y-5">
       {/* 1. SEPA 主升浪趋势形态统计漏斗 */}
@@ -215,9 +212,7 @@ export function SepaFunnelAndSentimentCard({
               detail: '全市场当日总成交额相对 50 日均量 (50-Day Moving Average Volume) 的倍率。倍率在 1.1x - 1.3x 之间伴随指数上涨，代表机构资金真实介入的健康放量主升浪。',
               param_reflection: '量能倍率在 1.1x-1.3x 伴随指数收阳，反映增量资金进场接力，突破具备充足的量能置信度。',
             },
-          ].map((item, index) => {
-            const alignClass = (index % 2 === 0) ? 'left-0' : 'right-0'
-
+          ].map((item) => {
             return (
               <div
                 key={item.id}
@@ -228,59 +223,31 @@ export function SepaFunnelAndSentimentCard({
                     {item.title}
                   </div>
 
-                  {/* 感叹号浮层 */}
-                  <div
-                    className="relative shrink-0"
-                    onMouseEnter={() => setActiveSentimentTooltipId(item.id)}
-                    onMouseLeave={() => setActiveSentimentTooltipId(null)}
+                  <InfoTooltip
+                    title={`${item.title} 详细说明`}
+                    size="sm"
+                    tone="emerald"
+                    panelClassName="w-60 p-3"
                   >
-                    <button
-                      type="button"
-                      tabIndex={0}
-                      title={`${item.title} 详细说明`}
-                      aria-label={`${item.title} 详细说明`}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setActiveSentimentTooltipId(activeSentimentTooltipId === item.id ? null : item.id)
-                      }}
-                      onFocus={() => setActiveSentimentTooltipId(item.id)}
-                      onBlur={() => setActiveSentimentTooltipId(null)}
-                      className={`w-3.5 h-3.5 rounded-full flex items-center justify-center transition-all cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#176249] ${
-                        activeSentimentTooltipId === item.id
-                          ? 'bg-[#176249] text-white border-[#176249]'
-                          : 'bg-[var(--surface-color)] hover:bg-slate-100 text-[var(--text-muted)] hover:text-slate-700 border border-[var(--border-color)] hover:border-slate-300'
-                      }`}
-                    >
-                      <InfoCircleIcon className="w-2.5 h-2.5" />
-                    </button>
-
-                    {activeSentimentTooltipId === item.id && (
-                      <div
-                        className={`absolute top-full mt-2 w-60 p-3 rounded-xl bg-[var(--surface-color)] border border-[var(--border-color)] shadow-2xl z-50 pointer-events-auto opacity-100 transition-all duration-200 text-left ${alignClass}`}
-                        onMouseEnter={() => setActiveSentimentTooltipId(item.id)}
-                        onMouseLeave={() => setActiveSentimentTooltipId(null)}
-                      >
-                        <div className="flex items-center justify-between border-b border-[var(--border-color)]/60 pb-1.5 mb-1.5">
-                          <span className="font-bold text-xs text-[var(--text-primary)]">
-                            {item.title}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
-                          {item.detail}
-                        </p>
-                        {item.param_reflection && (
-                          <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
-                            <span className="font-semibold text-[#176249]">【参数反映情况】：</span>
-                            {item.param_reflection}
-                          </div>
-                        )}
-                        <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/40 flex items-center justify-between text-[10px] text-[var(--text-muted)] font-mono">
-                          <span>读数: <strong className="text-[var(--text-primary)]">{item.value}</strong></span>
-                          <span>定性: <span className="text-[#176249] font-semibold">{item.sub}</span></span>
-                        </div>
+                    <div className="flex items-center justify-between border-b border-[var(--border-color)]/60 pb-1.5 mb-1.5">
+                      <span className="font-bold text-xs text-[var(--text-primary)]">
+                        {item.title}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                      {item.detail}
+                    </p>
+                    {item.param_reflection && (
+                      <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
+                        <span className="font-semibold text-[#176249]">【参数反映情况】：</span>
+                        {item.param_reflection}
                       </div>
                     )}
-                  </div>
+                    <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/40 flex items-center justify-between text-[10px] text-[var(--text-muted)] font-mono">
+                      <span>读数: <strong className="text-[var(--text-primary)]">{item.value}</strong></span>
+                      <span>定性: <span className="text-[#176249] font-semibold">{item.sub}</span></span>
+                    </div>
+                  </InfoTooltip>
                 </div>
 
                 <div className={`text-lg font-black font-mono ${item.valColor} mt-0.5`}>

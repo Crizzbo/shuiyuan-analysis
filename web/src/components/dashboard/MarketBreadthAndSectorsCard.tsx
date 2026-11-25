@@ -1,7 +1,6 @@
-import { useState } from 'react'
 import {
   BarChartIcon,
-  InfoCircleIcon,
+  InfoTooltip,
   TrendUpIcon,
   TrendDownIcon,
 } from '../common'
@@ -21,9 +20,6 @@ export function MarketBreadthAndSectorsCard({
   sectors,
   ma,
 }: MarketBreadthAndSectorsCardProps) {
-  const [activeMaTooltipId, setActiveMaTooltipId] = useState<string | null>(null)
-  const [activeExpansionTooltip, setActiveExpansionTooltip] = useState(false)
-
   return (
     <div className="space-y-5">
       {/* 2. 全市场每日股票涨跌分布统计 (Market Advance-Decline Breadth & Return Histogram) */}
@@ -328,13 +324,7 @@ export function MarketBreadthAndSectorsCard({
               detail: '全市场站上 200 日长期移动平均线的个股比例。全球机构投资者公认的宏观牛熊分水岭，> 50% 意味着全市场广度处于牛市健康扩张期，个股突破成功率显著提高。',
               param_reflection: '全市场站上200日长期牛熊线标的比例超 60%，反映全盘牛市广度健康坚实，非少数巨头虚胖拉升。',
             },
-          ].map((item, index) => {
-            const alignClass = (index === 0)
-              ? 'left-0'
-              : (index === 3)
-              ? 'right-0'
-              : 'right-0 sm:left-1/2 sm:-translate-x-1/2'
-
+          ].map((item) => {
             return (
               <div
                 key={item.id}
@@ -345,62 +335,34 @@ export function MarketBreadthAndSectorsCard({
                     {item.title}
                   </div>
 
-                  {/* 感叹号详细说明浮层 */}
-                  <div
-                    className="relative shrink-0"
-                    onMouseEnter={() => setActiveMaTooltipId(item.id)}
-                    onMouseLeave={() => setActiveMaTooltipId(null)}
+                  <InfoTooltip
+                    title={`${item.title} 详细说明`}
+                    size="sm"
+                    tone="emerald"
+                    panelClassName="w-64 p-3"
                   >
-                    <button
-                      type="button"
-                      tabIndex={0}
-                      title={`${item.title} 详细说明`}
-                      aria-label={`${item.title} 详细说明`}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setActiveMaTooltipId(activeMaTooltipId === item.id ? null : item.id)
-                      }}
-                      onFocus={() => setActiveMaTooltipId(item.id)}
-                      onBlur={() => setActiveMaTooltipId(null)}
-                      className={`w-3.5 h-3.5 rounded-full flex items-center justify-center transition-all cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#176249] ${
-                        activeMaTooltipId === item.id
-                          ? 'bg-[#176249] text-white border-[#176249]'
-                          : 'bg-[var(--surface-color)] hover:bg-slate-100 text-[var(--text-muted)] hover:text-slate-700 border border-[var(--border-color)] hover:border-slate-300'
-                      }`}
-                    >
-                      <InfoCircleIcon className="w-2.5 h-2.5" />
-                    </button>
-
-                    {activeMaTooltipId === item.id && (
-                      <div
-                        className={`absolute top-full mt-2 w-64 p-3 rounded-xl bg-[var(--surface-color)] border border-[var(--border-color)] shadow-2xl z-50 pointer-events-auto opacity-100 transition-all duration-200 ${alignClass}`}
-                        onMouseEnter={() => setActiveMaTooltipId(item.id)}
-                        onMouseLeave={() => setActiveMaTooltipId(null)}
-                      >
-                        <div className="flex items-center justify-between border-b border-[var(--border-color)]/60 pb-1.5 mb-1.5">
-                          <span className="font-bold text-xs text-[var(--text-primary)]">
-                            {item.title}
-                          </span>
-                          <span className="text-[9px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 border border-slate-200 font-medium shrink-0">
-                            {item.role}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
-                          {item.detail}
-                        </p>
-                        {item.param_reflection && (
-                          <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
-                            <span className="font-semibold text-[#176249]">【参数反映情况】：</span>
-                            {item.param_reflection}
-                          </div>
-                        )}
-                        <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/40 flex items-center justify-between text-[10px] text-[var(--text-muted)] font-mono">
-                          <span>当前渗透率: <strong className="text-[var(--text-primary)]">{item.pct}%</strong></span>
-                          <span>基准: <span className={item.pct >= 50 ? 'text-[#176249] font-semibold' : 'text-amber-500 font-semibold'}>{item.pct >= 50 ? '多头优势' : '空头承压'}</span></span>
-                        </div>
+                    <div className="flex items-center justify-between border-b border-[var(--border-color)]/60 pb-1.5 mb-1.5">
+                      <span className="font-bold text-xs text-[var(--text-primary)]">
+                        {item.title}
+                      </span>
+                      <span className="text-[9px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 border border-slate-200 font-medium shrink-0">
+                        {item.role}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                      {item.detail}
+                    </p>
+                    {item.param_reflection && (
+                      <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
+                        <span className="font-semibold text-[#176249]">【参数反映情况】：</span>
+                        {item.param_reflection}
                       </div>
                     )}
-                  </div>
+                    <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/40 flex items-center justify-between text-[10px] text-[var(--text-muted)] font-mono">
+                      <span>当前渗透率: <strong className="text-[var(--text-primary)]">{item.pct}%</strong></span>
+                      <span>基准: <span className={item.pct >= 50 ? 'text-[#176249] font-semibold' : 'text-amber-500 font-semibold'}>{item.pct >= 50 ? '多头优势' : '空头承压'}</span></span>
+                    </div>
+                  </InfoTooltip>
                 </div>
 
                 <div className="text-xl font-black font-mono text-[var(--text-primary)]">
@@ -429,59 +391,32 @@ export function MarketBreadthAndSectorsCard({
                   52 周新高 vs 52 周新低净扩展 (Net New Highs)
                 </span>
 
-                <div
-                  className="relative"
-                  onMouseEnter={() => setActiveExpansionTooltip(true)}
-                  onMouseLeave={() => setActiveExpansionTooltip(false)}
+                <InfoTooltip
+                  title="52周新高净扩展指标详细说明"
+                  size="sm"
+                  tone="emerald"
+                  panelClassName="w-72 p-3"
                 >
-                  <button
-                    type="button"
-                    tabIndex={0}
-                    title="52周新高净扩展指标详细说明"
-                    aria-label="52周新高净扩展指标详细说明"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setActiveExpansionTooltip(!activeExpansionTooltip)
-                    }}
-                    onFocus={() => setActiveExpansionTooltip(true)}
-                    onBlur={() => setActiveExpansionTooltip(false)}
-                    className={`w-3.5 h-3.5 rounded-full flex items-center justify-center transition-all cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#176249] ${
-                      activeExpansionTooltip
-                        ? 'bg-[#176249] text-white shadow-sm'
-                        : 'bg-[var(--surface-color)] hover:bg-slate-100 text-[var(--text-muted)] hover:text-slate-700 border border-[var(--border-color)] hover:border-slate-300'
-                    }`}
-                  >
-                    <InfoCircleIcon className="w-2.5 h-2.5" />
-                  </button>
-
-                  {activeExpansionTooltip && (
-                    <div
-                      className="absolute top-full mt-2 left-0 w-72 p-3 rounded-xl bg-[var(--surface-color)] border border-[var(--border-color)] shadow-2xl z-50 pointer-events-auto opacity-100 transition-all duration-200 text-left"
-                      onMouseEnter={() => setActiveExpansionTooltip(true)}
-                      onMouseLeave={() => setActiveExpansionTooltip(false)}
-                    >
-                      <div className="flex items-center justify-between border-b border-[var(--border-color)]/60 pb-1.5 mb-1.5">
-                        <span className="font-bold text-xs text-[var(--text-primary)]">
-                          52 周新高净扩展
-                        </span>
-                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-rose-50 text-rose-600 border border-rose-200 font-medium shrink-0">
-                          多头广度指标
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
-                        新高持续压制新低，表明牛市趋势内部流动性宽裕，假跌风险低。
-                      </p>
-                      <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
-                        <span className="font-semibold text-[#176249]">【参数反映情况】：</span>
-                        当前净扩展为 +{ma.high_low.net_expansion} 席（52周新高 {ma.high_low.new_52w_highs} 席 vs 52周新低 {ma.high_low.new_52w_lows} 席），新高持续处于净主导地位，反映市场整体赚钱效应充沛，属于典型多头进攻浪潮。
-                      </div>
-                      <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/40 flex items-center justify-between text-[10px] text-[var(--text-muted)] font-mono">
-                        <span>统计范围: 双市场全量</span>
-                        <span>净差: +{ma.high_low.net_expansion}</span>
-                      </div>
-                    </div>
-                  )}
-                </div>
+                  <div className="flex items-center justify-between border-b border-[var(--border-color)]/60 pb-1.5 mb-1.5">
+                    <span className="font-bold text-xs text-[var(--text-primary)]">
+                      52 周新高净扩展
+                    </span>
+                    <span className="text-[9px] px-1.5 py-0.2 rounded bg-rose-50 text-rose-600 border border-rose-200 font-medium shrink-0">
+                      多头广度指标
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                    新高持续压制新低，表明牛市趋势内部流动性宽裕，假跌风险低。
+                  </p>
+                  <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
+                    <span className="font-semibold text-[#176249]">【参数反映情况】：</span>
+                    当前净扩展为 +{ma.high_low.net_expansion} 席（52周新高 {ma.high_low.new_52w_highs} 席 vs 52周新低 {ma.high_low.new_52w_lows} 席），新高持续处于净主导地位，反映市场整体赚钱效应充沛，属于典型多头进攻浪潮。
+                  </div>
+                  <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/40 flex items-center justify-between text-[10px] text-[var(--text-muted)] font-mono">
+                    <span>统计范围: 双市场全量</span>
+                    <span>净差: +{ma.high_low.net_expansion}</span>
+                  </div>
+                </InfoTooltip>
               </div>
               <div className="text-[10px] text-[var(--text-muted)] mt-0.5">
                 双市场广度指标 · 新高 vs 新低净差监测

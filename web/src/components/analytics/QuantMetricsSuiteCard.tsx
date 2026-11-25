@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { ComprehensiveFinanceSuiteData } from '../../types/api'
 import {
-  InfoCircleIcon,
+  InfoTooltip,
   RefreshIcon,
   CheckIcon,
   ChevronDownIcon,
@@ -25,8 +25,6 @@ export function QuantMetricsSuiteCard({
   const [expandedModelIds, setExpandedModelIds] = useState<Record<string, boolean>>({})
   const [allModelsExpanded, setAllModelsExpanded] = useState<boolean>(false)
   const [showDetailedIndicators, setShowDetailedIndicators] = useState<boolean>(false)
-  const [activeModelTooltipId, setActiveModelTooltipId] = useState<string | null>(null)
-  const [activeSuiteOverviewTooltipId, setActiveSuiteOverviewTooltipId] = useState<string | null>(null)
 
   // 提取核心量化指标动态引用用于文字总览
   const modelsMap = (suite24Data?.models || []).reduce<Record<string, any>>((acc, m) => {
@@ -130,8 +128,7 @@ export function QuantMetricsSuiteCard({
                   detail: '官方财报资产负债表三表勾稽平衡核验。',
                   param_reflection: '期末资产总计严格等于负债与股东权益合计，报表勾稽准确。',
                 },
-              ].map((item, oIdx) => {
-                const alignClass = oIdx >= 2 ? 'right-0' : 'left-0'
+              ].map((item) => {
                 return (
                   <div
                     key={item.id}
@@ -139,55 +136,28 @@ export function QuantMetricsSuiteCard({
                   >
                     <div className="flex items-center justify-between gap-1">
                       <div className="text-[10px] text-[var(--text-muted)] font-medium">{item.title}</div>
-                      <div
-                        className="relative shrink-0"
-                        onMouseEnter={() => setActiveSuiteOverviewTooltipId(item.id)}
-                        onMouseLeave={() => setActiveSuiteOverviewTooltipId(null)}
+                      <InfoTooltip
+                        title={`${item.title} 详细说明`}
+                        size="sm"
+                        tone="slate"
+                        panelClassName="w-64 p-3"
                       >
-                        <button
-                          type="button"
-                          tabIndex={0}
-                          title={`${item.title} 详细说明`}
-                          aria-label={`${item.title} 详细说明`}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            setActiveSuiteOverviewTooltipId(activeSuiteOverviewTooltipId === item.id ? null : item.id)
-                          }}
-                          onFocus={() => setActiveSuiteOverviewTooltipId(item.id)}
-                          onBlur={() => setActiveSuiteOverviewTooltipId(null)}
-                          className={`w-3.5 h-3.5 rounded-full flex items-center justify-center transition-all cursor-pointer focus:outline-none focus:ring-1 focus:ring-slate-400 ${
-                            activeSuiteOverviewTooltipId === item.id
-                              ? 'bg-slate-700 text-white shadow-sm'
-                              : 'bg-[var(--surface-color)] hover:bg-slate-200 text-[var(--text-muted)] hover:text-slate-800 border border-[var(--border-color)]'
-                          }`}
-                        >
-                          <InfoCircleIcon className="w-2.5 h-2.5" />
-                        </button>
-
-                        {activeSuiteOverviewTooltipId === item.id && (
-                          <div
-                            className={`absolute top-full mt-2 w-64 p-3 rounded-xl bg-white border border-slate-200 shadow-xl z-50 pointer-events-auto opacity-100 transition-all duration-200 text-left ${alignClass}`}
-                            onMouseEnter={() => setActiveSuiteOverviewTooltipId(item.id)}
-                            onMouseLeave={() => setActiveSuiteOverviewTooltipId(null)}
-                          >
-                            <div className="flex items-center justify-between border-b border-slate-100 pb-1.5 mb-1.5">
-                              <span className="font-bold text-xs text-slate-800">
-                                {item.title}
-                              </span>
-                              <span className="text-[9px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 border border-slate-200 font-medium shrink-0">
-                                {item.role}
-                              </span>
-                            </div>
-                            <p className="text-[11px] text-slate-600 leading-relaxed">
-                              {item.detail}
-                            </p>
-                            <div className="mt-2 p-2 rounded-lg bg-slate-50 border border-slate-100 text-[10px] text-slate-600 leading-relaxed">
-                              <span className="font-semibold text-slate-800">【参数反映情况】：</span>
-                              {item.param_reflection}
-                            </div>
-                          </div>
-                        )}
-                      </div>
+                        <div className="flex items-center justify-between border-b border-[var(--border-color)]/60 pb-1.5 mb-1.5">
+                          <span className="font-bold text-xs text-[var(--text-primary)]">
+                            {item.title}
+                          </span>
+                          <span className="text-[9px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 border border-slate-200 font-medium shrink-0">
+                            {item.role}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                          {item.detail}
+                        </p>
+                        <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
+                          <span className="font-semibold text-[var(--text-primary)]">【参数反映情况】：</span>
+                          {item.param_reflection}
+                        </div>
+                      </InfoTooltip>
                     </div>
                     <div className={`text-sm font-bold font-mono ${item.valColor} mt-1`}>
                       {item.value}
@@ -373,72 +343,43 @@ export function QuantMetricsSuiteCard({
                                   {m.name_zh}
                                 </h5>
 
-                                {/* 外置感叹号说明按钮 */}
-                                <div
-                                  className="relative shrink-0"
-                                  onMouseEnter={() => setActiveModelTooltipId(m.model_id)}
-                                  onMouseLeave={() => setActiveModelTooltipId(null)}
+                                <InfoTooltip
+                                  title={`${m.name_zh} 指标定位与参数反映情况`}
+                                  size="sm"
+                                  tone="slate"
+                                  panelClassName="w-80 p-3.5 space-y-2"
                                 >
-                                  <button
-                                    type="button"
-                                    tabIndex={0}
-                                    title={`${m.name_zh} 指标定位与参数反映情况`}
-                                    aria-label={`${m.name_zh} 指标定位与参数反映情况`}
-                                    onClick={(e) => {
-                                      e.stopPropagation()
-                                      setActiveModelTooltipId(activeModelTooltipId === m.model_id ? null : m.model_id)
-                                    }}
-                                    onFocus={() => setActiveModelTooltipId(m.model_id)}
-                                    onBlur={() => setActiveModelTooltipId(null)}
-                                    className={`w-3.5 h-3.5 rounded-full flex items-center justify-center transition-all cursor-pointer focus:outline-none focus:ring-1 focus:ring-slate-400 ${
-                                      activeModelTooltipId === m.model_id
-                                        ? 'bg-slate-700 text-white shadow-sm'
-                                        : 'bg-[var(--surface-color)] hover:bg-slate-200 text-[var(--text-muted)] hover:text-slate-800 border border-[var(--border-color)]'
-                                    }`}
-                                  >
-                                    <InfoCircleIcon className="w-2.5 h-2.5" />
-                                  </button>
+                                  <div className="flex items-center justify-between border-b border-[var(--border-color)]/60 pb-1.5">
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                      <span className="font-mono font-bold text-xs text-[var(--text-primary)]">
+                                        #{idx + 1}
+                                      </span>
+                                      <span className="text-xs font-bold text-[var(--text-primary)] truncate">
+                                        {m.name_zh}
+                                      </span>
+                                    </div>
+                                    <span className="text-[9px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 border border-slate-200 font-medium shrink-0">
+                                      {m.category}
+                                    </span>
+                                  </div>
 
-                                  {/* 聚焦/悬停/点击展开详细信息浮层 */}
-                                  {activeModelTooltipId === m.model_id && (
-                                    <div
-                                      className="absolute top-full mt-2 left-0 w-80 max-w-[90vw] p-3.5 rounded-xl bg-white border border-slate-200 shadow-2xl z-50 pointer-events-auto opacity-100 transition-all duration-200 text-left space-y-2"
-                                      onMouseEnter={() => setActiveModelTooltipId(m.model_id)}
-                                      onMouseLeave={() => setActiveModelTooltipId(null)}
-                                    >
-                                      <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
-                                        <div className="flex items-center gap-1.5 min-w-0">
-                                          <span className="font-mono font-bold text-xs text-slate-800">
-                                            #{idx + 1}
-                                          </span>
-                                          <span className="text-xs font-bold text-slate-800 truncate">
-                                            {m.name_zh}
-                                          </span>
-                                        </div>
-                                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 border border-slate-200 font-medium shrink-0">
-                                          {m.category}
-                                        </span>
-                                      </div>
+                                  <div className="text-[11px] text-[var(--text-secondary)] leading-relaxed space-y-0.5">
+                                    <span className="text-[10px] font-bold text-[var(--text-primary)] block">【指标用途与金融含义】：</span>
+                                    <p>{m.theory_origin}</p>
+                                  </div>
 
-                                      <div className="text-[11px] text-slate-600 leading-relaxed space-y-0.5">
-                                        <span className="text-[10px] font-bold text-slate-800 block">【指标用途与金融含义】：</span>
-                                        <p>{m.theory_origin}</p>
-                                      </div>
-
-                                      {m.executive_takeaway && (
-                                        <div className="text-[11px] text-slate-700 leading-relaxed bg-slate-50 border-l-2 border-[#176249] p-2 rounded-r-lg space-y-0.5">
-                                          <span className="text-[10px] font-bold text-[#176249] block">【投研研判与启示】：</span>
-                                          <p>{m.executive_takeaway}</p>
-                                        </div>
-                                      )}
-
-                                      <div className="text-[11px] text-slate-600 leading-relaxed bg-slate-50 p-2 rounded-lg border border-slate-100 space-y-1">
-                                        <span className="text-[10px] font-bold text-slate-800 block">【核心参数反映情况】：</span>
-                                        <p>{m.core_param_reflection || '指标各输入参数均经严格官方财报映射与时序清洗，当前读数在基准情景下反映企业正常稳态营运。'}</p>
-                                      </div>
+                                  {m.executive_takeaway && (
+                                    <div className="text-[11px] text-[var(--text-secondary)] leading-relaxed bg-[var(--bg-card)]/80 border-l-2 border-[#176249] p-2 rounded-r-lg space-y-0.5">
+                                      <span className="text-[10px] font-bold text-[#176249] block">【投研研判与启示】：</span>
+                                      <p>{m.executive_takeaway}</p>
                                     </div>
                                   )}
-                                </div>
+
+                                  <div className="text-[11px] text-[var(--text-secondary)] leading-relaxed bg-[var(--bg-card)]/80 p-2 rounded-lg border border-[var(--border-color)]/60 space-y-1">
+                                    <span className="text-[10px] font-bold text-[var(--text-primary)] block">【核心参数反映情况】：</span>
+                                    <p>{m.core_param_reflection || '指标各输入参数均经严格官方财报映射与时序清洗，当前读数在基准情景下反映企业正常稳态营运。'}</p>
+                                  </div>
+                                </InfoTooltip>
                               </div>
 
                               <div className="flex items-center gap-1.5 shrink-0">
