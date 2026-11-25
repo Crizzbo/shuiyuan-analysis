@@ -2,7 +2,7 @@
 """市场行情时序读取、多源校验与批量采集领域 Mixin."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import json
 import math
 import os
@@ -26,11 +26,214 @@ from ._common import (
 )
 
 
-
+def _norm_hist_bars(records: Any) -> List[Dict[str, Any]]:
+    """清洗并按交易日升序对齐 OHLCV 日线记录 (oldest -> newest)."""
+    if not isinstance(records, list):
+        return []
+    by_day: Dict[str, Dict[str, Any]] = {}
+    for row in records:
+        if not isinstance(row, dict):
+            continue
+        raw_dt = row.get("Date") or row.get("date")
+        day = str(raw_dt or "")[:10]
+        if len(day) != 10:
+            continue
+        c = row.get("Close") if row.get("Close") is not None else row.get("close")
+        if not isinstance(c, (int, float)) or not math.isfinite(c) or c <= 0:
+            continue
+        o = row.get("Open") if row.get("Open") is not None else row.get("open")
+        h = row.get("High") if row.get("High") is not None else row.get("high")
+        l_val = row.get("Low") if row.get("Low") is not None else row.get("low")
+        v = row.get("Volume") if row.get("Volume") is not None else row.get("volume")
+        by_day[day] = {
+            "date": day,
+            "open": float(o) if isinstance(o, (int, float)) and math.isfinite(o) and o > 0 else float(c),
+            "high": float(h) if isinstance(h, (int, float)) and math.isfinite(h) and h > 0 else float(c),
+            "low": float(l_val) if isinstance(l_val, (int, float)) and math.isfinite(l_val) and l_val > 0 else float(c),
+            "close": float(c),
+            "volume": float(v) if isinstance(v, (int, float)) and math.isfinite(v) and v >= 0 else 0.0,
+        }
+    return [by_day[k] for k in sorted(by_day)]
 
 
 class TerminalQuotesMixin:
     """市场行情时序读取、多源校验与批量采集领域 Mixin."""
+
+    def _load_ohlcv_archive_index(self) -> Dict[str, Tuple[str, List[Dict[str, Any]]]]:
+        """加载本地日线 OHLCV 归档索引，按标的返回 (source_tier, sorted_bars)."""
+        now_epoch = time.time()
+        cache = getattr(self, "_ohlcv_archive_cache", None)
+        if cache and (now_epoch - cache.get("cached_at", 0.0)) < 60.0 and cache.get("root") == str(self.root):
+            return cache["index"]
+
+        index: Dict[str, Tuple[str, List[Dict[str, Any]]]] = {}
+
+        # Tier 1: .cache/terminal/queue.sqlite3 / terminal_scheduler.sqlite3 内的 2026 日线归档
+        for rel_db in (".cache/terminal/queue.sqlite3", ".cache/terminal/terminal_scheduler.sqlite3"):
+            db_path = self.root / rel_db
+            if not db_path.exists():
+                continue
+            try:
+                with sqlite3.connect(str(db_path)) as conn:
+                    conn.row_factory = sqlite3.Row
+                    rows = conn.execute("SELECT symbol, result FROM market_archive").fetchall()
+                for row in rows:
+                    item = json.loads(row["result"])
+                    rp = item.get("result_path")
+                    if not rp:
+                        continue
+                    res_file = self.root / rp
+                    if not res_file.exists():
+                        continue
+                    payload = _safe_read_json(res_file, {})
+                    bars = _norm_hist_bars(payload.get("records") if isinstance(payload, dict) else [])
+                    if len(bars) < 2:
+                        continue
+                    raw_sym = str(row["symbol"] or "").strip().upper()
+                    clean_sym = raw_sym[:-2] if raw_sym.endswith(".T") else raw_sym
+                    for k in {raw_sym, clean_sym}:
+                        prev_entry = index.get(k)
+                        if prev_entry is None or bars[-1]["date"] >= prev_entry[1][-1]["date"]:
+                            index[k] = ("daily_archive", bars)
+                break
+            except Exception:
+                continue
+
+        # Tier 2: data/history/**/normalized/*_bars.json 作为未覆盖标的的 10 年历史日线补位
+        history_dirs: List[Path] = []
+        sei_dir = self.data_dir / "history" / "strategy_execution_inputs"
+        if sei_dir.exists():
+            for sub in sorted(sei_dir.iterdir(), reverse=True):
+                norm_dir = sub / "normalized"
+                if norm_dir.is_dir():
+                    history_dirs.append(norm_dir)
+        dyn_dir = self.data_dir / "history" / "dynamic_universe" / "normalized"
+        if dyn_dir.is_dir():
+            history_dirs.append(dyn_dir)
+
+        for norm_dir in history_dirs:
+            for fp in sorted(norm_dir.glob("*_bars.json")):
+                stem = fp.name.replace("_bars.json", "").upper()
+                clean_sym = stem[:-2] if stem.endswith("_T") else (stem[:-2] if stem.endswith(".T") else stem)
+                if clean_sym in index and index[clean_sym][0] == "daily_archive":
+                    continue
+                payload = _safe_read_json(fp, {})
+                bars = _norm_hist_bars(payload.get("bars") if isinstance(payload, dict) else [])
+                if len(bars) < 2:
+                    continue
+                prev_entry = index.get(clean_sym)
+                if prev_entry is None or bars[-1]["date"] > prev_entry[1][-1]["date"]:
+                    index[clean_sym] = ("historical_archive", bars)
+
+        self._ohlcv_archive_cache = {
+            "cached_at": now_epoch,
+            "root": str(self.root),
+            "index": index,
+        }
+        return index
+
+    def _build_price_sparkline(
+        self,
+        ticker: str,
+        current_price: Optional[float] = None,
+        prev_close: Optional[float] = None,
+        current_date: Optional[str] = None,
+        is_valid_current: bool = True,
+        limit: int = 30,
+    ) -> Dict[str, Any]:
+        """构建真实多点收盘序列，严格防止跨年度或拆股量纲悬崖失真."""
+        clean_sym = ticker.strip().upper()
+        if clean_sym.endswith(".T") or clean_sym.endswith("_T"):
+            clean_sym = clean_sym[:-2]
+
+        index = self._load_ohlcv_archive_index()
+        entry = index.get(ticker.strip().upper()) or index.get(clean_sym)
+        if entry:
+            source_tier, bars = entry
+            tail = bars[-limit:]
+            values = [round(b["close"], 4) for b in tail]
+            dates = [b["date"] for b in tail]
+
+            ref_price: Optional[float] = None
+            if isinstance(current_price, (int, float)) and math.isfinite(current_price) and current_price > 0:
+                ref_price = float(current_price)
+            elif isinstance(prev_close, (int, float)) and math.isfinite(prev_close) and prev_close > 0:
+                ref_price = float(prev_close)
+
+            cur_dt_str = (current_date or _utc_now_iso())[:10]
+            last_dt_str = dates[-1]
+            last_close = values[-1]
+            try:
+                gap_days = (
+                    (date.fromisoformat(cur_dt_str) - date.fromisoformat(last_dt_str)).days
+                    if len(cur_dt_str) == 10
+                    else 999
+                )
+            except ValueError:
+                gap_days = 999
+
+            # 同窗口（<=45天）若行情现价/昨收与归档收盘存在 >1.8x 拆股或量纲跳变，禁止返回异构单位曲线
+            scale_coherent = True
+            if ref_price is not None and last_close > 0 and 0 <= gap_days <= 45:
+                ref_ratio = ref_price / last_close
+                if not (0.55 <= ref_ratio <= 1.85):
+                    scale_coherent = False
+
+            if scale_coherent and (
+                is_valid_current
+                and isinstance(current_price, (int, float))
+                and math.isfinite(current_price)
+                and current_price > 0
+                and len(cur_dt_str) == 10
+            ):
+                ratio = float(current_price) / last_close if last_close > 0 else 0.0
+                if 0 <= gap_days <= 45 and 0.55 <= ratio <= 1.85:
+                    if cur_dt_str == last_dt_str:
+                        values[-1] = round(float(current_price), 4)
+                    elif abs(float(current_price) - float(last_close)) > 1e-6:
+                        values.append(round(float(current_price), 4))
+                        dates.append(cur_dt_str)
+                        if len(values) > limit:
+                            values = values[-limit:]
+                            dates = dates[-limit:]
+
+            if scale_coherent and len(values) >= 2:
+                basis = "daily_close_series" if source_tier == "daily_archive" else "historical_archive_series"
+                period = (
+                    f"近{len(values)}日 ({dates[0][5:]} ~ {dates[-1][5:]})"
+                    if source_tier == "daily_archive"
+                    else f"归档K线 ({dates[0][:7]} ~ {dates[-1][:7]})"
+                )
+                return {
+                    "sparkline_data": values,
+                    "sparkline_dates": dates,
+                    "sparkline_basis": basis,
+                    "sparkline_period": period,
+                }
+
+        if (
+            is_valid_current
+            and isinstance(current_price, (int, float))
+            and math.isfinite(current_price)
+            and current_price > 0
+            and isinstance(prev_close, (int, float))
+            and math.isfinite(prev_close)
+            and prev_close > 0
+            and 0.55 <= (float(current_price) / float(prev_close)) <= 1.85
+        ):
+            return {
+                "sparkline_data": [round(float(prev_close), 4), round(float(current_price), 4)],
+                "sparkline_dates": [],
+                "sparkline_basis": "session_comparison",
+                "sparkline_period": "昨收对比",
+            }
+
+        return {
+            "sparkline_data": [],
+            "sparkline_dates": [],
+            "sparkline_basis": "unavailable",
+            "sparkline_period": "",
+        }
     def _read_latest_raw_quotes(self) -> Tuple[Dict[str, Dict[str, Any]], str]:
         """扫描 data/google-finance/raw/ 取每只资产最新时间戳的真实报价文件（带 mtime 缓存）."""
         raw_dir = self.data_dir / "google-finance" / "raw"
@@ -124,9 +327,15 @@ class TerminalQuotesMixin:
             )
             meta = REPLENISHMENT_UNIVERSE.get(ticker)
             prev_close = meta.get("prev_close") if meta else obj.get("previous_close")
-            chg = round(price - prev_close, 2) if (price is not None and prev_close) else None
-            chg_pct = round(((price - prev_close) / prev_close) * 100.0, 2) if (price is not None and prev_close) else None
-            spark_data = [prev_close, price] if (prev_close and price is not None) else ([price] if price is not None else [])
+            chg = round(price - prev_close, 2) if (is_valid and price is not None and prev_close) else None
+            chg_pct = round(((price - prev_close) / prev_close) * 100.0, 2) if (is_valid and price is not None and prev_close) else None
+            spark = self._build_price_sparkline(
+                ticker,
+                current_price=price if is_valid else None,
+                prev_close=prev_close,
+                current_date=timestamp,
+                is_valid_current=is_valid,
+            )
 
             formatted_quotes[ticker] = {
                 "ticker": ticker,
@@ -137,7 +346,10 @@ class TerminalQuotesMixin:
                 "previous_close": prev_close,
                 "change": chg,
                 "change_percent": chg_pct,
-                "sparkline_data": spark_data,
+                "sparkline_data": spark["sparkline_data"],
+                "sparkline_dates": spark["sparkline_dates"],
+                "sparkline_basis": spark["sparkline_basis"],
+                "sparkline_period": spark["sparkline_period"],
                 "currency": currency,
                 "formatted_price": obj.get("formatted_price") or ((f"¥{price:,.2f}" if market == "JP" else f"${price:,.2f}") if isinstance(price, (int, float)) else str(price)) if is_valid else "—",
                 "timestamp_iso": timestamp,
@@ -840,4 +1052,54 @@ class TerminalQuotesMixin:
             "message": f"成功完成 {market} 市场全盘万家标的流式抽取，共处理 {result['successful_shards']}/{result['total_shards']} 个分片，入账 {result['total_tickers_collected']} 条权威报价",
             "data": result,
         }
+
+    def get_ticker_sparkline(self, ticker: str) -> Dict[str, Any]:
+        """为悬停卡片或轻量走势视图返回单只标的的真实报价与多点日线收盘序列."""
+        raw_input = (ticker or "").strip()
+        paren_match = re.search(r"\(([A-Za-z0-9.^_-]{1,12})\)", raw_input)
+        clean_ticker = (paren_match.group(1) if paren_match else raw_input).strip().upper()
+        quotes_map, as_of_iso = self._read_latest_raw_quotes()
+        q = quotes_map.get(clean_ticker)
+        market = (
+            (q or {}).get("market")
+            or ("JP" if clean_ticker.isdigit() or clean_ticker.endswith(".T") else "US")
+        )
+        cur_price = q.get("price") if (q and q.get("is_valid") and q.get("price") is not None) else None
+        prev_close = q.get("previous_close") if (q and cur_price is not None) else None
+        spark = (
+            {
+                "sparkline_data": q.get("sparkline_data", []),
+                "sparkline_dates": q.get("sparkline_dates", []),
+                "sparkline_basis": q.get("sparkline_basis", "unavailable"),
+                "sparkline_period": q.get("sparkline_period", ""),
+            }
+            if q
+            else self._build_price_sparkline(clean_ticker, is_valid_current=False)
+        )
+        if cur_price is None and spark["sparkline_data"]:
+            cur_price = spark["sparkline_data"][-1]
+            prev_close = spark["sparkline_data"][-2] if len(spark["sparkline_data"]) >= 2 else None
+
+        chg_pct = (
+            round(((cur_price - prev_close) / prev_close) * 100.0, 2)
+            if (cur_price is not None and prev_close and prev_close > 0 and 0.55 <= (cur_price / prev_close) <= 1.85)
+            else (q.get("change_percent") if (q and cur_price is not None) else None)
+        )
+        company_name = (q or {}).get("company_name") or TICKER_ZH_FALLBACK.get(clean_ticker, clean_ticker)
+        return self._envelope(
+            {
+                "ticker": clean_ticker,
+                "market": market,
+                "company_name": company_name,
+                "price": cur_price,
+                "previous_close": prev_close,
+                "change_percent": chg_pct,
+                "currency": "JPY" if market == "JP" else "USD",
+                "data_status": (q or {}).get("data_status") or ("HISTORICAL_ARCHIVE" if spark["sparkline_data"] else "UNAVAILABLE"),
+                **spark,
+            },
+            as_of=(q or {}).get("timestamp_iso") or as_of_iso,
+            source="WatersourceTerminalService.get_ticker_sparkline",
+            status=(q or {}).get("data_status") or "PREVIOUS_CLOSE",
+        )
 

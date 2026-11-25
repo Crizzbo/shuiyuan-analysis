@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from statistics import fmean
 from typing import Any, Dict, List, Optional
 
 from financial_core.engines.filing_mapper import OfficialFilingMapper
@@ -13,6 +14,49 @@ from financial_reporting.ai_research_agent import AIEngineAdapter, AIResearchAge
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 
 from ._common import TICKER_ZH_FALLBACK, _safe_read_json, _utc_now_iso
+
+
+def _extract_real_contractions(bars: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """从真实日线 High/Low 序列抽取波段回撤收缩序列（避免假造固定波浪）."""
+    if len(bars) < 10:
+        return []
+    tail = bars[-60:]
+    swings: List[Dict[str, Any]] = []
+    peak_price = tail[0]["high"]
+    trough_price = tail[0]["low"]
+    peak_idx = 0
+    in_pullback = False
+
+    for i, bar in enumerate(tail):
+        hi, lo = bar["high"], bar["low"]
+        if not in_pullback:
+            if hi >= peak_price:
+                peak_price = hi
+                trough_price = lo
+                peak_idx = i
+            elif peak_price > 0 and ((peak_price - lo) / peak_price) * 100.0 >= 2.0:
+                in_pullback = True
+                trough_price = lo
+        else:
+            if lo < trough_price:
+                trough_price = lo
+            elif peak_price > trough_price:
+                # 价格反抽过半即认为完成该轮收缩周期
+                recovery = (hi - trough_price) / (peak_price - trough_price)
+                if recovery >= 0.55:
+                    drop_pct = ((peak_price - trough_price) / peak_price) * 100.0
+                    swings.append({"drop_pct": round(drop_pct, 1), "duration_days": max(1, i - peak_idx)})
+                    peak_price = hi
+                    trough_price = lo
+                    peak_idx = i
+                    in_pullback = False
+
+    if in_pullback and peak_price > trough_price:
+        drop_pct = ((peak_price - trough_price) / peak_price) * 100.0
+        if drop_pct >= 1.5:
+            swings.append({"drop_pct": round(drop_pct, 1), "duration_days": max(1, len(tail) - 1 - peak_idx)})
+
+    return swings[-4:]
 
 
 
@@ -816,15 +860,94 @@ class TerminalCompanyAnalysisMixin:
                 except Exception:
                     scenario_cards = None
 
-        # 8. 时机与历史 K 线序列边界诚实声明
+        # 8. 时机与历史 K 线序列边界诚实声明（对接真实多日 OHLCV 归档序列）
+        clean_sym = clean_ticker[:-2] if clean_ticker.endswith((".T", "_T")) else clean_ticker
+        ohlcv_index = self._load_ohlcv_archive_index()
+        arch_entry = ohlcv_index.get(clean_ticker) or ohlcv_index.get(clean_sym)
+
+        recent_closes: List[float] = []
+        recent_dates: List[str] = []
+        archive_period = ""
+        ohlcv_status = "REQUIRES_HISTORICAL_OHLCV_BARS"
+        ohlcv_note = "当前本地仅落盘最新基准报价与官方三表原档，缺少 250 日 K 线序列；物理动力学半衰期与 VCP 需补充日线 OHLCV 后实时计算。"
+
+        if arch_entry:
+            src_tier, arch_bars = arch_entry
+            ref_quote_px = (
+                cur_price
+                if (isinstance(cur_price, (int, float)) and cur_price > 0)
+                else ((quote_info or {}).get("raw_price") or (quote_info or {}).get("previous_close"))
+            )
+            last_arch_close = arch_bars[-1]["close"] if arch_bars else 0.0
+            scale_mismatch = (
+                src_tier == "daily_archive"
+                and isinstance(ref_quote_px, (int, float))
+                and ref_quote_px > 0
+                and last_arch_close > 0
+                and not (0.55 <= (float(ref_quote_px) / float(last_arch_close)) <= 1.85)
+            )
+            if scale_mismatch:
+                ohlcv_status = "UNIT_MISMATCH_BLOCKED"
+                ohlcv_note = (
+                    f"已触发量纲护栏：本地 K 线收盘基准 ({last_arch_close}) 与最新行情基准 ({ref_quote_px}) "
+                    "存在拆股或单位差异，已拦截曲线混算。"
+                )
+            else:
+                tail_bars = arch_bars[-60:]
+                recent_closes = [round(b["close"], 4) for b in tail_bars]
+                recent_dates = [b["date"] for b in tail_bars]
+                archive_period = f"{recent_dates[0]} ~ {recent_dates[-1]}" if recent_dates else ""
+
+                if src_tier == "daily_archive" and len(arch_bars) >= 60:
+                    closes_all = [b["close"] for b in arch_bars]
+                    last_c = closes_all[-1]
+                    ma50 = round(fmean(closes_all[-50:]), 2)
+                    ma150 = round(fmean(closes_all[-150:]), 2) if len(closes_all) >= 150 else round(fmean(closes_all), 2)
+                    ma200 = round(fmean(closes_all[-200:]), 2) if len(closes_all) >= 200 else ma150
+                    ma200_prev = round(fmean(closes_all[-220:-20]), 2) if len(closes_all) >= 220 else ma200
+                    high_52w = round(max(b["high"] for b in arch_bars[-250:]), 2)
+                    low_52w = round(min(b["low"] for b in arch_bars[-250:]), 2)
+                    pivot_px = round(max(b["high"] for b in arch_bars[-60:]), 2)
+                    is_stage2 = bool(
+                        len(closes_all) >= 150
+                        and last_c > ma50
+                        and ma50 > ma150
+                        and (len(closes_all) < 200 or (ma150 > ma200 and ma200 >= ma200_prev))
+                    )
+                    contractions = _extract_real_contractions(arch_bars)
+                    if len(contractions) >= 2:
+                        vcp_code = f"{min(12, max(4, len(tail_bars) // 5))}W {int(round(contractions[0]['drop_pct']))}/{int(round(contractions[-1]['drop_pct']))} {len(contractions)}T"
+                    else:
+                        vcp_code = f"{len(tail_bars)}D 实测"
+                    sepa_record = {
+                        "as_of_date": recent_dates[-1],
+                        "currency": "JPY" if market == "JP" else "USD",
+                        "current_price": round(last_c, 2),
+                        "pivot_price": pivot_px,
+                        "ma_50": ma50,
+                        "ma_150": ma150,
+                        "ma_200": ma200,
+                        "high_52w": high_52w,
+                        "low_52w": low_52w,
+                        "is_stage_2": is_stage2,
+                        "vcp_contraction_footprint": vcp_code,
+                        "contractions": contractions,
+                        "signal": "STAGE_2_UPTREND" if is_stage2 else "CONSOLIDATING_OR_BASING",
+                    }
+                    ohlcv_status = "SEPA_OHLCV_LIVE"
+                    ohlcv_note = f"基于 {len(arch_bars)} 个交易日真实日线 OHLCV（截至 {recent_dates[-1]}）测算均线与波动收敛结构。"
+                elif len(arch_bars) >= 5:
+                    ohlcv_status = "HISTORICAL_ARCHIVE_SERIES"
+                    ohlcv_note = f"当前仅存历史归档 K 线（{archive_period}，共 {len(arch_bars)} 日）；图表真实反映归档期内收盘轨迹，实盘 VCP 需拉取近期日线。"
+
         ohlcv_probe = {
-            "status": "SEPA_SCREENER_SNAPSHOT" if sepa_record else "REQUIRES_HISTORICAL_OHLCV_BARS",
+            "status": ohlcv_status,
             "sepa_telemetry": sepa_record,
-            "note": (
-                "已挂载全盘 14,892 家 SEPA 初筛实时快照指标。"
-                if sepa_record
-                else "当前本地仅落盘最新基准报价与官方三表原档，缺少 250 日 K 线序列；物理动力学半衰期与 VCP 需补充日线 OHLCV 后实时计算。"
-            ),
+            "recent_closes": recent_closes,
+            "recent_dates": recent_dates,
+            "archive_period": archive_period,
+            "currency": "JPY" if market == "JP" else "USD",
+            "note": ohlcv_note,
         }
 
         data_status = (quote_info or {}).get("data_status") or (
@@ -946,6 +1069,13 @@ class TerminalCompanyAnalysisMixin:
             asset_cat=asset_cat,
         )
 
+        fallback_spark = self._build_price_sparkline(
+            clean_ticker,
+            current_price=cur_price,
+            prev_close=(quote_info or {}).get("previous_close") or (quote_info or {}).get("raw_price"),
+            current_date=(quote_info or {}).get("timestamp_iso"),
+            is_valid_current=bool(cur_price and cur_price > 0),
+        )
         return self._envelope(
             {
                 "ticker": clean_ticker,
@@ -963,6 +1093,7 @@ class TerminalCompanyAnalysisMixin:
                     "data_status": "PREVIOUS_CLOSE" if cur_price else "NOT_CONFIGURED",
                     "timestamp_iso": as_of_iso,
                     "timestamp_formatted": f"筛选底账基准价 {cur_price}" if cur_price else "未进入 24 只高频行情列表",
+                    **fallback_spark,
                 },
                 "industry_profile": {
                     "industry_id": ind_rep.industry_id,

@@ -1,7 +1,9 @@
-import React, { useMemo } from 'react'
+import React, { useId, useMemo, useState } from 'react'
 
 export interface SparklineProps {
   data: number[]
+  dates?: string[]
+  currencySymbol?: string
   width?: number
   height?: number
   className?: string
@@ -12,40 +14,46 @@ export interface SparklineProps {
 
 /**
  * 0-Dependency 纯轻量 SVG 趋势微折线图 (Lightweight Sparkline)
- * 遵循 pstack 极简原则，纯数学几何拟合，支持上涨赤火与下跌冰蓝微光流光
+ * 遵循 pstack 极简原则，纯数学几何拟合，支持多点收盘曲线、平线居中、交互提示与上涨赤火/下跌冰蓝配色
  */
 export const Sparkline: React.FC<SparklineProps> = ({
   data,
+  dates,
+  currencySymbol = '',
   width = 120,
   height = 32,
   className = '',
   trend,
   showAnchor = true,
-  strokeWidth = 2,
+  strokeWidth = 1.8,
 }) => {
-  const points = useMemo(() => {
-    if (!data || data.length < 2) return null
+  const uid = useId().replace(/:/g, '')
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null)
 
-    const min = Math.min(...data)
-    const max = Math.max(...data)
-    const range = max - min || 1
+  const cleanData = useMemo(
+    () => (Array.isArray(data) ? data.filter((v): v is number => typeof v === 'number' && Number.isFinite(v)) : []),
+    [data]
+  )
+
+  const points = useMemo(() => {
+    if (cleanData.length < 2) return null
+
+    const min = Math.min(...cleanData)
+    const max = Math.max(...cleanData)
+    const span = max - min
     const padding = 3
 
-    const innerWidth = width - padding * 2
-    const innerHeight = height - padding * 2
+    const innerWidth = Math.max(1, width - padding * 2)
+    const innerHeight = Math.max(1, height - padding * 2)
 
-    const coords = data.map((val, idx) => {
-      const x = padding + (idx / (data.length - 1)) * innerWidth
-      const y = padding + (1 - (val - min) / range) * innerHeight
-      return { x, y }
+    const coords = cleanData.map((val, idx) => {
+      const x = padding + (idx / (cleanData.length - 1)) * innerWidth
+      // 当所有采样点相等（横盘无波动）时，垂直居中而非贴底显示
+      const y = span > 1e-9 ? padding + (1 - (val - min) / span) * innerHeight : padding + innerHeight / 2
+      return { x, y, val, date: dates?.[idx] || '' }
     })
 
-    // 构造 SVG 折线路径
-    const pathD = coords.reduce((acc, pt, i) => {
-      return i === 0 ? `M ${pt.x} ${pt.y}` : `${acc} L ${pt.x} ${pt.y}`
-    }, '')
-
-    // 构造渐变闭合区域路径
+    const pathD = coords.reduce((acc, pt, i) => (i === 0 ? `M ${pt.x} ${pt.y}` : `${acc} L ${pt.x} ${pt.y}`), '')
     const lastX = coords[coords.length - 1].x
     const firstX = coords[0].x
     const bottomY = height
@@ -55,26 +63,35 @@ export const Sparkline: React.FC<SparklineProps> = ({
       coords,
       pathD,
       areaD,
+      min,
+      max,
       lastPt: coords[coords.length - 1],
     }
-  }, [data, width, height])
+  }, [cleanData, dates, width, height])
 
   if (!points) {
-    return <div className={`h-[${height}px] w-[${width}px] bg-slate-100/50 rounded`} />
+    return <div style={{ width, height }} className="bg-slate-200/40 dark:bg-slate-800/40 rounded shrink-0" />
   }
 
-  // 判断走势方向 (首尾对比)
-  const isUp = trend ? trend === 'up' : data[data.length - 1] >= data[0]
-  const strokeColor = isUp ? '#dc2626' : '#2563eb' // 红涨蓝跌
-  const gradientId = `spark-grad-${isUp ? 'up' : 'down'}-${width}-${height}`
+  const isMultiPoint = cleanData.length >= 3
+  const isUp = trend ? trend === 'up' : cleanData[cleanData.length - 1] >= cleanData[0]
+  const strokeColor = trend === 'neutral' ? '#64748b' : isUp ? '#dc2626' : '#2563eb'
+  const gradientId = `spark-grad-${uid}`
+  const activePt = hoverIdx !== null ? points.coords[hoverIdx] : points.lastPt
 
   return (
     <svg
       width={width}
       height={height}
       viewBox={`0 0 ${width} ${height}`}
-      className={`overflow-visible shrink-0 ${className}`}
+      className={`overflow-visible shrink-0 select-none ${className}`}
+      onMouseLeave={() => setHoverIdx(null)}
     >
+      <title>
+        {activePt
+          ? `${activePt.date ? `${activePt.date}: ` : ''}${currencySymbol}${activePt.val.toLocaleString()} (区间 ${currencySymbol}${points.min.toLocaleString()} ~ ${currencySymbol}${points.max.toLocaleString()}, 共 ${cleanData.length} 点)`
+          : ''}
+      </title>
       <defs>
         <linearGradient id={gradientId} x1="0%" y1="0%" x2="0%" y2="100%">
           <stop offset="0%" stopColor={strokeColor} stopOpacity="0.28" />
@@ -82,25 +99,40 @@ export const Sparkline: React.FC<SparklineProps> = ({
         </linearGradient>
       </defs>
 
-      {/* 渐变微光面积填充 */}
-      <path d={points.areaD} fill={`url(#${gradientId})`} />
+      {isMultiPoint && <path d={points.areaD} fill={`url(#${gradientId})`} />}
 
-      {/* 核心走势平滑折线 */}
       <path
         d={points.pathD}
         fill="none"
         stroke={strokeColor}
-        strokeWidth={strokeWidth}
+        strokeWidth={isMultiPoint ? strokeWidth : 1.5}
+        strokeDasharray={isMultiPoint ? undefined : '3 2'}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
 
-      {/* 尾部最新价格锚点与脉冲光圈 */}
-      {showAnchor && (
+      {isMultiPoint &&
+        points.coords.map((pt, idx) => (
+          <rect
+            key={idx}
+            x={Math.max(0, pt.x - width / (cleanData.length * 2))}
+            y={0}
+            width={Math.max(2, width / cleanData.length)}
+            height={height}
+            fill="transparent"
+            onMouseEnter={() => setHoverIdx(idx)}
+          />
+        ))}
+
+      {hoverIdx !== null && activePt && (
+        <circle cx={activePt.x} cy={activePt.y} r="2.5" fill={strokeColor} stroke="#ffffff" strokeWidth="1" />
+      )}
+
+      {showAnchor && hoverIdx === null && (
         <g transform={`translate(${points.lastPt.x}, ${points.lastPt.y})`}>
-          <circle r="4" fill={strokeColor} opacity="0.25" className="animate-ping" />
-          <circle r="2.5" fill={strokeColor} />
-          <circle r="1.2" fill="#ffffff" />
+          {isMultiPoint && <circle r="4" fill={strokeColor} opacity="0.25" className="animate-ping" />}
+          <circle r="2.4" fill={strokeColor} />
+          <circle r="1.1" fill="#ffffff" />
         </g>
       )}
     </svg>

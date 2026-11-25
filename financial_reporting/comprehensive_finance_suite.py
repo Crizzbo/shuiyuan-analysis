@@ -34,12 +34,10 @@ def _utc_now_iso() -> str:
 
 def _extract_company_real_inputs(ticker: str) -> Dict[str, Any]:
     """从官方底账与行情数据源中穿透提取企业真实财务事实 (0-Token 纯物理读取)."""
-    from financial_reporting.watersource_terminal_service import (
-        UnifiedDataCollectionGateway,
-        WatersourceTerminalService,
-        TICKER_ZH_FALLBACK,
-        OfficialFilingMapper
-    )
+    from financial_core.engines.filing_mapper import OfficialFilingMapper
+    from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
+    from financial_reporting.terminal_mixins._common import TICKER_ZH_FALLBACK
+    from financial_reporting.watersource_terminal_service import WatersourceTerminalService
     clean_ticker = (ticker or "NVDA").strip().upper()
     svc = WatersourceTerminalService()
     quotes_map, _ = svc._read_latest_raw_quotes()

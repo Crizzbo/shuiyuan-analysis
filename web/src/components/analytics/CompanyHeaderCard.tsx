@@ -32,13 +32,21 @@ export function CompanyHeaderCard({
 
   const sparkData = useMemo(() => {
     if (quote?.sparkline_data && Array.isArray(quote.sparkline_data) && quote.sparkline_data.length >= 2) {
-      return quote.sparkline_data.filter((v: any) => typeof v === 'number' && Number.isFinite(v))
+      return quote.sparkline_data.filter((v: unknown): v is number => typeof v === 'number' && Number.isFinite(v))
     }
-    if (quote?.previous_close && curPrice) {
+    if (quote?.previous_close && curPrice > 0) {
       return [quote.previous_close, curPrice]
     }
     return null
   }, [quote, curPrice])
+
+  const sparkDates: string[] | undefined = Array.isArray(quote?.sparkline_dates) ? quote.sparkline_dates : undefined
+  const sparkDeltaPct =
+    sparkData && sparkData.length >= 2 && sparkData[0] > 0
+      ? ((sparkData[sparkData.length - 1] - sparkData[0]) / sparkData[0]) * 100
+      : null
+  const sparkCaption =
+    quote?.sparkline_period || (sparkData && sparkData.length >= 3 ? `近${sparkData.length}日走势` : '昨收对比')
 
   return (
     <div id="sec-header" className="scroll-mt-16 ice-panel rounded-2xl p-5 shadow-xs space-y-4">
@@ -65,9 +73,26 @@ export function CompanyHeaderCard({
         {/* 状态徽章群 */}
         <div className="flex flex-wrap items-center gap-3">
           {/* 行情走势微图与现价 */}
-          <div className="flex items-center gap-2.5 bg-[var(--bg-card)] px-3 py-1.5 rounded-xl border border-[var(--border-color)] shadow-2xs">
+          <div className="flex items-center gap-3 bg-[var(--bg-card)] px-3 py-1.5 rounded-xl border border-[var(--border-color)] shadow-2xs">
             {sparkData && sparkData.length >= 2 && (
-              <Sparkline data={sparkData} width={80} height={28} />
+              <div className="flex flex-col items-start gap-0.5">
+                <Sparkline
+                  data={sparkData}
+                  dates={sparkDates}
+                  currencySymbol={sym}
+                  width={116}
+                  height={30}
+                />
+                <div className="flex items-center gap-1.5 text-[9px] font-mono text-[var(--text-muted)]">
+                  <span>{sparkCaption}</span>
+                  {sparkDeltaPct !== null && (
+                    <span className={sparkDeltaPct >= 0 ? 'text-rose-600 dark:text-rose-400 font-bold' : 'text-blue-600 dark:text-sky-400 font-bold'}>
+                      {sparkDeltaPct >= 0 ? '+' : ''}
+                      {sparkDeltaPct.toFixed(1)}%
+                    </span>
+                  )}
+                </div>
+              </div>
             )}
             <div className="text-right">
               <div className="text-xs font-mono font-black text-[var(--text-primary)]">

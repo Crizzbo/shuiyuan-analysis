@@ -859,6 +859,89 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
         self.assertTrue(res_cal["ok"])
         self.assertEqual(res_cal["data"]["status"], "ALIGNED")
 
+    def test_multi_point_sparkline_and_ohlcv_waveform_integrity(self) -> None:
+        """测试多点收盘走势序列、悬停接口、量纲悬崖防呆及真实 K 线波形契约."""
+        # 1. /api/markets/sparkline?ticker=AAPL 应返回真实多点日线收盘走势与对齐日期
+        code_sp, res_sp = self._http_json("/api/markets/sparkline?ticker=AAPL")
+        self.assertEqual(code_sp, 200)
+        self.assertTrue(res_sp["ok"])
+        sp_aapl = res_sp["data"]
+        self.assertEqual(sp_aapl["sparkline_basis"], "daily_close_series")
+        self.assertGreaterEqual(len(sp_aapl["sparkline_data"]), 20)
+        self.assertEqual(len(sp_aapl["sparkline_data"]), len(sp_aapl["sparkline_dates"]))
+        self.assertEqual(sp_aapl["sparkline_dates"], sorted(sp_aapl["sparkline_dates"]))
+
+        # 2. 量纲跳变护栏：1306 日线归档 (415.5) 与行情基准 (3710+) 存在拆股比例差异，不得返回失真走势或 -88.8% 涨跌
+        code_1306, res_1306 = self._http_json("/api/markets/sparkline?ticker=1306")
+        self.assertEqual(code_1306, 200)
+        sp_1306 = res_1306["data"]
+        self.assertEqual(sp_1306["sparkline_basis"], "unavailable")
+        self.assertEqual(sp_1306["sparkline_data"], [])
+        self.assertIsNone(sp_1306["change_percent"])
+
+        # 3. /api/dashboard/summary 基准指数卡片应附带多点走势，且 1306 不混淆异构单位曲线
+        code_dash, res_dash = self._http_json("/api/dashboard/summary")
+        self.assertEqual(code_dash, 200)
+        benches = {idx["ticker"]: idx for idx in res_dash["data"]["benchmark_indices"]}
+        for core_idx in ("SPY", "QQQ", "IWM", "^N225"):
+            self.assertIn(core_idx, benches)
+            self.assertEqual(benches[core_idx]["sparkline_basis"], "daily_close_series")
+            self.assertGreaterEqual(len(benches[core_idx]["sparkline_data"]), 20)
+            self.assertEqual(
+                len(benches[core_idx]["sparkline_data"]),
+                len(benches[core_idx]["sparkline_dates"]),
+            )
+        self.assertEqual(benches["1306"]["sparkline_basis"], "unavailable")
+        self.assertEqual(benches["1306"]["sparkline_data"], [])
+
+        # 4. /api/markets/quotes 返回标的走势字段
+        code_mq, res_mq = self._http_json("/api/markets/quotes?market=US")
+        self.assertEqual(code_mq, 200)
+        aapl_q = next(
+            (q for q in res_mq["data"]["all_quotes"] if q.get("ticker") == "AAPL"),
+            None,
+        )
+        self.assertIsNotNone(aapl_q)
+        self.assertGreaterEqual(len(aapl_q["sparkline_data"]), 20)
+        self.assertEqual(aapl_q["sparkline_basis"], "daily_close_series")
+
+        # 5. /api/analytics/company 返回真实 60 日 OHLCV 收盘曲线与量纲保护状态
+        code_ca, res_ca = self._http_json("/api/analytics/company?ticker=AAPL")
+        self.assertEqual(code_ca, 200)
+        probe_aapl = res_ca["data"]["quantitative_probes"]["timing_and_ohlcv_probe"]
+        self.assertEqual(probe_aapl["status"], "SEPA_OHLCV_LIVE")
+        self.assertEqual(len(probe_aapl["recent_closes"]), 60)
+        self.assertEqual(len(probe_aapl["recent_dates"]), 60)
+        self.assertEqual(probe_aapl["recent_dates"], sorted(probe_aapl["recent_dates"]))
+        self.assertIsNotNone(probe_aapl["sepa_telemetry"])
+
+        code_nvda, res_nvda = self._http_json("/api/analytics/company?ticker=NVDA")
+        self.assertEqual(code_nvda, 200)
+        probe_nvda = res_nvda["data"]["quantitative_probes"]["timing_and_ohlcv_probe"]
+        self.assertEqual(probe_nvda["status"], "HISTORICAL_ARCHIVE_SERIES")
+        self.assertEqual(len(probe_nvda["recent_closes"]), 60)
+
+        code_1306_co, res_1306_co = self._http_json("/api/analytics/company?ticker=1306")
+        self.assertEqual(code_1306_co, 200)
+        probe_1306 = res_1306_co["data"]["quantitative_probes"]["timing_and_ohlcv_probe"]
+        self.assertEqual(probe_1306["status"], "UNIT_MISMATCH_BLOCKED")
+        self.assertEqual(probe_1306["recent_closes"], [])
+
+        # 6. 验证 /api/finance/models?ticker=1306 未缓存 ETF 标的不崩溃且完整返回 25 大模型
+        code_fm_1306, res_fm_1306 = self._http_json("/api/finance/models?ticker=1306")
+        self.assertEqual(code_fm_1306, 200)
+        self.assertTrue(res_fm_1306["ok"])
+        self.assertEqual(res_fm_1306["data"]["ticker"], "1306")
+        self.assertEqual(len(res_fm_1306["data"]["models"]), 25)
+
+        # 7. 验证带中文名称括号的悬停请求 (?ticker=苹果 (AAPL)) 也能正确解析到 AAPL 走势
+        from urllib.parse import quote
+        code_cn, res_cn = self._http_json(f"/api/markets/sparkline?ticker={quote('苹果 (AAPL)')}")
+        self.assertEqual(code_cn, 200)
+        self.assertEqual(res_cn["data"]["ticker"], "AAPL")
+        self.assertEqual(res_cn["data"]["sparkline_basis"], "daily_close_series")
+        self.assertGreaterEqual(len(res_cn["data"]["sparkline_data"]), 20)
+
 
 if __name__ == "__main__":
     unittest.main()

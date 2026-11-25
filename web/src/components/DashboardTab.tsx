@@ -204,6 +204,10 @@ export function DashboardTab({ onNavigateTab, onSelectEvent, onSelectTicker, ref
     is_up: b.is_up,
     data_status: b.data_status,
     data_status_zh: b.data_status_zh,
+    sparkline_data: b.sparkline_data,
+    sparkline_dates: b.sparkline_dates,
+    sparkline_basis: b.sparkline_basis,
+    sparkline_period: b.sparkline_period,
     quote: {
       ticker: b.ticker,
       market: b.market,

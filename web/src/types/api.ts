@@ -44,6 +44,9 @@ export interface MarketQuoteItem {
   market: 'US' | 'JP' | string
   company_name: string
   price: number | null
+  previous_close?: number | null
+  change?: number | null
+  change_percent?: number | null
   currency: string
   formatted_price?: string
   timestamp_iso?: string
@@ -54,6 +57,25 @@ export interface MarketQuoteItem {
   data_status: 'FRESH' | 'PREVIOUS_CLOSE' | 'STALE_BLOCKED' | 'NOT_CONFIGURED' | string
   source?: string
   source_file?: string
+  sparkline_data?: number[]
+  sparkline_dates?: string[]
+  sparkline_basis?: string
+  sparkline_period?: string
+}
+
+export interface TickerSparklineData {
+  ticker: string
+  market: 'US' | 'JP' | string
+  company_name: string
+  price: number | null
+  previous_close?: number | null
+  change_percent?: number | null
+  currency: string
+  data_status: string
+  sparkline_data: number[]
+  sparkline_dates: string[]
+  sparkline_basis: string
+  sparkline_period: string
 }
 
 export interface BatchQuoteCollectedItem extends MarketQuoteItem {
@@ -253,6 +275,10 @@ export interface BenchmarkIndexItem {
   detail: string
   param_reflection?: string
   currency: string
+  sparkline_data?: number[]
+  sparkline_dates?: string[]
+  sparkline_basis?: string
+  sparkline_period?: string
   symbol: string
   market: string
 }
@@ -730,14 +756,22 @@ export interface CompanyAnalysisData {
     timing_and_ohlcv_probe: {
       status: string
       sepa_telemetry?: {
+        as_of_date?: string
+        currency?: string
         pivot_price?: number
         pivot_buy_point?: number
         current_price?: number
+        is_stage_2?: boolean
+        contractions?: Array<{ drop_pct: number; duration_days: number }>
         vcp_contraction_footprint?: string
         signal?: string
         stage?: string
         [key: string]: unknown
       }
+      recent_closes?: number[]
+      recent_dates?: string[]
+      archive_period?: string
+      currency?: string
       note?: string
     }
     forensics_m_score_probe?: {

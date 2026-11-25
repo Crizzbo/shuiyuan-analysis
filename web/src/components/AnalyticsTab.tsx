@@ -184,9 +184,11 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
       if (signal?.aborted) return
       if (res.ok) {
         setSuite24Data(res.data)
+      } else {
+        setSuite24Data(null)
       }
     } catch {
-      // 取消或降级时不干扰主研报
+      if (!signal?.aborted) setSuite24Data(null)
     } finally {
       if (!signal?.aborted) setLoadingSuite24(false)
     }

@@ -1,5 +1,10 @@
-import React, { useState, useRef } from 'react'
+import React, { useState, useRef, useEffect } from 'react'
 import { Sparkline } from './Sparkline'
+import { api } from '../../services/api'
+import type { TickerSparklineData } from '../../types/api'
+import { extractCanonicalTicker } from '../../utils/format'
+
+const sparkCache = new Map<string, TickerSparklineData>()
 
 export interface TickerHoverCardProps {
   ticker: string
@@ -37,15 +42,37 @@ export const TickerHoverCard: React.FC<TickerHoverCardProps> = ({
 }) => {
   const [isVisible, setIsVisible] = useState(false)
   const timerRef = useRef<number | null>(null)
+  const cleanTicker = extractCanonicalTicker(ticker) || ticker.trim().toUpperCase()
+  const [remoteSpark, setRemoteSpark] = useState<TickerSparklineData | null>(
+    () => sparkCache.get(cleanTicker) ?? null,
+  )
 
-  const cleanTicker = ticker.trim().toUpperCase()
-  const snap = TICKER_SNAPSHOTS[cleanTicker] || {
+  useEffect(() => {
+    if (!isVisible) return
+    if (sparkCache.has(cleanTicker)) return
+    const controller = new AbortController()
+    api
+      .getTickerSparkline(cleanTicker, controller.signal)
+      .then((res) => {
+        if (res.ok && res.data) {
+          sparkCache.set(cleanTicker, res.data)
+          setRemoteSpark(res.data)
+        }
+      })
+      .catch(() => {
+        // 忽略取消或缺失归档
+      })
+    return () => controller.abort()
+  }, [isVisible, cleanTicker])
+
+  const staticSnap = TICKER_SNAPSHOTS[cleanTicker]
+  const snap = staticSnap || {
     name: `${cleanTicker} 上市主体`,
     market: (propMarket as 'US' | 'JP') || (/^\d{4}$/.test(cleanTicker) ? 'JP' : 'US'),
-    price: 100.0,
+    price: 0,
     changePct: 0.0,
     balanced: true,
-    stage: '第二阶段关注',
+    stage: '阶段待核验',
   }
 
   const handleMouseEnter = () => {
@@ -62,10 +89,32 @@ export const TickerHoverCard: React.FC<TickerHoverCardProps> = ({
     setIsVisible(false)
   }
 
-  const isUp = snap.changePct >= 0
-  const sym = snap.market === 'JP' ? '¥' : '$'
-  const prevPrice = snap.changePct !== 0 ? snap.price / (1 + snap.changePct / 100) : snap.price
-  const sparkData = [prevPrice, snap.price]
+  const liveSpark =
+    sparkCache.get(cleanTicker) ?? (remoteSpark?.ticker === cleanTicker ? remoteSpark : null)
+  const market =
+    liveSpark?.market === 'JP' || liveSpark?.market === 'US' ? liveSpark.market : snap.market
+  const displayPrice =
+    liveSpark?.price !== null && liveSpark?.price !== undefined
+      ? liveSpark.price
+      : staticSnap
+        ? staticSnap.price
+        : null
+  const displayChangePct =
+    liveSpark?.change_percent !== null && liveSpark?.change_percent !== undefined
+      ? liveSpark.change_percent
+      : staticSnap
+        ? staticSnap.changePct
+        : null
+  const isUp = (displayChangePct ?? 0) >= 0
+  const sym = market === 'JP' ? '¥' : '$'
+  const sparkData =
+    liveSpark?.sparkline_data && liveSpark.sparkline_data.length >= 3
+      ? liveSpark.sparkline_data
+      : null
+  const sparkDates =
+    liveSpark?.sparkline_dates && liveSpark.sparkline_dates.length >= 3
+      ? liveSpark.sparkline_dates
+      : undefined
 
   return (
     <div
@@ -117,17 +166,46 @@ export const TickerHoverCard: React.FC<TickerHoverCardProps> = ({
           <div className="flex items-center justify-between gap-2 mt-2 pt-1.5 border-t border-sky-100/60 dark:border-slate-800/80">
             <div>
               <div className="font-mono text-xs font-bold text-[var(--text-primary)]">
-                {sym}{snap.price.toFixed(snap.market === 'JP' ? 0 : 2)}
+                {displayPrice !== null
+                  ? `${sym}${displayPrice.toFixed(market === 'JP' ? 0 : 2)}`
+                  : '待拉取报价'}
               </div>
               <div
                 className={`text-[10px] font-mono font-semibold ${
-                  isUp ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-blue-400'
+                  displayChangePct === null
+                    ? 'text-[var(--text-muted)]'
+                    : isUp
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : 'text-blue-600 dark:text-sky-400'
                 }`}
               >
-                {isUp ? '+' : ''}{snap.changePct.toFixed(1)}%
+                {displayChangePct !== null
+                  ? `${isUp ? '+' : ''}${displayChangePct.toFixed(2)}%`
+                  : '日K线待拉取'}
               </div>
             </div>
-            <Sparkline data={sparkData} width={64} height={22} trend={isUp ? 'up' : 'down'} />
+            {sparkData ? (
+              <div className="flex flex-col items-end">
+                <Sparkline
+                  data={sparkData}
+                  dates={sparkDates}
+                  currencySymbol={sym}
+                  width={68}
+                  height={22}
+                  trend={isUp ? 'up' : 'down'}
+                  showAnchor={false}
+                />
+                {liveSpark?.sparkline_period && (
+                  <span className="text-[8px] font-mono text-[var(--text-muted)] mt-0.5">
+                    {liveSpark.sparkline_period}
+                  </span>
+                )}
+              </div>
+            ) : (
+              <span className="text-[9px] font-mono text-[var(--text-muted)] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800/70">
+                暂无历史曲线
+              </span>
+            )}
           </div>
 
           {/* 底部阶段与快捷直达按钮 */}

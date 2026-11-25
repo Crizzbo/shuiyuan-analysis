@@ -26,6 +26,7 @@ import type {
   TaskSchedulerInfo,
   TerminalNewsItem,
   TerminalTasksConfigData,
+  TickerSparklineData,
   ValuationCompanyItem,
 } from '../types/api'
 
@@ -78,6 +79,9 @@ export const api = {
   // 3. 行情矩阵与批量采集
   getMarketQuotes: (market: 'ALL' | 'US' | 'JP' = 'ALL', signal?: AbortSignal) =>
     request<MarketQuotesData>(`/api/markets/quotes?market=${market}`, { signal }),
+
+  getTickerSparkline: (ticker: string, signal?: AbortSignal) =>
+    request<TickerSparklineData>(`/api/markets/sparkline?ticker=${encodeURIComponent(ticker)}`, { signal }),
 
   batchCollectQuotes: (tickers: string[] | string, forceRefresh = false) =>
     request<BatchQuotesResponseData>('/api/terminal/quotes/batch-collect', {

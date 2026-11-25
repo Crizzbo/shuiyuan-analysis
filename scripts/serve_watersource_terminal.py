@@ -302,6 +302,13 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
             if path == "/api/markets/quotes":
                 self._send_json(200, svc.get_market_quotes(market=(self._q1(qs, "market", "ALL") or "ALL").upper()))
                 return
+            if path == "/api/markets/sparkline":
+                ticker = (self._q1(qs, "ticker") or "").strip()
+                if not ticker:
+                    self._send_json(*svc.error_envelope("MISSING_TICKER", "请提供查询参数 ?ticker=...", status_code=400))
+                    return
+                self._send_json(200, svc.get_ticker_sparkline(ticker))
+                return
             if path in ("/api/terminal/quotes/batch-collect", "/api/quotes/batch-collect"):
                 raw_tickers = self._q1(qs, "tickers") or ""
                 tickers = [t.strip().upper() for t in re.split(r"[,;\s]+", raw_tickers) if t.strip()]

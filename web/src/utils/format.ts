@@ -307,3 +307,36 @@ export function cleanEntityList(entities?: string | string[], max: number = 3): 
   return result
 }
 
+const ENTITY_NAME_TICKER_ALIAS: Record<string, string> = {
+  苹果: 'AAPL',
+  英伟达: 'NVDA',
+  台积电: 'TSM',
+  微软: 'MSFT',
+  谷歌: 'GOOGL',
+  博通: 'AVGO',
+  特斯拉: 'TSLA',
+  亚马逊: 'AMZN',
+  META: 'META',
+  丰田: '7203',
+  丰田汽车: '7203',
+  东京电子: '8035',
+  爱德万测试: '6857',
+  软银: '9984',
+  软银集团: '9984',
+  日立: '6501',
+}
+
+/**
+ * 从实体展示文本（如 "苹果 (AAPL)" 或 "英伟达(NVDA)"）提取规范标的代码
+ */
+export function extractCanonicalTicker(raw?: string | null): string {
+  const s = String(raw || '').trim()
+  if (!s) return ''
+  const parenMatch = s.match(/[（(]([A-Za-z0-9.^_-]{1,12})[)）]/)
+  if (parenMatch && parenMatch[1]) {
+    return parenMatch[1].trim().toUpperCase()
+  }
+  const upper = s.toUpperCase()
+  return ENTITY_NAME_TICKER_ALIAS[s] || ENTITY_NAME_TICKER_ALIAS[upper] || upper
+}
+

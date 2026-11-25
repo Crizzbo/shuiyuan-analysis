@@ -165,67 +165,106 @@ export function DcfValuationCorridorCard({
           const pFloor = corridor.conservative_floor.value_per_share
           const pBase = corridor.base_fair_value.value_per_share
           const pOpt = corridor.optimistic_target.value_per_share
-          const min = Math.min(pFloor, curPrice) * 0.85
-          const max = Math.max(pOpt, curPrice) * 1.15
-          const span = Math.max(1, max - min)
-          const clamp = (val: number) => Math.max(5, Math.min(95, ((val - min) / span) * 100))
-          const curPos = clamp(curPrice)
+          const domainVals = [pFloor, pBase, pOpt, curPrice].filter(
+            (v) => Number.isFinite(v) && v > 0,
+          )
+          const rawMin = domainVals.length > 0 ? Math.min(...domainVals) : 1
+          const rawMax = domainVals.length > 0 ? Math.max(...domainVals) : 100
+          const min = rawMin * 0.85
+          const max = rawMax * 1.15
+          const span = Math.max(1e-6, max - min)
+          const clamp = (val: number) => Math.max(4, Math.min(96, ((val - min) / span) * 100))
+
+          const curPos = curPrice > 0 ? clamp(curPrice) : 50
           const floorPos = clamp(pFloor)
           const basePos = clamp(pBase)
           const optPos = clamp(pOpt)
 
+          const sortedMarkers = [
+            { key: 'floor', pos: floorPos },
+            { key: 'base', pos: basePos },
+            { key: 'opt', pos: optPos },
+          ].sort((a, b) => a.pos - b.pos)
+          const rowEnds = [-100, -100, -100]
+          const rowMap: Record<string, number> = {}
+          for (const m of sortedMarkers) {
+            let assigned = 2
+            for (let r = 0; r < 3; r++) {
+              if (m.pos - rowEnds[r] >= 20) {
+                assigned = r
+                rowEnds[r] = m.pos
+                break
+              }
+            }
+            if (assigned === 2) rowEnds[2] = m.pos
+            rowMap[m.key] = assigned
+          }
+          const maxRow = Math.max(rowMap.floor ?? 0, rowMap.base ?? 0, rowMap.opt ?? 0)
+          const rowTopClass = (r: number) =>
+            r === 0 ? 'top-5' : r === 1 ? 'top-10' : 'top-[60px]'
+          const alignClass = (pos: number) =>
+            pos < 12 ? 'left-0 translate-x-0' : pos > 88 ? 'right-0 translate-x-0' : '-translate-x-1/2'
+
           return (
-            <div className="pt-7 pb-6 px-3">
+            <div className="pt-8 pb-6 px-3">
               <div className="relative w-full h-3 rounded-full bg-slate-200 dark:bg-slate-700/80 overflow-visible">
                 {/* 保守到中性区间 (安全边际区 - 蓝) */}
                 <div
                   className="absolute top-0 h-3 rounded-l-full bg-blue-100 dark:bg-sky-500/25"
-                  style={{ left: `${floorPos}%`, width: `${Math.max(0, basePos - floorPos)}%` }}
+                  style={{
+                    left: `${Math.min(floorPos, basePos)}%`,
+                    width: `${Math.max(0, Math.abs(basePos - floorPos))}%`,
+                  }}
                 />
                 {/* 中性到乐观区间 (溢价区 - 红) */}
                 <div
                   className="absolute top-0 h-3 rounded-r-full bg-rose-100 dark:bg-rose-500/25"
-                  style={{ left: `${basePos}%`, width: `${Math.max(0, optPos - basePos)}%` }}
+                  style={{
+                    left: `${Math.min(basePos, optPos)}%`,
+                    width: `${Math.max(0, Math.abs(optPos - basePos))}%`,
+                  }}
                 />
 
                 {/* 保守标记 (蓝色底线) */}
                 <div className="absolute top-0 -mt-1 w-0.5 h-5 bg-blue-500 -translate-x-1/2" style={{ left: `${floorPos}%` }}>
-                  <div className="absolute top-5 -translate-x-1/2 text-[10px] font-mono text-blue-600 dark:text-sky-400 whitespace-nowrap">
+                  <div className={`absolute ${rowTopClass(rowMap.floor ?? 0)} ${alignClass(floorPos)} text-[10px] font-mono text-blue-600 dark:text-sky-400 whitespace-nowrap`}>
                     <div>底线 {sym}{pFloor.toFixed(1)}</div>
                   </div>
                 </div>
 
                 {/* 中性公允标记 (中性锚点) */}
                 <div className="absolute top-0 -mt-1.5 w-1 h-6 bg-slate-800 dark:bg-slate-200 -translate-x-1/2" style={{ left: `${basePos}%` }}>
-                  <div className="absolute top-6 -translate-x-1/2 text-[10px] font-mono font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap">
+                  <div className={`absolute ${rowTopClass(rowMap.base ?? 0)} ${alignClass(basePos)} text-[10px] font-mono font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap`}>
                     <div>公允 {sym}{pBase.toFixed(1)}</div>
                   </div>
                 </div>
 
                 {/* 乐观靶心标记 (红色靶心) */}
                 <div className="absolute top-0 -mt-1 w-0.5 h-5 bg-rose-500 -translate-x-1/2" style={{ left: `${optPos}%` }}>
-                  <div className="absolute top-5 -translate-x-1/2 text-[10px] font-mono text-rose-600 dark:text-rose-400 whitespace-nowrap">
+                  <div className={`absolute ${rowTopClass(rowMap.opt ?? 0)} ${alignClass(optPos)} text-[10px] font-mono text-rose-600 dark:text-rose-400 whitespace-nowrap`}>
                     <div>靶心 {sym}{pOpt.toFixed(1)}</div>
                   </div>
                 </div>
 
                 {/* 当前现价指示游标 (统一红涨蓝跌) */}
-                <div className="absolute top-0 -mt-7 -translate-x-1/2 flex flex-col items-center z-10" style={{ left: `${curPos}%` }}>
-                  <div className={`px-2 py-0.5 rounded font-bold font-mono text-[10px] shadow-sm flex items-center gap-1 whitespace-nowrap ${
-                    mos < 0 ? 'bg-rose-600 text-white' : 'bg-blue-600 text-white'
-                  }`}>
-                    <span>现价</span>
-                    <span>{sym}{curPrice.toFixed(2)}</span>
+                {curPrice > 0 && (
+                  <div className="absolute top-0 -mt-7 -translate-x-1/2 flex flex-col items-center z-10" style={{ left: `${curPos}%` }}>
+                    <div className={`px-2 py-0.5 rounded font-bold font-mono text-[10px] shadow-sm flex items-center gap-1 whitespace-nowrap ${
+                      mos < 0 ? 'bg-rose-600 text-white' : 'bg-blue-600 text-white'
+                    }`}>
+                      <span>现价</span>
+                      <span>{sym}{curPrice.toFixed(2)}</span>
+                    </div>
+                    <div className={`w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-t-[5px] ${
+                      mos < 0 ? 'border-t-rose-600' : 'border-t-blue-600'
+                    }`} />
+                    <div className={`w-0.5 h-7 ${mos < 0 ? 'bg-rose-600/70' : 'bg-blue-600/70'}`} />
                   </div>
-                  <div className={`w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-t-[5px] ${
-                    mos < 0 ? 'border-t-rose-600' : 'border-t-blue-600'
-                  }`} />
-                  <div className={`w-0.5 h-7 ${mos < 0 ? 'bg-rose-600/70' : 'bg-blue-600/70'}`} />
-                </div>
+                )}
               </div>
 
               {/* 标尺底部三大决策分区说明 */}
-              <div className="flex items-center justify-between text-[9px] font-mono text-[var(--text-muted)] pt-8 border-t border-[var(--border-color)]/30 mt-4">
+              <div className={`flex items-center justify-between text-[9px] font-mono text-[var(--text-muted)] ${maxRow >= 2 ? 'pt-14' : maxRow === 1 ? 'pt-10' : 'pt-7'} border-t border-[var(--border-color)]/30 mt-4`}>
                 <span className="text-blue-600 dark:text-sky-400 font-semibold flex items-center gap-1">
                   <span>◀ 深度价值区间 (具备安全边际)</span>
                 </span>

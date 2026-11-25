@@ -29,9 +29,11 @@ from financial_reporting.terminal_mixins import (
     TerminalQuotesMixin,
     TerminalValuationMixin,
 )
+from financial_core.engines.filing_mapper import OfficialFilingMapper  # noqa: F401
 from financial_reporting.terminal_mixins._common import (  # noqa: F401
     PIPELINE_STATES,
     ROOT,
+    TICKER_ZH_FALLBACK,
     _safe_read_json,
     _utc_now_iso,
 )

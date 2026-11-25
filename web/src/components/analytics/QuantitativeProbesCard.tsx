@@ -6,10 +6,15 @@ interface QuantitativeProbesCardProps {
 }
 
 export function QuantitativeProbesCard({ probes }: QuantitativeProbesCardProps) {
-  const sepa = probes?.timing_and_ohlcv_probe?.sepa_telemetry
+  const ohlcv = probes?.timing_and_ohlcv_probe
+  const sepa = ohlcv?.sepa_telemetry
+  const recentCloses = ohlcv?.recent_closes
+  const recentDates = ohlcv?.recent_dates
+  const archivePeriod = ohlcv?.archive_period
+  const currencySym = (sepa?.currency || ohlcv?.currency) === 'JPY' ? '¥' : '$'
   const pivot = sepa?.pivot_price ?? sepa?.pivot_buy_point ?? null
-  const currentPrice = sepa?.current_price ?? null
-  const vcpCode = sepa?.vcp_contraction_footprint || 'VCP-4T'
+  const currentPrice = sepa?.current_price ?? (recentCloses && recentCloses.length > 0 ? recentCloses[recentCloses.length - 1] : null)
+  const vcpCode = sepa?.vcp_contraction_footprint || (recentCloses && recentCloses.length > 0 ? `${recentCloses.length}D` : undefined)
 
   return (
     <div id="sec-probes" className="scroll-mt-16 ice-panel rounded-2xl p-5 space-y-4">
@@ -84,23 +89,43 @@ export function QuantitativeProbesCard({ probes }: QuantitativeProbesCardProps) 
           </div>
         </div>
 
-        {/* 3. 趋势形态与买点结构 (SEPA) 结合 VCP 动态微波形 */}
+        {/* 3. 趋势形态与买点结构 (OHLCV 真实走势与 VCP 收敛) */}
         <div className="ice-block rounded-xl p-3 flex flex-col justify-between space-y-2">
           <div className="flex items-center justify-between px-1">
-            <span className="text-xs font-semibold text-[var(--text-primary)]">3. 技术买点与形态收敛</span>
-            <span className="text-[10px] px-2 py-0.5 rounded font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/35">
-              第二阶段主升浪
+            <span className="text-xs font-semibold text-[var(--text-primary)]">3. 技术买点与价格走势</span>
+            <span
+              className={`text-[10px] px-2 py-0.5 rounded font-semibold border ${
+                sepa?.is_stage_2 === true
+                  ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/35'
+                  : ohlcv?.status === 'HISTORICAL_ARCHIVE_SERIES'
+                  ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/35'
+                  : 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-500/35'
+              }`}
+            >
+              {sepa?.is_stage_2 === true
+                ? '第二阶段主升浪'
+                : sepa?.is_stage_2 === false
+                ? '均线整固观察'
+                : ohlcv?.status === 'HISTORICAL_ARCHIVE_SERIES'
+                ? '历史归档序列'
+                : '待补日线OHLCV'}
             </span>
           </div>
           <ContractionWaveform
+            contractions={sepa?.contractions}
+            priceSeries={recentCloses}
+            priceDates={recentDates}
+            archivePeriod={archivePeriod}
+            currencySymbol={currencySym}
+            status={ohlcv?.status}
             pivotPrice={pivot}
             currentPrice={currentPrice}
             vcpCode={vcpCode}
-            isStage2={Boolean(sepa?.is_stage_2 ?? true)}
+            isStage2={sepa?.is_stage_2}
             className="border-0 p-0 bg-transparent shadow-none"
           />
-          <div className="text-[11px] text-[var(--text-secondary)] pt-1.5 border-t border-[var(--border-color)]/40 truncate">
-            {probes?.timing_and_ohlcv_probe?.note || 'SEPA 形态收敛：均线多头排列 · 振幅收窄至 2.1% · 成交量萎缩临界突破'}
+          <div className="text-[11px] text-[var(--text-secondary)] pt-1.5 border-t border-[var(--border-color)]/40 truncate" title={ohlcv?.note}>
+            {ohlcv?.note || '待补充历史 OHLCV 日线以核算均线与 VCP 结构'}
           </div>
         </div>
 

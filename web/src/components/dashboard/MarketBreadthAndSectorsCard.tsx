@@ -161,36 +161,41 @@ export function MarketBreadthAndSectorsCard({
             </span>
           </div>
           <div className="grid grid-cols-7 gap-2 pt-1">
-            {histogram.map((bucket) => {
-              const isUp = bucket.tone === 'up'
-              const barColor = isUp ? 'bg-rose-500' : 'bg-blue-500'
-              const textColor = isUp ? 'text-rose-600' : 'text-blue-600'
-              return (
-                <div
-                  key={bucket.range}
-                  className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-xl p-2.5 flex flex-col justify-between items-center text-center hover:border-slate-300 transition-all"
-                >
-                  <div className="text-[10px] text-[var(--text-muted)] font-mono font-semibold truncate w-full">
-                    {bucket.range}
-                  </div>
-                  <div className="w-full flex items-end justify-center h-16 py-1">
-                    <div
-                      className={`w-4/5 rounded-t-md transition-all duration-500 ${barColor}`}
-                      style={{ height: `${Math.max(12, Math.min(100, bucket.pct * 2.5))}%` }}
-                      title={`${bucket.range}: ${bucket.count} 家 (${bucket.pct}%)`}
-                    />
-                  </div>
-                  <div className="w-full pt-1 border-t border-[var(--border-color)]/40">
-                    <div className={`text-xs font-mono font-black ${textColor}`}>
-                      {bucket.pct}%
+            {(() => {
+              const maxBucketPct = Math.max(1, ...histogram.map((b) => b.pct || 0))
+              return histogram.map((bucket) => {
+                const isUp = bucket.tone === 'up'
+                const barColor = isUp ? 'bg-rose-500' : 'bg-blue-500'
+                const textColor = isUp ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-sky-400'
+                const barHeightPct =
+                  bucket.pct <= 0 ? 4 : Math.max(12, Math.round((bucket.pct / maxBucketPct) * 100))
+                return (
+                  <div
+                    key={bucket.range}
+                    className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-xl p-2.5 flex flex-col justify-between items-center text-center hover:border-slate-300 transition-all"
+                  >
+                    <div className="text-[10px] text-[var(--text-muted)] font-mono font-semibold truncate w-full">
+                      {bucket.range}
                     </div>
-                    <div className="text-[9px] text-[var(--text-muted)] font-mono truncate">
-                      {bucket.count.toLocaleString()} 家
+                    <div className="w-full flex items-end justify-center h-16 py-1">
+                      <div
+                        className={`w-4/5 rounded-t-md transition-all duration-500 ${barColor}`}
+                        style={{ height: `${barHeightPct}%` }}
+                        title={`${bucket.range}: ${bucket.count} 家 (${bucket.pct}%)`}
+                      />
+                    </div>
+                    <div className="w-full pt-1 border-t border-[var(--border-color)]/40">
+                      <div className={`text-xs font-mono font-black ${textColor}`}>
+                        {bucket.pct}%
+                      </div>
+                      <div className="text-[9px] text-[var(--text-muted)] font-mono truncate">
+                        {bucket.count.toLocaleString()} 家
+                      </div>
                     </div>
                   </div>
-                </div>
-              )
-            })}
+                )
+              })
+            })()}
           </div>
         </div>
       </div>

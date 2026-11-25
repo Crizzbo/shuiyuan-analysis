@@ -3,6 +3,7 @@ import {
   CompassIcon,
   InfoTooltip,
   LightBulbIcon,
+  Sparkline,
   TrendUpIcon,
   TrendDownIcon,
 } from '../common'
@@ -22,6 +23,10 @@ interface BenchmarkIndexItem {
   data_status: string
   data_status_zh: string
   formatted_price?: string
+  sparkline_data?: number[]
+  sparkline_dates?: string[]
+  sparkline_basis?: string
+  sparkline_period?: string
   quote: MarketQuoteItem
 }
 
@@ -217,13 +222,34 @@ export function MacroCompassCard({
                     {idx.formatted_price || q?.formatted_price || (q?.price != null ? `${idx.symbol}${q.price}` : '—')}
                   </div>
 
-                  <div className="flex items-center gap-1 mt-1 text-[11px] font-mono font-bold">
-                    <span className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded border ${
+                  <div className="flex items-center justify-between gap-2 mt-1 text-[11px] font-mono font-bold">
+                    <span className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded border shrink-0 ${
                       isUp ? 'flame-badge font-black' : 'frost-badge font-bold'
                     }`}>
                       {isUp ? <TrendUpIcon className="w-2.5 h-2.5 stroke-[3] text-rose-600" /> : <TrendDownIcon className="w-2.5 h-2.5 stroke-[3] text-blue-600" />}
                       <span>{chgPct}</span>
                     </span>
+                    {(() => {
+                      const sparkData = idx.sparkline_data && idx.sparkline_data.length >= 3
+                        ? idx.sparkline_data
+                        : q?.sparkline_data
+                      const sparkDates = idx.sparkline_dates && idx.sparkline_dates.length >= 3
+                        ? idx.sparkline_dates
+                        : q?.sparkline_dates
+                      return sparkData && sparkData.length >= 3 ? (
+                        <div className="shrink-0 flex flex-col items-end" title={idx.sparkline_period || '近期收盘走势'}>
+                          <Sparkline
+                            data={sparkData}
+                            dates={sparkDates}
+                            currencySymbol={idx.symbol}
+                            width={68}
+                            height={22}
+                            trend={isUp ? 'up' : 'down'}
+                            showAnchor={false}
+                          />
+                        </div>
+                      ) : null
+                    })()}
                   </div>
                 </div>
               </div>

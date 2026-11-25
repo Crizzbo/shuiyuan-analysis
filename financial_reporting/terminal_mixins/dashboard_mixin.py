@@ -492,6 +492,13 @@ class TerminalDashboardMixin:
                 "NO_QUOTE": "待补行情",
             }
             data_status_zh = status_zh_map.get(data_status, "前收盘基准")
+            spark = self._build_price_sparkline(
+                ticker,
+                current_price=float(raw_p) if isinstance(raw_p, (int, float)) and raw_p > 0 else None,
+                prev_close=q.get("previous_close") if q else None,
+                current_date=q.get("timestamp_iso") if q else None,
+                is_valid_current=bool(q and q.get("is_valid", True)),
+            )
 
             result.append({
                 "ticker": ticker,
@@ -509,6 +516,10 @@ class TerminalDashboardMixin:
                 "currency": meta["currency"],
                 "symbol": sym,
                 "market": meta["market"],
+                "sparkline_data": spark["sparkline_data"],
+                "sparkline_dates": spark["sparkline_dates"],
+                "sparkline_basis": spark["sparkline_basis"],
+                "sparkline_period": spark["sparkline_period"],
             })
         return result
 
