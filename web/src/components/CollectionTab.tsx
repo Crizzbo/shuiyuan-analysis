@@ -334,15 +334,15 @@ export function CollectionTab({
     try {
       showToast({
         type: 'info',
-        title: '更新校准业务状态',
-        message: action === 'BATCH_QUEUED' ? '正在将待同步日线移入补数流水线...' : action === 'ALIGNED' ? '正在标记当前目标日完全平账...' : '正在重置校准状态...',
+        title: action === 'ALIGNED' ? '核验归档平账状态' : '触发后台日线增量同步',
+        message: action === 'BATCH_QUEUED' ? '正在将美日核心池日线任务提交后台调度队列 (US_DAILY / JP_DAILY)...' : action === 'ALIGNED' ? '正在核验并标记当前平账状态...' : '正在提交增量补偿并刷新归档缓存...',
       })
       const res = await api.updateCollectionStatus({ target: 'kline_calibration', status: action })
       if (res.ok) {
         showToast({
           type: 'success',
-          title: '校准状态已更新',
-          message: action === 'BATCH_QUEUED' ? '已将待同步日线批量移入后台调度队列' : '校准状态已更新为平衡',
+          title: action === 'ALIGNED' ? '归档状态已确认' : '后台同步任务已提交',
+          message: action === 'ALIGNED' ? '校准状态已更新为平衡' : 'US_DAILY / JP_DAILY 已入队并在后台静默拉取最新日线',
         })
         void loadData()
       }
@@ -477,14 +477,14 @@ export function CollectionTab({
               }`}
             >
               <LayersIcon className="w-3.5 h-3.5" />
-              <span>全市场K线数据校准</span>
+              <span>日线时序自动保鲜</span>
               {reconciliation?.us && (
                 <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
                   operationTab === 'reconciliation'
                     ? 'bg-white/20 text-white'
                     : 'bg-sky-100 dark:bg-sky-900/50 text-sky-800 dark:text-sky-300'
                 }`}>
-                  {reconciliation.us.coverage_rate_pct}%
+                  核心 {reconciliation.us.core_coverage_rate_pct ?? reconciliation.us.coverage_rate_pct}%
                 </span>
               )}
             </button>
@@ -512,7 +512,7 @@ export function CollectionTab({
 
           <div className="text-[11px] text-[var(--text-muted)] font-mono">
             {operationTab === 'quotes' && '数据分类: 实时行情与收盘报价'}
-            {operationTab === 'reconciliation' && '数据分类: 全市场 250 日量化K线时序校准'}
+            {operationTab === 'reconciliation' && '数据分类: 核心投研池自动保鲜 + 全盘背景 250 日 OHLCV 归档'}
             {operationTab === 'filings_queue' && '数据分类: SEC EDGAR / TDnet 官方权威财报原档'}
           </div>
         </div>

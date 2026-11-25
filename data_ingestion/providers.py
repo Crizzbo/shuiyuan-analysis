@@ -2,6 +2,7 @@
 from datetime import date
 import csv
 import io
+import math
 import re
 from html.parser import HTMLParser
 from urllib.parse import urljoin
@@ -368,61 +369,92 @@ class Providers:
             return json_response(raw), ["缓存日线；观察时间保持原归档时间"]
         self.http.archive.reserve("yfinance", config["interval_seconds"], config["daily_limit"])
         try:
-            import yfinance as yf
-            ticker = yf.Ticker(symbol)
-            frame = ticker.history(start=start, end=end, interval="1d", auto_adjust=False,
-                                   back_adjust=False, actions=True, raise_errors=True)
-            metadata = ticker.history_metadata
-            if frame.empty:
-                raise ValueError("empty frame")
-            frame = frame.reset_index()
-            frame["Date"] = frame["Date"].dt.strftime("%Y-%m-%dT%H:%M:%S%z")
-            rows = json_response(frame.to_json(orient="records").encode())
-        except Exception:
-            # yfinance 库内部未带浏览器标头导致 401 时，使用标准 HTTP 直连公开图表端点获取真实 OHLCV
-            try:
-                import urllib.error
-                import urllib.request
-                import datetime as dt_mod
-                from zoneinfo import ZoneInfo
-                zone = ZoneInfo("Asia/Tokyo" if symbol.endswith(".T") or symbol == "^N225" else "America/New_York")
-                period1, period2 = (int(dt_mod.datetime.fromisoformat(day).replace(tzinfo=zone).timestamp())
-                                    for day in (start, end))
-                url = (f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
-                       f"?interval=1d&period1={period1}&period2={period2}")
-                req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"})
-                with urllib.request.urlopen(req, timeout=12) as resp:
-                    payload = json_response(resp.read())
-                res = payload["chart"]["result"][0]
-                metadata = res.get("meta", {})
-                timestamps = res.get("timestamp", [])
-                quotes = res.get("indicators", {}).get("quote", [{}])[0]
-                adjclose = res.get("indicators", {}).get("adjclose", [{}])[0].get("adjclose", [])
-                records = []
-                for i, ts in enumerate(timestamps):
-                    dt_str = dt_mod.datetime.fromtimestamp(ts, zone).isoformat()
-                    if not start <= dt_str[:10] < end:
-                        continue
-                    c = quotes.get("close", [])[i] if i < len(quotes.get("close", [])) else None
-                    if c is None:
-                        continue
-                    o = quotes.get("open", [])[i] if i < len(quotes.get("open", [])) else None
-                    h = quotes.get("high", [])[i] if i < len(quotes.get("high", [])) else None
-                    l = quotes.get("low", [])[i] if i < len(quotes.get("low", [])) else None
-                    v = quotes.get("volume", [])[i] if i < len(quotes.get("volume", [])) else None
-                    ac = adjclose[i] if i < len(adjclose) else None
-                    records.append({
-                        "Date": dt_str, "Open": o, "High": h, "Low": l, "Close": c, "Adj Close": ac, "Volume": v
-                    })
-                if not records:
-                    raise IngestionError("no_data", "yfinance 返回空行情")
-                rows = records
-            except IngestionError:
-                raise
-            except urllib.error.HTTPError as exc:
-                if exc.code == 429:
-                    raise IngestionError("rate_limited", "Yahoo 日线接口返回 HTTP 429") from None
+            # 优先直连免认证 Yahoo Chart 公开端点，规避 yfinance 库内部未带浏览器标头引发的 401/JSONDecodeError 重试延迟
+            import urllib.error
+            import urllib.parse
+            import urllib.request
+            import datetime as dt_mod
+            from zoneinfo import ZoneInfo
+            zone = ZoneInfo("Asia/Tokyo" if symbol.endswith(".T") or symbol == "^N225" else "America/New_York")
+            period1, period2 = (int(dt_mod.datetime.fromisoformat(day).replace(tzinfo=zone).timestamp())
+                                for day in (start, end))
+            url = (f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(symbol)}"
+                   f"?interval=1d&period1={period1}&period2={period2}&events=div,splits&includeAdjustedClose=true")
+            req = urllib.request.Request(url, headers={
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                "Accept": "application/json",
+            })
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                payload = json_response(resp.read())
+            res_list = payload.get("chart", {}).get("result") or []
+            if not res_list:
+                raise IngestionError("no_data", "yfinance 返回空行情")
+            res = res_list[0]
+            metadata = res.get("meta", {})
+            timestamps = res.get("timestamp", [])
+            quotes = res.get("indicators", {}).get("quote", [{}])[0]
+            adjclose = res.get("indicators", {}).get("adjclose", [{}])[0].get("adjclose", [])
+            meta_reg_ts = metadata.get("regularMarketTime")
+            meta_reg_price = metadata.get("regularMarketPrice")
+            meta_reg_day = (
+                dt_mod.datetime.fromtimestamp(meta_reg_ts, zone).strftime("%Y-%m-%d")
+                if isinstance(meta_reg_ts, (int, float))
+                else ""
+            )
+            records = []
+            for i, ts in enumerate(timestamps):
+                dt_str = dt_mod.datetime.fromtimestamp(ts, zone).isoformat()
+                if not start <= dt_str[:10] < end:
+                    continue
+                c = quotes.get("close", [])[i] if i < len(quotes.get("close", [])) else None
+                o = quotes.get("open", [])[i] if i < len(quotes.get("open", [])) else None
+                h = quotes.get("high", [])[i] if i < len(quotes.get("high", [])) else None
+                l = quotes.get("low", [])[i] if i < len(quotes.get("low", [])) else None
+                v = quotes.get("volume", [])[i] if i < len(quotes.get("volume", [])) else None
+                ac = adjclose[i] if i < len(adjclose) else None
+                # 东证部分标的收盘初值 close[-1] 暂为 None 但当日四价与 regularMarketPrice 已就绪时精准补全收盘柱线
+                if (
+                    c is None
+                    and meta_reg_day
+                    and dt_str[:10] == meta_reg_day
+                    and o is not None
+                    and h is not None
+                    and l is not None
+                    and isinstance(meta_reg_price, (int, float))
+                    and math.isfinite(meta_reg_price)
+                    and meta_reg_price > 0
+                ):
+                    c = float(meta_reg_price)
+                    if ac is None:
+                        ac = c
+                if c is None:
+                    continue
+                records.append({
+                    "Date": dt_str, "Open": o, "High": h, "Low": l, "Close": c, "Adj Close": ac, "Volume": v
+                })
+            if not records:
+                raise IngestionError("no_data", "yfinance 返回空行情")
+            rows = records
+        except IngestionError:
+            raise
+        except urllib.error.HTTPError as exc:
+            if exc.code == 429:
+                raise IngestionError("rate_limited", "Yahoo 日线接口返回 HTTP 429") from None
+            if exc.code in (400, 404):
                 raise IngestionError("upstream_error", f"Yahoo 日线接口返回 HTTP {exc.code}") from None
+            raise IngestionError("upstream_error", f"Yahoo 日线接口返回 HTTP {exc.code}") from None
+        except Exception:
+            try:
+                import yfinance as yf
+                ticker = yf.Ticker(symbol)
+                frame = ticker.history(start=start, end=end, interval="1d", auto_adjust=False,
+                                       back_adjust=False, actions=True, raise_errors=True)
+                metadata = ticker.history_metadata
+                if frame.empty:
+                    raise ValueError("empty frame")
+                frame = frame.reset_index()
+                frame["Date"] = frame["Date"].dt.strftime("%Y-%m-%dT%H:%M:%S%z")
+                rows = json_response(frame.to_json(orient="records").encode())
             except Exception:
                 raise IngestionError("upstream_error", "yfinance 查询失败，未切换到付费源或填入假数据") from None
         rows = [row for row in rows if start <= str(row.get("Date", ""))[:10] < end]

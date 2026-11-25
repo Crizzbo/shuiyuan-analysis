@@ -62,8 +62,21 @@ class TerminalQuotesMixin:
     def _load_ohlcv_archive_index(self) -> Dict[str, Tuple[str, List[Dict[str, Any]]]]:
         """加载本地日线 OHLCV 归档索引，按标的返回 (source_tier, sorted_bars)."""
         now_epoch = time.time()
+        db_mtime = 0.0
+        for rel_db in (".cache/terminal/queue.sqlite3", ".cache/terminal/terminal_scheduler.sqlite3"):
+            p = self.root / rel_db
+            if p.exists():
+                try:
+                    db_mtime = max(db_mtime, p.stat().st_mtime)
+                except OSError:
+                    pass
         cache = getattr(self, "_ohlcv_archive_cache", None)
-        if cache and (now_epoch - cache.get("cached_at", 0.0)) < 60.0 and cache.get("root") == str(self.root):
+        if (
+            cache
+            and (now_epoch - cache.get("cached_at", 0.0)) < 60.0
+            and cache.get("root") == str(self.root)
+            and cache.get("db_mtime") == db_mtime
+        ):
             return cache["index"]
 
         index: Dict[str, Tuple[str, List[Dict[str, Any]]]] = {}
@@ -127,6 +140,7 @@ class TerminalQuotesMixin:
 
         self._ohlcv_archive_cache = {
             "cached_at": now_epoch,
+            "db_mtime": db_mtime,
             "root": str(self.root),
             "index": index,
         }
@@ -172,9 +186,9 @@ class TerminalQuotesMixin:
             except ValueError:
                 gap_days = 999
 
-            # 同窗口（<=45天）若行情现价/昨收与归档收盘存在 >1.8x 拆股或量纲跳变，禁止返回异构单位曲线
+            # 同 +/-45 天窗口内若行情现价/昨收与归档收盘存在 >1.8x 拆股或量纲跳变，禁止返回异构单位曲线
             scale_coherent = True
-            if ref_price is not None and last_close > 0 and 0 <= gap_days <= 45:
+            if ref_price is not None and last_close > 0 and abs(gap_days) <= 45:
                 ref_ratio = ref_price / last_close
                 if not (0.55 <= ref_ratio <= 1.85):
                     scale_coherent = False

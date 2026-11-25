@@ -194,6 +194,9 @@ export interface MarketReconciliationItem {
   error_count: number
   coverage_rate_pct: number
   active_trade_rate_pct: number
+  core_universe_count?: number
+  core_matched_count?: number
+  core_coverage_rate_pct?: number
   unmapped_symbols: string[]
   is_balanced: boolean
   balance_diff: number

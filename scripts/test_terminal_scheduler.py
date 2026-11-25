@@ -9,7 +9,14 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from scripts.terminal_scheduler import NEW_YORK, TOKYO, TerminalScheduler, due_slots, provider_symbol
+from scripts.terminal_scheduler import (
+    NEW_YORK,
+    TOKYO,
+    TerminalScheduler,
+    catchup_daily_slots,
+    due_slots,
+    provider_symbol,
+)
 
 
 class TerminalSchedulerTest(unittest.TestCase):
@@ -152,6 +159,55 @@ class TerminalSchedulerTest(unittest.TestCase):
                              {"LOCAL_AUDIT", "US_DAILY", "JP_DAILY", "OFFICIAL_NEWS"})
             self.assertTrue(all(runs[row["run_id"]] == "QUEUED" for row in batch["runs"]))
             self.assertTrue(all(reopened.logs("ALL", row["run_id"], 10) for row in batch["runs"]))
+
+    def test_catchup_slots_and_core_priority_reconciliation(self):
+        # 1. 在任意非早盘窗口（例如 01:30 JST）仍应自动推导出最近闭市日的 sync 补偿槽位
+        midnight_jst = datetime(2026, 11, 26, 1, 30, tzinfo=TOKYO)
+        slots = dict(catchup_daily_slots(midnight_jst))
+        self.assertEqual(slots["JP_DAILY"], "sync:2026-11-25")
+        self.assertEqual(slots["US_DAILY"], "sync:2026-11-24")
+
+        # 2. 全盘 >200 标的时应优先抓核心池 (AAPL/NVDA) 并把 end 延伸到闭市次日，且在入库后再对账
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
+            scheduler = TerminalScheduler(directory, None, False)
+            codes = [f"AAA{n:03d}" for n in range(1, 251)] + ["AAPL", "NVDA"]
+
+            def collect_with_file(run_id, jobs, sources, **kwargs):
+                res = []
+                for job in jobs:
+                    fpath = Path(directory, f"{job['id']}.json")
+                    recs = [{"Date": "2026-11-25", "Open": 100.0, "High": 105.0, "Low": 99.0, "Close": 104.0, "Volume": 100000}]
+                    raw = json.dumps({"records": recs}).encode("utf-8")
+                    fpath.write_bytes(raw)
+                    res.append({
+                        **job,
+                        "status": "collected",
+                        "record_count": 1,
+                        "artifacts": [],
+                        "result_path": fpath.relative_to(Path.cwd()).as_posix(),
+                        "result_sha256": sha256(raw).hexdigest(),
+                    })
+                return res
+
+            fake_now = datetime(2026, 11, 25, 16, 0, tzinfo=NEW_YORK)
+            with patch("scripts.terminal_scheduler.market_symbols", return_value=codes), \
+                 patch.object(scheduler, "_collect_jobs", side_effect=collect_with_file) as mock_collect:
+                status, result = scheduler._execute_market_daily({
+                    "task": "US_DAILY",
+                    "run_id": "catchup-run",
+                    "slot": "sync:2026-11-25",
+                    "created_at": fake_now.isoformat(),
+                })
+                first_call_jobs = mock_collect.call_args_list[0].args[1]
+                first_ids = [j["id"] for j in first_call_jobs[:2]]
+                self.assertEqual(set(first_ids), {"AAPL", "NVDA"})
+                # 目标闭市日为 2026-11-25 美股收盘后，应将 end 设到 2026-11-26 以包含目标日柱线
+                self.assertEqual(first_call_jobs[0]["params"]["end"], "2026-11-26")
+                # 验证在入库后立即执行的对账已计入本轮新采样的核心标的
+                self.assertGreaterEqual(result["reconciliation"]["core_matched_count"], 2)
+                recon_summary = scheduler.reconciliation_summary("US", target_date="2026-11-25")
+                self.assertGreaterEqual(recon_summary["core_matched_count"], 2)
+                self.assertEqual(recon_summary["core_coverage_rate_pct"], 100.0)
 
 
 if __name__ == "__main__":

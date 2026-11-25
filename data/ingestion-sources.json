@@ -270,16 +270,17 @@
     },
     "yfinance": {
       "hosts": [
-        "finance.yahoo.com"
+        "finance.yahoo.com",
+        "query1.finance.yahoo.com"
       ],
       "source_kind": "secondary",
       "dataset_kind": "market",
-      "interval_seconds": 3,
-      "daily_limit": 100,
+      "interval_seconds": 0.25,
+      "daily_limit": 1500,
       "ttl_seconds": 86400,
       "env": null,
       "docs": "https://github.com/ranaroussi/yfinance",
-      "notes": "既有 yfinance 1.7.0，个人研究，美股和日股候选；库内部请求不受本模块 HTTP 单次额度控制，按查询任务保守限速。",
+      "notes": "直连 Yahoo 公开 chart 端点为主、yfinance 1.7.0 为辅，个人研究，美股和日股核心与轮询自动同步；内置 429 熔断限速。",
       "enabled": true,
       "disabled_reason": null
     },

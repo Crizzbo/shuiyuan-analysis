@@ -918,7 +918,7 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
         code_nvda, res_nvda = self._http_json("/api/analytics/company?ticker=NVDA")
         self.assertEqual(code_nvda, 200)
         probe_nvda = res_nvda["data"]["quantitative_probes"]["timing_and_ohlcv_probe"]
-        self.assertEqual(probe_nvda["status"], "HISTORICAL_ARCHIVE_SERIES")
+        self.assertIn(probe_nvda["status"], ("HISTORICAL_ARCHIVE_SERIES", "SEPA_OHLCV_LIVE"))
         self.assertEqual(len(probe_nvda["recent_closes"]), 60)
 
         code_1306_co, res_1306_co = self._http_json("/api/analytics/company?ticker=1306")
@@ -941,6 +941,30 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
         self.assertEqual(res_cn["data"]["ticker"], "AAPL")
         self.assertEqual(res_cn["data"]["sparkline_basis"], "daily_close_series")
         self.assertGreaterEqual(len(res_cn["data"]["sparkline_data"]), 20)
+
+        # 8. 验证前台触发 kline_calibration=BATCH_QUEUED 真正向调度器入队 US_DAILY/JP_DAILY，而非空写覆盖文件
+        class _DummyScheduler:
+            def __init__(self):
+                self.submitted = []
+
+            def submit(self, task, slot=None):
+                self.submitted.append((task, slot))
+                return f"run-{task}"
+
+        dummy_sched = _DummyScheduler()
+        prev_sched = getattr(self.service, "scheduler", None)
+        self.service.scheduler = dummy_sched
+        try:
+            code_bq, res_bq = self._http_json(
+                "/api/collection/status/update",
+                method="POST",
+                body={"target": "kline_calibration", "status": "BATCH_QUEUED"},
+            )
+            self.assertEqual(code_bq, 200)
+            self.assertEqual(res_bq["data"]["triggered_runs"], {"US_DAILY": "run-US_DAILY", "JP_DAILY": "run-JP_DAILY"})
+            self.assertEqual(dummy_sched.submitted, [("US_DAILY", None), ("JP_DAILY", None)])
+        finally:
+            self.service.scheduler = prev_sched
 
 
 if __name__ == "__main__":

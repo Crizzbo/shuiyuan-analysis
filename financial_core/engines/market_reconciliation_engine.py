@@ -32,6 +32,9 @@ class ReconciliationSummary:
     is_balanced: bool
     balance_diff: int
     narrative_zh: str
+    core_universe_count: int = 0
+    core_matched_count: int = 0
+    core_coverage_rate_pct: float = 0.0
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -46,6 +49,9 @@ class ReconciliationSummary:
             "error_count": self.error_count,
             "coverage_rate_pct": round(self.coverage_rate_pct, 2),
             "active_trade_rate_pct": round(self.active_trade_rate_pct, 2),
+            "core_universe_count": self.core_universe_count,
+            "core_matched_count": self.core_matched_count,
+            "core_coverage_rate_pct": round(self.core_coverage_rate_pct, 2),
             "unmapped_symbols": self.unmapped_symbols,
             "is_balanced": self.is_balanced,
             "balance_diff": self.balance_diff,
@@ -75,6 +81,7 @@ class MarketReconciliationEngine:
         archived_records: Dict[str, List[Dict[str, Any]]],
         *,
         error_symbols: Optional[Set[str]] = None,
+        core_symbols: Optional[Set[str]] = None,
         as_of: Optional[str] = None,
     ) -> ReconciliationSummary:
         """执行目标交易日全市场全息对账核算与平账自检。
@@ -96,6 +103,8 @@ class MarketReconciliationEngine:
 
         universe_set = set(universe_symbols)
         universe_count = len(universe_set)
+        core_set = (set(core_symbols) & universe_set) - unmapped_set if core_symbols else set()
+        core_matched_count = 0
 
         matched_count = 0
         no_trade_count = 0
@@ -128,9 +137,13 @@ class MarketReconciliationEngine:
                     # 成交量大于 0 且价格有效为正常匹配交易
                     if has_valid_close and vol and vol > 0:
                         matched_count += 1
+                        if symbol in core_set:
+                            core_matched_count += 1
                     else:
                         # 停牌、全天未成交或无量基准
                         no_trade_count += 1
+                        if symbol in core_set and has_valid_close:
+                            core_matched_count += 1
                 else:
                     # 存在历史记录但缺少目标交易日数据 (属于待补充最新日)
                     pending_count += 1
@@ -138,6 +151,9 @@ class MarketReconciliationEngine:
                 error_count += 1
             else:
                 pending_count += 1
+
+        core_universe_count = len(core_set)
+        core_coverage_pct = (core_matched_count / core_universe_count * 100.0) if core_universe_count > 0 else 0.0
 
         # 刚性平账自检
         accounted_total = matched_count + no_trade_count + pending_count + unmapped_count + error_count
@@ -169,6 +185,9 @@ class MarketReconciliationEngine:
             error_count=error_count,
             coverage_rate_pct=coverage_pct,
             active_trade_rate_pct=active_pct,
+            core_universe_count=core_universe_count,
+            core_matched_count=core_matched_count,
+            core_coverage_rate_pct=core_coverage_pct,
             unmapped_symbols=sorted(unmapped_set & universe_set),
             is_balanced=is_balanced,
             balance_diff=balance_diff,

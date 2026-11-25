@@ -416,16 +416,28 @@ class TerminalPipelineMixin:
             self._current_stage = "【Stage 4/6】正在核验目标交易日全市场 250 日日线时序平账..."
         self._broadcast_sse("pipeline_status", self.get_pipeline_status()["data"])
 
-        # Stage 4: 日线时序平账核算
+        # Stage 4: 日线时序自动补采与平账核算
         if self._stop_event.is_set():
             return
-        recon_msg = "全市场日线时序平账核验完成"
+        recon_msg = "全市场日线时序自动归档核验完成"
         try:
             scheduler = getattr(self, "scheduler", None)
             if scheduler:
                 r_us = scheduler.reconciliation_summary("US")
                 r_jp = scheduler.reconciliation_summary("JP")
-                recon_msg = f"美股平账差额 {r_us.get('balance_diff', 0)} · 日股平账差额 {r_jp.get('balance_diff', 0)} (完全平账)"
+                triggered = []
+                if r_us.get("core_matched_count", 0) < r_us.get("core_universe_count", 0):
+                    if scheduler.submit("US_DAILY", f"sync:{r_us.get('target_trading_day', '')}"):
+                        triggered.append("US_DAILY")
+                if r_jp.get("core_matched_count", 0) < r_jp.get("core_universe_count", 0):
+                    if scheduler.submit("JP_DAILY", f"sync:{r_jp.get('target_trading_day', '')}"):
+                        triggered.append("JP_DAILY")
+                core_info = (
+                    f"美股核心 {r_us.get('core_matched_count', 0)}/{r_us.get('core_universe_count', 0)} · "
+                    f"日股核心 {r_jp.get('core_matched_count', 0)}/{r_jp.get('core_universe_count', 0)}"
+                )
+                suffix = f" (已触发 {', '.join(triggered)} 后台自动补采)" if triggered else " (均已最新归档)"
+                recon_msg = f"{core_info} · 平账差额 {r_us.get('balance_diff', 0) + r_jp.get('balance_diff', 0)}{suffix}"
         except Exception as e:
             recon_msg = f"时序对账提示: {e}"
 
@@ -842,19 +854,35 @@ class TerminalPipelineMixin:
             cache_dir = getattr(self, "cache_dir", ROOT / ".cache" / "terminal")
             cache_dir.mkdir(parents=True, exist_ok=True)
             cal_file = cache_dir / "kline_calibration_override.json"
-            eff_status = new_status if new_status in ("ALIGNED", "PENDING", "RESET", "QUEUED") else "ALIGNED"
+            eff_status = (
+                new_status
+                if new_status in ("ALIGNED", "PENDING", "RESET", "QUEUED", "BATCH_QUEUED", "SYNC_NOW")
+                else "ALIGNED"
+            )
+            triggered_runs: Dict[str, Optional[str]] = {}
+            scheduler = getattr(self, "scheduler", None)
+            if scheduler is not None and eff_status in ("BATCH_QUEUED", "SYNC_NOW", "QUEUED", "RESET"):
+                for task_key in ("US_DAILY", "JP_DAILY"):
+                    try:
+                        rid = scheduler.submit(task_key)
+                        if rid:
+                            triggered_runs[task_key] = rid
+                    except Exception:
+                        pass
+                self._ohlcv_archive_cache = None
             cal_data = {
                 "calibrated_at": _utc_now_iso(),
                 "status": eff_status,
+                "triggered_runs": triggered_runs,
                 "note": f"前台业务状态变更: {eff_status}",
             }
             try:
                 cal_file.write_text(json.dumps(cal_data, ensure_ascii=False, indent=2), encoding="utf-8")
             except Exception:
                 pass
-            self._append_log("INFO", "collection_hub", f"全市场K线校准状态已更新为: {eff_status}")
+            self._append_log("INFO", "collection_hub", f"全市场K线校准状态已更新为: {eff_status} (触发调度: {list(triggered_runs.keys())})")
             return 200, self._envelope(
-                {"status": eff_status, "updated_at": _utc_now_iso()},
+                {"status": eff_status, "triggered_runs": triggered_runs, "updated_at": _utc_now_iso()},
                 as_of=_utc_now_iso(),
                 source="kline_calibration_override.json",
                 status="SUCCESS",

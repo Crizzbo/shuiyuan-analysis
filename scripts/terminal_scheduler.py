@@ -155,6 +155,14 @@ def due_slots(now):
     yield "INCREMENTAL_COLLECT", local.strftime("%Y-%m-%dT%H")
 
 
+def catchup_daily_slots(now):
+    """跨时段自动补偿归档：服务在任意时间运行，只要最新闭市交易日未补齐核心日线即自动入队。"""
+    for market, (zone, _start, _end) in MARKET_SESSIONS.items():
+        session = now.astimezone(zone)
+        target_day = ExchangeCalendarEngine.resolve_target_trading_day(market, session).isoformat()
+        yield f"{market}_DAILY", f"sync:{target_day}"
+
+
 class TerminalScheduler:
     def __init__(self, state_dir, audit, scheduled=True, handlers=None, on_status_change=None):
         self.path = Path(state_dir) / "queue.sqlite3"
@@ -405,6 +413,100 @@ class TerminalScheduler:
                               "archived_at": item.get("completed_at", "")})
         return items
 
+    def _core_symbol_set(self, market: str, universe_set: set[str]) -> set[str]:
+        """汇集核心旗舰、观察篮子与活跃补数池标的，作为前台核心日线覆盖率基准与最高优先抓数集合。"""
+        candidates: set[str] = {
+            "NVDA", "AAPL", "MSFT", "AMZN", "GOOGL", "META", "TSLA",
+            "AVGO", "AMD", "TSM", "SPY", "QQQ", "DIA", "IWM", "SMH",
+            "1306", "7203", "8035", "6857", "9984", "6501", "7974",
+        }
+        try:
+            from finance_tools.governance_and_pipeline.universe_definitions import (
+                BASKET_DEFINITIONS,
+                REPLENISHMENT_UNIVERSE,
+            )
+            candidates.update(REPLENISHMENT_UNIVERSE.keys())
+            for basket in BASKET_DEFINITIONS.values():
+                for item in basket.get("tickers", []) or []:
+                    tk = item.get("ticker") if isinstance(item, dict) else str(item)
+                    if tk:
+                        candidates.add(str(tk).strip().upper())
+        except Exception:
+            pass
+        return candidates & universe_set
+
+    def _sec_secondary_set(self, universe_set: set[str]) -> set[str]:
+        """提取 SEC 已采集档案标的代码，作为核心观察池之后的第二优先级队列。"""
+        sec_codes: set[str] = set()
+        try:
+            sec_prog = project_path("data/pipeline_state/sec_collection_progress.json")
+            if sec_prog.is_file():
+                recs = json.loads(sec_prog.read_text(encoding="utf-8")).get("records", {})
+                if isinstance(recs, dict):
+                    sec_codes.update(str(k).strip().upper() for k in recs.keys())
+        except Exception:
+            pass
+        return sec_codes & universe_set
+
+    def _dead_symbols_path(self) -> Path:
+        return self.path.parent / "daily_dead_symbols.json"
+
+    def _load_recent_dead_symbols(self, today_day: str) -> set[str]:
+        path = self._dead_symbols_path()
+        if not path.is_file():
+            return set()
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            cur = datetime.fromisoformat(today_day).date()
+            active = set()
+            for sym, recorded_at in (raw if isinstance(raw, dict) else {}).items():
+                try:
+                    if (cur - datetime.fromisoformat(str(recorded_at)[:10]).date()).days <= 7:
+                        active.add(str(sym).upper())
+                except ValueError:
+                    continue
+            return active
+        except Exception:
+            return set()
+
+    def _record_dead_symbols(self, symbols: List[str], today_day: str) -> None:
+        if not symbols:
+            return
+        path = self._dead_symbols_path()
+        try:
+            existing = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+            if not isinstance(existing, dict):
+                existing = {}
+            for s in symbols:
+                existing[s.upper()] = today_day[:10]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(existing, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+
+    def sync_symbol_ohlcv(self, ticker: str, refresh: bool = True) -> Dict[str, Any]:
+        """单只标的按需自动拉取近一年 OHLCV 并直接归档至 market_archive。"""
+        clean = ticker.strip().upper().removeprefix("TYO:")
+        market = "JP" if (re.fullmatch(r"[0-9A-Z]{4}", clean) or clean.endswith(".T") or clean in ("^N225", "1306")) else "US"
+        base_code = clean[:-2] if clean.endswith(".T") else clean
+        yahoo_sym = provider_symbol(market, base_code) or clean
+        zone = MARKET_SESSIONS[market][0]
+        target_day = ExchangeCalendarEngine.resolve_target_trading_day(market, datetime.now(zone))
+        start = (target_day - timedelta(days=380)).isoformat()
+        end = (target_day + timedelta(days=1)).isoformat()
+        sources = read("data/ingestion-sources.json")["sources"]
+        run_id = f"ondemand-{base_code}-{target_day.isoformat()}"
+        with Archive() as archive:
+            job = {"id": base_code, "provider": "yfinance", "dataset": "daily",
+                   "params": {"symbol": yahoo_sym, "start": start, "end": end}}
+            res_list = run_plan({"schema_version": "1.0.0", "jobs": [job]}, archive, sources, refresh=refresh)
+        item = res_list[0] if res_list else {"status": "failed"}
+        if item.get("status") == "collected" and item.get("record_count", 0) > 0:
+            with self._connect() as conn:
+                conn.execute("INSERT OR REPLACE INTO market_archive VALUES (?,?,?)",
+                             (market, base_code, json.dumps(item, ensure_ascii=False)))
+        return item
+
     def reconciliation_summary(self, market: str, target_date=None):
         """执行目标交易日全市场全息对账核算与平账自检。"""
         market_upper = market.upper()
@@ -417,11 +519,13 @@ class TerminalScheduler:
         for item, records in self._archived_records(task):
             if records:
                 archived_map[item["id"]] = records
+        core_set = self._core_symbol_set(market_upper, set(codes))
         return MarketReconciliationEngine.reconcile_target_day(
             market=market_upper,
             target_date=eff_date,
             universe_symbols=codes,
             archived_records=archived_map,
+            core_symbols=core_set,
         ).to_dict()
 
     def _archived_records(self, task):
@@ -455,7 +559,10 @@ class TerminalScheduler:
                 self.wake.clear()
                 active = {task: future for task, future in active.items() if not future.done()}
                 if self.scheduled:
-                    for task, slot in due_slots(datetime.now(timezone.utc)):
+                    now_utc = datetime.now(timezone.utc)
+                    for task, slot in due_slots(now_utc):
+                        self.submit(task, slot)
+                    for task, slot in catchup_daily_slots(now_utc):
                         self.submit(task, slot)
                 launched = []
                 with self._connect() as conn:
@@ -581,23 +688,81 @@ class TerminalScheduler:
         market = task[:2]
         zone = MARKET_SESSIONS[market][0]
         submitted = datetime.fromisoformat(run["created_at"]).astimezone(zone) if run.get("created_at") else datetime.now(zone)
-        end_day = datetime.fromisoformat(run["slot"]).date() if run["slot"] else submitted.date()
+        target_trading_day = ExchangeCalendarEngine.resolve_target_trading_day(market, submitted)
+        target_date_str = target_trading_day.isoformat()
+
+        slot_val = run.get("slot")
+        if slot_val and isinstance(slot_val, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", slot_val):
+            end_day = datetime.fromisoformat(slot_val).date()
+        else:
+            # 手动或补偿同步时，end_day 须向后延伸 1 天（因 Yahoo chart 端点对 end 不含边界），确保闭市当日被包含
+            end_day = target_trading_day + timedelta(days=1)
+
         start, end = (end_day - timedelta(days=380)).isoformat(), end_day.isoformat()
         codes = market_symbols(market)
         mapped = {code: symbol for code in codes if (symbol := provider_symbol(market, code))}
         if not mapped:
             return "BLOCKED", {"message": "标的库没有可映射的行情代码", "universe_count": len(codes)}
 
+        archived_map: Dict[str, List[Dict[str, Any]]] = {}
+        for item, records in self._archived_records(task):
+            if records:
+                archived_map[item["id"]] = records
+
         sources = read("data/ingestion-sources.json")["sources"]
-        # 两个市场共用供应商额度，预留 10% 给执行时间偏移及其他已配置查询。
         limit = sources["yfinance"].get("daily_limit")
-        budget = min(100, limit * 45 // 100) if limit is not None else 100
-        benchmarks = BENCHMARKS[market][:max(0, budget - 1)]
+        is_compact_pool = len(codes) <= 200
+        if is_compact_pool:
+            budget = min(45, limit * 45 // 100) if limit is not None else 45
+            benchmarks = BENCHMARKS[market][:max(0, budget - 1)]
+        else:
+            budget = min(220, (limit * 45 // 100) if limit is not None else 220)
+            benchmarks = [
+                sym for sym in BENCHMARKS[market]
+                if not any(str(r.get("Date", ""))[:10] == target_date_str for r in archived_map.get(sym, []))
+            ][:max(0, budget - 1)]
+
         with self._connect() as conn:
             cursor = conn.execute("SELECT last_symbol FROM market_cursor WHERE market=?", (market,)).fetchone()
         ordered = list(mapped)
         offset = bisect_right(ordered, cursor["last_symbol"]) if cursor else 0
-        batch = (ordered[offset:] + ordered[:offset])[:max(0, budget - len(benchmarks))]
+        rotated = ordered[offset:] + ordered[:offset]
+
+        core_set = self._core_symbol_set(market, set(codes)) if not is_compact_pool else set()
+        if is_compact_pool:
+            priority_batch: List[str] = []
+            cursor_batch = rotated[:max(0, budget - len(benchmarks))]
+        else:
+            dead_set = self._load_recent_dead_symbols(target_date_str)
+            sec_set = self._sec_secondary_set(set(codes)) if market == "US" else set()
+            core_candidates = [
+                code for code in sorted(core_set)
+                if code in mapped
+                and code not in dead_set
+                and not any(str(r.get("Date", ""))[:10] == target_date_str for r in archived_map.get(code, []))
+            ]
+            sec_candidates = [
+                code for code in sorted(sec_set - core_set)
+                if code in mapped
+                and code not in dead_set
+                and not any(str(r.get("Date", ""))[:10] == target_date_str for r in archived_map.get(code, []))
+            ]
+            priority_candidates = core_candidates + sec_candidates
+            max_stock_budget = max(0, budget - len(benchmarks))
+            priority_batch = priority_candidates[:max_stock_budget]
+            priority_used = set(priority_batch) | set(benchmarks)
+            cursor_cap = max(0, max_stock_budget - len(priority_batch))
+            cursor_batch = []
+            for code in rotated:
+                if len(cursor_batch) >= cursor_cap:
+                    break
+                if code in priority_used or code in dead_set:
+                    continue
+                if any(str(r.get("Date", ""))[:10] == target_date_str for r in archived_map.get(code, [])):
+                    continue
+                cursor_batch.append(code)
+
+        batch = priority_batch + cursor_batch
         stock_jobs = [
             {"id": code, "provider": "yfinance", "dataset": "daily",
              "params": {"symbol": mapped[code], "start": start, "end": end}}
@@ -610,30 +775,51 @@ class TerminalScheduler:
         ]
         results = self._collect_jobs(run["run_id"], stock_jobs + benchmark_jobs, sources, stop_on_limit=True)
         stock_results = results[:len(stock_jobs)]
+        cursor_results = stock_results[len(priority_batch):]
         complete = [row for row in stock_results if row["status"] == "collected" and row.get("record_count", 0) > 0]
-        consumed = [row for row in stock_results
-                    if row["status"] not in {"quota_exhausted", "rate_limited", "browser_required"}]
-        if consumed:
-            # 由终态写入同一个事务，进程中断后原批次按断点恢复。
-            next_cursor = consumed[-1]["id"]
+        consumed_cursor = [row for row in cursor_results
+                           if row["status"] not in {"quota_exhausted", "rate_limited", "browser_required"}]
+        if consumed_cursor:
+            next_cursor = consumed_cursor[-1]["id"]
         else:
             next_cursor = None
         stop = next((row["status"] for row in results
                      if row["status"] in {"quota_exhausted", "rate_limited", "browser_required"}), None)
+
+        if not is_compact_pool:
+            failed_dead = [
+                row["id"] for row in stock_results
+                if row.get("status") in {"no_data", "upstream_error"} and row["id"] not in core_set
+            ]
+            self._record_dead_symbols(failed_dead, target_date_str)
+
+        # 在对账之前先行持久化并将本次成功抓取的新记录合并进 archived_map，消除"先对账后入库"的统计错位
+        new_archive_rows = []
+        for item in results:
+            if item.get("status") == "collected" and item.get("record_count", 0) > 0:
+                if not item.get("id") in {"DGS10", "EFFR"}:
+                    new_archive_rows.append((market, item["id"], json.dumps(item, ensure_ascii=False)))
+                rp = item.get("result_path")
+                if rp:
+                    try:
+                        recs = json.loads(project_path(rp).read_bytes()).get("records", [])
+                        if recs:
+                            archived_map[item["id"]] = recs
+                    except (OSError, ValueError):
+                        pass
+        if new_archive_rows:
+            try:
+                with self._connect() as conn:
+                    conn.executemany("INSERT OR REPLACE INTO market_archive VALUES (?,?,?)", new_archive_rows)
+            except Exception:
+                pass
+
         if market == "US":
             macro_jobs = [
                 {"id": series, "provider": "fred_csv", "dataset": "series", "params": {"series_id": series}}
                 for series in ("DGS10", "EFFR")
             ]
             results.extend(self._collect_jobs(run["run_id"], macro_jobs, sources))
-        target_trading_day = ExchangeCalendarEngine.resolve_target_trading_day(market, submitted)
-        target_date_str = target_trading_day.isoformat()
-
-        # 构建当前归档记录映射表并执行全市场目标日对账平账
-        archived_map = {}
-        for item, records in self._archived_records(task):
-            if records:
-                archived_map[item["id"]] = records
 
         error_symbols = {row["id"] for row in stock_results if row.get("status") in {"failed", "rate_limited", "quota_exhausted", "upstream_error"}}
         reconciliation = MarketReconciliationEngine.reconcile_target_day(
@@ -642,16 +828,16 @@ class TerminalScheduler:
             universe_symbols=codes,
             archived_records=archived_map,
             error_symbols=error_symbols,
+            core_symbols=core_set,
         )
 
         reason = {"quota_exhausted": "来源额度用尽", "rate_limited": "上游限流",
-                  "browser_required": "行情来源不可自动调用"}.get(stop, "按共享额度轮询")
+                  "browser_required": "行情来源不可自动调用"}.get(stop, "按核心优先 + 全盘轮询")
         status = ("SUCCESS" if len(complete) == len(codes) else
                   "PARTIAL_SUCCESS" if complete else "BLOCKED")
         return status, {
-            "message": f"{end} 盘前日线（目标交易日 {target_date_str}）：全库 {len(codes)} 个，本轮入批 {len(batch)} 个，"
-                       f"已归档 {len(complete)} 个，目标日匹配 {reconciliation.matched_count} 个，"
-                       f"停牌未交易 {reconciliation.no_trade_count} 个，未完成 {reconciliation.pending_count} 个。{reason}",
+            "message": f"{end} 盘后/补偿日线（目标交易日 {target_date_str}）：核心命中 {reconciliation.core_matched_count}/{reconciliation.core_universe_count}，"
+                       f"本轮新归档 {len(complete)}/{len(batch)}，全市场目标日匹配 {reconciliation.matched_count} 个。{reason}",
             "items": results,
             "universe_count": len(codes), "requested_symbols": len(batch), "archived_symbols": len(complete),
             "target_trading_day": target_date_str,
@@ -935,8 +1121,12 @@ class TerminalScheduler:
             return "BLOCKED", {"message": f"全盘万家抽取异常: {e}"}
 
     def _execute_stock_dossier_collect(self, run):
-        """精准执行单票全维度数据收集与自动估值（行情、三表平账、DCF走廊、事件穿透）."""
+        """精准执行单票全维度数据收集与自动估值（行情、OHLCV日线、三表平账、DCF走廊、事件穿透）."""
         clean_ticker = (run.get("slot") or "NVDA").strip().upper()
+        try:
+            self.sync_symbol_ohlcv(clean_ticker, refresh=True)
+        except Exception:
+            pass
         from financial_reporting.watersource_terminal_service import WatersourceTerminalService
         from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 
