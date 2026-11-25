@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react'
 import { Pagination } from '../Pagination'
-import { EventCard } from '../common/EventCard'
+import { EventCard, NewspaperIcon, SearchIcon } from '../common'
 import { formatSourceName } from '../../utils/format'
 import type { TerminalNewsItem } from '../../types/api'
 
@@ -66,35 +66,40 @@ export const OfficialNewsStream: React.FC<OfficialNewsStreamProps> = ({
   }, [filteredNews, newsPage, newsPageSize])
 
   return (
-    <div className="bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl p-5 shadow-sm space-y-4">
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-[var(--border-color)]">
-        <div>
-          <h3 className="text-sm font-bold text-[var(--text-primary)]">
-            官方监管机构与交易所资讯流
-          </h3>
-          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-            覆盖 SEC、东京证券交易所 (JPX)、美联储 (FED) 及官方通讯社权威公开信源。
-          </p>
+    <div className="ice-panel rounded-2xl p-5 shadow-xs space-y-4">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-sky-200/60 dark:border-sky-800/50">
+        <div className="flex items-start gap-2.5">
+          <span className="p-1.5 rounded-lg bg-sky-100/80 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 shrink-0 mt-0.5">
+            <NewspaperIcon className="w-4 h-4" />
+          </span>
+          <div>
+            <h3 className="text-sm font-bold text-[var(--text-primary)]">
+              官方监管机构与交易所资讯流
+            </h3>
+            <p className="text-xs text-[var(--text-muted)] mt-0.5">
+              覆盖 SEC、东京证券交易所 (JPX)、美联储 (FED) 及官方通讯社权威公开信源。
+            </p>
+          </div>
         </div>
-        <span className="text-xs font-mono px-2.5 py-1 rounded bg-[#176249]/10 text-[#176249] border border-[#176249]/25">
+        <span className="text-xs font-mono px-2.5 py-1 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-semibold shrink-0">
           共收录 {newsItems.length} 条资讯
         </span>
       </div>
 
       {/* 筛选与搜索工具栏 */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-[var(--bg-card)] p-3 rounded-lg border border-[var(--border-color)]">
+      <div className="ice-block flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-xs text-[var(--text-muted)] mr-1">信源筛选:</span>
+          <span className="text-xs text-[var(--text-muted)] font-medium mr-1">信源筛选:</span>
           <button
             type="button"
             onClick={() => {
               setNewsSourceFilter('ALL')
               setNewsPage(1)
             }}
-            className={`px-2.5 py-1 rounded text-xs font-medium cursor-pointer transition-all ${
+            className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-all ${
               newsSourceFilter === 'ALL'
-                ? 'bg-[#176249] text-white shadow-sm'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-slate-100 dark:hover:bg-slate-800'
+                ? 'bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-xs'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-sky-50/80 dark:hover:bg-slate-800 border border-transparent'
             }`}
           >
             全部信源 ({newsItems.length})
@@ -107,10 +112,10 @@ export const OfficialNewsStream: React.FC<OfficialNewsStreamProps> = ({
                 setNewsSourceFilter(s)
                 setNewsPage(1)
               }}
-              className={`px-2.5 py-1 rounded text-xs font-medium cursor-pointer transition-all ${
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-all ${
                 newsSourceFilter === s
-                  ? 'bg-[#176249] text-white shadow-sm'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-slate-100 dark:hover:bg-slate-800'
+                  ? 'bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-xs'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-sky-50/80 dark:hover:bg-slate-800'
               }`}
             >
               {formatSourceName(s)}
@@ -118,7 +123,8 @@ export const OfficialNewsStream: React.FC<OfficialNewsStreamProps> = ({
           ))}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="relative flex items-center">
+          <SearchIcon className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 pointer-events-none" />
           <input
             type="text"
             placeholder="搜索资讯标题关键字..."
@@ -127,25 +133,25 @@ export const OfficialNewsStream: React.FC<OfficialNewsStreamProps> = ({
               setNewsSearch(e.target.value)
               setNewsPage(1)
             }}
-            className="text-xs bg-[var(--surface-color)] text-[var(--text-primary)] border border-[var(--border-color)] rounded-lg px-3 py-1.5 w-60 focus:outline-none focus:border-[#176249] hover:border-slate-300"
+            className="text-xs bg-[var(--surface-color)] text-[var(--text-primary)] border border-sky-200/80 dark:border-sky-800/60 rounded-lg pl-8 pr-3 py-1.5 w-60 focus:outline-none focus:border-sky-500 hover:border-sky-300"
           />
         </div>
       </div>
 
       {/* 主题分类筛选药丸 */}
       {Object.keys(availableCategories).length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 p-3 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)] text-xs">
-          <span className="text-[11px] text-[var(--text-muted)] mr-1">主题分类:</span>
+        <div className="ice-block flex flex-wrap items-center gap-1.5 p-3 rounded-xl text-xs">
+          <span className="text-[11px] text-[var(--text-muted)] font-medium mr-1">主题分类:</span>
           <button
             type="button"
             onClick={() => {
               setNewsCategoryFilter('ALL')
               setNewsPage(1)
             }}
-            className={`px-2.5 py-1 rounded text-xs font-medium cursor-pointer transition-all ${
+            className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-all ${
               newsCategoryFilter === 'ALL'
-                ? 'bg-[#176249] text-white shadow-sm'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-slate-100 dark:hover:bg-slate-800'
+                ? 'bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-xs'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-sky-50/80 dark:hover:bg-slate-800'
             }`}
           >
             全部类别 ({newsItems.length})
@@ -158,16 +164,16 @@ export const OfficialNewsStream: React.FC<OfficialNewsStreamProps> = ({
                 setNewsCategoryFilter(cat)
                 setNewsPage(1)
               }}
-              className={`px-2.5 py-1 rounded text-xs font-medium cursor-pointer transition-all flex items-center gap-1 ${
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-all flex items-center gap-1 ${
                 newsCategoryFilter === cat
-                  ? 'bg-[#176249] text-white shadow-sm'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] bg-[var(--surface-color)] border border-[var(--border-color)] hover:border-slate-300 dark:hover:border-slate-700'
+                  ? 'bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-xs'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] bg-[var(--surface-color)] border border-sky-200/70 dark:border-sky-800/60 hover:border-sky-300 dark:hover:border-slate-700'
               }`}
             >
               <span>{cat}</span>
               <span
-                className={`text-[10px] px-1.5 py-0.2 rounded-full ${
-                  newsCategoryFilter === cat ? 'bg-white/20' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
+                  newsCategoryFilter === cat ? 'bg-white/20 text-white' : 'bg-sky-50 dark:bg-slate-800 text-sky-700 dark:text-slate-300'
                 }`}
               >
                 {count}
@@ -180,7 +186,7 @@ export const OfficialNewsStream: React.FC<OfficialNewsStreamProps> = ({
       {/* 资讯流水表格列表 */}
       {newsLoading ? (
         <div className="p-8 text-center text-xs text-[var(--text-muted)] flex items-center justify-center gap-2">
-          <span className="w-3.5 h-3.5 border-2 border-[#176249] border-t-transparent rounded-full animate-spin" />
+          <span className="w-3.5 h-3.5 border-2 border-sky-500 border-t-transparent rounded-full animate-spin" />
           正在检索官方资讯流...
         </div>
       ) : pagedNews.length > 0 ? (
@@ -202,8 +208,8 @@ export const OfficialNewsStream: React.FC<OfficialNewsStreamProps> = ({
           ))}
         </div>
       ) : (
-        <div className="p-8 text-center text-xs text-[var(--text-muted)] bg-[var(--bg-card)] rounded-xl border border-[var(--border-color)]">
-          暂无匹配的官方来源资讯。点击右上角“即时抽取官方资讯”触发分时采集。
+        <div className="ice-block p-8 text-center text-xs text-[var(--text-muted)] rounded-xl">
+          暂无匹配的官方来源资讯。点击右上角“即时同步官方资讯”触发分时采集。
         </div>
       )}
 

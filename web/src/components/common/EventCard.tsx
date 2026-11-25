@@ -44,11 +44,18 @@ export const EventCard: React.FC<EventCardProps> = ({
   className = '',
 }) => {
   const segments = toList(affected_business_segments);
+  const upperSev = String(severity || '').toUpperCase();
+  const accentStrip =
+    is_quarantined_rumor || upperSev === 'P0'
+      ? 'border-l-4 border-l-rose-500'
+      : upperSev === 'P1'
+      ? 'border-l-4 border-l-amber-500'
+      : 'border-l-4 border-l-sky-400/75';
 
   return (
     <div
       onClick={onClick}
-      className={`bg-[var(--bg-card)] border border-[var(--border-color)] hover:border-[#176249]/50 rounded-xl p-3.5 space-y-2 transition-all shadow-sm ${
+      className={`ice-block rounded-xl p-3.5 space-y-2 transition-all hover:border-sky-400/75 ${accentStrip} ${
         onClick ? 'cursor-pointer' : ''
       } ${className}`}
     >
@@ -56,7 +63,7 @@ export const EventCard: React.FC<EventCardProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <SeverityBadge level={severity} size={compact ? 'sm' : 'md'} />
-          <h4 className="text-xs font-bold text-[var(--text-primary)] hover:text-[#176249] leading-snug truncate">
+          <h4 className="text-xs font-bold text-[var(--text-primary)] hover:text-sky-700 dark:hover:text-sky-300 leading-snug truncate transition-colors">
             {title}
           </h4>
           {(() => {
@@ -74,10 +81,10 @@ export const EventCard: React.FC<EventCardProps> = ({
                 e.stopPropagation();
                 onViewRadarDetail();
               }}
-              className="text-[10px] px-2 py-0.2 rounded font-semibold bg-[#176249]/15 hover:bg-[#176249]/25 text-[#176249] border border-[#176249]/30 cursor-pointer transition-all flex items-center gap-1 shrink-0"
+              className="text-[10px] px-2 py-0.2 rounded font-semibold bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900/70 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 cursor-pointer transition-all flex items-center gap-1 shrink-0"
               title="查看权威事件雷达研判档案"
             >
-              <TargetIcon className="w-3 h-3 text-[#176249]" />
+              <TargetIcon className="w-3 h-3 text-sky-600 dark:text-sky-400" />
               <span>已提炼 (查看研判 →)</span>
             </button>
           )}

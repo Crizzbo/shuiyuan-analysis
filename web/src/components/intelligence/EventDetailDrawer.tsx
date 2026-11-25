@@ -6,6 +6,8 @@ import {
   VerificationBadge,
   EntityPills,
   MicroImpactBox,
+  TargetIcon,
+  XIcon,
 } from '../common'
 
 export interface EventDetailDrawerProps {
@@ -70,10 +72,10 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
   return (
     <div
       id="event-detail-drawer"
-      className="lg:col-span-5 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl p-5 sticky top-24 max-h-[85vh] overflow-y-auto space-y-5 shadow-sm"
+      className="lg:col-span-5 ice-panel rounded-2xl border-t-2 border-t-sky-500 p-5 sticky top-24 max-h-[85vh] overflow-y-auto space-y-5 shadow-md"
     >
       {/* 头部状态与关闭按钮 */}
-      <div className="flex items-center justify-between pb-3 border-b border-[var(--border-color)]">
+      <div className="flex items-center justify-between pb-3 border-b border-sky-200/60 dark:border-sky-800/50">
         <div className="flex items-center gap-2">
           <SeverityBadge level={activeEvent.severity} />
           <VerificationBadge status={activeEvent.verification_status} />
@@ -81,9 +83,10 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
         <button
           type="button"
           onClick={onClose}
-          className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] p-1 cursor-pointer transition-colors"
+          className="text-xs text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300 px-2.5 py-1 rounded-lg border border-sky-200/70 dark:border-sky-800/60 bg-white/75 dark:bg-slate-800/75 hover:bg-sky-50 cursor-pointer transition-all flex items-center gap-1"
         >
-          ✕ 关闭面板
+          <XIcon className="w-3 h-3" />
+          <span>关闭面板</span>
         </button>
       </div>
 
@@ -96,7 +99,7 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
               {activeEvent.title}
             </h2>
             <div className="text-xs text-[var(--text-muted)] mt-2.5 flex flex-wrap items-center gap-2">
-              <span className="px-2 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)] font-mono text-[#176249] font-bold">
+              <span className="px-2 py-0.5 rounded bg-sky-50/80 dark:bg-sky-950/60 border border-sky-200/70 dark:border-sky-800/60 font-mono text-sky-700 dark:text-sky-300 font-bold">
                 发布日期: {activeEvent.published_date || activeEvent.published_at?.slice(0, 10)}
               </span>
               {activeEvent.published_time && (
@@ -153,11 +156,12 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
           </div>
 
           {toList(activeEvent.involved_entities).length > 0 && onSelectTicker && (
-            <div className="bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 rounded-xl p-3.5 space-y-2">
-              <div className="text-xs font-bold text-emerald-900 dark:text-emerald-300 flex items-center gap-1.5">
-                <span>📊 深度研报联动穿透</span>
+            <div className="ice-block rounded-xl border-t-2 border-t-sky-500 p-4 space-y-2">
+              <div className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                <TargetIcon className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                <span>深度研报联动穿透</span>
               </div>
-              <p className="text-[11px] text-emerald-800/80 dark:text-emerald-400/80 leading-relaxed">
+              <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
                 点击关联标的，一键切换至企业深度档案、财报三表底稿与多情景 DCF 估值测算：
               </p>
               <div className="flex flex-wrap gap-2 pt-1">
@@ -166,7 +170,7 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
                     key={ticker}
                     type="button"
                     onClick={() => onSelectTicker(ticker)}
-                    className="px-3 py-1.5 rounded-lg text-xs font-bold bg-[#176249] hover:bg-[#124e3a] text-white shadow-sm flex items-center gap-1.5 cursor-pointer transition-all"
+                    className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white shadow-xs flex items-center gap-1.5 cursor-pointer transition-all"
                   >
                     <span>穿透分析 {ticker}</span>
                     <span className="font-mono">→</span>

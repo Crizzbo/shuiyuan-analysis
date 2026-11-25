@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { EventsData, EventItem, TerminalNewsItem } from '../types/api'
 import { api } from '../services/api'
 import { getErrorMessage, showToast } from '../utils/toast'
-import { ZapIcon, BrainIcon } from './common'
+import { ZapIcon, BrainIcon, TargetIcon, NewspaperIcon, ShieldCheckIcon } from './common'
 import { EventRadarView } from './intelligence/EventRadarView'
 import { OfficialNewsStream } from './intelligence/OfficialNewsStream'
 
@@ -232,141 +232,252 @@ export function IntelligenceTab({
 
   const sevCounts = data?.severity_counts || {}
   const verCounts = data?.verification_counts || {}
+  const totalEventsCount = data?.total_events ?? 0
+  const rumorCount = verCounts.Unverified_Rumor ?? 0
+  const ratioDenom = Math.max(1, totalEventsCount)
+
+  const kpiCards = [
+    {
+      id: 'ALL',
+      kind: 'severity' as const,
+      title: '全市场收录事件',
+      sub: '美日官方与核心信源',
+      tag: '全部',
+      count: data?.total_events ?? '—',
+      ratio: 100,
+      isSelected: severityFilter === 'ALL' && statusFilter === 'ALL' && activeView === 'radar',
+      topBorder: 'border-t-sky-500',
+      barColor: 'bg-sky-500',
+      textColor: 'text-[var(--text-primary)]',
+      activeRing: 'ring-2 ring-sky-500 border-sky-400',
+      effectCls: '',
+      onClick: () => {
+        handleSeverityFilterChange('ALL')
+        handleStatusFilterChange('ALL')
+        setActiveView('radar')
+      },
+    },
+    {
+      id: 'P0',
+      kind: 'severity' as const,
+      title: '极高影响事件',
+      sub: '重大催化与风险冲击',
+      tag: 'P0',
+      count: sevCounts.P0 ?? 0,
+      ratio: Math.min(100, Math.round(((sevCounts.P0 ?? 0) / ratioDenom) * 100)),
+      isSelected: severityFilter === 'P0' && activeView === 'radar',
+      topBorder: 'border-t-rose-500',
+      barColor: 'bg-rose-500',
+      textColor: 'text-rose-600 dark:text-rose-400',
+      activeRing: 'ring-2 ring-rose-500 border-rose-400',
+      effectCls: (sevCounts.P0 ?? 0) > 0 && severityFilter === 'P0' ? 'flame-surge' : '',
+      onClick: () => {
+        handleSeverityFilterChange('P0')
+        handleStatusFilterChange('ALL')
+        setActiveView('radar')
+      },
+    },
+    {
+      id: 'P1',
+      kind: 'severity' as const,
+      title: '重要关注事件',
+      sub: '业绩指引与产业异动',
+      tag: 'P1',
+      count: sevCounts.P1 ?? 0,
+      ratio: Math.min(100, Math.round(((sevCounts.P1 ?? 0) / ratioDenom) * 100)),
+      isSelected: severityFilter === 'P1' && activeView === 'radar',
+      topBorder: 'border-t-amber-500',
+      barColor: 'bg-amber-500',
+      textColor: 'text-amber-600 dark:text-amber-400',
+      activeRing: 'ring-2 ring-amber-500 border-amber-400',
+      effectCls: '',
+      onClick: () => {
+        handleSeverityFilterChange('P1')
+        handleStatusFilterChange('ALL')
+        setActiveView('radar')
+      },
+    },
+    {
+      id: 'P2',
+      kind: 'severity' as const,
+      title: '行业动态情报',
+      sub: '供应链与板块轮动',
+      tag: 'P2',
+      count: sevCounts.P2 ?? 0,
+      ratio: Math.min(100, Math.round(((sevCounts.P2 ?? 0) / ratioDenom) * 100)),
+      isSelected: severityFilter === 'P2' && activeView === 'radar',
+      topBorder: 'border-t-cyan-500',
+      barColor: 'bg-cyan-500',
+      textColor: 'text-cyan-700 dark:text-cyan-300',
+      activeRing: 'ring-2 ring-cyan-500 border-cyan-400',
+      effectCls: '',
+      onClick: () => {
+        handleSeverityFilterChange('P2')
+        handleStatusFilterChange('ALL')
+        setActiveView('radar')
+      },
+    },
+    {
+      id: 'P3',
+      kind: 'severity' as const,
+      title: '常规资讯归档',
+      sub: '常规公告与日度例行披露',
+      tag: 'P3',
+      count: sevCounts.P3 ?? 0,
+      ratio: Math.min(100, Math.round(((sevCounts.P3 ?? 0) / ratioDenom) * 100)),
+      isSelected: severityFilter === 'P3' && activeView === 'radar',
+      topBorder: 'border-t-slate-400',
+      barColor: 'bg-slate-400',
+      textColor: 'text-slate-600 dark:text-slate-300',
+      activeRing: 'ring-2 ring-sky-400 border-sky-400',
+      effectCls: severityFilter === 'P3' ? 'frost-crystal' : '',
+      onClick: () => {
+        handleSeverityFilterChange('P3')
+        handleStatusFilterChange('ALL')
+        setActiveView('radar')
+      },
+    },
+    {
+      id: 'Unverified_Rumor',
+      kind: 'status' as const,
+      title: '传闻风险隔离',
+      sub: rumorCount > 0 ? '未获官方证实已熔断' : '全盘零未核实传闻',
+      tag: '隔离池',
+      count: rumorCount,
+      ratio: Math.min(100, Math.round((rumorCount / ratioDenom) * 100)),
+      isSelected: statusFilter === 'Unverified_Rumor' && activeView === 'radar',
+      topBorder: 'border-t-rose-600',
+      barColor: 'bg-rose-600',
+      textColor: rumorCount > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400',
+      activeRing: 'ring-2 ring-rose-500 border-rose-500',
+      effectCls: rumorCount > 0 && statusFilter === 'Unverified_Rumor' ? 'flame-surge' : '',
+      onClick: () => {
+        handleStatusFilterChange('Unverified_Rumor')
+        handleSeverityFilterChange('ALL')
+        setActiveView('radar')
+      },
+    },
+  ]
 
   return (
     <div className="p-4 md:p-6 max-w-[1600px] mx-auto space-y-6">
-      {/* 头部统计卡片 (支持一键联动筛选) */}
-      <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
-        <button
-          type="button"
-          onClick={() => {
-            handleSeverityFilterChange('ALL')
-            handleStatusFilterChange('ALL')
-            setActiveView('radar')
-          }}
-          className={`border rounded-xl p-3 text-center shadow-sm cursor-pointer transition-all ${
-            severityFilter === 'ALL' && statusFilter === 'ALL' && activeView === 'radar'
-              ? 'bg-[var(--surface-color)] border-[#176249] ring-2 ring-[#176249]'
-              : 'bg-[var(--surface-color)] border-[var(--border-color)] hover:border-slate-400'
-          }`}
-        >
-          <div className="text-xs text-[var(--text-muted)]">全市场收录事件</div>
-          <div className="text-xl font-bold font-mono text-[var(--text-primary)] mt-1">
-            {data?.total_events ?? '—'}
+      {/* 顶部「冰与火」主题事件情报指挥横幅 */}
+      <div className="ice-panel rounded-2xl p-5 shadow-xs flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#0284c7] via-[#0369a1] to-[#082f49] border border-[#38bdf8]/40 flex items-center justify-center text-white shadow-xs shrink-0">
+            <TargetIcon className="w-5 h-5 text-sky-200" />
           </div>
-        </button>
+          <div className="space-y-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-xl font-black text-[var(--text-primary)] tracking-tight">
+                事件情报与权威监管雷达
+              </h1>
+              <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-bold font-mono">
+                SEC · JPX · 传闻隔离风控
+              </span>
+              {rumorCount > 0 && (
+                <span className="text-[10px] px-2 py-0.5 rounded-full font-bold flame-badge flex items-center gap-1">
+                  <ShieldCheckIcon className="w-3 h-3" />
+                  <span>隔离 {rumorCount} 条未核实传闻</span>
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-[var(--text-muted)]">
+              实时追踪 SEC 8-K/10-K、东证适时披露与央行监管动态，自动隔离未核实传闻并穿透微观业务传导影响。
+            </p>
+          </div>
+        </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            handleSeverityFilterChange('P0')
-            handleStatusFilterChange('ALL')
-            setActiveView('radar')
-          }}
-          className={`border rounded-xl p-3 text-center shadow-sm cursor-pointer transition-all ${
-            severityFilter === 'P0' && activeView === 'radar'
-              ? 'bg-rose-50/40 dark:bg-rose-950/30 border-rose-500 ring-2 ring-rose-500'
-              : 'bg-[var(--surface-color)] border-[var(--border-color)] hover:border-rose-400'
-          }`}
-        >
-          <div className="text-xs text-rose-600 dark:text-rose-400 font-medium">极高影响事件</div>
-          <div className="text-xl font-bold font-mono text-rose-600 dark:text-rose-400 mt-1">
-            {sevCounts.P0 ?? 0}
-          </div>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleExtractNews}
+            disabled={isExtracting}
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all shadow-2xs ${
+              isExtracting
+                ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800'
+                : 'bg-white/90 dark:bg-slate-800/90 hover:bg-sky-50 dark:hover:bg-slate-700 text-sky-900 dark:text-sky-200 border border-sky-200 dark:border-sky-800 hover:border-sky-300'
+            }`}
+            title="同步官方披露公告，实时核验与拉取最新公开资讯"
+          >
+            <ZapIcon className={`w-3.5 h-3.5 text-amber-500 ${isExtracting ? 'animate-spin' : ''}`} />
+            <span>{isExtracting ? '同步资讯中...' : '即时同步官方资讯'}</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => {
-            handleSeverityFilterChange('P1')
-            handleStatusFilterChange('ALL')
-            setActiveView('radar')
-          }}
-          className={`border rounded-xl p-3 text-center shadow-sm cursor-pointer transition-all ${
-            severityFilter === 'P1' && activeView === 'radar'
-              ? 'bg-amber-50/40 dark:bg-amber-950/30 border-amber-500 ring-2 ring-amber-500'
-              : 'bg-[var(--surface-color)] border-[var(--border-color)] hover:border-amber-400'
-          }`}
-        >
-          <div className="text-xs text-amber-600 dark:text-amber-400 font-medium">重要关注事件</div>
-          <div className="text-xl font-bold font-mono text-amber-600 dark:text-amber-400 mt-1">
-            {sevCounts.P1 ?? 0}
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            handleSeverityFilterChange('P2')
-            handleStatusFilterChange('ALL')
-            setActiveView('radar')
-          }}
-          className={`border rounded-xl p-3 text-center shadow-sm cursor-pointer transition-all ${
-            severityFilter === 'P2' && activeView === 'radar'
-              ? 'bg-slate-100/70 dark:bg-slate-800 border-slate-500 ring-2 ring-slate-500'
-              : 'bg-[var(--surface-color)] border-[var(--border-color)] hover:border-slate-400'
-          }`}
-        >
-          <div className="text-xs text-slate-700 dark:text-slate-300 font-medium">行业动态情报</div>
-          <div className="text-xl font-bold font-mono text-slate-700 dark:text-slate-200 mt-1">
-            {sevCounts.P2 ?? 0}
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            handleSeverityFilterChange('P3')
-            handleStatusFilterChange('ALL')
-            setActiveView('radar')
-          }}
-          className={`border rounded-xl p-3 text-center shadow-sm cursor-pointer transition-all ${
-            severityFilter === 'P3' && activeView === 'radar'
-              ? 'bg-slate-100/70 dark:bg-slate-800 border-slate-400 ring-2 ring-slate-400'
-              : 'bg-[var(--surface-color)] border-[var(--border-color)] hover:border-slate-400'
-          }`}
-        >
-          <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">常规资讯</div>
-          <div className="text-xl font-bold font-mono text-slate-500 dark:text-slate-400 mt-1">
-            {sevCounts.P3 ?? 0}
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            handleStatusFilterChange('Unverified_Rumor')
-            handleSeverityFilterChange('ALL')
-            setActiveView('radar')
-          }}
-          className={`border rounded-xl p-3 text-center shadow-sm cursor-pointer transition-all ${
-            statusFilter === 'Unverified_Rumor' && activeView === 'radar'
-              ? 'bg-rose-100/70 dark:bg-rose-950/50 border-rose-600 ring-2 ring-rose-600'
-              : 'bg-rose-50/50 dark:bg-rose-950/20 border-rose-200 dark:border-rose-900/40 hover:border-rose-400'
-          }`}
-        >
-          <div className="text-xs text-rose-700 dark:text-rose-400 font-medium">传闻风险隔离</div>
-          <div className="text-xl font-bold font-mono text-rose-700 dark:text-rose-400 mt-1">
-            {verCounts.Unverified_Rumor ?? 0}
-          </div>
-        </button>
+          <button
+            type="button"
+            onClick={handleDistillNews}
+            disabled={isDistilling}
+            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all shadow-md hover:shadow-lg ${
+              isDistilling
+                ? 'bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-300'
+                : 'bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white'
+            }`}
+            title="对已收录资讯进行标的归属识别、影响级别评估与微观业务传导分析"
+          >
+            <BrainIcon className={`w-3.5 h-3.5 ${isDistilling ? 'animate-spin text-sky-600' : 'text-white'}`} />
+            <span>{isDistilling ? '深度分析中...' : '深度解析与影响评估'}</span>
+          </button>
+        </div>
       </div>
 
-      {/* 原生内嵌双模块切换器 */}
-      <div className="flex items-center justify-between gap-3 bg-[var(--surface-color)] border border-[var(--border-color)] p-2 rounded-xl shadow-sm">
+      {/* 全市场情报态势 KPI 矩阵 (支持一键联动筛选) */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
+        {kpiCards.map((card) => (
+          <button
+            key={card.id}
+            type="button"
+            onClick={card.onClick}
+            className={`ice-block ${card.effectCls} rounded-xl p-3.5 text-left shadow-2xs cursor-pointer transition-all space-y-2 border-t-2 ${card.topBorder} ${
+              card.isSelected ? card.activeRing : 'hover:border-sky-300 dark:hover:border-sky-700'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[11px] font-semibold text-[var(--text-secondary)] truncate">
+                {card.title}
+              </span>
+              <span className="text-[9px] px-1.5 py-0.2 rounded font-mono bg-sky-50/90 dark:bg-slate-800/90 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800/60 shrink-0">
+                {card.tag}
+              </span>
+            </div>
+            <div className={`text-2xl font-black font-mono ${card.textColor}`}>
+              {card.count}
+            </div>
+            <div className="space-y-1">
+              <div className="w-full bg-slate-200/75 dark:bg-slate-800 rounded-full h-1 overflow-hidden">
+                <div
+                  className={`${card.barColor} h-full rounded-full transition-all duration-500`}
+                  style={{ width: `${card.ratio}%` }}
+                />
+              </div>
+              <div className="text-[10px] text-[var(--text-muted)] truncate">{card.sub}</div>
+            </div>
+          </button>
+        ))}
+      </div>
+
+      {/* 冰晶双模块视图切换条 */}
+      <div className="ice-panel rounded-xl px-3 py-2 shadow-2xs flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => setActiveView('radar')}
             className={`px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
               activeView === 'radar'
-                ? 'bg-[#176249] text-white shadow-sm'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-card)]'
+                ? 'bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-sm'
+                : 'text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300 hover:bg-sky-50/80 dark:hover:bg-slate-800/70'
             }`}
           >
+            <TargetIcon className="w-3.5 h-3.5" />
             <span>权威事件雷达</span>
-            <span className="text-[10px] px-2 py-0.5 rounded-full font-mono bg-white/20">
-              {data?.total_events ?? 0}
+            <span
+              className={`text-[10px] px-2 py-0.5 rounded-full font-mono ${
+                activeView === 'radar'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-sky-100/80 dark:bg-slate-800 text-sky-700 dark:text-sky-300'
+              }`}
+            >
+              {totalEventsCount}
             </span>
           </button>
 
@@ -375,48 +486,29 @@ export function IntelligenceTab({
             onClick={() => setActiveView('news')}
             className={`px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
               activeView === 'news'
-                ? 'bg-[#176249] text-white shadow-sm'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-card)]'
+                ? 'bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-sm'
+                : 'text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300 hover:bg-sky-50/80 dark:hover:bg-slate-800/70'
             }`}
           >
+            <NewspaperIcon className="w-3.5 h-3.5" />
             <span>官方资讯流水</span>
-            <span className="text-[10px] px-2 py-0.5 rounded-full font-mono bg-white/20">
+            <span
+              className={`text-[10px] px-2 py-0.5 rounded-full font-mono ${
+                activeView === 'news'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-sky-100/80 dark:bg-slate-800 text-sky-700 dark:text-sky-300'
+              }`}
+            >
               {newsItems.length}
             </span>
           </button>
         </div>
 
-        {/* 右侧：手动即时抽取与提炼按钮 */}
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleExtractNews}
-            disabled={isExtracting}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all shadow-sm ${
-              isExtracting
-                ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                : 'bg-[var(--bg-card)] hover:bg-slate-100 text-[var(--text-primary)] border border-[var(--border-color)]'
-            }`}
-            title="同步官方披露公告，实时核验与拉取最新公开资讯"
-          >
-            <ZapIcon className={`w-4 h-4 text-amber-600 ${isExtracting ? 'animate-spin' : ''}`} />
-            <span>{isExtracting ? '同步资讯中...' : '即时同步官方资讯'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleDistillNews}
-            disabled={isDistilling}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all shadow-sm ${
-              isDistilling
-                ? 'bg-[#176249]/10 text-[#176249] border border-[#176249]/30'
-                : 'bg-[#176249] hover:bg-[#124e3a] text-white'
-            }`}
-            title="对已收录资讯进行标的归属识别、影响级别评估与微观业务传导分析"
-          >
-            <BrainIcon className={`w-4 h-4 text-white ${isDistilling ? 'animate-spin' : ''}`} />
-            <span>{isDistilling ? '深度分析中...' : '深度解析与影响评估'}</span>
-          </button>
+        <div className="flex items-center gap-2 text-[11px] font-mono text-[var(--text-muted)] px-1">
+          <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse" />
+          <span>
+            覆盖 {data?.available_dates?.length ?? 0} 个日期归档 · 点击下方事件卡穿透研报与估值影响
+          </span>
         </div>
       </div>
 

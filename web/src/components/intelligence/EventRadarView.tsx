@@ -10,6 +10,7 @@ import {
   FilterIcon,
   SearchIcon,
   XIcon,
+  LayersIcon,
 } from '../common'
 import { EventDetailDrawer } from './EventDetailDrawer'
 import { CardListSkeleton } from '../common/Skeleton'
@@ -124,39 +125,47 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
   return (
     <div className="space-y-6">
       {/* 综合情报控制台 (双层子菜单架构) */}
-      <div className="bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl p-4 space-y-3.5 shadow-sm">
+      <div className="ice-panel rounded-2xl p-4 space-y-3.5 shadow-xs">
         {/* 子菜单一级：影响级别分类导航项 */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border-color)]/60">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-sky-200/60 dark:border-sky-800/50">
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <span className="text-[var(--text-muted)] font-semibold text-xs mr-1 shrink-0">情报分类:</span>
-            {SEVERITY_FILTERS.map((f) => (
-              <button
-                type="button"
-                key={f.id}
-                onClick={() => setSeverityFilter(f.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
-                  severityFilter === f.id
-                    ? 'bg-[#176249] text-white shadow-sm'
-                    : 'bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-[var(--text-primary)] border border-transparent hover:border-slate-200 dark:hover:border-slate-700'
-                }`}
-              >
-                <span>{f.label}</span>
-                <span
-                  className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
+            {SEVERITY_FILTERS.map((f) => {
+              const activeCls =
+                f.id === 'P0'
+                  ? 'bg-gradient-to-r from-rose-600 to-orange-500 text-white shadow-sm'
+                  : f.id === 'P1'
+                  ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-sm'
+                  : 'bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-sm'
+              return (
+                <button
+                  type="button"
+                  key={f.id}
+                  onClick={() => setSeverityFilter(f.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
                     severityFilter === f.id
-                      ? 'bg-white/20 text-white'
-                      : 'bg-[var(--surface-color)] text-[var(--text-muted)]'
+                      ? activeCls
+                      : 'bg-[var(--bg-card)]/90 text-[var(--text-secondary)] hover:bg-sky-50/80 dark:hover:bg-slate-800 hover:text-[var(--text-primary)] border border-sky-200/70 dark:border-sky-800/60 hover:border-sky-300 dark:hover:border-sky-700'
                   }`}
                 >
-                  {f.id === 'ALL' ? (data?.total_events ?? 0) : (sevCounts[f.id] ?? 0)}
-                </span>
-              </button>
-            ))}
+                  <span>{f.label}</span>
+                  <span
+                    className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
+                      severityFilter === f.id
+                        ? 'bg-white/20 text-white'
+                        : 'bg-sky-50 dark:bg-slate-800 text-sky-700 dark:text-sky-300'
+                    }`}
+                  >
+                    {f.id === 'ALL' ? (data?.total_events ?? 0) : (sevCounts[f.id] ?? 0)}
+                  </span>
+                </button>
+              )
+            })}
           </div>
 
           {/* 右侧：总览与已收录统计 */}
           <div className="text-xs text-[var(--text-muted)] font-mono flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-[#176249] animate-pulse" />
+            <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse" />
             <span>收录 {availableDates.length} 个历史日期 · 共 {data?.total_events ?? 0} 篇权威事件</span>
           </div>
         </div>
@@ -167,7 +176,7 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
             {/* 1. 日历筛选 (Calendar Picker) */}
             <div className="flex items-center gap-1.5">
               <span className="text-[var(--text-muted)] font-medium flex items-center gap-1">
-                <CalendarIcon className="w-3.5 h-3.5 text-slate-600" />
+                <CalendarIcon className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
                 <span>日历筛选:</span>
               </span>
               <div className="relative inline-flex items-center">
@@ -177,14 +186,14 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
                   min={availableDates[availableDates.length - 1]}
                   max={availableDates[0]}
                   onChange={(e) => setDateFilter(e.target.value || 'ALL')}
-                  className="bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-color)] hover:border-slate-300 rounded-lg px-2.5 py-1 text-xs font-mono focus:outline-none focus:border-[#176249] cursor-pointer"
+                  className="bg-[var(--bg-card)] text-[var(--text-primary)] border border-sky-200/80 dark:border-sky-800/60 hover:border-sky-300 rounded-lg px-2.5 py-1 text-xs font-mono focus:outline-none focus:border-sky-500 cursor-pointer"
                   title="点击日历选择历史日期进行归档精准筛选"
                 />
                 {dateFilter !== 'ALL' && (
                   <button
                     type="button"
                     onClick={() => setDateFilter('ALL')}
-                    className="ml-1.5 px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white text-[11px] cursor-pointer transition-all flex items-center gap-1"
+                    className="ml-1.5 px-2 py-0.5 rounded bg-sky-50 dark:bg-slate-800 hover:bg-sky-100 dark:hover:bg-slate-700 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-700 text-[11px] cursor-pointer transition-all flex items-center gap-1"
                     title="清除日历筛选，恢复查看全部日期"
                   >
                     <span>{dateFilter} ({dateCounts[dateFilter] ?? 0}篇)</span>
@@ -197,13 +206,13 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
             {/* 2. 核验状态子菜单下拉 */}
             <div className="flex items-center gap-1.5">
               <span className="text-[var(--text-muted)] font-medium flex items-center gap-1">
-                <ShieldCheckIcon className="w-3.5 h-3.5 text-[#176249]" />
+                <ShieldCheckIcon className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
                 <span>核验状态:</span>
               </span>
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-color)] hover:border-slate-300 rounded-lg px-2.5 py-1 text-xs focus:outline-none focus:border-[#176249] cursor-pointer"
+                className="bg-[var(--bg-card)] text-[var(--text-primary)] border border-sky-200/80 dark:border-sky-800/60 hover:border-sky-300 rounded-lg px-2.5 py-1 text-xs focus:outline-none focus:border-sky-500 cursor-pointer"
               >
                 <option value="ALL">全部核验状态</option>
                 <option value="Confirmed_Fact">官方权威核实</option>
@@ -215,13 +224,13 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
             {/* 3. 子菜单扩展性槽位 (支持按业务板块快速扩展) */}
             <div className="flex items-center gap-1.5">
               <span className="text-[var(--text-muted)] font-medium flex items-center gap-1">
-                <FilterIcon className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+                <FilterIcon className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
                 <span>业务板块:</span>
               </span>
               <select
                 value={segmentFilter}
                 onChange={(e) => setSegmentFilter(e.target.value)}
-                className="bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-color)] hover:border-slate-300 rounded-lg px-2.5 py-1 text-xs focus:outline-none focus:border-[#176249] cursor-pointer"
+                className="bg-[var(--bg-card)] text-[var(--text-primary)] border border-sky-200/80 dark:border-sky-800/60 hover:border-sky-300 rounded-lg px-2.5 py-1 text-xs focus:outline-none focus:border-sky-500 cursor-pointer"
               >
                 <option value="ALL">全部业务分部</option>
                 {availableSegments.map((s) => (
@@ -242,14 +251,14 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && onSearch()}
-                className="bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-color)] rounded-lg pl-8 pr-3 py-1.5 text-xs w-56 sm:w-64 focus:outline-none focus:border-[#176249] hover:border-slate-300"
+                className="bg-[var(--bg-card)] text-[var(--text-primary)] border border-sky-200/80 dark:border-sky-800/60 rounded-lg pl-8 pr-3 py-1.5 text-xs w-56 sm:w-64 focus:outline-none focus:border-sky-500 hover:border-sky-300"
               />
               <SearchIcon className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             </div>
             <button
               type="button"
               onClick={onSearch}
-              className="px-3 py-1.5 bg-[#176249] hover:bg-[#124e3a] text-white rounded-lg text-xs font-semibold cursor-pointer transition-all shadow-sm flex items-center gap-1"
+              className="px-3.5 py-1.5 bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white rounded-lg text-xs font-semibold cursor-pointer transition-all shadow-xs flex items-center gap-1"
             >
               <SearchIcon className="w-3.5 h-3.5" />
               <span>搜索</span>
@@ -268,6 +277,14 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
               {pagedEvents.map((ev) => {
                 const sBadge = getSeverityBadge(ev.severity)
                 const vBadge = getVerificationBadge(ev.verification_status)
+                const isSelected = activeEvent?.event_id === ev.event_id
+                const upperSev = String(ev.severity || '').toUpperCase()
+                const cardAccent =
+                  ev.is_quarantined_rumor || upperSev === 'P0'
+                    ? 'border-l-4 border-l-rose-500'
+                    : upperSev === 'P1'
+                    ? 'border-l-4 border-l-amber-500'
+                    : 'border-l-4 border-l-sky-400/75'
 
                 return (
                   <div
@@ -280,10 +297,10 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
                         }, 150)
                       }
                     }}
-                    className={`bg-[var(--surface-color)] border rounded-xl p-4 cursor-pointer transition-all ${
-                      activeEvent?.event_id === ev.event_id
-                        ? 'border-[#176249] ring-1 ring-[#176249]/50'
-                        : 'border-[var(--border-color)] hover:border-[#176249]/50'
+                    className={`ice-block rounded-xl p-4 cursor-pointer transition-all ${cardAccent} ${
+                      isSelected
+                        ? 'ring-2 ring-sky-500/80 border-sky-500 shadow-md'
+                        : 'hover:border-sky-400/75'
                     }`}
                   >
                     {/* 顶部状态与信息行 */}
@@ -293,12 +310,12 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
                           {sBadge.text}
                         </span>
                         <div>
-                          <h3 className="text-sm font-semibold text-[var(--text-primary)] hover:text-[#176249]">
+                          <h3 className="text-sm font-semibold text-[var(--text-primary)] hover:text-sky-700 dark:hover:text-sky-300 transition-colors">
                             {ev.title}
                           </h3>
                           <div className="flex flex-wrap items-center gap-2 mt-2 text-xs text-[var(--text-muted)]">
-                            <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)] text-[11px] font-mono">
-                              <span className="text-[#176249] font-bold">
+                            <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-sky-50/80 dark:bg-sky-950/60 border border-sky-200/70 dark:border-sky-800/60 text-[11px] font-mono">
+                              <span className="text-sky-700 dark:text-sky-300 font-bold">
                                 {ev.published_date || ev.published_at?.slice(0, 10)}
                               </span>
                               {ev.published_time && (
@@ -308,7 +325,7 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
                               )}
                             </div>
                             {ev.source_name && (
-                              <span className="px-2 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)] text-[11px]">
+                              <span className="px-2 py-0.5 rounded bg-[var(--bg-card)]/90 border border-[var(--border-color)] text-[11px]">
                                 信源: {formatSourceName(ev.source_name)}
                               </span>
                             )}
@@ -327,7 +344,7 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
                       {/* 状态徽章 */}
                       <div className="shrink-0">
                         {ev.is_quarantined_rumor ? (
-                          <span className="px-2 py-0.5 rounded text-[11px] bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-900/50 font-semibold flex items-center gap-1">
+                          <span className="px-2 py-0.5 rounded text-[11px] flame-badge font-semibold flex items-center gap-1">
                             传闻隔离
                           </span>
                         ) : (
@@ -349,18 +366,17 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
 
                     {/* 原始情报与披露事实摘要预览 */}
                     {(ev.clean_content || ev.raw_content) && (
-                      <div className="mt-2.5 px-3 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)]/70 text-xs text-[var(--text-secondary)] leading-relaxed">
-                        <span className="font-semibold text-[var(--text-muted)] mr-1.5 shrink-0">
-                          📄 事实概要:
-                        </span>
-                        <span className="line-clamp-2">
+                      <div className="mt-2.5 px-3 py-2 rounded-lg bg-[var(--surface-color)]/90 border border-sky-200/60 dark:border-sky-800/50 text-xs text-[var(--text-secondary)] leading-relaxed flex items-start gap-2">
+                        <LayersIcon className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 mt-0.5 shrink-0" />
+                        <div className="line-clamp-2">
+                          <span className="font-semibold text-[var(--text-muted)] mr-1.5">事实概要:</span>
                           {ev.clean_content || cleanContentSnippet(ev.raw_content)}
-                        </span>
+                        </div>
                       </div>
                     )}
 
                     {/* 底部关联主体与受影响分部 */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 mt-3 pt-2.5 border-t border-[var(--border-color)]/50">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mt-3 pt-2.5 border-t border-sky-200/50 dark:border-sky-800/40">
                       <div className="flex flex-wrap items-center gap-1.5">
                         {toList(ev.involved_entities).length > 0 && (
                           <>
@@ -374,7 +390,7 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
                           {toList(ev.affected_business_segments).slice(0, 3).map((seg, idx) => (
                             <span
                               key={idx}
-                              className="text-[10px] px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-medium"
+                              className="text-[10px] px-2 py-0.5 rounded bg-sky-50/70 dark:bg-slate-800 text-sky-900 dark:text-slate-300 border border-sky-200/70 dark:border-slate-700 font-medium"
                             >
                               {seg}
                             </span>
@@ -397,7 +413,7 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
               </div>
             </>
           ) : (
-            <div className="text-center py-12 text-xs text-[var(--text-muted)] bg-[var(--surface-color)] rounded-xl border border-[var(--border-color)]">
+            <div className="ice-panel text-center py-12 text-xs text-[var(--text-muted)] rounded-2xl">
               未找到匹配条件的事件记录
             </div>
           )}
