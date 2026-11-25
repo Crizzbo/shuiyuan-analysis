@@ -1,41 +1,17 @@
 import { useState, useEffect } from 'react'
-
-export interface ToastMessage {
-  id: string
-  type: 'success' | 'warning' | 'error' | 'info'
-  title: string
-  message: string
-  duration?: number
-}
-
-// 全局 Toast 事件发布订阅
-type ToastListener = (toast: ToastMessage) => void
-const listeners = new Set<ToastListener>()
-
-export function showToast(toast: Omit<ToastMessage, 'id'>) {
-  const item: ToastMessage = {
-    ...toast,
-    id: `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-  }
-  listeners.forEach((fn) => fn(item))
-}
+import { subscribeToast, type ToastMessage } from '../utils/toast'
 
 export function ToastContainer() {
   const [toasts, setToasts] = useState<ToastMessage[]>([])
 
   useEffect(() => {
-    const handler: ToastListener = (toast) => {
+    return subscribeToast((toast) => {
       setToasts((prev) => [...prev, toast])
       const duration = toast.duration ?? 4000
-      setTimeout(() => {
+      window.setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== toast.id))
       }, duration)
-    }
-
-    listeners.add(handler)
-    return () => {
-      listeners.delete(handler)
-    }
+    })
   }, [])
 
   if (toasts.length === 0) return null
@@ -66,6 +42,7 @@ export function ToastContainer() {
             <div className="text-xs opacity-90 mt-0.5 leading-relaxed break-words">{t.message}</div>
           </div>
           <button
+            type="button"
             onClick={() => setToasts((prev) => prev.filter((item) => item.id !== t.id))}
             className="text-xs opacity-60 hover:opacity-100 p-1"
           >

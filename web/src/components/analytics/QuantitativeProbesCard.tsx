@@ -1,7 +1,8 @@
+import type { CompanyAnalysisData } from '../../types/api'
 import { ContractionWaveform } from '../common'
 
 interface QuantitativeProbesCardProps {
-  probes: any
+  probes: CompanyAnalysisData['quantitative_probes'] | undefined
 }
 
 export function QuantitativeProbesCard({ probes }: QuantitativeProbesCardProps) {

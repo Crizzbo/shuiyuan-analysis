@@ -189,35 +189,28 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     [onNavigateTab, onClose, onTriggerPipeline, onRefreshData]
   )
 
-  // 窗口打开时自动聚焦并清空
+  // 窗口打开时自动聚焦
   useEffect(() => {
-    if (isOpen) {
-      setQuery('')
-      setSelectedIndex(0)
-      setCandidateResults([])
-      setEventResults([])
-      setTimeout(() => inputRef.current?.focus(), 50)
-    }
+    if (!isOpen) return
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 50)
+    return () => window.clearTimeout(timer)
   }, [isOpen])
 
-  // 异步搜索逻辑（防抖）
+  // 异步搜索逻辑（防抖 + AbortController 防竞态）
   useEffect(() => {
     if (!isOpen) return
     const trimmed = query.trim()
-    if (!trimmed) {
-      setCandidateResults([])
-      setEventResults([])
-      setLoading(false)
-      return
-    }
+    if (!trimmed) return
 
-    setLoading(true)
-    const timer = setTimeout(async () => {
+    const controller = new AbortController()
+    const timer = window.setTimeout(async () => {
+      setLoading(true)
       try {
         const [candRes, eventRes] = await Promise.all([
-          api.getAnalyticsCandidates('ALL', 8, 1, trimmed),
-          api.getEvents({ q: trimmed, limit: 5 }),
+          api.getAnalyticsCandidates('ALL', 8, 1, trimmed, 'ALL', controller.signal),
+          api.getEvents({ q: trimmed, limit: 5 }, controller.signal),
         ])
+        if (controller.signal.aborted) return
         if (candRes.ok && candRes.data.candidates) {
           setCandidateResults(candRes.data.candidates)
         }
@@ -227,11 +220,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       } catch {
         // 容错降级
       } finally {
-        setLoading(false)
+        if (!controller.signal.aborted) setLoading(false)
       }
     }, 180)
 
-    return () => clearTimeout(timer)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
   }, [query, isOpen])
 
   // 构造最终扁平列表
@@ -298,10 +294,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     return [...filteredActions, ...candidateItems, ...eventItems]
   }, [query, systemActions, candidateResults, eventResults, onSelectTicker, onSelectEvent, onClose])
 
-  // 重置索引保护
-  useEffect(() => {
-    setSelectedIndex(0)
-  }, [flatItems.length])
+  const safeSelectedIndex = flatItems.length > 0 ? Math.min(selectedIndex, flatItems.length - 1) : 0
 
   // 键盘操作拦截
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -313,8 +306,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       setSelectedIndex((prev) => (flatItems.length > 0 ? (prev - 1 + flatItems.length) % flatItems.length : 0))
     } else if (e.key === 'Enter') {
       e.preventDefault()
-      if (flatItems[selectedIndex]) {
-        flatItems[selectedIndex].perform()
+      if (flatItems[safeSelectedIndex]) {
+        flatItems[safeSelectedIndex].perform()
       }
     } else if (e.key === 'Escape') {
       e.preventDefault()
@@ -325,11 +318,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   // 滚动可视区域居中
   useEffect(() => {
     if (!listRef.current) return
-    const el = listRef.current.querySelector(`[data-index="${selectedIndex}"]`) as HTMLElement | null
+    const el = listRef.current.querySelector(`[data-index="${safeSelectedIndex}"]`) as HTMLElement | null
     if (el) {
       el.scrollIntoView({ block: 'nearest' })
     }
-  }, [selectedIndex])
+  }, [safeSelectedIndex])
 
   if (!isOpen) return null
 
@@ -354,7 +347,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             ref={inputRef}
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              const v = e.target.value
+              setQuery(v)
+              setSelectedIndex(0)
+              if (!v.trim()) {
+                setCandidateResults([])
+                setEventResults([])
+                setLoading(false)
+              }
+            }}
             placeholder="全盘检索代码、公司名称、重大事件或输入指令 (如 NVDA, 苹果, 7203, 1~6)..."
             className="flex-1 bg-transparent border-0 outline-none text-sm text-[var(--text-primary)] placeholder-sky-900/40 font-medium"
           />
@@ -367,7 +369,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           {query && (
             <button
               type="button"
-              onClick={() => setQuery('')}
+              onClick={() => {
+                setQuery('')
+                setCandidateResults([])
+                setEventResults([])
+                setSelectedIndex(0)
+                setLoading(false)
+              }}
               className="p-1 rounded-md text-sky-700/60 hover:text-sky-900 hover:bg-sky-100 transition-colors"
             >
               <XIcon className="w-3.5 h-3.5" />

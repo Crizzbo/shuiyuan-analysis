@@ -1,7 +1,7 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import type { PipelineStatusData } from '../../types/api'
 import { api } from '../../services/api'
-import { showToast } from '../Toast'
+import { getErrorMessage, showToast } from '../../utils/toast'
 
 interface MacroMicroOrchestratorCardProps {
   pipelineStatus?: PipelineStatusData | null
@@ -26,10 +26,15 @@ export function MacroMicroOrchestratorCard({ pipelineStatus, onSyncComplete }: M
   const currentStage = pipelineStatus?.current_stage || '等待启动宏微观全流程同步'
   const isSuccess = pipelineStatus?.pipeline_state === 'SUCCESS'
 
+  const onSyncCompleteRef = useRef(onSyncComplete)
+  useEffect(() => {
+    onSyncCompleteRef.current = onSyncComplete
+  }, [onSyncComplete])
+
   // 监听全流程完成，自动通知父级刷新
   useEffect(() => {
-    if (isSuccess && onSyncComplete) {
-      onSyncComplete()
+    if (isSuccess) {
+      onSyncCompleteRef.current?.()
     }
   }, [isSuccess])
 
@@ -57,11 +62,11 @@ export function MacroMicroOrchestratorCard({ pipelineStatus, onSyncComplete }: M
           message: res.error?.message || '未知错误',
         })
       }
-    } catch (err: any) {
+    } catch (err) {
       showToast({
         type: 'error',
         title: '请求异常',
-        message: err?.message || '网络连接或服务异常',
+        message: getErrorMessage(err),
       })
     } finally {
       setIsStarting(false)
@@ -79,8 +84,8 @@ export function MacroMicroOrchestratorCard({ pipelineStatus, onSyncComplete }: M
           message: '已发送优雅停止信号，当前环节完成后退出。',
         })
       }
-    } catch (err: any) {
-      showToast({ type: 'error', title: '停止指令异常', message: err.message })
+    } catch (err) {
+      showToast({ type: 'error', title: '停止指令异常', message: getErrorMessage(err) })
     }
   }
 

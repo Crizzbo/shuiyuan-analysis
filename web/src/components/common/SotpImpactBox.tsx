@@ -36,7 +36,7 @@ export const SotpImpactBox: React.FC<SotpImpactBoxProps> = ({ sotp, style }) => 
       </div>
       {sotp.affected_segments && sotp.affected_segments.length > 0 && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 4 }}>
-          {sotp.affected_segments.map((seg: any, si: number) => (
+          {sotp.affected_segments.map((seg, si) => (
             <span
               key={si}
               style={{

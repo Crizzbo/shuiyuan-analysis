@@ -1,7 +1,7 @@
-import { useState, useEffect } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { EventsData, EventItem, TerminalNewsItem } from '../types/api'
 import { api } from '../services/api'
-import { showToast } from './Toast'
+import { getErrorMessage, showToast } from '../utils/toast'
 import { ZapIcon, BrainIcon } from './common'
 import { EventRadarView } from './intelligence/EventRadarView'
 import { OfficialNewsStream } from './intelligence/OfficialNewsStream'
@@ -124,73 +124,111 @@ export function IntelligenceTab({
     }
   }
 
-  const loadEvents = async () => {
-    try {
-      setLoading(true)
-      const params: { severity?: string; verification_status?: string; date?: string; q?: string } = {}
-      if (severityFilter !== 'ALL') params.severity = severityFilter
-      if (statusFilter !== 'ALL') params.verification_status = statusFilter
-      if (dateFilter !== 'ALL') params.date = dateFilter
-      if (searchQuery.trim()) params.q = searchQuery.trim()
+  const loadEvents = useCallback(
+    async (signal?: AbortSignal) => {
+      try {
+        const params: { severity?: string; verification_status?: string; date?: string; q?: string } = {}
+        if (severityFilter !== 'ALL') params.severity = severityFilter
+        if (statusFilter !== 'ALL') params.verification_status = statusFilter
+        if (dateFilter !== 'ALL') params.date = dateFilter
+        if (searchQuery.trim()) params.q = searchQuery.trim()
 
-      const res = await api.getEvents(params)
-      if (res.ok) {
-        setData(res.data)
+        const res = await api.getEvents(params, signal)
+        if (signal?.aborted) return
+        if (res.ok) {
+          setData(res.data)
+        }
+      } catch (err) {
+        if (!signal?.aborted) {
+          showToast({ type: 'error', title: '加载事件雷达失败', message: getErrorMessage(err) })
+        }
+      } finally {
+        if (!signal?.aborted) setLoading(false)
       }
-    } catch (err) {
-      console.error('Failed to load events:', err)
-    } finally {
-      setLoading(false)
-    }
-  }
+    },
+    [severityFilter, statusFilter, dateFilter, searchQuery]
+  )
 
-  const loadNews = async () => {
+  const loadNews = useCallback(async (signal?: AbortSignal) => {
     try {
-      setNewsLoading(true)
-      const res = await api.getTerminalNews()
+      const res = await api.getTerminalNews(signal)
+      if (signal?.aborted) return
       if (res.ok && res.data?.items) {
         setNewsItems(res.data.items)
       }
-    } catch (err) {
-      console.error('Failed to load terminal news:', err)
+    } catch {
+      // 忽略取消或降级
     } finally {
-      setNewsLoading(false)
+      if (!signal?.aborted) setNewsLoading(false)
     }
-  }
+  }, [])
 
-  const loadEventDetail = async (eventId: string) => {
+  const loadEventDetail = useCallback(async (eventId: string, signal?: AbortSignal) => {
     try {
       setDetailLoading(true)
-      const res = await api.getEventDetail(eventId)
+      const res = await api.getEventDetail(eventId, signal)
+      if (signal?.aborted) return
       if (res.ok) {
         setActiveEvent(res.data)
       }
-    } catch (err) {
-      console.error('Failed to load event detail:', err)
+    } catch {
+      // 忽略取消
     } finally {
-      setDetailLoading(false)
+      if (!signal?.aborted) setDetailLoading(false)
     }
-  }
+  }, [])
 
   useEffect(() => {
-    setCurrentPage(1)
-    void loadEvents()
-  }, [severityFilter, statusFilter, dateFilter, refreshKey])
+    const controller = new AbortController()
+    void loadEvents(controller.signal)
+    return () => controller.abort()
+  }, [loadEvents, refreshKey])
 
   useEffect(() => {
-    void loadNews()
-  }, [refreshKey])
+    const controller = new AbortController()
+    void loadNews(controller.signal)
+    return () => controller.abort()
+  }, [loadNews, refreshKey])
 
   useEffect(() => {
-    if (selectedEventId) {
-      void loadEventDetail(selectedEventId)
-      setActiveView('radar')
-    }
+    if (!selectedEventId) return
+    const controller = new AbortController()
+    void (async () => {
+      try {
+        const res = await api.getEventDetail(selectedEventId, controller.signal)
+        if (controller.signal.aborted) return
+        if (res.ok) {
+          setActiveEvent(res.data)
+          setActiveView('radar')
+        }
+      } catch {
+        // 忽略取消
+      } finally {
+        if (!controller.signal.aborted) setDetailLoading(false)
+      }
+    })()
+    return () => controller.abort()
   }, [selectedEventId])
 
-  useEffect(() => {
+  const handleSeverityFilterChange = (val: string) => {
+    setSeverityFilter(val)
     setCurrentPage(1)
-  }, [segmentFilter])
+  }
+
+  const handleStatusFilterChange = (val: string) => {
+    setStatusFilter(val)
+    setCurrentPage(1)
+  }
+
+  const handleDateFilterChange = (val: string) => {
+    setDateFilter(val)
+    setCurrentPage(1)
+  }
+
+  const handleSegmentFilterChange = (val: string) => {
+    setSegmentFilter(val)
+    setCurrentPage(1)
+  }
 
   const sevCounts = data?.severity_counts || {}
   const verCounts = data?.verification_counts || {}
@@ -202,8 +240,8 @@ export function IntelligenceTab({
         <button
           type="button"
           onClick={() => {
-            setSeverityFilter('ALL')
-            setStatusFilter('ALL')
+            handleSeverityFilterChange('ALL')
+            handleStatusFilterChange('ALL')
             setActiveView('radar')
           }}
           className={`border rounded-xl p-3 text-center shadow-sm cursor-pointer transition-all ${
@@ -221,8 +259,8 @@ export function IntelligenceTab({
         <button
           type="button"
           onClick={() => {
-            setSeverityFilter('P0')
-            setStatusFilter('ALL')
+            handleSeverityFilterChange('P0')
+            handleStatusFilterChange('ALL')
             setActiveView('radar')
           }}
           className={`border rounded-xl p-3 text-center shadow-sm cursor-pointer transition-all ${
@@ -240,8 +278,8 @@ export function IntelligenceTab({
         <button
           type="button"
           onClick={() => {
-            setSeverityFilter('P1')
-            setStatusFilter('ALL')
+            handleSeverityFilterChange('P1')
+            handleStatusFilterChange('ALL')
             setActiveView('radar')
           }}
           className={`border rounded-xl p-3 text-center shadow-sm cursor-pointer transition-all ${
@@ -259,8 +297,8 @@ export function IntelligenceTab({
         <button
           type="button"
           onClick={() => {
-            setSeverityFilter('P2')
-            setStatusFilter('ALL')
+            handleSeverityFilterChange('P2')
+            handleStatusFilterChange('ALL')
             setActiveView('radar')
           }}
           className={`border rounded-xl p-3 text-center shadow-sm cursor-pointer transition-all ${
@@ -278,8 +316,8 @@ export function IntelligenceTab({
         <button
           type="button"
           onClick={() => {
-            setSeverityFilter('P3')
-            setStatusFilter('ALL')
+            handleSeverityFilterChange('P3')
+            handleStatusFilterChange('ALL')
             setActiveView('radar')
           }}
           className={`border rounded-xl p-3 text-center shadow-sm cursor-pointer transition-all ${
@@ -297,8 +335,8 @@ export function IntelligenceTab({
         <button
           type="button"
           onClick={() => {
-            setStatusFilter('Unverified_Rumor')
-            setSeverityFilter('ALL')
+            handleStatusFilterChange('Unverified_Rumor')
+            handleSeverityFilterChange('ALL')
             setActiveView('radar')
           }}
           className={`border rounded-xl p-3 text-center shadow-sm cursor-pointer transition-all ${
@@ -388,13 +426,13 @@ export function IntelligenceTab({
           data={data}
           loading={loading}
           severityFilter={severityFilter}
-          setSeverityFilter={setSeverityFilter}
+          setSeverityFilter={handleSeverityFilterChange}
           statusFilter={statusFilter}
-          setStatusFilter={setStatusFilter}
+          setStatusFilter={handleStatusFilterChange}
           dateFilter={dateFilter}
-          setDateFilter={setDateFilter}
+          setDateFilter={handleDateFilterChange}
           segmentFilter={segmentFilter}
-          setSegmentFilter={setSegmentFilter}
+          setSegmentFilter={handleSegmentFilterChange}
           searchQuery={searchQuery}
           setSearchQuery={setSearchQuery}
           onSearch={loadEvents}

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { api } from '../services/api'
 import type { TaskSchedulerInfo } from '../types/api'
-import { showToast } from './Toast'
+import { showToast } from '../utils/toast'
 
 interface Props {
   schedulerInfo?: TaskSchedulerInfo | null

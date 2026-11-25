@@ -1,18 +1,33 @@
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import './App.css'
 
 import { api } from './services/api'
-import type { HealthData, PipelineStatusData, LogItem } from './types/api'
+import type { HealthData, LogItem, PipelineStatusData } from './types/api'
 import { useSSE } from './hooks/useSSE'
 import { Header } from './components/Header'
-import { DashboardTab } from './components/DashboardTab'
-import { IntelligenceTab } from './components/IntelligenceTab'
-import { CollectionTab } from './components/CollectionTab'
-import { AnalyticsTab } from './components/AnalyticsTab'
-import { LogsTab } from './components/LogsTab'
-import { SettingsTab } from './components/SettingsTab'
 import { ToastContainer } from './components/Toast'
-import { CommandPalette } from './components/common/CommandPalette'
+
+const DashboardTab = lazy(() =>
+  import('./components/DashboardTab').then((m) => ({ default: m.DashboardTab }))
+)
+const IntelligenceTab = lazy(() =>
+  import('./components/IntelligenceTab').then((m) => ({ default: m.IntelligenceTab }))
+)
+const CollectionTab = lazy(() =>
+  import('./components/CollectionTab').then((m) => ({ default: m.CollectionTab }))
+)
+const AnalyticsTab = lazy(() =>
+  import('./components/AnalyticsTab').then((m) => ({ default: m.AnalyticsTab }))
+)
+const LogsTab = lazy(() =>
+  import('./components/LogsTab').then((m) => ({ default: m.LogsTab }))
+)
+const ComplianceAuditTab = lazy(() =>
+  import('./components/ComplianceAuditTab').then((m) => ({ default: m.ComplianceAuditTab }))
+)
+const CommandPalette = lazy(() =>
+  import('./components/common/CommandPalette').then((m) => ({ default: m.CommandPalette }))
+)
 
 const tabs = [
   { id: 'dashboard', label: '总览' },
@@ -23,6 +38,17 @@ const tabs = [
   { id: 'settings', label: '合规审计' },
 ] as const
 type Tab = (typeof tabs)[number]['id']
+
+function TabLoadingFallback() {
+  return (
+    <div className="p-10 flex items-center justify-center min-h-[320px]">
+      <div className="flex items-center gap-2.5 text-xs text-slate-500">
+        <span className="w-4 h-4 border-2 border-sky-500 border-t-transparent rounded-full animate-spin" />
+        <span>正在加载模块视图...</span>
+      </div>
+    </div>
+  )
+}
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('dashboard')
@@ -42,7 +68,6 @@ export default function App() {
   const [refreshKey, setRefreshKey] = useState(0)
   const [isPaletteOpen, setIsPaletteOpen] = useState(false)
 
-  // 极夜暗黑交易模式与 DOM/本地缓存双向挂载
   useEffect(() => {
     const isDark = theme === 'dark'
     document.documentElement.classList.toggle('dark', isDark)
@@ -54,46 +79,62 @@ export default function App() {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
   }, [])
 
-  const refreshHealth = useCallback(async () => {
-    const [status, healthResponse] = await Promise.all([
-      api.getPipelineStatus(),
-      api.getHealth(),
-    ])
-    if (status.ok) setPipelineStatus(status.data)
-    if (healthResponse.ok) setHealth(healthResponse.data)
-  }, [])
+  const applyHealthSnapshot = useCallback(
+    (status: Awaited<ReturnType<typeof api.getPipelineStatus>>, healthResponse: Awaited<ReturnType<typeof api.getHealth>>) => {
+      if (status.ok) setPipelineStatus(status.data)
+      if (healthResponse.ok) setHealth(healthResponse.data)
+    },
+    []
+  )
+
+  const refreshHealth = useCallback(
+    async (signal?: AbortSignal) => {
+      try {
+        const [status, healthResponse] = await Promise.all([
+          api.getPipelineStatus(signal),
+          api.getHealth(signal),
+        ])
+        if (signal?.aborted) return
+        applyHealthSnapshot(status, healthResponse)
+      } catch {
+        // 网络暂不可用或请求取消时静默跳过
+      }
+    },
+    [applyHealthSnapshot]
+  )
 
   useEffect(() => {
-    void refreshHealth()
-  }, [refreshHealth])
+    const controller = new AbortController()
+    void Promise.all([
+      api.getPipelineStatus(controller.signal),
+      api.getHealth(controller.signal),
+    ])
+      .then(([status, healthResponse]) => {
+        if (!controller.signal.aborted) {
+          applyHealthSnapshot(status, healthResponse)
+        }
+      })
+      .catch(() => {
+        // 网络暂不可用或请求取消时静默跳过
+      })
+    return () => controller.abort()
+  }, [applyHealthSnapshot])
 
-  // 全局键盘快捷键监听 (Cmd+K / Ctrl+K 以及 1~6 快捷切屏)
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      // 1. Cmd+K / Ctrl+K 切换命令面板
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         setIsPaletteOpen((prev) => !prev)
         return
       }
 
-      // 如果当前聚焦在输入框内，不拦截单键数字快捷键
       const activeTagName = (document.activeElement?.tagName || '').toLowerCase()
       if (activeTagName === 'input' || activeTagName === 'textarea' || activeTagName === 'select') {
         return
       }
 
-      // 2. 纯数字键 1~6 快速切换标签页 (当命令面板未打开时)
       if (!isPaletteOpen && ['1', '2', '3', '4', '5', '6'].includes(e.key)) {
-        const targetTabMap: Record<string, Tab> = {
-          '1': 'dashboard',
-          '2': 'intelligence',
-          '3': 'collection',
-          '4': 'analytics',
-          '5': 'logs',
-          '6': 'settings',
-        }
-        const targetTab = targetTabMap[e.key]
+        const targetTab = tabs[Number(e.key) - 1]?.id
         if (targetTab) {
           e.preventDefault()
           setTab(targetTab)
@@ -118,20 +159,16 @@ export default function App() {
     },
   })
 
-  // 自动心跳与静默同步机制 (每 15 秒检测一次，支持自动保持全盘时效最新)
+  // SSE 断连时的兜底心跳轮询（连接正常时由 SSE 实时推流）
   useEffect(() => {
-    const timer = setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+    if (connected) return
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
         void refreshHealth()
       }
     }, 15000)
-    return () => clearInterval(timer)
-  }, [refreshHealth])
-
-  // 切换选项卡时静默触发时效核验与数据同步
-  useEffect(() => {
-    void refreshHealth()
-  }, [tab, refreshHealth])
+    return () => window.clearInterval(timer)
+  }, [connected, refreshHealth])
 
   return (
     <>
@@ -164,90 +201,93 @@ export default function App() {
         </nav>
       </div>
       <main>
-        {tab === 'dashboard' && (
-          <DashboardTab
-            refreshKey={refreshKey}
-            onNavigateTab={(id) => {
-              if (tabs.some((item) => item.id === id)) setTab(id as Tab)
+        <Suspense fallback={<TabLoadingFallback />}>
+          {tab === 'dashboard' && (
+            <DashboardTab
+              refreshKey={refreshKey}
+              onNavigateTab={(id) => {
+                if (tabs.some((item) => item.id === id)) setTab(id as Tab)
+              }}
+              onSelectEvent={(id) => {
+                setSelectedEventId(id)
+                setTab('intelligence')
+              }}
+              onSelectTicker={(ticker) => {
+                setSelectedTicker(ticker)
+                setTab('analytics')
+              }}
+            />
+          )}
+
+          {tab === 'intelligence' && (
+            <IntelligenceTab
+              selectedEventId={selectedEventId}
+              onClearSelectedEvent={() => setSelectedEventId(null)}
+              refreshKey={refreshKey}
+              onSelectTicker={(ticker) => {
+                setSelectedTicker(ticker)
+                setTab('analytics')
+              }}
+            />
+          )}
+
+          {tab === 'collection' && (
+            <CollectionTab
+              pipelineStatus={pipelineStatus}
+              refreshKey={refreshKey}
+              onAudit={() => setTab('settings')}
+              onNavigateToAnalytics={(ticker) => {
+                setSelectedTicker(ticker)
+                setTab('analytics')
+              }}
+              onCollectionComplete={() => {
+                setRefreshKey((key) => key + 1)
+                void refreshHealth()
+              }}
+            />
+          )}
+
+          {tab === 'analytics' && (
+            <AnalyticsTab refreshKey={refreshKey} initialTicker={selectedTicker} />
+          )}
+
+          {tab === 'logs' && (
+            <LogsTab realtimeLogs={realtimeLogs} refreshKey={refreshKey} />
+          )}
+
+          {tab === 'settings' && <ComplianceAuditTab />}
+        </Suspense>
+      </main>
+
+      {isPaletteOpen && (
+        <Suspense fallback={null}>
+          <CommandPalette
+            isOpen={isPaletteOpen}
+            onClose={() => setIsPaletteOpen(false)}
+            onNavigateTab={(targetTab) => {
+              if (tabs.some((t) => t.id === targetTab)) {
+                setTab(targetTab as Tab)
+              }
             }}
-            onSelectEvent={(id) => {
-              setSelectedEventId(id)
+            onSelectTicker={(ticker) => {
+              setSelectedTicker(ticker)
+              setTab('analytics')
+            }}
+            onSelectEvent={(eventId) => {
+              setSelectedEventId(eventId)
               setTab('intelligence')
             }}
-            onSelectTicker={(ticker) => {
-              setSelectedTicker(ticker)
-              setTab('analytics')
+            onTriggerPipeline={() => {
+              setTab('collection')
+              void api.startPipeline('local_audit_sync', 'ALL')
             }}
-          />
-        )}
-
-        {tab === 'intelligence' && (
-          <IntelligenceTab
-            selectedEventId={selectedEventId}
-            onClearSelectedEvent={() => setSelectedEventId(null)}
-            refreshKey={refreshKey}
-            onSelectTicker={(ticker) => {
-              setSelectedTicker(ticker)
-              setTab('analytics')
-            }}
-          />
-        )}
-
-        {tab === 'collection' && (
-          <CollectionTab
-            pipelineStatus={pipelineStatus}
-            refreshKey={refreshKey}
-            onAudit={() => setTab('settings')}
-            onNavigateToAnalytics={(ticker) => {
-              setSelectedTicker(ticker)
-              setTab('analytics')
-            }}
-            onCollectionComplete={() => {
-              setRefreshKey((key) => key + 1)
+            onRefreshData={() => {
+              setRefreshKey((k) => k + 1)
               void refreshHealth()
             }}
           />
-        )}
-
-        {tab === 'analytics' && (
-          <AnalyticsTab refreshKey={refreshKey} initialTicker={selectedTicker} />
-        )}
-
-        {tab === 'logs' && (
-          <LogsTab realtimeLogs={realtimeLogs} refreshKey={refreshKey} />
-        )}
-
-        {tab === 'settings' && (
-          <SettingsTab />
-        )}
-      </main>
-
-      {/* 全局 Cmd+K 命令面板与万家资产池秒级检索中枢 */}
-      <CommandPalette
-        isOpen={isPaletteOpen}
-        onClose={() => setIsPaletteOpen(false)}
-        onNavigateTab={(targetTab) => {
-          if (tabs.some((t) => t.id === targetTab)) {
-            setTab(targetTab as Tab)
-          }
-        }}
-        onSelectTicker={(ticker) => {
-          setSelectedTicker(ticker)
-          setTab('analytics')
-        }}
-        onSelectEvent={(eventId) => {
-          setSelectedEventId(eventId)
-          setTab('intelligence')
-        }}
-        onTriggerPipeline={() => {
-          setTab('collection')
-          void api.startPipeline('local_audit_sync', 'ALL')
-        }}
-        onRefreshData={() => {
-          setRefreshKey((k) => k + 1)
-          void refreshHealth()
-        }}
-      />
+        </Suspense>
+      )}
 
       <ToastContainer />
     </>

@@ -12,7 +12,7 @@ export interface ApiResponse<T> {
   error: {
     code: string
     message: string
-    details?: any
+    details?: unknown
   } | null
 }
 
@@ -136,8 +136,8 @@ export interface TaskSchedulerRun {
   finished_at: string | null
   result?: {
     message?: string
-    items?: any[]
-    [key: string]: any
+    items?: unknown[]
+    [key: string]: unknown
   } | null
 }
 
@@ -485,17 +485,38 @@ export interface CollectionOverviewData {
     total_pending: number
     created_at: string
     policy: string
-    items: Array<{
-      ticker: string
-      market: string
-      company_name: string
-      target_filing: string
-      official_search_url: string
-    }>
+    items: ReplenishmentTaskItem[]
   }
-  radar_cycles?: any[]
+  radar_cycles?: unknown[]
   readiness?: DataReadinessInfo
   data_type_inventory?: DataTypeInventoryMap
+}
+
+export interface StreamChunkStatusData {
+  schema_version: string
+  total_chunks_available: number
+  completed_chunks: number[]
+  completed_chunks_count: number
+  total_tickers_archived: number
+  last_run_at: string | null
+  last_processed_chunk: number
+  next_chunk_to_process: number
+  chunk_records: Record<string, unknown>
+}
+
+export interface StreamFullUniverseData {
+  pipeline: string
+  market: string
+  total_universe_tickers: number
+  total_shards: number
+  successful_shards: number
+  failed_shards: number
+  total_tickers_collected: number
+  total_tickers_failed: number
+  elapsed_seconds: number
+  completed_at: string
+  dry_run: boolean
+  errors: string[]
 }
 
 export interface TaskRerunResult {
@@ -504,7 +525,7 @@ export interface TaskRerunResult {
   status: string
   duration_ms: number
   execution_mode: 'blocking_sync'
-  details: Record<string, any>
+  details: Record<string, unknown>
 }
 
 // 7. 计算分析（无打分）
@@ -708,7 +729,15 @@ export interface CompanyAnalysisData {
     }
     timing_and_ohlcv_probe: {
       status: string
-      sepa_telemetry?: any
+      sepa_telemetry?: {
+        pivot_price?: number
+        pivot_buy_point?: number
+        current_price?: number
+        vcp_contraction_footprint?: string
+        signal?: string
+        stage?: string
+        [key: string]: unknown
+      }
       note?: string
     }
     forensics_m_score_probe?: {
@@ -772,7 +801,7 @@ export interface SotpImpactData {
   estimated_enterprise_value_delta_pct?: number
   penetration_level?: string
   impact_summary?: string
-  affected_segments?: Array<string | any>
+  affected_segments?: Array<string | { segment_name?: string; segment?: string; [key: string]: unknown }>
   segment_impacts?: Array<{
     segment_name: string
     revenue_impact_pct: number
@@ -789,7 +818,7 @@ export interface PipelineSubFlow {
   message: string
   started_at?: string | null
   finished_at?: string | null
-  details?: any
+  details?: unknown
 }
 
 // 8. 流水线控制状态
@@ -972,7 +1001,7 @@ export interface FinanceModelItem {
   execution_ms: number
   theory_origin: string
   output_summary: string
-  details: Record<string, any>
+  details: Record<string, unknown>
   executive_takeaway?: string
   core_param_reflection?: string
   parameter_interpretations?: ModelParameterInterpretation[]
@@ -1085,10 +1114,41 @@ export interface TerminalNewsItem {
   is_distilled?: boolean
 }
 
+export interface TaskConfigSchedule {
+  type?: string
+  cron_expr?: string
+  display_zh?: string
+  [key: string]: unknown
+}
+
+export interface TaskConfigParams {
+  chunk_batch_size?: number
+  batch_size?: number
+  chunk_size?: number
+  timeout_seconds?: number
+  timeout?: number
+  market_filter?: string
+  auto_stream_valuation?: boolean
+  vix_alert_threshold?: number
+  fetch_limit_per_source?: number
+  [key: string]: unknown
+}
+
+export interface TaskConfigItem {
+  enabled?: boolean
+  name_zh?: string
+  description_zh?: string
+  track?: string
+  schedule?: TaskConfigSchedule
+  params?: TaskConfigParams
+  [key: string]: unknown
+}
+
 export interface TerminalTasksConfigData {
   version?: string
-  tasks: Record<string, any>
-  [key: string]: any
+  updated_at?: string
+  tasks: Record<string, TaskConfigItem>
+  [key: string]: unknown
 }
 
 // 11. 分数据合规质检与审计规则

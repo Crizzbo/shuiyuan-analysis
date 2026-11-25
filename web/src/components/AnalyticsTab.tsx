@@ -1,14 +1,14 @@
-import { useState, useEffect } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import type {
+  AutomatedValuationData,
   CandidatesData,
   CompanyAnalysisData,
-  AutomatedValuationData,
   ComprehensiveFinanceSuiteData,
 } from '../types/api'
 import { api } from '../services/api'
 import { formatDeviceTime } from '../utils/format'
-import { showToast } from './Toast'
+import { getErrorMessage, showToast } from '../utils/toast'
 import { CandidateListSidebar } from './analytics/CandidateListSidebar'
 import { CompanyHeaderCard } from './analytics/CompanyHeaderCard'
 import { MultiAssetPenetrationCard } from './analytics/MultiAssetPenetrationCard'
@@ -61,57 +61,80 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
     }
   }
 
-  // 1. 加载左侧标的池（支持分页、搜索与资产类别过滤）
-  const loadCandidates = async (
-    page = 1,
-    market = marketFilter,
-    query = activeQuery,
-    category = assetCategoryFilter
-  ) => {
-    try {
-      setLoadingCandidates(true)
-      const res = await api.getAnalyticsCandidates(market, 20, page, query, category)
-      if (res.ok) {
-        setCandidatesData(res.data)
-        setCurrentPage(res.data.page || page)
-        if (res.data.candidates.length > 0 && !selectedTicker) {
-          setSelectedTicker(res.data.candidates[0].ticker)
-        }
-      }
-    } catch (err) {
-      console.error('Failed to load candidates:', err)
-    } finally {
-      setLoadingCandidates(false)
+  const [prevInitialTicker, setPrevInitialTicker] = useState(initialTicker)
+  if (initialTicker !== prevInitialTicker) {
+    setPrevInitialTicker(initialTicker)
+    if (initialTicker && initialTicker !== selectedTicker) {
+      setSelectedTicker(initialTicker)
     }
   }
 
-  // 2. 加载右侧个股深度全息研报
-  const loadAnalysis = async (ticker: string) => {
-    try {
-      setLoadingAnalysis(true)
+  const applyCandidatesResponse = useCallback(
+    (res: Awaited<ReturnType<typeof api.getAnalyticsCandidates>>, page: number) => {
+      if (res.ok) {
+        setCandidatesData(res.data)
+        setCurrentPage(res.data.page || page)
+      }
+    },
+    []
+  )
+
+  // 1. 加载左侧标的池（支持分页、搜索与资产类别过滤）
+  const loadCandidates = useCallback(
+    async (
+      page = 1,
+      market: 'ALL' | 'US' | 'JP' = 'ALL',
+      query = '',
+      category = 'ALL',
+      signal?: AbortSignal
+    ) => {
+      try {
+        const res = await api.getAnalyticsCandidates(market, 20, page, query, category, signal)
+        if (!signal?.aborted) applyCandidatesResponse(res, page)
+      } catch (err) {
+        if (!signal?.aborted) {
+          showToast({ type: 'error', title: '加载标的池失败', message: getErrorMessage(err) })
+        }
+      } finally {
+        if (!signal?.aborted) setLoadingCandidates(false)
+      }
+    },
+    [applyCandidatesResponse]
+  )
+
+  const applyAnalysisResponse = useCallback((res: Awaited<ReturnType<typeof api.getCompanyAnalysis>>) => {
+    if (res.ok) {
+      setAnalysis(res.data)
       setAnalysisError(null)
       setOverrideValuation(null)
       setShowSensitivity(false)
-      const res = await api.getCompanyAnalysis(ticker)
-      if (res.ok) {
-        setAnalysis(res.data)
-        const autoVal = res.data.automated_valuation
-        if (autoVal) {
-          const baseFair = autoVal.valuation_corridor.base_fair_value
-          setCustomDiscountRate(baseFair.discount_rate_pct)
-          setCustomTerminalGrowth(baseFair.terminal_growth_pct)
-          setCustomGrowthRates(baseFair.growth_rates_pct.join(', '))
-          setCustomBeta(autoVal.capital_cost_wacc.beta)
-        }
-      } else {
-        setAnalysisError(res.error?.message || '获取标的深度研报失败')
+      const autoVal = res.data.automated_valuation
+      if (autoVal) {
+        const baseFair = autoVal.valuation_corridor.base_fair_value
+        setCustomDiscountRate(baseFair.discount_rate_pct)
+        setCustomTerminalGrowth(baseFair.terminal_growth_pct)
+        setCustomGrowthRates(baseFair.growth_rates_pct.join(', '))
+        setCustomBeta(autoVal.capital_cost_wacc.beta)
       }
-    } catch (err: any) {
-      setAnalysisError(err.message || '网络连接异常')
-    } finally {
-      setLoadingAnalysis(false)
+    } else {
+      setAnalysisError(res.error?.message || '获取标的深度研报失败')
     }
-  }
+  }, [])
+
+  // 2. 加载右侧个股深度全息研报
+  const loadAnalysis = useCallback(
+    async (ticker: string, signal?: AbortSignal) => {
+      try {
+        const res = await api.getCompanyAnalysis(ticker, signal)
+        if (!signal?.aborted) applyAnalysisResponse(res)
+      } catch (err) {
+        if (!signal?.aborted) setAnalysisError(getErrorMessage(err))
+      } finally {
+        if (!signal?.aborted) setLoadingAnalysis(false)
+      }
+    },
+    [applyAnalysisResponse]
+  )
 
   // 3. 在任务调度中为指定股票发起全维度数据补采与平账核验
   const handleRecollectStock = async (tickerToRun: string) => {
@@ -132,8 +155,9 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
           message: '官方三表已平账，内在价值走廊已根据最新财报数据重算完成。',
         })
         setSelectedTicker(symbol)
+        setLoadingAnalysis(true)
         await loadAnalysis(symbol)
-        await loadCandidates(currentPage, marketFilter, activeQuery)
+        await loadCandidates(currentPage, marketFilter, activeQuery, assetCategoryFilter)
       } else {
         showToast({
           type: 'error',
@@ -141,44 +165,44 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
           message: res.error?.message || '调度器未能完成该标的数据采集',
         })
       }
-    } catch (err: any) {
+    } catch (err) {
       showToast({
         type: 'error',
         title: '请求异常',
-        message: err.message || '网络连接或后端异常',
+        message: getErrorMessage(err),
       })
     } finally {
       setRecollectingTicker(false)
     }
   }
 
-  // 4. 加载 25 大专业量化金融模型全息计算套件
-  const loadSuite24 = async (ticker: string) => {
+  // 4. 加载量化金融模型全息计算套件
+  const loadSuite24 = useCallback(async (ticker: string, signal?: AbortSignal) => {
     try {
-      setLoadingSuite24(true)
-      const res = await api.getFinanceModels(ticker)
+      const res = await api.getFinanceModels(ticker, signal)
+      if (signal?.aborted) return
       if (res.ok) {
         setSuite24Data(res.data)
       }
-    } catch (err) {
-      console.error('Failed to load models suite:', err)
+    } catch {
+      // 取消或降级时不干扰主研报
     } finally {
-      setLoadingSuite24(false)
+      if (!signal?.aborted) setLoadingSuite24(false)
     }
-  }
+  }, [])
 
-  // 市场过滤器切换
+  // 市场过滤器切换（状态变化由下方 useEffect 自动触发单次带 AbortController 的请求）
   const handleMarketChange = (m: 'ALL' | 'US' | 'JP') => {
     setMarketFilter(m)
     setCurrentPage(1)
-    void loadCandidates(1, m, activeQuery, assetCategoryFilter)
+    setLoadingCandidates(true)
   }
 
   // 资产类别过滤器切换
   const handleAssetCategoryChange = (cat: string) => {
     setAssetCategoryFilter(cat)
     setCurrentPage(1)
-    void loadCandidates(1, marketFilter, activeQuery, cat)
+    setLoadingCandidates(true)
   }
 
   // 搜索提交
@@ -187,7 +211,7 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
     const trimmed = searchQuery.trim()
     setActiveQuery(trimmed)
     setCurrentPage(1)
-    void loadCandidates(1, marketFilter, trimmed, assetCategoryFilter)
+    setLoadingCandidates(true)
   }
 
   // 清除搜索
@@ -195,13 +219,13 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
     setSearchQuery('')
     setActiveQuery('')
     setCurrentPage(1)
-    void loadCandidates(1, marketFilter, '', assetCategoryFilter)
+    setLoadingCandidates(true)
   }
 
   // 分页切换
   const handlePageChange = (page: number) => {
     setCurrentPage(page)
-    void loadCandidates(page, marketFilter, activeQuery, assetCategoryFilter)
+    setLoadingCandidates(true)
   }
 
   // 应用敏感性微调
@@ -245,21 +269,50 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
   }
 
   useEffect(() => {
-    if (initialTicker && initialTicker !== selectedTicker) {
-      setSelectedTicker(initialTicker)
-    }
-  }, [initialTicker])
+    const controller = new AbortController()
+    void api
+      .getAnalyticsCandidates(marketFilter, 20, currentPage, activeQuery, assetCategoryFilter, controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) applyCandidatesResponse(res, currentPage)
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          showToast({ type: 'error', title: '加载标的池失败', message: getErrorMessage(err) })
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingCandidates(false)
+      })
+    return () => controller.abort()
+  }, [applyCandidatesResponse, currentPage, marketFilter, activeQuery, assetCategoryFilter, refreshKey])
 
   useEffect(() => {
-    void loadCandidates(currentPage, marketFilter, activeQuery)
-  }, [refreshKey])
-
-  useEffect(() => {
-    if (selectedTicker) {
-      void loadAnalysis(selectedTicker)
-      void loadSuite24(selectedTicker)
-    }
-  }, [selectedTicker, refreshKey])
+    if (!selectedTicker) return
+    const controller = new AbortController()
+    void api
+      .getCompanyAnalysis(selectedTicker, controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) applyAnalysisResponse(res)
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) setAnalysisError(getErrorMessage(err))
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingAnalysis(false)
+      })
+    void api
+      .getFinanceModels(selectedTicker, controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted && res.ok) setSuite24Data(res.data)
+      })
+      .catch(() => {
+        // 取消或降级时不干扰主研报
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingSuite24(false)
+      })
+    return () => controller.abort()
+  }, [selectedTicker, refreshKey, applyAnalysisResponse])
 
   // 当前有效估值模型与指标派生
   const activeValuation = overrideValuation || analysis?.automated_valuation

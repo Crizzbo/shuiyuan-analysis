@@ -1,159 +1,30 @@
 # -*- coding: utf-8 -*-
-from __future__ import annotations
 """市场行情时序读取、多源校验与批量采集领域 Mixin."""
+from __future__ import annotations
 
-# -*- coding: utf-8 -*-
-"""水源分析终端前后端统一聚合适配服务 (Watersource Analysis Terminal Service).
-
-设计铁律：
-1. 零侵入既有金融工具：本模块仅作为新增聚合与调度层，通过公共 API 与只读查询调用
-   `financial_core`、`finance_tools`、`financial_reporting` 及 `data/` 真实底账，
-   绝不修改任何既有金融核心工具源码。
-2. 四层单向依赖合规：位于 `financial_reporting/` 层，向下调用 `finance_tools/` 与 `financial_core/`。
-3. 前后端接口严格对齐：所有响应统一携带 `meta`（`as_of`, `updated_at`, `source`, `status`, `run_id`），
-   严格区分 `FRESH` / `PREVIOUS_CLOSE` / `STALE_BLOCKED` / `ARCHIVED_BASELINE` / `NOT_CONFIGURED`，
-   绝不将停滞、超期或闭市行情伪装为盘中实时数据。
-4. 拒绝机械打分：个股诊断输出「定量探针 + AI 商业分析 + 三态情景估值走廊」，绝不生成机械综合评分。
-"""
-
-
-from collections import deque
-from dataclasses import asdict
 from datetime import datetime, timezone
-import email.utils
 import json
 import math
+import os
 from pathlib import Path
-import queue
 import re
 import sqlite3
-import sys
-import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
-import uuid
 
-ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from financial_core.engines.data_lifecycle_engine import LifecyclePolicyConfig
-from financial_core.engines.filing_mapper import OfficialFilingMapper
-from financial_core.engines.prediction_ledger import PredictionLedger
-from financial_core.pipeline.information_pipeline_board_engine import (
-    InformationPipelineBoardEngine,
-    MACRO_INDICATORS_TEMPLATE_SPECS,
-)
-from finance_tools.governance_and_pipeline.data_readiness_tracker import DataReadinessTracker, is_excluded_quote
-from finance_tools.governance_and_pipeline.service import calculate
-from finance_tools.governance_and_pipeline.financial_analysis_gateway import FinancialAnalysisGateway
-from finance_tools.logging import setup_terminal_logging
-from financial_reporting.ai_research_agent import AIEngineAdapter, AIResearchAgent
+from financial_core.pipeline.information_pipeline_board_engine import MACRO_INDICATORS_TEMPLATE_SPECS
+from finance_tools.governance_and_pipeline.data_readiness_tracker import is_excluded_quote
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
-import os
-import shutil
-from typing import Callable
 
-
-PIPELINE_STATES = (
-    "IDLE",
-    "QUEUED",
-    "RUNNING",
-    "STOPPING",
-    "STOPPED",
-    "SUCCESS",
-    "FAILED",
-    "PARTIAL_SUCCESS",
+from ._common import (
+    JP_CORE_EQUITIES,
+    JP_INDEX_TICKERS,
+    TICKER_ZH_FALLBACK,
+    US_INDEX_TICKERS,
+    _safe_read_json,
+    _utc_now_iso,
 )
 
-US_INDEX_TICKERS = ("SPY", "QQQ", "DIA", "SMH", "^VIX", "^TNX", "DXY")
-JP_INDEX_TICKERS = ("1306", "^N225VI", "USDJPY")
-JP_CORE_EQUITIES = ("8035", "6857", "9984")
-
-TICKER_ZH_FALLBACK: Dict[str, str] = {
-    "SPY": "标普500指数 ETF",
-    "QQQ": "纳斯达克100 ETF",
-    "DIA": "道琼斯工业 ETF",
-    "SMH": "半导体行业 ETF",
-    "^VIX": "标普500波动率指数",
-    "^TNX": "美国10年期国债收益率",
-    "DXY": "美元指数",
-    "1306": "东证股价指数 ETF (TOPIX)",
-    "^N225VI": "日经225波动率指数",
-    "USDJPY": "美元兑日元汇率",
-    "8035": "东京电子 (Tokyo Electron)",
-    "6857": "爱德万测试 (Advantest)",
-    "9984": "软银集团 (SoftBank Group)",
-    "NVDA": "英伟达 (NVIDIA)",
-    "AAPL": "苹果公司 (Apple)",
-    "MSFT": "微软 (Microsoft)",
-    "AMD": "超威半导体 (AMD)",
-    "AVGO": "博通 (Broadcom)",
-    "GOOGL": "谷歌母公司 (Alphabet)",
-    "META": "Meta Platforms",
-    "PLTR": "Palantir Technologies",
-    "STX": "希捷科技 (Seagate)",
-    "TSM": "台积电 (TSMC)",
-    "IREN": "Iris Energy",
-}
-
-
-def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-
-
-def _safe_read_json(path: Path, default: Any = None) -> Any:
-    if not path.exists():
-        return default
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        return default
-
-
-def _parse_json_list(raw: Any) -> List[str]:
-    if isinstance(raw, list):
-        return [str(x) for x in raw]
-    if isinstance(raw, str) and raw.strip():
-        try:
-            parsed = json.loads(raw)
-            if isinstance(parsed, list):
-                return [str(x) for x in parsed]
-        except Exception:
-            return [raw]
-    return []
-
-
-def _parse_event_datetime(dt_str: Optional[str]) -> Tuple[str, str, str, datetime]:
-    """解析多种格式时间戳，产出 (published_date YYYY-MM-DD, published_time HH:MM:SS, iso_ts, dt_obj)."""
-    if not dt_str:
-        epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
-        return "", "", "", epoch
-    # 1. 尝试 ISO 格式 (e.g. 2026-11-13T05:30:00Z 或 2026-11-06T22:22:32+00:00)
-    try:
-        clean_str = dt_str.replace("Z", "+00:00")
-        dt = datetime.fromisoformat(clean_str)
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        else:
-            dt = dt.astimezone(timezone.utc)
-        return dt.strftime("%Y-%m-%d"), dt.strftime("%H:%M:%S"), dt.isoformat(), dt
-    except Exception:
-        pass
-    # 2. 尝试 RFC 2822 (常见于官方 RSS 信源: e.g. 'Fri, 13 Nov 2026 21:15:00 GMT')
-    try:
-        dt = email.utils.parsedate_to_datetime(dt_str)
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        else:
-            dt = dt.astimezone(timezone.utc)
-        return dt.strftime("%Y-%m-%d"), dt.strftime("%H:%M:%S"), dt.isoformat(), dt
-    except Exception:
-        pass
-    # 3. 兜底
-    first_10 = dt_str[:10] if len(dt_str) >= 10 else dt_str
-    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
-    return first_10, "", dt_str, epoch
 
 
 

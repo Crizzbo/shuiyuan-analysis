@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { LogItem, LogFileInfo } from '../types/api'
 import { api } from '../services/api'
 import { Pagination } from './Pagination'
@@ -59,40 +59,73 @@ export function LogsTab({ realtimeLogs = [], refreshKey }: LogsTabProps) {
   const pageSize = 40
   const [loading, setLoading] = useState(true)
 
-  const loadLogs = async () => {
-    try {
-      setLoading(true)
-      const res = await api.getLogs({
-        level: levelFilter,
-        module: moduleFilter !== 'ALL' ? moduleFilter : undefined,
-        q: appliedQuery || undefined,
-        limit: 500,
-      })
-      if (res.ok) {
-        setLogs(res.data.logs)
-        if (res.data.available_modules) {
-          setAvailableModules(res.data.available_modules)
-        }
-        if (res.data.log_files) {
-          setLogFiles(res.data.log_files)
-        }
+  const applyLogsResponse = useCallback((res: Awaited<ReturnType<typeof api.getLogs>>) => {
+    if (res.ok) {
+      setLogs(res.data.logs)
+      if (res.data.available_modules) {
+        setAvailableModules(res.data.available_modules)
       }
-    } catch (err) {
-      console.error('Failed to load logs:', err)
-    } finally {
-      setLoading(false)
+      if (res.data.log_files) {
+        setLogFiles(res.data.log_files)
+      }
     }
-  }
+  }, [])
+
+  const loadLogs = useCallback(
+    async (signal?: AbortSignal) => {
+      try {
+        const res = await api.getLogs(
+          {
+            level: levelFilter,
+            module: moduleFilter !== 'ALL' ? moduleFilter : undefined,
+            q: appliedQuery || undefined,
+            limit: 500,
+          },
+          signal
+        )
+        if (!signal?.aborted) applyLogsResponse(res)
+      } catch {
+        // 忽略取消
+      } finally {
+        if (!signal?.aborted) setLoading(false)
+      }
+    },
+    [levelFilter, moduleFilter, appliedQuery, applyLogsResponse]
+  )
 
   useEffect(() => {
-    setCurrentPage(1)
-    void loadLogs()
-  }, [levelFilter, moduleFilter, appliedQuery])
+    const controller = new AbortController()
+    void api
+      .getLogs(
+        {
+          level: levelFilter,
+          module: moduleFilter !== 'ALL' ? moduleFilter : undefined,
+          q: appliedQuery || undefined,
+          limit: 500,
+        },
+        controller.signal
+      )
+      .then((res) => {
+        if (!controller.signal.aborted) applyLogsResponse(res)
+      })
+      .catch(() => {
+        // 忽略取消
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
+    return () => controller.abort()
+  }, [levelFilter, moduleFilter, appliedQuery, applyLogsResponse])
 
   useEffect(() => {
-    const timer = window.setTimeout(() => void loadLogs(), 250)
-    return () => window.clearTimeout(timer)
-  }, [refreshKey])
+    if (!refreshKey) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => void loadLogs(controller.signal), 250)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [refreshKey, loadLogs])
 
   // 合并实时推流日志
   const combinedLogs = useMemo(() => {
@@ -177,7 +210,10 @@ export function LogsTab({ realtimeLogs = [], refreshKey }: LogsTabProps) {
               <button
                 type="button"
                 key={lvl.id}
-                onClick={() => setLevelFilter(lvl.id)}
+                onClick={() => {
+                  setLevelFilter(lvl.id)
+                  setCurrentPage(1)
+                }}
                 className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
                   levelFilter === lvl.id
                     ? 'bg-[#176249] text-white shadow-sm'
@@ -196,12 +232,20 @@ export function LogsTab({ realtimeLogs = [], refreshKey }: LogsTabProps) {
               placeholder="搜索日志消息、模块、线程或运行编号..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && setAppliedQuery(searchQuery.trim())}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  setAppliedQuery(searchQuery.trim())
+                  setCurrentPage(1)
+                }
+              }}
               className="bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-color)] rounded-lg px-3 py-1.5 text-xs w-64 focus:outline-none focus:border-[#176249] hover:border-slate-300"
             />
             <button
               type="button"
-              onClick={() => setAppliedQuery(searchQuery.trim())}
+              onClick={() => {
+                setAppliedQuery(searchQuery.trim())
+                setCurrentPage(1)
+              }}
               className="px-3 py-1.5 bg-[#176249] hover:bg-[#124e3a] text-white rounded-lg text-xs cursor-pointer shadow-sm transition-all"
             >
               筛选
@@ -213,6 +257,7 @@ export function LogsTab({ realtimeLogs = [], refreshKey }: LogsTabProps) {
                 setAppliedQuery('')
                 setLevelFilter('ALL')
                 setModuleFilter('ALL')
+                setCurrentPage(1)
               }}
               className="px-2.5 py-1.5 bg-[var(--bg-card)] text-[var(--text-secondary)] rounded-lg text-xs hover:bg-slate-100 border border-[var(--border-color)] cursor-pointer transition-all"
             >
@@ -228,7 +273,10 @@ export function LogsTab({ realtimeLogs = [], refreshKey }: LogsTabProps) {
             <button
               type="button"
               key={mod.id}
-              onClick={() => setModuleFilter(mod.id)}
+              onClick={() => {
+                setModuleFilter(mod.id)
+                setCurrentPage(1)
+              }}
               className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
                 moduleFilter === mod.id
                   ? 'bg-[#176249] text-white shadow-sm'
