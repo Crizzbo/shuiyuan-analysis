@@ -80,6 +80,12 @@ class Archive:
         self.base.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(self.base / "state.sqlite3", timeout=30)
         self.db.row_factory = sqlite3.Row
+        try:
+            self.db.execute("PRAGMA journal_mode=WAL")
+            self.db.execute("PRAGMA synchronous=NORMAL")
+            self.db.execute("PRAGMA busy_timeout=30000")
+        except sqlite3.OperationalError:
+            pass
         self.db.executescript("""
           CREATE TABLE IF NOT EXISTS responses(
             id INTEGER PRIMARY KEY, request_id TEXT, provider TEXT, path TEXT,

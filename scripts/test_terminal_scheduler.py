@@ -209,6 +209,51 @@ class TerminalSchedulerTest(unittest.TestCase):
                 self.assertGreaterEqual(recon_summary["core_matched_count"], 2)
                 self.assertEqual(recon_summary["core_coverage_rate_pct"], 100.0)
 
+    def test_dispatch_survives_database_lock_and_recovers_failed_sync(self):
+        import sqlite3 as sq
+
+        def ok_handler(_run):
+            return "SUCCESS", {"message": "锁恢复后执行成功"}
+
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
+            scheduler = TerminalScheduler(
+                directory, None, True, handlers={"US_DAILY": ok_handler, "JP_DAILY": ok_handler, "OFFICIAL_NEWS": ok_handler, "INDICATOR_UPDATE": ok_handler, "INCREMENTAL_COLLECT": ok_handler, "STOCK_SCREENING": ok_handler}
+            )
+            with scheduler._connect() as conn:
+                jm = conn.execute("PRAGMA journal_mode").fetchone()[0]
+                self.assertEqual(str(jm).lower(), "wal")
+                conn.execute(
+                    "INSERT INTO runs VALUES (?,?,?,?,?,?,?,?,?)",
+                    ("locked-run", "US_DAILY", "sync:2026-11-25", "scheduled", "FAILED",
+                     "2026-11-25T21:00:00+00:00", "2026-11-25T21:00:00+00:00", "2026-11-25T21:02:47+00:00",
+                     json.dumps({"message": "database is locked"})),
+                )
+
+            calls = {"n": 0}
+            orig_due = due_slots
+
+            def flaky_due(now):
+                calls["n"] += 1
+                if calls["n"] == 1:
+                    raise sq.OperationalError("database is locked")
+                return orig_due(now)
+
+            with patch("scripts.terminal_scheduler.due_slots", side_effect=flaky_due), \
+                 patch("scripts.terminal_scheduler.catchup_daily_slots", return_value=[]):
+                scheduler.start()
+                try:
+                    # 触发第 1 次唤醒遭遇锁报错后，立刻第 2 次唤醒验证线程未崩溃并跑完已恢复的 locked-run
+                    scheduler.wake.set()
+                    for _ in range(100):
+                        rows = {r["run_id"]: r["status"] for r in scheduler.snapshot()["runs"]}
+                        if rows.get("locked-run") == "SUCCESS":
+                            break
+                        scheduler.wake.set()
+                        threading.Event().wait(0.05)
+                    self.assertEqual(rows.get("locked-run"), "SUCCESS")
+                finally:
+                    scheduler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

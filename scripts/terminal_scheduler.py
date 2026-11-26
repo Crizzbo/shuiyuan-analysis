@@ -176,6 +176,11 @@ class TerminalScheduler:
         self.thread = None
         self.leader = None
         with self._connect() as conn:
+            try:
+                conn.execute("PRAGMA journal_mode=WAL")
+                conn.execute("PRAGMA synchronous=NORMAL")
+            except sqlite3.OperationalError:
+                pass
             conn.executescript("""
                 CREATE TABLE IF NOT EXISTS runs (
                     run_id TEXT PRIMARY KEY, task TEXT NOT NULL, slot TEXT,
@@ -246,8 +251,12 @@ class TerminalScheduler:
 
     @contextmanager
     def _connect(self):
-        with closing(sqlite3.connect(self.path, timeout=10)) as conn, conn:
+        with closing(sqlite3.connect(self.path, timeout=30.0)) as conn, conn:
             conn.row_factory = sqlite3.Row
+            try:
+                conn.execute("PRAGMA busy_timeout=30000")
+            except sqlite3.OperationalError:
+                pass
             yield conn
 
     def start(self):
@@ -265,6 +274,16 @@ class TerminalScheduler:
             for row in conn.execute("SELECT run_id, task FROM runs WHERE status='RUNNING'"):
                 self._log(conn, row["task"], "QUEUED", "服务重启，任务已重新排队", row["run_id"])
             conn.execute("UPDATE runs SET status='QUEUED', started_at=NULL WHERE status='RUNNING'")
+            for row in conn.execute(
+                "SELECT run_id, task FROM runs WHERE status='FAILED' AND slot LIKE 'sync:%' "
+                "AND instr(coalesce(result,''), 'database is locked') > 0"
+            ):
+                self._log(conn, row["task"], "QUEUED", "锁冲突补偿恢复，任务已重新排队", row["run_id"])
+            conn.execute(
+                "UPDATE runs SET status='QUEUED', started_at=NULL, finished_at=NULL, result=NULL "
+                "WHERE status='FAILED' AND slot LIKE 'sync:%' "
+                "AND instr(coalesce(result,''), 'database is locked') > 0"
+            )
         self.thread = threading.Thread(target=self._dispatch, name="terminal-dispatch")
         self.thread.start()
 
@@ -557,33 +576,36 @@ class TerminalScheduler:
         with ThreadPoolExecutor(max_workers=3, thread_name_prefix="terminal-job") as pool:
             while not self.stopping.is_set():
                 self.wake.clear()
-                active = {task: future for task, future in active.items() if not future.done()}
-                if self.scheduled:
-                    now_utc = datetime.now(timezone.utc)
-                    for task, slot in due_slots(now_utc):
-                        self.submit(task, slot)
-                    for task, slot in catchup_daily_slots(now_utc):
-                        self.submit(task, slot)
-                launched = []
-                with self._connect() as conn:
-                    queued = conn.execute("SELECT * FROM runs WHERE status='QUEUED' ORDER BY rowid").fetchall()
-                    for run in queued:
-                        if len(active) >= 3 or self.stopping.is_set():
-                            break
-                        if run["task"] in active:
-                            continue
-                        claimed = conn.execute(
-                            "UPDATE runs SET status='RUNNING', started_at=? WHERE run_id=? AND status='QUEUED'",
-                            (utc_now(), run["run_id"]),
-                        )
-                        if not claimed.rowcount:
-                            continue
-                        self._log(conn, run["task"], "RUNNING", f"{TASKS[run['task']][0]}：开始执行", run["run_id"])
-                        launched.append(dict(run))
-                        active[run["task"]] = None
-                for run in launched:
-                    self._notify(run["run_id"], run["task"], "RUNNING", {})
-                    active[run["task"]] = pool.submit(self._run, run)
+                try:
+                    active = {task: future for task, future in active.items() if not future.done()}
+                    if self.scheduled:
+                        now_utc = datetime.now(timezone.utc)
+                        for task, slot in due_slots(now_utc):
+                            self.submit(task, slot)
+                        for task, slot in catchup_daily_slots(now_utc):
+                            self.submit(task, slot)
+                    launched = []
+                    with self._connect() as conn:
+                        queued = conn.execute("SELECT * FROM runs WHERE status='QUEUED' ORDER BY rowid").fetchall()
+                        for run in queued:
+                            if len(active) >= 3 or self.stopping.is_set():
+                                break
+                            if run["task"] in active:
+                                continue
+                            claimed = conn.execute(
+                                "UPDATE runs SET status='RUNNING', started_at=? WHERE run_id=? AND status='QUEUED'",
+                                (utc_now(), run["run_id"]),
+                            )
+                            if not claimed.rowcount:
+                                continue
+                            self._log(conn, run["task"], "RUNNING", f"{TASKS[run['task']][0]}：开始执行", run["run_id"])
+                            launched.append(dict(run))
+                            active[run["task"]] = None
+                    for run in launched:
+                        self._notify(run["run_id"], run["task"], "RUNNING", {})
+                        active[run["task"]] = pool.submit(self._run, run)
+                except Exception:
+                    logging.getLogger(__name__).exception("调度器轮询捕获异常，保留调度线程并等待下一周期")
                 self.wake.wait(5)
 
     def _run(self, run):
