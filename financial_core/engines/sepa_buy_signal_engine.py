@@ -1027,3 +1027,56 @@ class SepaBuySignalEngine:
             f"VCP 收敛形态呈【{vcp_name_zh}】(技术足迹: {vcp_diag['footprint_code']})，"
             f"顶层买入信号判定为【{signal_name_zh}】。{timing_zh} {risk_control_zh}"
         )
+
+
+def extract_vcp_contractions(bars: List[Dict[str, Any]], lookback: int = 60) -> List[Dict[str, Any]]:
+    """从真实日线 High/Low 序列抽取波段回撤收缩序列（避免假造固定波浪，兼容大小写字段）."""
+    if len(bars) < 10:
+        return []
+    tail = bars[-lookback:]
+
+    def _hl(row: Dict[str, Any]) -> Tuple[float, float]:
+        hi = row.get("high") if row.get("high") is not None else row.get("High")
+        lo = row.get("low") if row.get("low") is not None else row.get("Low")
+        cl = row.get("close") if row.get("close") is not None else row.get("Close")
+        base = float(cl) if isinstance(cl, (int, float)) and cl > 0 else 0.0
+        h_v = float(hi) if isinstance(hi, (int, float)) and hi > 0 else base
+        l_v = float(lo) if isinstance(lo, (int, float)) and lo > 0 else base
+        return (max(h_v, l_v), min(h_v, l_v)) if h_v > 0 and l_v > 0 else (base, base)
+
+    swings: List[Dict[str, Any]] = []
+    peak_price, trough_price = _hl(tail[0])
+    peak_idx = 0
+    in_pullback = False
+
+    for i, bar in enumerate(tail):
+        hi, lo = _hl(bar)
+        if hi <= 0 or lo <= 0:
+            continue
+        if not in_pullback:
+            if hi >= peak_price:
+                peak_price = hi
+                trough_price = lo
+                peak_idx = i
+            elif peak_price > 0 and ((peak_price - lo) / peak_price) * 100.0 >= 2.0:
+                in_pullback = True
+                trough_price = lo
+        else:
+            if lo < trough_price:
+                trough_price = lo
+            elif peak_price > trough_price:
+                recovery = (hi - trough_price) / (peak_price - trough_price)
+                if recovery >= 0.55:
+                    drop_pct = ((peak_price - trough_price) / peak_price) * 100.0
+                    swings.append({"drop_pct": round(drop_pct, 1), "duration_days": max(1, i - peak_idx)})
+                    peak_price = hi
+                    trough_price = lo
+                    peak_idx = i
+                    in_pullback = False
+
+    if in_pullback and peak_price > trough_price:
+        drop_pct = ((peak_price - trough_price) / peak_price) * 100.0
+        if drop_pct >= 1.5:
+            swings.append({"drop_pct": round(drop_pct, 1), "duration_days": max(1, len(tail) - 1 - peak_idx)})
+
+    return swings[-4:]

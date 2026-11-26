@@ -13,7 +13,8 @@ import re
 import sqlite3
 from statistics import fmean
 import threading
-from typing import Any, Dict, List, Optional
+import time
+from typing import Any, Dict, List, Optional, Tuple
 import uuid
 from zoneinfo import ZoneInfo
 
@@ -123,16 +124,30 @@ BENCHMARKS = {
     "JP": ("1306.T", "^N225"),
 }
 
+_UNIVERSE_CODES_CACHE: Dict[str, Tuple[int, List[str]]] = {}
+
+
 def market_symbols(market):
-    """按交易代码去重。保留原代码作为日志和归档索引。"""
+    """按交易代码去重。保留原代码作为日志和归档索引（带 mtime 缓存）."""
+    rel = "data/universe/sec_company_tickers.json" if market == "US" else "data/universe/jpx_company_tickers.json"
+    fp = project_path(rel)
+    try:
+        mtime = fp.stat().st_mtime_ns
+    except OSError:
+        mtime = 0
+    cached = _UNIVERSE_CODES_CACHE.get(market)
+    if cached and cached[0] == mtime:
+        return cached[1]
     if market == "US":
-        rows = read("data/universe/sec_company_tickers.json").values()
+        rows = read(rel).values()
         codes = (str(row.get("ticker") or "").strip().upper() for row in rows)
     else:
-        rows = read("data/universe/jpx_company_tickers.json")
+        rows = read(rel)
         codes = (str(row.get("code") or row.get("ticker") or "").strip().upper().removeprefix("TYO:")
                  for row in rows)
-    return sorted(set(codes) - {""})
+    res = sorted(set(codes) - {""})
+    _UNIVERSE_CODES_CACHE[market] = (mtime, res)
+    return res
 
 
 def provider_symbol(market, code):
@@ -183,6 +198,10 @@ class TerminalScheduler:
         self.wake = threading.Event()
         self.thread = None
         self.leader = None
+        self._archive_version = 0
+        self._archives_cache: Optional[Tuple[Tuple[int, int, float], List[Dict[str, Any]]]] = None
+        self._recon_cache: Dict[Tuple[str, str], Tuple[Tuple[int, int, float], Dict[str, Any]]] = {}
+        self._snapshot_cache: Optional[Tuple[int, float, Dict[str, Any]]] = None
         with self._connect() as conn:
             try:
                 conn.execute("PRAGMA journal_mode=WAL")
@@ -215,6 +234,8 @@ class TerminalScheduler:
             """)
             conn.executemany("INSERT OR IGNORE INTO settings VALUES (?, 1)", [(task,) for task in TASKS])
             conn.execute("INSERT OR IGNORE INTO settings VALUES ('__automatic__', 1)")
+        self._backfill_archive_vol_ratio()
+        self._prune_oversized_run_results()
 
     def _log(self, conn, task, status, message, run_id=None):
         level = {"FAILED": "ERROR", "BLOCKED": "WARN", "PARTIAL_SUCCESS": "WARN"}.get(status, "INFO")
@@ -365,7 +386,67 @@ class TerminalScheduler:
         self.wake.set()
         return {"run_id": batch_id, "runs": runs}
 
+    def _db_state_sig(self) -> Tuple[int, int]:
+        try:
+            db_ns = self.path.stat().st_mtime_ns
+        except OSError:
+            db_ns = 0
+        try:
+            wal_ns = self.path.with_name(self.path.name + "-wal").stat().st_mtime_ns
+        except OSError:
+            wal_ns = 0
+        return (db_ns ^ wal_ns, self._archive_version)
+
+    def _invalidate_caches(self, *, archive_changed: bool = False) -> None:
+        if archive_changed:
+            self._archive_version += 1
+            self._archives_cache = None
+            self._recon_cache.clear()
+        self._snapshot_cache = None
+
+    def _prune_oversized_run_results(self) -> None:
+        """一次性瘦身历史 runs 表中冗余嵌入全量数组的超大 JSON，压缩 /api/terminal/tasks 载荷."""
+        try:
+            with self._connect() as conn:
+                rows = conn.execute(
+                    "SELECT run_id, task, result FROM runs "
+                    "WHERE task != 'FINANCE_CALC' AND length(coalesce(result, '')) > 32768"
+                ).fetchall()
+        except sqlite3.Error:
+            return
+        if not rows:
+            return
+        updates = []
+        for r in rows:
+            try:
+                res = json.loads(r["result"])
+                if not isinstance(res, dict):
+                    continue
+                if isinstance(res.get("items"), list) and len(res["items"]) > 30:
+                    res["items_total_count"] = len(res["items"])
+                    res["items"] = res["items"][:30]
+                if isinstance(res.get("unmapped_symbols"), list) and len(res["unmapped_symbols"]) > 30:
+                    res["unmapped_count"] = len(res["unmapped_symbols"])
+                    res["unmapped_symbols"] = res["unmapped_symbols"][:30]
+                if isinstance(res.get("trend_inputs"), dict) and len(res["trend_inputs"]) > 20:
+                    ti = res["trend_inputs"]
+                    res["trend_inputs_count"] = len(ti)
+                    res["trend_inputs"] = {k: ti[k] for k in list(ti.keys())[:20]}
+                updates.append((json.dumps(res, ensure_ascii=False), r["run_id"]))
+            except Exception:
+                continue
+        if updates:
+            try:
+                with self._connect() as conn:
+                    conn.executemany("UPDATE runs SET result=? WHERE run_id=?", updates)
+            except sqlite3.Error:
+                pass
+
     def snapshot(self):
+        sig = self._db_state_sig()
+        now_m = time.monotonic()
+        if self._snapshot_cache and self._snapshot_cache[0] == sig[0] and (now_m - self._snapshot_cache[1]) < 2.0:
+            return self._snapshot_cache[2]
         with self._connect() as conn:
             settings = {row["task"]: bool(row["enabled"]) for row in conn.execute("SELECT * FROM settings")}
             rows = conn.execute(
@@ -373,7 +454,7 @@ class TerminalScheduler:
                 "created_at DESC, rowid DESC LIMIT 40"
             ).fetchall()
         runs = [dict(row, result=json.loads(row["result"]) if row["result"] else None) for row in rows]
-        return {
+        snap = {
             "scheduled": self.scheduled and bool(settings["__automatic__"]) and self.thread is not None and self.thread.is_alive(),
             "automatic_enabled": self.scheduled and bool(settings["__automatic__"]),
             "automatic_available": self.scheduled,
@@ -391,6 +472,8 @@ class TerminalScheduler:
             } for task, (name, schedule) in TASKS.items()],
             "runs": runs,
         }
+        self._snapshot_cache = (sig[0], now_m, snap)
+        return snap
 
     def news(self):
         """展示已归档标题与时间，结合事件雷达提炼结果提供商业影响与实体标注。"""
@@ -441,6 +524,13 @@ class TerminalScheduler:
         last_c = closes[-1]
         last_v = valid[-1][2]
         eff_has_vol = has_volume if has_volume is not None else bool(isinstance(last_v, (int, float)) and math.isfinite(last_v) and last_v > 0)
+        vol_ratio: Optional[float] = None
+        if eff_has_vol:
+            vols = [float(v) for _, _, v in valid if isinstance(v, (int, float)) and math.isfinite(v) and v > 0]
+            if len(vols) >= 21 and vols[-1] > 0:
+                avg_prior = fmean(vols[-51:-1])
+                if avg_prior > 0:
+                    vol_ratio = round(vols[-1] / avg_prior, 2)
         is_close_series = any(r.get("price_basis") == "close_series" for r in records[-3:])
         ma_flags = {
             str(w): (last_c > fmean(closes[-w:]))
@@ -461,11 +551,59 @@ class TerminalScheduler:
             "is_hi52": is_hi52,
             "is_lo52": is_lo52,
             "has_volume": eff_has_vol,
+            "vol_ratio": vol_ratio,
             "price_basis": "close_series" if is_close_series else "ohlcv",
         }
 
+    def _backfill_archive_vol_ratio(self) -> None:
+        """为早期已入账的全 OHLCV 日线摘要一次性补全真实量能倍率 (vol_ratio)."""
+        try:
+            with self._connect() as conn:
+                rows = conn.execute(
+                    "SELECT market, symbol, result FROM market_archive "
+                    "WHERE json_extract(result, '$.summary.has_volume') = 1 "
+                    "AND json_type(result, '$.summary.vol_ratio') IS NULL"
+                ).fetchall()
+        except sqlite3.Error:
+            return
+        if not rows:
+            return
+        updates = []
+        for row in rows:
+            try:
+                item = json.loads(row["result"])
+                rp = item.get("result_path")
+                if not rp:
+                    continue
+                fp = project_path(rp)
+                if not fp.is_file():
+                    continue
+                recs = json.loads(fp.read_bytes()).get("records", [])
+                new_summary = self._build_archive_summary(recs, has_volume=True)
+                if new_summary:
+                    item["summary"] = new_summary
+                    updates.append((json.dumps(item, ensure_ascii=False), row["market"], row["symbol"]))
+            except Exception:
+                continue
+        if updates:
+            try:
+                with self._connect() as conn:
+                    conn.executemany(
+                        "UPDATE market_archive SET result=? WHERE market=? AND symbol=?", updates
+                    )
+            except sqlite3.Error:
+                pass
+
     def market_archives(self):
-        """只提供日线归档覆盖与日期；优先直读 SQLite 紧凑摘要以在万家规模下保持毫秒级响应."""
+        """只提供日线归档覆盖与日期；优先直读 SQLite 紧凑摘要并按 DB 版本号短时缓存."""
+        sig = self._db_state_sig()
+        now_m = time.monotonic()
+        if (
+            self._archives_cache
+            and self._archives_cache[0][:2] == sig
+            and (now_m - self._archives_cache[0][2]) < 30.0
+        ):
+            return self._archives_cache[1]
         with self._connect() as conn:
             rows = conn.execute("SELECT market, symbol, result FROM market_archive ORDER BY market, symbol").fetchall()
         if not rows:
@@ -516,6 +654,7 @@ class TerminalScheduler:
                     })
             except (OSError, ValueError):
                 continue
+        self._archives_cache = ((sig[0], sig[1], now_m), items)
         return items
 
     def _core_symbol_set(self, market: str, universe_set: set[str]) -> set[str]:
@@ -601,7 +740,7 @@ class TerminalScheduler:
         end = (target_day + timedelta(days=1)).isoformat()
         sources = read("data/ingestion-sources.json")["sources"]
         run_id = f"ondemand-{base_code}-{target_day.isoformat()}"
-        with Archive() as archive:
+        with closing(Archive()) as archive:
             job = {"id": base_code, "provider": "yfinance", "dataset": "daily",
                    "params": {"symbol": yahoo_sym, "start": start, "end": end}}
             res_list = run_plan({"schema_version": "1.0.0", "jobs": [job]}, archive, sources, refresh=refresh)
@@ -620,13 +759,19 @@ class TerminalScheduler:
         return item
 
     def reconciliation_summary(self, market: str, target_date=None):
-        """执行目标交易日全市场全息对账核算与平账自检（优先使用 SQLite 紧凑摘要）."""
+        """执行目标交易日全市场全息对账核算与平账自检（优先使用 SQLite 紧凑摘要与版本缓存）."""
         market_upper = market.upper()
         codes = market_symbols(market_upper)
         task = f"{market_upper}_DAILY"
         zone = MARKET_SESSIONS[market_upper][0]
         now_local = datetime.now(zone)
         eff_date = target_date[:10] if target_date else ExchangeCalendarEngine.resolve_target_trading_day(market_upper, now_local).isoformat()
+        sig = self._db_state_sig()
+        now_m = time.monotonic()
+        recon_key = (market_upper, eff_date)
+        cached_rc = self._recon_cache.get(recon_key)
+        if cached_rc and cached_rc[0][:2] == sig and (now_m - cached_rc[0][2]) < 30.0:
+            return cached_rc[1]
         archived_map: Dict[str, List[Dict[str, Any]]] = {}
         with self._connect() as conn:
             saved_rows = conn.execute("SELECT symbol, result FROM market_archive WHERE market=?", (market_upper,)).fetchall()
@@ -636,6 +781,8 @@ class TerminalScheduler:
             if item.get("status") != "collected":
                 continue
             sym_id = item.get("id") or r["symbol"]
+            if sym_id in {"DGS10", "EFFR"}:
+                continue
             s = item.get("summary")
             if s and s.get("last_date"):
                 row_stub: Dict[str, Any] = {
@@ -654,13 +801,15 @@ class TerminalScheduler:
                 if records:
                     archived_map[item["id"]] = records
         core_set = self._core_symbol_set(market_upper, set(codes))
-        return MarketReconciliationEngine.reconcile_target_day(
+        res_dict = MarketReconciliationEngine.reconcile_target_day(
             market=market_upper,
             target_date=eff_date,
             universe_symbols=codes,
             archived_records=archived_map,
             core_symbols=core_set,
         ).to_dict()
+        self._recon_cache[recon_key] = ((sig[0], sig[1], now_m), res_dict)
+        return res_dict
 
     def _archived_records(self, task, ids_filter: Optional[set[str]] = None):
         daily = task in ("US_DAILY", "JP_DAILY")
@@ -785,10 +934,21 @@ class TerminalScheduler:
                     to_write.append((market, item["id"], json.dumps(item, ensure_ascii=False)))
                 if to_write:
                     conn.executemany("INSERT OR REPLACE INTO market_archive VALUES (?,?,?)", to_write)
+                    self._invalidate_caches(archive_changed=True)
+            stored_result = result
+            if isinstance(result, dict) and run["task"] != "FINANCE_CALC":
+                stored_result = dict(result)
+                if isinstance(stored_result.get("items"), list) and len(stored_result["items"]) > 30:
+                    stored_result["items_total_count"] = len(stored_result["items"])
+                    stored_result["items"] = stored_result["items"][:30]
+                if isinstance(stored_result.get("unmapped_symbols"), list) and len(stored_result["unmapped_symbols"]) > 30:
+                    stored_result["unmapped_count"] = len(stored_result["unmapped_symbols"])
+                    stored_result["unmapped_symbols"] = stored_result["unmapped_symbols"][:30]
             conn.execute("UPDATE runs SET status=?, finished_at=?, result=? WHERE run_id=?",
-                         (status, utc_now(), json.dumps(result, ensure_ascii=False), run["run_id"]))
+                         (status, utc_now(), json.dumps(stored_result, ensure_ascii=False), run["run_id"]))
             self._log(conn, run["task"], status, f"{TASKS[run['task']][0]}：{result.get('message', status)}", run["run_id"])
-        self._notify(run["run_id"], run["task"], status, result)
+            self._invalidate_caches()
+        self._notify(run["run_id"], run["task"], status, stored_result)
         self.wake.set()
 
     def _collect_jobs(self, run_id, jobs, sources, *, stop_on_limit=False):
@@ -1018,6 +1178,7 @@ class TerminalScheduler:
             try:
                 with self._connect() as conn:
                     conn.executemany("INSERT OR REPLACE INTO market_archive VALUES (?,?,?)", new_archive_rows)
+                self._invalidate_caches(archive_changed=True)
             except Exception:
                 pass
         if failed_codes:
@@ -1167,6 +1328,7 @@ class TerminalScheduler:
             try:
                 with self._connect() as conn:
                     conn.executemany("INSERT OR REPLACE INTO market_archive VALUES (?,?,?)", new_archive_rows)
+                self._invalidate_caches(archive_changed=True)
             except Exception:
                 pass
 
@@ -1214,26 +1376,82 @@ class TerminalScheduler:
         requested_total = len(batch) + (800 if use_spark_sweep and sweep_summary else 0)
         status = ("SUCCESS" if len(complete) == len(codes) else
                   "PARTIAL_SUCCESS" if complete else "BLOCKED")
+        unmapped_all = sorted(set(codes) - mapped.keys())
         return status, {
             "message": f"{end} 盘后/补偿日线（目标交易日 {target_date_str}）：核心命中 {reconciliation.core_matched_count}/{reconciliation.core_universe_count}，"
                        f"本轮新归档 {len(complete)} 个，全市场目标日匹配 {reconciliation.matched_count}/{reconciliation.universe_count} 个。{reason}",
-            "items": results,
+            "items": results[:30],
+            "items_total_count": len(results),
             "universe_count": len(codes), "requested_symbols": requested_total, "archived_symbols": len(complete),
             "target_trading_day": target_date_str,
             "reconciliation": reconciliation.to_dict(),
-            "unmapped_symbols": sorted(set(codes) - mapped.keys()), "next_market_cursor": next_cursor,
+            "unmapped_count": len(unmapped_all),
+            "unmapped_symbols": unmapped_all[:30], "next_market_cursor": next_cursor,
             "source_stop": stop, "session_date": end,
         }
 
+    def _rss_cooldown_path(self) -> Path:
+        return self.path.with_name("rss_cooldown.json")
+
+    def _load_rss_cooldowns(self) -> Dict[str, Dict[str, Any]]:
+        fp = self._rss_cooldown_path()
+        if not fp.is_file():
+            return {}
+        try:
+            data = json.loads(fp.read_text(encoding="utf-8"))
+            now_ts = time.time()
+            return {
+                u: meta for u, meta in (data.items() if isinstance(data, dict) else [])
+                if isinstance(meta, dict) and float(meta.get("until", 0.0)) > now_ts
+            }
+        except Exception:
+            return {}
+
+    def _save_rss_cooldowns(self, cooldowns: Dict[str, Dict[str, Any]]) -> None:
+        try:
+            self._rss_cooldown_path().write_text(
+                json.dumps(cooldowns, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+        except OSError:
+            pass
+
     def _execute_official_news(self, run):
         sources = read("data/ingestion-sources.json")["sources"]
+        cooldowns = self._load_rss_cooldowns()
+        all_feeds = [
+            (index, feed)
+            for index, feed in enumerate(sources.get("rss", {}).get("feeds", []))
+            if feed.get("authority") in ("official", "issuer", "media") and feed.get("url")
+        ]
         jobs = [
             {"id": f"rss-{index}", "provider": "rss", "dataset": "feed", "params": {"url": feed["url"]}}
-            for index, feed in enumerate(sources.get("rss", {}).get("feeds", []))
-            if feed.get("authority") in ("official", "issuer", "media")
+            for index, feed in all_feeds
+            if feed["url"] not in cooldowns
         ]
-        results = self._collect_jobs(run["run_id"], jobs, sources)
+        cooled_count = len(all_feeds) - len(jobs)
+        if not jobs and all_feeds:
+            # 全部处于退避期时仍保留首条探针尝试恢复，避免永久静默
+            idx0, feed0 = all_feeds[0]
+            jobs = [{"id": f"rss-{idx0}", "provider": "rss", "dataset": "feed", "params": {"url": feed0["url"]}}]
+        results = self._collect_jobs(run["run_id"], jobs, sources) if jobs else []
         collected = sum(row["status"] == "collected" and row.get("record_count", 0) > 0 for row in results)
+
+        now_ts = time.time()
+        cd_changed = False
+        for res in results:
+            origin = next(iter(res.get("artifacts", [])), {}).get("origin_url") or ""
+            job_url = origin or next((j["params"]["url"] for j in jobs if j["id"] == res.get("id")), "")
+            if not job_url:
+                continue
+            st = res.get("status")
+            if st == "collected" and job_url in cooldowns:
+                cooldowns.pop(job_url, None)
+                cd_changed = True
+            elif st not in ("collected", "quota_exhausted"):
+                cooldowns[job_url] = {"until": now_ts + 6 * 3600.0, "reason": str(st)}
+                cd_changed = True
+        if cd_changed:
+            self._save_rss_cooldowns(cooldowns)
 
         # 实时抽取抓取的资讯记录并无缝联动突发事件雷达
         raw_items = []
@@ -1273,52 +1491,319 @@ class TerminalScheduler:
             except Exception as exc:
                 logging.getLogger(__name__).warning("事件雷达提炼失败: %s", exc)
 
-        status = "SUCCESS" if collected and collected == len(jobs) else "PARTIAL_SUCCESS" if collected else "BLOCKED"
+        status = "SUCCESS" if collected and collected == len(jobs) and cooled_count == 0 else ("PARTIAL_SUCCESS" if collected else "BLOCKED")
+        cool_note = f"（冷却降噪 {cooled_count} 源）" if cooled_count else ""
         message = (
-            f"归档 {collected}/{len(jobs)} 个信源 · 扫描 {len(raw_items)} 篇资讯 · "
+            f"归档 {collected}/{len(jobs)} 个信源{cool_note} · 扫描 {len(raw_items)} 篇资讯 · "
             f"提炼入雷达 {distill_count} 条 · 重大事件 {major_count} 条"
             if raw_items
-            else f"归档 {collected}/{len(jobs)} 个资讯来源，正文事实核验见事件雷达"
+            else f"归档 {collected}/{len(jobs)} 个资讯来源{cool_note}，正文事实核验见事件雷达"
         )
         return status, {
             "message": message,
             "items": results,
+            "cooled_feeds_count": cooled_count,
             "distilled_count": distill_count,
             "major_count": major_count,
         }
 
     def _execute_stock_screening(self, run):
-        diagnostics = {}
+        """两段式全市场 SEPA/VCP 初筛：Stage-A 0-Token 均线趋势过滤 + Stage-B 并发全 OHLCV 与真实 VCP 判定."""
+        from financial_core.engines.sepa_buy_signal_engine import (
+            BuySignalTier,
+            SepaBuySignalEngine,
+            SepaInputFacts,
+            VcpContractionStatus,
+            extract_vcp_contractions,
+        )
+
+        bench_skip = {"SPY", "QQQ", "DIA", "IWM", "^VIX", "^N225", "1306", "1306.T"}
+        stage_a_pool: List[Dict[str, Any]] = []
+        diagnostics: Dict[str, Dict[str, Any]] = {}
+        all_1y_returns: List[float] = []
+
         for market in ("US", "JP"):
             for item, records in self._archived_records(f"{market}_DAILY"):
-                if item["provider"] != "yfinance" or item["id"] in {"SPY", "QQQ", "IWM", "^VIX", "1306.T"}:
+                symbol = str(item.get("id") or "").strip().upper()
+                if item.get("provider") != "yfinance" or not symbol or symbol in bench_skip or symbol.startswith("^"):
                     continue
-                bars = {}
+
+                clean_rows: Dict[str, Dict[str, Any]] = {}
                 for row in records:
                     day = str(row.get("Date", ""))[:10]
-                    values = [row.get(field) for field in ("Open", "High", "Low", "Close", "Volume")]
-                    if day and all(isinstance(value, (int, float)) and math.isfinite(value) and value > 0
-                                   for value in values):
-                        bars[day] = values
-                symbol = item["id"]
-                if len(bars) < 250:
-                    self._record_item(run, "BLOCKED", f"{symbol} · 有效日线 {len(bars)}/250")
+                    cl = row.get("Close")
+                    if not day or not isinstance(cl, (int, float)) or not math.isfinite(cl) or cl <= 0:
+                        continue
+                    op = row.get("Open")
+                    hi = row.get("High")
+                    lo = row.get("Low")
+                    vo = row.get("Volume")
+                    has_bar_ohlcv = all(
+                        isinstance(v, (int, float)) and math.isfinite(v) and v > 0
+                        for v in (op, hi, lo, vo)
+                    )
+                    clean_rows[day] = {
+                        "date": day,
+                        "open": float(op) if has_bar_ohlcv else float(cl),
+                        "high": float(hi) if has_bar_ohlcv else float(cl),
+                        "low": float(lo) if has_bar_ohlcv else float(cl),
+                        "close": float(cl),
+                        "volume": float(vo) if has_bar_ohlcv else 0.0,
+                        "has_ohlcv": has_bar_ohlcv,
+                    }
+
+                if len(clean_rows) < 200:
                     continue
-                days = sorted(bars)[-250:]
-                series = [bars[day] for day in days]
-                closes = [row[3] for row in series]
-                diagnostics[symbol] = {
-                    "as_of": days[-1], "close": closes[-1],
-                    "ma_50": fmean(closes[-50:]), "ma_150": fmean(closes[-150:]),
-                    "ma_200": fmean(closes[-200:]), "ma_200_20d_ago": fmean(closes[-220:-20]),
-                    "low_52w": min(row[2] for row in series),
-                    "high_52w": max(row[1] for row in series),
-                    "volume_vs_prior_50d": series[-1][4] / fmean(row[4] for row in series[-51:-1]),
+                days = sorted(clean_rows)[-250:]
+                bars_list = [clean_rows[d] for d in days]
+                closes = [b["close"] for b in bars_list]
+                has_full_ohlcv = len(bars_list) >= 250 and all(b["has_ohlcv"] for b in bars_list[-60:])
+
+                last_c = closes[-1]
+                ma50 = fmean(closes[-50:])
+                ma150 = fmean(closes[-150:])
+                ma200 = fmean(closes[-200:])
+                ma200_20d_ago = fmean(closes[-220:-20]) if len(closes) >= 220 else ma200
+                low_52w = min(b["low"] for b in bars_list)
+                high_52w = max(b["high"] for b in bars_list)
+                ret_1y = (last_c / closes[0] - 1.0) if closes[0] > 0 else 0.0
+                all_1y_returns.append(ret_1y)
+
+                if has_full_ohlcv:
+                    prior_vols = [b["volume"] for b in bars_list[-51:-1] if b["volume"] > 0]
+                    avg_v50 = fmean(prior_vols) if prior_vols else 1.0
+                    diagnostics[symbol] = {
+                        "as_of": days[-1], "close": last_c,
+                        "ma_50": ma50, "ma_150": ma150,
+                        "ma_200": ma200, "ma_200_20d_ago": ma200_20d_ago,
+                        "low_52w": low_52w, "high_52w": high_52w,
+                        "volume_vs_prior_50d": bars_list[-1]["volume"] / avg_v50 if avg_v50 > 0 else 1.0,
+                    }
+
+                is_stage2_trend = (
+                    last_c > ma50 > ma150 > ma200
+                    and ma200 >= ma200_20d_ago * 0.998
+                    and last_c >= low_52w * 1.25
+                    and last_c >= high_52w * 0.75
+                )
+                if is_stage2_trend:
+                    pullback_pct = max(0.0, ((high_52w - last_c) / high_52w) * 100.0) if high_52w > 0 else 0.0
+                    gain_pct = max(0.0, ((last_c - low_52w) / low_52w) * 100.0) if low_52w > 0 else 0.0
+                    stage_a_pool.append({
+                        "ticker": symbol,
+                        "market": market,
+                        "bars": bars_list,
+                        "has_ohlcv": has_full_ohlcv,
+                        "last_c": last_c,
+                        "ma50": ma50,
+                        "ma150": ma150,
+                        "ma200": ma200,
+                        "ma200_20d_ago": ma200_20d_ago,
+                        "low_52w": low_52w,
+                        "high_52w": high_52w,
+                        "ret_1y": ret_1y,
+                        "pullback_pct": pullback_pct,
+                        "gain_pct": gain_pct,
+                    })
+
+        if not diagnostics and not stage_a_pool:
+            return "BLOCKED", {
+                "message": "暂无足够 200~250 日线的本地标的，等待日线补齐后自动执行两段式初筛",
+                "history_ready": 0, "trend_inputs": {},
+            }
+
+        # Stage B: 对已进入 Stage-A 但仅为 close_series 的优选标的批量补齐真实全 OHLCV（每次上限 20 只，单批复用 Archive）
+        is_prod_db = self.path.resolve().parent == (PROJECT_ROOT / ".cache" / "terminal").resolve()
+        close_only_cands = sorted(
+            [c for c in stage_a_pool if not c["has_ohlcv"]],
+            key=lambda x: (x["pullback_pct"], -x["ret_1y"]),
+        )[:20]
+        stage_b_upgraded = 0
+        if is_prod_db and close_only_cands and len(all_1y_returns) >= 10:
+            try:
+                sources = read("data/ingestion-sources.json")["sources"]
+                stage_b_jobs = []
+                cand_by_sym: Dict[str, Dict[str, Any]] = {}
+                for cand in close_only_cands:
+                    sym = cand["ticker"]
+                    mkt = cand["market"]
+                    ysym = provider_symbol(mkt, sym)
+                    if not ysym:
+                        continue
+                    t_day = ExchangeCalendarEngine.resolve_target_trading_day(
+                        mkt, datetime.now(MARKET_SESSIONS[mkt][0])
+                    )
+                    stage_b_jobs.append({
+                        "id": sym, "provider": "yfinance", "dataset": "daily",
+                        "params": {
+                            "symbol": ysym,
+                            "start": (t_day - timedelta(days=380)).isoformat(),
+                            "end": (t_day + timedelta(days=1)).isoformat(),
+                        },
+                    })
+                    cand_by_sym[sym] = cand
+                if stage_b_jobs:
+                    with closing(Archive()) as archive:
+                        res_list = run_plan({"schema_version": "1.0.0", "jobs": stage_b_jobs}, archive, sources, refresh=True)
+                    archive_updates = []
+                    for res in res_list:
+                        if res.get("status") != "collected" or not res.get("result_path"):
+                            continue
+                        cand = cand_by_sym.get(res.get("id", ""))
+                        if not cand:
+                            continue
+                        try:
+                            rp = res["result_path"]
+                            recs = json.loads(project_path(rp).read_bytes()).get("records", [])
+                            new_bars = []
+                            for r in recs:
+                                dt = str(r.get("Date", ""))[:10]
+                                vals = [r.get(f) for f in ("Open", "High", "Low", "Close", "Volume")]
+                                if dt and all(isinstance(v, (int, float)) and math.isfinite(v) and v > 0 for v in vals):
+                                    new_bars.append({
+                                        "date": dt, "open": float(vals[0]), "high": float(vals[1]),
+                                        "low": float(vals[2]), "close": float(vals[3]), "volume": float(vals[4]),
+                                        "has_ohlcv": True,
+                                    })
+                            new_bars.sort(key=lambda b: b["date"])
+                            if len(new_bars) >= 220:
+                                cand["bars"] = new_bars[-250:]
+                                cand["has_ohlcv"] = True
+                                stage_b_upgraded += 1
+                                item_save = {**res, "summary": self._build_archive_summary(recs, has_volume=True)}
+                                archive_updates.append((cand["market"], cand["ticker"], json.dumps(item_save, ensure_ascii=False)))
+                        except Exception:
+                            continue
+                    if archive_updates:
+                        with self._connect() as conn:
+                            conn.executemany("INSERT OR REPLACE INTO market_archive VALUES (?,?,?)", archive_updates)
+                        self._invalidate_caches(archive_changed=True)
+            except Exception:
+                pass
+
+        sorted_rets = sorted(all_1y_returns) or [0.0]
+        sepa_engine = SepaBuySignalEngine()
+        pivot_ready_out: List[Dict[str, Any]] = []
+        watchlist_out: List[Dict[str, Any]] = []
+
+        for cand in stage_a_pool:
+            from bisect import bisect_right
+
+            rs_rank = round(100.0 * bisect_right(sorted_rets, cand["ret_1y"]) / max(1, len(sorted_rets)), 1)
+            rs_rank = max(70.0 if cand["ret_1y"] > 0.1 else 50.0, min(99.0, rs_rank))
+            bars_l = cand["bars"]
+            tk = cand["ticker"]
+            mkt = cand["market"]
+
+            if cand["has_ohlcv"]:
+                vols = [b["volume"] for b in bars_l if b["volume"] > 0]
+                avg_v50 = fmean(vols[-51:-1]) if len(vols) >= 2 else (vols[-1] if vols else 1.0)
+                cur_vol = vols[-1] if vols else avg_v50
+                dry_min = min(vols[-15:]) if vols else avg_v50
+                swings = extract_vcp_contractions(bars_l, lookback=60)
+                contr_pcts = [s["drop_pct"] for s in swings] or [max(1.5, round(cand["pullback_pct"], 1))]
+                pivot_px = round(max(b["high"] for b in bars_l[-25:]), 2)
+                base_dur = sum(s["duration_days"] for s in swings) or 30
+                facts = SepaInputFacts(
+                    ticker=tk, val_current_price=cand["last_c"],
+                    val_ma_50=cand["ma50"], val_ma_150=cand["ma150"], val_ma_200=cand["ma200"],
+                    val_ma_200_20d_ago=cand["ma200_20d_ago"],
+                    val_low_52w=cand["low_52w"], val_high_52w=cand["high_52w"],
+                    num_rs_rank=max(70.0, rs_rank), val_pivot_price=pivot_px,
+                    pct_recent_contractions=contr_pcts, days_base_duration=base_dur,
+                    num_current_volume=cur_vol, num_avg_volume_50d=avg_v50,
+                    num_dryup_volume_min=dry_min, market=mkt,
+                )
+                sig_res = sepa_engine.evaluate_buy_signal(facts)
+                dry_ratio = round(dry_min / max(1.0, avg_v50), 3)
+                last_c_pct = round(contr_pcts[-1], 1)
+                min_vol_floor = 50_000.0 if mkt == "US" else 15_000.0
+                is_otc_noise = (mkt == "US" and len(tk) == 5 and tk.endswith(("F", "Y")))
+                is_liquid = (avg_v50 >= min_vol_floor) and not is_otc_noise
+                is_pivot = bool(
+                    is_liquid and dry_ratio >= 0.05 and (
+                        sig_res.status_buy_signal in (BuySignalTier.PIVOT_TRIGGERED.value, BuySignalTier.SQUAT_REVERSAL_WATCH.value)
+                        or sig_res.status_vcp_contraction == VcpContractionStatus.TIGHT_PIVOT_READY.value
+                        or (len(contr_pcts) >= 2 and last_c_pct <= 9.0 and dry_ratio <= 0.75 and cand["pullback_pct"] <= 15.0)
+                    )
+                )
+                item_dict = {
+                    "ticker": tk, "market": mkt, "company_name": tk, "cik_or_code": tk,
+                    "decision_action": "Stage_2_Pivot_Ready" if is_pivot else "Watchlist_Forming",
+                    "latest_price": round(cand["last_c"], 2), "pivot_price": pivot_px,
+                    "dryup_ratio": dry_ratio, "last_contraction_pct": last_c_pct,
+                    "contractions_count": len(contr_pcts),
+                    "vcp_code": sig_res.technical_footprint_code,
+                    "gain_from_52w_low_pct": round(cand["gain_pct"], 1),
+                    "pullback_from_52w_high_pct": round(cand["pullback_pct"], 1),
+                    "business_rationale_zh": sig_res.narrative_zh[:160],
+                    "asset_category": "Growth_Equity",
+                    "price_basis": "ohlcv",
                 }
-                self._record_item(run, "SUCCESS", f"{symbol} · 截至 {days[-1]} 的日线技术输入已计算")
-        return ("PARTIAL_SUCCESS" if diagnostics else "BLOCKED"), {
-            "message": f"计算 {len(diagnostics)} 个合格日线样本的趋势输入，正式初筛等待相对强度与形态输入适配",
-            "history_ready": len(diagnostics), "trend_inputs": diagnostics,
+                if is_pivot:
+                    pivot_ready_out.append(item_dict)
+                else:
+                    watchlist_out.append(item_dict)
+                diagnostics.setdefault(tk, {
+                    "as_of": bars_l[-1]["date"], "close": cand["last_c"],
+                    "ma_50": cand["ma50"], "ma_150": cand["ma150"],
+                    "ma_200": cand["ma200"], "ma_200_20d_ago": cand["ma200_20d_ago"],
+                    "low_52w": cand["low_52w"], "high_52w": cand["high_52w"],
+                    "volume_vs_prior_50d": round(cur_vol / max(1.0, avg_v50), 2),
+                })
+            else:
+                watchlist_out.append({
+                    "ticker": tk, "market": mkt, "company_name": tk, "cik_or_code": tk,
+                    "decision_action": "Watchlist_Forming",
+                    "latest_price": round(cand["last_c"], 2),
+                    "pivot_price": round(cand["high_52w"], 2),
+                    "dryup_ratio": 1.0, "last_contraction_pct": round(cand["pullback_pct"], 1),
+                    "contractions_count": 0,
+                    "vcp_code": "仅收盘趋稳(待OHLCV)",
+                    "gain_from_52w_low_pct": round(cand["gain_pct"], 1),
+                    "pullback_from_52w_high_pct": round(cand["pullback_pct"], 1),
+                    "business_rationale_zh": "Stage-A 收盘多头排列确立，待 Stage-B 同步日内振幅与地量数据。",
+                    "asset_category": "Growth_Equity",
+                    "price_basis": "close_series",
+                })
+
+        pivot_ready_out.sort(key=lambda x: (x["dryup_ratio"], x["last_contraction_pct"], x["pullback_from_52w_high_pct"]))
+        watchlist_out.sort(key=lambda x: (x["price_basis"] != "ohlcv", x["dryup_ratio"], x["pullback_from_52w_high_pct"]))
+
+        if is_prod_db and (pivot_ready_out or watchlist_out):
+            out_path = project_path("data/screening/qualified_candidates.json")
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            payload = {
+                "title": "全盘两段式 SEPA/VCP 初筛准入总账 (Qualified Screening Candidates)",
+                "updated_at": utc_now(),
+                "source_result_chunks_count": len(all_1y_returns),
+                "market_chunks_breakdown": {
+                    "US": sum(1 for c in (pivot_ready_out + watchlist_out) if c["market"] == "US"),
+                    "JP": sum(1 for c in (pivot_ready_out + watchlist_out) if c["market"] == "JP"),
+                },
+                "total_qualified_count": len(pivot_ready_out) + len(watchlist_out),
+                "tier0_pivot_ready_count": len(pivot_ready_out),
+                "tier1_watchlist_count": len(watchlist_out),
+                "asset_category_breakdown": {"Growth_Equity": len(pivot_ready_out) + len(watchlist_out)},
+                "pivot_ready_candidates": pivot_ready_out,
+                "watchlist_candidates": watchlist_out,
+                "categorized_candidates": {"growth_equity": pivot_ready_out},
+            }
+            out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        status = "SUCCESS" if pivot_ready_out else ("PARTIAL_SUCCESS" if diagnostics or stage_a_pool else "BLOCKED")
+        return status, {
+            "message": (
+                f"两段式全市场初筛完成：扫描 {len(all_1y_returns)} 只≥200日归档标的，Stage-A 多头趋势 {len(stage_a_pool)} 只，"
+                f"Stage-B 新补 OHLCV {stage_b_upgraded} 只，枢轴就绪 {len(pivot_ready_out)} 只 · 观察池 {len(watchlist_out)} 只"
+            ),
+            "history_ready": len(diagnostics),
+            "stage_a_count": len(stage_a_pool),
+            "stage_b_upgraded": stage_b_upgraded,
+            "pivot_ready_count": len(pivot_ready_out),
+            "watchlist_count": len(watchlist_out),
+            "trend_inputs": dict(list(diagnostics.items())[:25]),
+            "trend_inputs_count": len(diagnostics),
         }
 
     def _execute_indicator_update(self, run):
@@ -1463,11 +1948,20 @@ class TerminalScheduler:
         try:
             collector = ConcurrentSheetsQuoteCollector(data_root=PROJECT_ROOT / "data")
             shards = collector.create_shards()
-            # 将指数与 FX 基准纳入报价同步队列，确保宏观卡片全覆盖最新报价
-            existing = {item["ticker"] for s in shards for item in s.tickers}
-            extra = [t.removesuffix(".T") for mk in BENCHMARKS.values() for t in mk if t.removesuffix(".T") not in existing]
+            # 将指数、FX 基准及本地仍处于超期状态的活跃股票全部纳入本轮 20x 批量报价刷新，消除超期阻断陈账
+            existing = {item["ticker"].upper() for s in shards for item in s.tickers}
+            extra = [t.removesuffix(".T") for mk in BENCHMARKS.values() for t in mk if t.removesuffix(".T").upper() not in existing]
+            try:
+                raw_quotes, _ = WatersourceTerminalService(project_root=PROJECT_ROOT, auto_seed_board=False)._read_latest_raw_quotes()
+                stale_raw = [
+                    tk for tk, q in raw_quotes.items()
+                    if not q.get("is_valid") and tk.upper() not in existing and tk != "^N225VI"
+                ]
+                extra.extend(t for t in stale_raw if t not in extra)
+            except Exception:
+                pass
             if extra:
-                shards.extend(collector.create_shards(tickers_filter=extra))
+                shards.extend(collector.create_shards(tickers_filter=extra, chunk_size=40))
             res = collector.collect_all(shards=shards, max_workers=4, dry_run=False)
             msg = f"已通过公开批量接口同步 {res.successful_tickers}/{res.total_tickers} 只重点标的与宏观指数最新报价"
             status = "SUCCESS" if res.successful_tickers > 0 and res.failed_tickers == 0 else ("PARTIAL_SUCCESS" if res.successful_tickers > 0 else "BLOCKED")

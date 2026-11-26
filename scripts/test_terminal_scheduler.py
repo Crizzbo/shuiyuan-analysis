@@ -1,6 +1,6 @@
 """覆盖队列并行、定时去重及异常重启恢复。"""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -285,6 +285,71 @@ class TerminalSchedulerTest(unittest.TestCase):
         )
         self.assertEqual((recon.matched_count, recon.no_trade_count), (1, 1))
         self.assertTrue(recon.is_balanced)
+
+    def test_two_stage_sepa_screening_and_rss_cooldown(self):
+        """验证两段式初筛区分 close_series/OHLCV，以及异常 RSS 源独立 6h 冷却降噪."""
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
+            scheduler = TerminalScheduler(directory, None, False)
+            try:
+                # 1. 构造 1 只 Stage-2 全 OHLCV 标的 + 1 只 Stage-2 close_series 标的
+                ohlcv_bars = []
+                close_bars = []
+                for i in range(255):
+                    dt = (datetime(2026, 1, 1) + timedelta(days=i)).strftime("%Y-%m-%d")
+                    base = 100.0 + i * 0.35
+                    # 末段做一次收窄回撤+地量
+                    if i >= 245:
+                        hi, lo, cl, vol = base * 1.01, base * 0.99, base, 450_000.0
+                    else:
+                        hi, lo, cl, vol = base * 1.04, base * 0.96, base, 1_500_000.0
+                    ohlcv_bars.append({"Date": dt, "Open": base, "High": hi, "Low": lo, "Close": cl, "Volume": vol})
+                    close_bars.append({"Date": dt, "Close": cl, "price_basis": "close_series"})
+
+                archived = [
+                    ({"id": "FULL1", "provider": "yfinance"}, ohlcv_bars),
+                    ({"id": "CLOS1", "provider": "yfinance"}, close_bars),
+                ]
+                with patch.object(scheduler, "_archived_records", side_effect=lambda task: archived if task == "US_DAILY" else []):
+                    status, result = scheduler._execute({"task": "STOCK_SCREENING", "run_id": "screen-2stage"})
+                self.assertIn(status, ("SUCCESS", "PARTIAL_SUCCESS"))
+                self.assertEqual(result["stage_a_count"], 2)
+                self.assertIn("FULL1", result["trend_inputs"])
+                self.assertGreaterEqual(result["pivot_ready_count"] + result["watchlist_count"], 2)
+
+                # 2. RSS 首轮失败 -> 进入 6h 冷却，次轮仅抓取健康源
+                sources = {
+                    "sources": {
+                        "rss": {
+                            "feeds": [
+                                {"authority": "official", "url": "https://bad.example.test/rss"},
+                                {"authority": "official", "url": "https://ok.example.test/rss"},
+                            ]
+                        }
+                    }
+                }
+                with patch("scripts.terminal_scheduler.read", return_value=sources):
+                    with patch.object(
+                        scheduler,
+                        "_collect_jobs",
+                        side_effect=[
+                            [
+                                {"id": "rss-0", "status": "upstream_error", "artifacts": [{"origin_url": "https://bad.example.test/rss"}]},
+                                {"id": "rss-1", "status": "collected", "record_count": 0, "artifacts": [{"origin_url": "https://ok.example.test/rss"}]},
+                            ],
+                            [
+                                {"id": "rss-1", "status": "collected", "record_count": 0, "artifacts": [{"origin_url": "https://ok.example.test/rss"}]},
+                            ],
+                        ],
+                    ) as mock_collect:
+                        s1, _ = scheduler._execute({"task": "OFFICIAL_NEWS", "run_id": "news-cd-1"})
+                        s2, r2 = scheduler._execute({"task": "OFFICIAL_NEWS", "run_id": "news-cd-2"})
+                self.assertEqual(len(mock_collect.call_args_list[1].args[1]), 1)
+                self.assertEqual(mock_collect.call_args_list[1].args[1][0]["params"]["url"], "https://ok.example.test/rss")
+                self.assertEqual(r2["cooled_feeds_count"], 1)
+                self.assertEqual(s1, "BLOCKED")  # record_count=0 -> collected=0
+                self.assertEqual(s2, "BLOCKED")
+            finally:
+                scheduler.close()
 
 
 if __name__ == "__main__":

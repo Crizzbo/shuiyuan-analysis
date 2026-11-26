@@ -13,50 +13,13 @@ from finance_tools.governance_and_pipeline.financial_analysis_gateway import Fin
 from financial_reporting.ai_research_agent import AIEngineAdapter, AIResearchAgent
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 
+from financial_core.engines.sepa_buy_signal_engine import extract_vcp_contractions
 from ._common import TICKER_ZH_FALLBACK, _safe_read_json, _utc_now_iso
 
 
 def _extract_real_contractions(bars: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """从真实日线 High/Low 序列抽取波段回撤收缩序列（避免假造固定波浪）."""
-    if len(bars) < 10:
-        return []
-    tail = bars[-60:]
-    swings: List[Dict[str, Any]] = []
-    peak_price = tail[0]["high"]
-    trough_price = tail[0]["low"]
-    peak_idx = 0
-    in_pullback = False
-
-    for i, bar in enumerate(tail):
-        hi, lo = bar["high"], bar["low"]
-        if not in_pullback:
-            if hi >= peak_price:
-                peak_price = hi
-                trough_price = lo
-                peak_idx = i
-            elif peak_price > 0 and ((peak_price - lo) / peak_price) * 100.0 >= 2.0:
-                in_pullback = True
-                trough_price = lo
-        else:
-            if lo < trough_price:
-                trough_price = lo
-            elif peak_price > trough_price:
-                # 价格反抽过半即认为完成该轮收缩周期
-                recovery = (hi - trough_price) / (peak_price - trough_price)
-                if recovery >= 0.55:
-                    drop_pct = ((peak_price - trough_price) / peak_price) * 100.0
-                    swings.append({"drop_pct": round(drop_pct, 1), "duration_days": max(1, i - peak_idx)})
-                    peak_price = hi
-                    trough_price = lo
-                    peak_idx = i
-                    in_pullback = False
-
-    if in_pullback and peak_price > trough_price:
-        drop_pct = ((peak_price - trough_price) / peak_price) * 100.0
-        if drop_pct >= 1.5:
-            swings.append({"drop_pct": round(drop_pct, 1), "duration_days": max(1, len(tail) - 1 - peak_idx)})
-
-    return swings[-4:]
+    """向下兼容代理至 Core 层 VCP 真实波段收缩抽取器."""
+    return extract_vcp_contractions(bars)
 
 
 
@@ -913,11 +876,27 @@ class TerminalCompanyAnalysisMixin:
                         and ma50 > ma150
                         and (len(closes_all) < 200 or (ma150 > ma200 and ma200 >= ma200_prev))
                     )
-                    contractions = _extract_real_contractions(arch_bars)
-                    if len(contractions) >= 2:
-                        vcp_code = f"{min(12, max(4, len(tail_bars) // 5))}W {int(round(contractions[0]['drop_pct']))}/{int(round(contractions[-1]['drop_pct']))} {len(contractions)}T"
+                    has_intraday_ohlcv = any(
+                        (b["high"] > b["low"]) or (b["volume"] > 0) for b in arch_bars[-20:]
+                    )
+                    if has_intraday_ohlcv:
+                        contractions = _extract_real_contractions(arch_bars)
+                        if len(contractions) >= 2:
+                            vcp_code = f"{min(12, max(4, len(tail_bars) // 5))}W {int(round(contractions[0]['drop_pct']))}/{int(round(contractions[-1]['drop_pct']))} {len(contractions)}T"
+                        else:
+                            vcp_code = f"{len(tail_bars)}D 实测"
+                        ohlcv_status = "SEPA_OHLCV_LIVE"
+                        ohlcv_note = f"基于 {len(arch_bars)} 个交易日真实日线 OHLCV（截至 {recent_dates[-1]}）测算均线与波动收敛结构。"
+                        sig_str = "STAGE_2_UPTREND" if is_stage2 else "CONSOLIDATING_OR_BASING"
                     else:
-                        vcp_code = f"{len(tail_bars)}D 实测"
+                        contractions = []
+                        vcp_code = "仅收盘序列 (待同步 OHLCV)"
+                        ohlcv_status = "SEPA_CLOSE_TREND_ONLY"
+                        ohlcv_note = (
+                            f"当前为基于 {len(arch_bars)} 个交易日批量收盘序列（截至 {recent_dates[-1]}）的均线趋势定位，"
+                            "未含盘中高低点与真实成交量，暂不测算日内 VCP 收缩与地量抽干。"
+                        )
+                        sig_str = "CLOSE_TREND_ALIGNED" if is_stage2 else "CONSOLIDATING_OR_BASING"
                     sepa_record = {
                         "as_of_date": recent_dates[-1],
                         "currency": "JPY" if market == "JP" else "USD",
@@ -931,10 +910,9 @@ class TerminalCompanyAnalysisMixin:
                         "is_stage_2": is_stage2,
                         "vcp_contraction_footprint": vcp_code,
                         "contractions": contractions,
-                        "signal": "STAGE_2_UPTREND" if is_stage2 else "CONSOLIDATING_OR_BASING",
+                        "price_basis": "ohlcv" if has_intraday_ohlcv else "close_series",
+                        "signal": sig_str,
                     }
-                    ohlcv_status = "SEPA_OHLCV_LIVE"
-                    ohlcv_note = f"基于 {len(arch_bars)} 个交易日真实日线 OHLCV（截至 {recent_dates[-1]}）测算均线与波动收敛结构。"
                 elif len(arch_bars) >= 5:
                     ohlcv_status = "HISTORICAL_ARCHIVE_SERIES"
                     ohlcv_note = f"当前仅存历史归档 K 线（{archive_period}，共 {len(arch_bars)} 日）；图表真实反映归档期内收盘轨迹，实盘 VCP 需拉取近期日线。"

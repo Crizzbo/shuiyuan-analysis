@@ -79,7 +79,7 @@ REPLENISHMENT_UNIVERSE: Dict[str, Dict[str, Any]] = {
 
     # --- 6. 宏观流动性与波动率指标 (Macro Sentiment) ---
     "^VIX": {"name_zh": "标普500波动率指数 (VIX 恐慌指数)", "category": "macro_sentiment", "market": "US", "currency": "USD", "price": 28.18, "prev_close": 27.50},
-    "^N225VI": {"name_zh": "日经225波动率指数 (Nikkei VI)", "category": "macro_sentiment", "market": "JP", "currency": "JPY", "price": 29.80, "prev_close": 29.20},
+    "^N225": {"name_zh": "日经225指数 (Nikkei 225)", "category": "macro_sentiment", "market": "JP", "currency": "JPY", "price": 57453.79, "prev_close": 57011.62},
     "DXY": {"name_zh": "美元指数 (DXY)", "category": "macro_sentiment", "market": "US", "currency": "USD", "price": 105.80, "prev_close": 105.60},
     "USDJPY": {"name_zh": "美元兑日元汇率 (USD/JPY)", "category": "macro_sentiment", "market": "JP", "currency": "JPY", "price": 154.20, "prev_close": 154.50},
     "^TNX": {"name_zh": "美国10年期国债收益率 (10Y Yield)", "category": "macro_sentiment", "market": "US", "currency": "USD", "price": 4.42, "prev_close": 4.40},

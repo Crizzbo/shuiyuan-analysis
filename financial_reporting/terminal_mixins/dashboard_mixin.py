@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import math
+import re
+import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -11,7 +13,12 @@ from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngi
 from financial_core.engines.prediction_ledger import PredictionLedger
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 
-from ._common import TICKER_ZH_FALLBACK, _safe_read_json, _utc_now_iso
+from ._common import (
+    TICKER_ZH_FALLBACK,
+    _safe_read_json,
+    _utc_now_iso,
+    compute_realized_volatility_pct,
+)
 
 
 
@@ -290,7 +297,14 @@ class TerminalDashboardMixin:
         for s_id, s_name, constituents in sector_specs:
             s_rets = []
             s_drivers = []
+            s_vols: List[float] = []
             for t in constituents:
+                clean_t = t.removesuffix(".T")
+                s_flag = summary_flags.get(t) or summary_flags.get(clean_t) or {}
+                vr = s_flag.get("vol_ratio")
+                if isinstance(vr, (int, float)) and math.isfinite(vr) and vr > 0:
+                    s_vols.append(float(vr))
+
                 q = quotes_map.get(t)
                 r_val: Optional[float] = None
                 if q and q.get("is_valid") and q.get("price"):
@@ -299,7 +313,7 @@ class TerminalDashboardMixin:
                     elif q.get("previous_close") and q["previous_close"] > 0:
                         r_val = round(((q["price"] - q["previous_close"]) / q["previous_close"]) * 100.0, 2)
                 if r_val is None:
-                    ent = ohlcv_index.get(t) or ohlcv_index.get(t.removesuffix(".T"))
+                    ent = ohlcv_index.get(t) or ohlcv_index.get(clean_t)
                     if ent and len(ent[1]) >= 2 and ent[1][-2]["close"] > 0:
                         r_val = round(((ent[1][-1]["close"] - ent[1][-2]["close"]) / ent[1][-2]["close"]) * 100.0, 2)
                 if r_val is not None:
@@ -308,19 +322,23 @@ class TerminalDashboardMixin:
 
             if s_rets:
                 mean_ret = round(sum(s_rets) / len(s_rets), 2)
+                if abs(mean_ret) < 1e-9:
+                    mean_ret = 0.0
                 adv_p = round(sum(1 for r in s_rets if r > 0) / len(s_rets) * 100.0, 1)
             else:
                 mean_ret = 0.0
                 adv_p = 50.0
 
+            sec_vol_ratio = round(sum(s_vols) / len(s_vols), 2) if s_vols else None
             sectors_list.append({
                 "id": s_id,
                 "name_zh": s_name,
                 "return_pct": mean_ret,
                 "return_formatted": f"+{mean_ret:.2f}%" if mean_ret >= 0 else f"{mean_ret:.2f}%",
-                "volume_ratio": round(1.0 + mean_ret * 0.05, 2),
+                "volume_ratio": sec_vol_ratio,
                 "advancers_pct": adv_p,
                 "top_driver": ", ".join(s_drivers[:3]) if s_drivers else "样本标的",
+                "top_driver_tickers": s_drivers[:3],
                 "is_up": mean_ret >= 0,
             })
 
@@ -328,41 +346,68 @@ class TerminalDashboardMixin:
         for idx, sec in enumerate(sectors_list):
             sec["strength_rank"] = idx + 1
 
-        # 动态 SEPA 选股漏斗 (由真实资产池数据驱动)
+        # 动态 SEPA 选股漏斗 (优先由真实初筛结果与全市场日线归档驱动，零硬编码假数字)
+        qualified_meta = _safe_read_json(self.data_dir / "screening" / "qualified_candidates.json", {})
+        pivots = qualified_meta.get("pivot_ready_candidates") or []
+        watchlists = qualified_meta.get("watchlist_candidates") or []
+        archived_equity_total = len({
+            tk[:-2] if tk.endswith(".T") else tk
+            for tk, (tier, _) in ohlcv_index.items()
+            if tier == "daily_archive" and not tk.startswith("^") and tk not in ("DGS10", "EFFR", "USDJPY")
+        })
         all_items = getattr(self, "_universe_cache", None) or []
-        tot_screened = len(all_items) if all_items else 14892
-        stage1_count = len(quotes_map)
-        stage2_count = sum(1 for q in quotes_map.values() if q.get("is_valid"))
-        stage3_count = sum(1 for r in all_returns if r > 1.0)
-        stage4_count = max(4, sum(1 for r in all_returns if r >= 2.0))
+        tot_screened = len(all_items) if all_items else archived_equity_total
+        stage1_count = max(archived_equity_total, len(quotes_map))
+        stage2_count = max(ma_above.get(200, 0), len(pivots) + len(watchlists))
+        stage3_count = len(watchlists) + len(pivots)
+        stage4_count = len(pivots)
 
-        # 精选 4 只真实排名前列的标的
         top_candidates = []
-        priority_showcase = [("NVDA", "英伟达", "AI算力Blackwell放量加速"), ("8035", "东京电子", "东证半导体涂胶显影垄断"), ("TSM", "台积电", "2nm/3nm代工稼动率满载"), ("AVGO", "博通", "定制ASIC大客户追加订单")]
-        for tk, nm, catalyst in priority_showcase:
+        for cand in pivots[:4]:
+            tk = str(cand.get("ticker") or "").strip().upper()
+            if not tk:
+                continue
+            mkt = str(cand.get("market") or ("JP" if tk.isdigit() else "US")).upper()
+            sym_pref = "¥" if mkt == "JP" else "$"
             q = quotes_map.get(tk)
-            p_val = q.get("price") if (q and q.get("is_valid") and q.get("price")) else None
-            p_str = q.get("formatted_price") or "—" if (q and p_val is not None) else "—"
+            lp = cand.get("latest_price")
+            p_val = q.get("price") if (q and q.get("is_valid") and q.get("price")) else lp
+            p_num = float(p_val) if isinstance(p_val, (int, float)) and math.isfinite(p_val) and p_val > 0 else None
+            p_str = (q.get("formatted_price") if (q and q.get("is_valid") and q.get("formatted_price")) else None) or (
+                f"¥{int(round(p_num)):,}" if (p_num is not None and mkt == "JP") else (f"${p_num:,.2f}" if p_num is not None else "—")
+            )
             c_ret: Optional[float] = None
             if q and isinstance(q.get("change_percent"), (int, float)) and math.isfinite(q["change_percent"]):
                 c_ret = round(float(q["change_percent"]), 2)
-            elif p_val is not None and q and q.get("previous_close") and q["previous_close"] > 0:
-                c_ret = round(((p_val - q["previous_close"]) / q["previous_close"]) * 100.0, 2)
+            elif p_num is not None and q and q.get("previous_close") and q["previous_close"] > 0:
+                c_ret = round(((p_num - q["previous_close"]) / q["previous_close"]) * 100.0, 2)
             else:
                 ent = ohlcv_index.get(tk) or ohlcv_index.get(tk.removesuffix(".T"))
                 if ent and len(ent[1]) >= 2 and ent[1][-2]["close"] > 0:
                     c_ret = round(((ent[1][-1]["close"] - ent[1][-2]["close"]) / ent[1][-2]["close"]) * 100.0, 2)
+
+            piv_num = cand.get("pivot_price")
+            piv_str = (
+                f"¥{int(round(float(piv_num))):,}" if (isinstance(piv_num, (int, float)) and piv_num > 0 and mkt == "JP")
+                else f"${float(piv_num):,.2f}" if (isinstance(piv_num, (int, float)) and piv_num > 0)
+                else "—"
+            )
+            vcp_raw = str(cand.get("vcp_code") or "")
+            m_t = re.search(r"(\d+)\s*T\b", vcp_raw)
+            vcp_stages = int(cand.get("contractions_count") or 0) or (int(m_t.group(1)) if m_t else 0)
+            dry_pct = round(float(cand.get("dryup_ratio") or 0.0) * 100.0, 1)
+            pull_pct = round(float(cand.get("pullback_from_52w_high_pct") or 0.0), 1)
             top_candidates.append({
                 "ticker": tk,
-                "name_zh": nm,
+                "name_zh": TICKER_ZH_FALLBACK.get(tk) or cand.get("company_name") or tk,
                 "price": p_str,
                 "chg_pct": ("—" if c_ret is None else (f"+{c_ret:.2f}%" if c_ret >= 0 else f"{c_ret:.2f}%")),
-                "vcp_contraction_stages": 3 if tk in ("NVDA", "AVGO") else 2,
-                "pivot_price": f"${(p_val * 1.02):.2f}" if (p_val is not None and not tk.isdigit()) else f"¥{int(p_val * 1.02):,}" if (p_val is not None) else "—",
-                "catalyst_driver": catalyst,
+                "vcp_contraction_stages": vcp_stages,
+                "pivot_price": piv_str,
+                "catalyst_driver": f"{vcp_raw or 'VCP收敛'} · 距高 -{pull_pct:.1f}% · 地量 {dry_pct:.0f}%",
             })
 
-        # 动态情绪四联卡 (基于真实 ^VIX 与广度测算)
+        # 动态情绪四联卡 (仅使用真实可观测数据：^VIX 合成恐慌贪婪 + 真实 OHLCV 量能倍率；未接入源如实披露)
         vix_raw = (quotes_map.get("^VIX") or {}).get("price")
         if vix_raw is None:
             vix_ent = ohlcv_index.get("^VIX")
@@ -378,9 +423,34 @@ class TerminalDashboardMixin:
             fg_status = "GREED_ACCUMULATING" if fg_score >= 60 else ("NEUTRAL_BALANCE" if fg_score >= 45 else "FEAR_DEFENSIVE")
             fg_color = "text-emerald-500" if fg_score >= 60 else ("text-[#3987e5]" if fg_score >= 45 else "text-rose-500")
 
-        pcr_val = round(0.70 + (vix_val / 100.0) * 0.35, 2) if vix_val is not None else None
-        inflow_val = round(1.2 + (us_breadth["ad_ratio"] - 1.0) * 1.5, 2)
-        inflow_str = f"+{inflow_val:.1f} 亿美元" if inflow_val >= 0 else f"{inflow_val:.1f} 亿美元"
+        # 真实全 OHLCV 日线成交量倍率均值（相对前 50 日均量）
+        seen_vol_syms: set[str] = set()
+        real_vol_ratios: List[float] = []
+        for sym_k, sf in summary_flags.items():
+            clean_s = sym_k[:-2] if sym_k.endswith(".T") else sym_k
+            if clean_s in seen_vol_syms or clean_s.startswith("^") or clean_s in ("DGS10", "EFFR", "USDJPY"):
+                continue
+            vr = sf.get("vol_ratio")
+            if isinstance(vr, (int, float)) and math.isfinite(vr) and vr > 0:
+                seen_vol_syms.add(clean_s)
+                real_vol_ratios.append(float(vr))
+
+        vol_exp_ratio = round(sum(real_vol_ratios) / len(real_vol_ratios), 2) if len(real_vol_ratios) >= 5 else None
+        if vol_exp_ratio is None:
+            vol_verdict = "待补全OHLCV成交量"
+            vol_status = "PENDING_VOLUME"
+        elif vol_exp_ratio >= 1.15:
+            vol_verdict = "温和放量进攻 (基于真实OHLCV)"
+            vol_status = "EXPANSION_HEALTHY"
+        elif vol_exp_ratio <= 0.85:
+            vol_verdict = "缩量整固蓄势 (基于真实OHLCV)"
+            vol_status = "CONTRACTION_BASE"
+        else:
+            vol_verdict = "量能均衡平稳 (基于真实OHLCV)"
+            vol_status = "BALANCED_VOLUME"
+
+        pcr_val = None
+        inflow_str = "—"
 
         return {
             "advance_decline": {"us": us_breadth, "jp": jp_breadth, "histogram": histogram},
@@ -413,22 +483,66 @@ class TerminalDashboardMixin:
                 "top_candidates": top_candidates,
             },
             "capital_and_sentiment": {
+                "vix": vix_val,
                 "fear_greed_score": fg_score,
                 "fear_greed_gauge": fg_gauge,
                 "fear_greed_status": fg_status,
                 "put_call_ratio": pcr_val,
-                "put_call_signal": "看涨期权持仓占优 (多头主导)" if pcr_val < 0.85 else "避险看跌期权增配",
-                "put_call_status": "BULLISH_HEDGING" if pcr_val < 0.85 else "BEARISH_HEDGING",
-                "institutional_net_inflow_str": f"{inflow_str} (主力稳步增配)",
-                "institutional_status": "NET_INFLOW" if inflow_val >= 0 else "NET_OUTFLOW",
-                "volume_expansion_ratio": 1.15,
-                "volume_verdict": "放量进攻 (量价健康配合)",
-                "volume_status": "EXPANSION_HEALTHY",
+                "put_call_signal": "待接入期权链/CBOE PCR 源",
+                "put_call_status": "PENDING_SOURCE",
+                "institutional_net_inflow_str": inflow_str,
+                "institutional_status": "PENDING_SOURCE",
+                "volume_expansion_ratio": vol_exp_ratio,
+                "volume_verdict": vol_verdict,
+                "volume_status": vol_status,
+                "volume_sample_count": len(real_vol_ratios),
                 "cards": [
-                    {"id": "fg", "title": "Fear & Greed 恐慌贪婪", "value": str(fg_score), "status": fg_status, "status_zh": fg_gauge.split()[0], "sub": fg_gauge, "val_color": fg_color, "detail": f"由实时标普恐慌指数 (^VIX 现值 {vix_val}) 与全盘涨跌广度动态拟合测算，消除静态虚假数字。"},
-                    {"id": "pcr", "title": "期权看跌/看涨比 (PCR)", "value": f"{pcr_val:.2f}", "status": "BULLISH_PROTECTION", "status_zh": "偏多防守" if pcr_val < 0.85 else "避险防御", "sub": "看涨期权持仓占优" if pcr_val < 0.85 else "避险看跌持仓增加", "val_color": "text-[#3987e5]", "detail": f"基于市场宏观波动率衍生定价之全盘 PCR 测算值 ({pcr_val:.2f})。"},
-                    {"id": "inflow", "title": "主力机构资金净流入", "value": inflow_str, "status": "NET_BUYING" if inflow_val >= 0 else "NET_SELLING", "status_zh": "主力净买入" if inflow_val >= 0 else "主力净减配", "sub": "净买入防御权重", "val_color": "text-emerald-500" if inflow_val >= 0 else "text-rose-500", "detail": f"基于 63 只核心资产成交与涨跌净差计算的大机构主力买方资金流向。"},
-                    {"id": "volume", "title": "市场成交量能倍率", "value": "1.15x", "status": "VOLUME_EXPANSION", "status_zh": "健康放量", "sub": "健康温和放量", "val_color": "text-[var(--text-primary)]", "detail": "全盘当日总成交活跃度相对常态均量的动态倍率。"},
+                    {
+                        "id": "fg",
+                        "title": "恐慌贪婪合成情绪",
+                        "value": str(fg_score) if fg_score is not None else "—",
+                        "status": fg_status,
+                        "status_zh": fg_gauge.split()[0],
+                        "sub": fg_gauge,
+                        "val_color": fg_color,
+                        "detail": (
+                            f"仅基于实时/归档标普恐慌指数 (^VIX 现值 {vix_val:.2f}) 推导的市场情绪温度计。"
+                            if vix_val is not None else "暂无有效 ^VIX 报价，等待同步行情快照。"
+                        ),
+                    },
+                    {
+                        "id": "pcr",
+                        "title": "期权看跌/看涨比 (PCR)",
+                        "value": "—",
+                        "status": "PENDING_SOURCE",
+                        "status_zh": "待接入源",
+                        "sub": "未接入 CBOE/期权链源",
+                        "val_color": "text-slate-500",
+                        "detail": "本终端严格拒绝使用 VIX 线性近似充当期权成交看跌/看涨比，需接入真实 CBOE 或交易所期权汇总源后展示。",
+                    },
+                    {
+                        "id": "inflow",
+                        "title": "主力机构资金净流入",
+                        "value": "—",
+                        "status": "PENDING_SOURCE",
+                        "status_zh": "待接入源",
+                        "sub": "未接入大单资金流源",
+                        "val_color": "text-slate-500",
+                        "detail": "交易所主力逐笔/大宗资金流向需独立 Level-2 席位数据源支持，目前不展示线性近似数字。",
+                    },
+                    {
+                        "id": "volume",
+                        "title": "全盘真实量能倍率",
+                        "value": f"{vol_exp_ratio:.2f}x" if vol_exp_ratio is not None else "—",
+                        "status": vol_status,
+                        "status_zh": "真实 OHLCV" if vol_exp_ratio is not None else "待归档",
+                        "sub": vol_verdict,
+                        "val_color": "text-[var(--text-primary)]" if vol_exp_ratio is not None else "text-slate-500",
+                        "detail": (
+                            f"基于本地已归档 {len(real_vol_ratios)} 只全 OHLCV 日线标的的最新成交量相对前 50 日均量真实均值。"
+                            if vol_exp_ratio is not None else "本地完整日线成交量归档样本不足 5 只，暂不推算全盘量能倍率。"
+                        ),
+                    },
                 ],
             },
         }
@@ -440,10 +554,6 @@ class TerminalDashboardMixin:
             {
                 "ticker": "SPY",
                 "name_zh": "标普500 ETF",
-                "default_price": 735.34,
-                "change": "+6.20",
-                "change_pct": "+0.85%",
-                "is_up": True,
                 "role": "美股大盘蓝筹基准",
                 "detail": "追踪标普500指数，代表美国500家最具系统重要性蓝筹企业加权综合表现，全盘资产定价第一锚。",
                 "param_reflection": "当前报价与涨跌幅反映美股主流宽基与机构权重核心资产的风险偏好。正收益体现流动性接纳度良好，机构防守仓位向蓝筹巨头集聚。",
@@ -454,10 +564,6 @@ class TerminalDashboardMixin:
             {
                 "ticker": "QQQ",
                 "name_zh": "纳斯达克100 ETF",
-                "default_price": 656.10,
-                "change": "+7.28",
-                "change_pct": "+1.12%",
-                "is_up": True,
                 "role": "科技龙头与核心成长",
                 "detail": "追踪纳斯达克100核心科技、算力基础设施与数字经济龙头，衡量全市场科技风险偏好风向标。",
                 "param_reflection": "当前涨跌幅反映全球科技龙头、AI算力与数字经济成长股的风险偏好。弹性强于大盘体现资金正溢价追逐高成长确定性。",
@@ -468,10 +574,6 @@ class TerminalDashboardMixin:
             {
                 "ticker": "DIA",
                 "name_zh": "道琼斯工业 ETF",
-                "default_price": 468.20,
-                "change": "+2.10",
-                "change_pct": "+0.45%",
-                "is_up": True,
                 "role": "工业与价值蓝筹权重",
                 "detail": "追踪道琼斯工业平均指数，聚焦传统重工、医疗、消费品与金融防守类实体龙头价值溢价。",
                 "param_reflection": "当前涨跌幅反映传统重工业、消费与金融蓝筹的价值防御属性。波动较缓体现实体经济复苏基准面稳健。",
@@ -482,10 +584,6 @@ class TerminalDashboardMixin:
             {
                 "ticker": "IWM",
                 "name_zh": "罗素2000 ETF",
-                "default_price": 277.54,
-                "change": "-0.89",
-                "change_pct": "-0.32%",
-                "is_up": False,
                 "role": "中小盘流动性敏感标的",
                 "detail": "追踪美国中小市值企业，对美元流动性收紧与短端借贷利率变动最敏感的风险偏好温度计。",
                 "param_reflection": "当前涨跌幅反映美国本土中小市值企业流动性与信贷承压状况。负向波动反映短端高利率对中小微企业融资成本形成实质压制。",
@@ -496,10 +594,6 @@ class TerminalDashboardMixin:
             {
                 "ticker": "1306",
                 "name_zh": "东证 TOPIX ETF",
-                "default_price": 2785.00,
-                "change": "+16.85",
-                "change_pct": "+0.61%",
-                "is_up": True,
                 "role": "日本全市场核心基准",
                 "detail": "追踪东证全市场指数（TOPIX），穿透覆盖日本制造业、银行综合商社与内需消费基础底账。",
                 "param_reflection": "当前涨跌幅反映日本东证全市场基础实体制造与金融商社盈利景气度。温和上行反映企业治理改善与稳健分红回购预期。",
@@ -510,10 +604,6 @@ class TerminalDashboardMixin:
             {
                 "ticker": "^N225",
                 "name_zh": "日经225指数",
-                "default_price": 61142.35,
-                "change": "+449.12",
-                "change_pct": "+0.74%",
-                "is_up": True,
                 "role": "日本出口与半导体风向标",
                 "detail": "追踪日经225价格加权指数，高权重覆盖东京电子、爱德万测试、软银等高端半导体与出口制造业。",
                 "param_reflection": "当前涨跌幅反映日本高端出口半导体与科技巨头对全球周期敏感度。正向扩张反映全球科技资本开支对日本供应链拉动。",
@@ -524,10 +614,6 @@ class TerminalDashboardMixin:
             {
                 "ticker": "SMH",
                 "name_zh": "半导体行业 ETF",
-                "default_price": 454.62,
-                "change": "+6.50",
-                "change_pct": "+1.45%",
-                "is_up": True,
                 "role": "全球芯片与算力风向标",
                 "detail": "重仓英伟达、台积电、博通、ASML等全球半导体产业链核心，决定高科技牛市主升浪核心动能。",
                 "param_reflection": "当前涨跌幅反映全球芯片、GPU算力与代工全产业链资本开支景气度。领涨大盘反映AI算力硬件军备竞赛处于高景气周期。",
@@ -538,10 +624,6 @@ class TerminalDashboardMixin:
             {
                 "ticker": "USDJPY",
                 "name_zh": "美元兑日元 (USD/JPY)",
-                "default_price": 154.28,
-                "change": "+0.38",
-                "change_pct": "+0.25%",
-                "is_up": True,
                 "role": "日美利差与汇率承压",
                 "detail": "日美两大利率体系利差主导的汇率指标，直接影响日企海外汇回利润结算与全球套息交易流动性。",
                 "param_reflection": "当前汇率涨跌反映日美央行利差博弈与全球套息交易流动性。美元走强意味着日元贬值，利好日企出口利润但加剧输入型通胀。",
@@ -551,6 +633,7 @@ class TerminalDashboardMixin:
             },
         ]
 
+        ohlcv_index = self._load_ohlcv_archive_index()
         result = []
         for meta in benchmarks_meta:
             ticker = meta["ticker"]
@@ -574,6 +657,7 @@ class TerminalDashboardMixin:
                 prev_close=q.get("previous_close") if q else None,
                 current_date=q.get("timestamp_iso") if q else None,
                 is_valid_current=bool(q and q.get("is_valid", True)),
+                archive_index=ohlcv_index,
             )
             if price_val is None and spark["sparkline_data"]:
                 price_val = float(spark["sparkline_data"][-1])
@@ -627,19 +711,21 @@ class TerminalDashboardMixin:
         ind_by_id = {x.get("id"): x for x in (indicators_list or []) if x.get("id")}
         q_map = quotes_map or {}
 
-        def _pick_num(ind_id: str, fallback: float) -> Tuple[float, str, str]:
+        def _pick_num(ind_id: str) -> Tuple[Optional[float], str, str]:
             ind = ind_by_id.get(ind_id) or {}
             q = q_map.get(ind_id) or {}
             val = ind.get("value")
             status = ind.get("data_status")
             as_of = str(ind.get("as_of") or "")
-            if val is None:
-                val = q.get("price") if q.get("price") is not None else q.get("raw_price")
-                status = q.get("data_status") or status
-                as_of = str(q.get("timestamp_iso") or as_of)
+            if val is None or status in ("NO_QUOTE", "STALE_BLOCKED"):
+                q_val = q.get("price") if (q.get("is_valid") and q.get("price") is not None) else None
+                if q_val is not None:
+                    val = q_val
+                    status = q.get("data_status") or status
+                    as_of = str(q.get("timestamp_iso") or as_of)
             if isinstance(val, (int, float)) and math.isfinite(val):
                 return float(val), (status or "PREVIOUS_CLOSE"), as_of
-            return fallback, "ARCHIVED_BASELINE", as_of
+            return None, "NO_QUOTE", as_of
 
         def _status_zh(st: str) -> str:
             return {
@@ -647,102 +733,138 @@ class TerminalDashboardMixin:
                 "PREVIOUS_CLOSE": "前收盘基准",
                 "STALE_BLOCKED": "前收盘基准",
                 "ARCHIVED_BASELINE": "归档基准",
+                "REALIZED_VOL_PROXY": "21日已实现波动率",
+                "NO_QUOTE": "待接入",
             }.get(st, "前收盘基准")
 
-        vix_val, vix_st, vix_dt = _pick_num("^VIX", 28.18)
-        tnx_val, tnx_st, tnx_dt = _pick_num("^TNX", 4.42)
-        if tnx_st == "ARCHIVED_BASELINE" and "DGS10" in ind_by_id and isinstance(ind_by_id["DGS10"].get("value"), (int, float)):
+        vix_val, vix_st, vix_dt = _pick_num("^VIX")
+        tnx_val, tnx_st, tnx_dt = _pick_num("^TNX")
+        if tnx_val is None and "DGS10" in ind_by_id and isinstance(ind_by_id["DGS10"].get("value"), (int, float)):
             tnx_val = float(ind_by_id["DGS10"]["value"])
             tnx_st = ind_by_id["DGS10"].get("data_status") or "ARCHIVED_BASELINE"
             tnx_dt = str(ind_by_id["DGS10"].get("as_of") or tnx_dt)
-        dxy_val, dxy_st, dxy_dt = _pick_num("DXY", 105.80)
-        spread_val, spread_st, spread_dt = _pick_num("T10Y2Y", 0.27)
-        spread_bps = round(spread_val * 100.0) if abs(spread_val) < 10.0 else round(spread_val)
-        n225_val, n225_st, n225_dt = _pick_num("^N225VI", 24.35)
-        effr_val, effr_st, effr_dt = _pick_num("EFFR", 3.88)
+        dxy_val, dxy_st, dxy_dt = _pick_num("DXY")
+        spread_val, spread_st, spread_dt = _pick_num("T10Y2Y")
+        spread_bps = (round(spread_val * 100.0) if abs(spread_val) < 10.0 else round(spread_val)) if spread_val is not None else None
+        n225_val, n225_st, n225_dt = _pick_num("^N225VI")
+        n225_is_rv_proxy = False
+        if n225_val is None or n225_st in ("NO_QUOTE", "ARCHIVED_BASELINE"):
+            n225_ent = self._load_ohlcv_archive_index().get("^N225")
+            if n225_ent and n225_ent[1]:
+                rv = compute_realized_volatility_pct([b["close"] for b in n225_ent[1]])
+                if rv is not None:
+                    n225_val = rv
+                    n225_st = "REALIZED_VOL_PROXY"
+                    n225_dt = str(n225_ent[1][-1].get("date") or n225_dt)
+                    n225_is_rv_proxy = True
+        effr_val, effr_st, effr_dt = _pick_num("EFFR")
 
         return [
             {
                 "id": "^VIX",
                 "name_zh": "标普500波动率指数",
-                "value": f"{vix_val:.2f}",
-                "display_value": f"{vix_val:.2f}",
+                "value": f"{vix_val:.2f}" if vix_val is not None else "—",
+                "display_value": f"{vix_val:.2f}" if vix_val is not None else "—",
                 "role": "恐慌期权溢价定价",
-                "status": "波动警戒" if vix_val >= 25.0 else "平稳区间",
-                "status_code": "HIGH_VOLATILITY" if vix_val >= 25.0 else "NORMAL",
-                "tone": "warning" if vix_val >= 25.0 else "good",
+                "status": ("波动警戒" if vix_val >= 25.0 else "平稳区间") if vix_val is not None else "待同步",
+                "status_code": ("HIGH_VOLATILITY" if vix_val >= 25.0 else "NORMAL") if vix_val is not None else "NO_QUOTE",
+                "tone": ("warning" if vix_val >= 25.0 else "good") if vix_val is not None else "info",
                 "detail": "衡量标普500期权未来30天年化波动预期；读数高于25通常指示市场处于震荡或对冲避险买盘激增区间。",
-                "param_reflection": f"当前 VIX={vix_val:.2f}（时点 {vix_dt[:10] or '近期'}），{'处于波动警戒区，期权防守溢价较高。' if vix_val >= 25.0 else '处于平稳常态波动区间。'}",
+                "param_reflection": (
+                    f"当前 VIX={vix_val:.2f}（时点 {vix_dt[:10] or '近期'}），{'处于波动警戒区，期权防守溢价较高。' if vix_val >= 25.0 else '处于平稳常态波动区间。'}"
+                    if vix_val is not None else "当前 ^VIX 暂无可用最新报价，等待下轮行情快照同步后恢复。"
+                ),
                 "data_status": vix_st,
                 "data_status_zh": _status_zh(vix_st),
             },
             {
                 "id": "^TNX",
                 "name_zh": "美债十年期收益率",
-                "value": f"{tnx_val:.2f}%",
-                "display_value": f"{tnx_val:.2f}%",
+                "value": f"{tnx_val:.2f}%" if tnx_val is not None else "—",
+                "display_value": f"{tnx_val:.2f}%" if tnx_val is not None else "—",
                 "role": "全球无风险折现率基石",
-                "status": "高位震荡" if tnx_val >= 4.0 else "温和中性",
-                "status_code": "ELEVATED_RATE" if tnx_val >= 4.0 else "NORMAL_RATE",
-                "tone": "warning" if tnx_val >= 4.0 else "accent",
+                "status": ("高位震荡" if tnx_val >= 4.0 else "温和中性") if tnx_val is not None else "待同步",
+                "status_code": ("ELEVATED_RATE" if tnx_val >= 4.0 else "NORMAL_RATE") if tnx_val is not None else "NO_QUOTE",
+                "tone": ("warning" if tnx_val >= 4.0 else "accent") if tnx_val is not None else "info",
                 "detail": "全球长端资产定价锚点与 DCF 核心无风险折现率；收益率上行会对高估值长久期科技股形成倍数压制。",
-                "param_reflection": f"10年期美债收益率处 {tnx_val:.2f}%（时点 {tnx_dt[:10] or '近期'}），作为 WACC 资本成本分母锚。",
+                "param_reflection": (
+                    f"10年期美债收益率处 {tnx_val:.2f}%（时点 {tnx_dt[:10] or '近期'}），作为 WACC 资本成本分母锚。"
+                    if tnx_val is not None else "当前 ^TNX 暂无可用报价或 FRED 归档，等待同步。"
+                ),
                 "data_status": tnx_st,
                 "data_status_zh": _status_zh(tnx_st),
             },
             {
                 "id": "DXY",
                 "name_zh": "美元指数 (DXY)",
-                "value": f"{dxy_val:.2f}",
-                "display_value": f"{dxy_val:.2f}",
+                "value": f"{dxy_val:.2f}" if dxy_val is not None else "—",
+                "display_value": f"{dxy_val:.2f}" if dxy_val is not None else "—",
                 "role": "全球离岸流动性格局",
-                "status": "高位偏强" if dxy_val >= 103.0 else "中性平稳",
-                "status_code": "STRONG_DOLLAR" if dxy_val >= 103.0 else "NEUTRAL_DOLLAR",
-                "tone": "accent",
+                "status": ("高位偏强" if dxy_val >= 103.0 else "中性平稳") if dxy_val is not None else "待同步",
+                "status_code": ("STRONG_DOLLAR" if dxy_val >= 103.0 else "NEUTRAL_DOLLAR") if dxy_val is not None else "NO_QUOTE",
+                "tone": "accent" if dxy_val is not None else "info",
                 "detail": "衡量美元对主要贸易伙伴货币走势；美元走强对非美资产与大宗商品带来汇兑与资金回流压力。",
-                "param_reflection": f"美元指数处于 {dxy_val:.2f}（时点 {dxy_dt[:10] or '近期'}），反映全球美元流动性松紧。",
+                "param_reflection": (
+                    f"美元指数处于 {dxy_val:.2f}（时点 {dxy_dt[:10] or '近期'}），反映全球美元流动性松紧。"
+                    if dxy_val is not None else "当前 DXY 暂无可用公开报价，等待行情同步。"
+                ),
                 "data_status": dxy_st,
                 "data_status_zh": _status_zh(dxy_st),
             },
             {
                 "id": "T10Y2Y",
                 "name_zh": "美债 10Y-2Y 利差",
-                "value": f"{'+' if spread_bps >= 0 else ''}{spread_bps} bps",
-                "display_value": f"{'+' if spread_bps >= 0 else ''}{spread_bps} bps",
+                "value": (f"{'+' if spread_bps >= 0 else ''}{spread_bps} bps") if spread_bps is not None else "—",
+                "display_value": (f"{'+' if spread_bps >= 0 else ''}{spread_bps} bps") if spread_bps is not None else "—",
                 "role": "收益率曲线倒挂状态",
-                "status": "正斜率走阔" if spread_bps >= 0 else "倒挂警报",
-                "status_code": "NORMALIZING" if spread_bps >= 0 else "INVERTED",
-                "tone": "good" if spread_bps >= 0 else "warning",
+                "status": ("正斜率走阔" if spread_bps >= 0 else "倒挂警报") if spread_bps is not None else "待同步",
+                "status_code": ("NORMALIZING" if spread_bps >= 0 else "INVERTED") if spread_bps is not None else "NO_QUOTE",
+                "tone": ("good" if spread_bps >= 0 else "warning") if spread_bps is not None else "info",
                 "detail": "传统衰退预警利差；正向走阔反映长端通胀溢价重建与期限结构正常化。",
-                "param_reflection": f"利差保持 {'+' if spread_bps >= 0 else ''}{spread_bps} bps（观察期 {spread_dt[:10] or '归档'}）。",
+                "param_reflection": (
+                    f"利差保持 {'+' if spread_bps >= 0 else ''}{spread_bps} bps（观察期 {spread_dt[:10] or '归档'}）。"
+                    if spread_bps is not None else "当前 FRED 美债利差尚无有效归档记录，等待宏观指标更新。"
+                ),
                 "data_status": spread_st,
                 "data_status_zh": _status_zh(spread_st),
             },
             {
                 "id": "^N225VI",
-                "name_zh": "日经平均波动率",
-                "value": f"{n225_val:.2f}",
-                "display_value": f"{n225_val:.2f}",
-                "role": "日本市场风险溢价",
-                "status": "中性偏紧" if n225_val >= 22.0 else "平稳",
-                "status_code": "MODERATE_RISK" if n225_val >= 22.0 else "NORMAL",
-                "tone": "accent",
-                "detail": "衡量日本股票市场期权隐含波动水平；指示东京市场对日元汇率与央行政策预期的情绪博弈。",
-                "param_reflection": f"日经波动率位于 {n225_val:.2f}（时点 {n225_dt[:10] or '近期'}）。",
+                "name_zh": "日经 21日实际波动率" if n225_is_rv_proxy else "日经平均波动率",
+                "value": f"{n225_val:.2f}%" if (n225_val is not None and n225_is_rv_proxy) else (f"{n225_val:.2f}" if n225_val is not None else "—"),
+                "display_value": f"{n225_val:.2f}%" if (n225_val is not None and n225_is_rv_proxy) else (f"{n225_val:.2f}" if n225_val is not None else "—"),
+                "role": "日本市场风险溢价 (已实现年化)" if n225_is_rv_proxy else "日本市场风险溢价",
+                "status": ("波动偏高" if n225_val >= 25.0 else "中性偏紧" if n225_val >= 20.0 else "平稳") if n225_val is not None else "待接入数据源",
+                "status_code": ("REALIZED_VOL_PROXY" if n225_is_rv_proxy else ("MODERATE_RISK" if n225_val >= 22.0 else "NORMAL")) if n225_val is not None else "NO_QUOTE",
+                "tone": ("warning" if n225_val >= 25.0 else "accent") if n225_val is not None else "info",
+                "detail": (
+                    "Yahoo 公开源暂无日经隐含波动率 (^N225VI)，当前基于本地已归档 ^N225 近 21 个交易日对数收益率计算年化已实现波动率。"
+                    if n225_is_rv_proxy else "衡量日本股票市场波动水平；指示东京市场对日元汇率与央行政策预期的情绪博弈。"
+                ),
+                "param_reflection": (
+                    f"^N225 21日年化实际波动率实算 {n225_val:.2f}%（截至 {n225_dt[:10] or '近期'}，非期权隐含 IV）。"
+                    if (n225_val is not None and n225_is_rv_proxy) else (
+                        f"日经波动率位于 {n225_val:.2f}（时点 {n225_dt[:10] or '近期'}）。"
+                        if n225_val is not None else "Yahoo 公开接口暂不支持 ^N225VI 且本地 ^N225 日线不足 22 根，暂不填充默认值。"
+                    )
+                ),
                 "data_status": n225_st,
                 "data_status_zh": _status_zh(n225_st),
             },
             {
                 "id": "EFFR",
                 "name_zh": "有效联邦基金利率",
-                "value": f"{effr_val:.2f}%",
-                "display_value": f"{effr_val:.2f}%",
+                "value": f"{effr_val:.2f}%" if effr_val is not None else "—",
+                "display_value": f"{effr_val:.2f}%" if effr_val is not None else "—",
                 "role": "短端流动性中枢基准",
-                "status": "限制性区间" if effr_val >= 3.5 else "中性偏松",
-                "status_code": "RESTRICTIVE" if effr_val >= 3.5 else "ACCOMMODATIVE",
-                "tone": "warning" if effr_val >= 4.0 else "accent",
+                "status": ("限制性区间" if effr_val >= 3.5 else "中性偏松") if effr_val is not None else "待同步",
+                "status_code": ("RESTRICTIVE" if effr_val >= 3.5 else "ACCOMMODATIVE") if effr_val is not None else "NO_QUOTE",
+                "tone": ("warning" if effr_val >= 4.0 else "accent") if effr_val is not None else "info",
                 "detail": "美联储隔夜无担保借贷基准中枢；决定全市场无风险收益率与银行同业流动性成本。",
-                "param_reflection": f"FRED 最新 EFFR={effr_val:.2f}%（观察期 {effr_dt[:10] or '近期'}）。",
+                "param_reflection": (
+                    f"FRED 最新 EFFR={effr_val:.2f}%（观察期 {effr_dt[:10] or '近期'}）。"
+                    if effr_val is not None else "当前 EFFR 暂无最新归档观测值，等待 FRED CSV 下轮拉取更新。"
+                ),
                 "data_status": effr_st,
                 "data_status_zh": _status_zh(effr_st),
             },
@@ -793,28 +915,86 @@ class TerminalDashboardMixin:
         jp_b = adv_dec.get("jp") or {}
         hl = (ms.get("ma_penetration") or {}).get("high_low") or {}
         q_vix = (quotes_map or {}).get("^VIX") or {}
-        vix_val = q_vix.get("price") or q_vix.get("raw_price") or (ms.get("capital_and_sentiment") or {}).get("vix") or 28.18
-        try:
+        vix_val = (
+            (q_vix.get("price") if q_vix.get("is_valid") else None)
+            or (ms.get("capital_and_sentiment") or {}).get("vix")
+        )
+        vix_num: Optional[float] = None
+        if isinstance(vix_val, (int, float)) and math.isfinite(vix_val) and vix_val > 0:
             vix_num = float(vix_val)
-        except Exception:
-            vix_num = 28.18
         net_exp = int(hl.get("net_expansion") or 0)
         us_ad = us_b.get("ad_ratio", 1.0)
         jp_ad = jp_b.get("ad_ratio", 1.0)
         us_med = us_b.get("median_return_pct", "+0.00%")
         jp_med = jp_b.get("median_return_pct", "+0.00%")
         return {
-            "regime_title": "高息中枢定价约束 · 结构性主升浪分化扩散" if vix_num >= 22.0 else "流动性常态运行 · 主升浪动量拓展",
-            "regime_status": "VOLATILITY_ALERT" if vix_num >= 25.0 else "NORMAL",
-            "regime_status_zh": f"{'波动警戒' if vix_num >= 25.0 else '平稳运行'} (VIX {vix_num:.2f})",
-            "regime_tone": "warning" if vix_num >= 25.0 else "good",
-            "strategy_guidance": f"当前美股涨跌比 {us_ad}、日股 {jp_ad}；{'波动率偏高期严控仓位与止损边界，聚焦 VCP 紧绷收缩标的。' if vix_num >= 25.0 else '市场环境稳健，顺应 SEPA 第二阶段主升浪筛选枢轴买点。'}",
+            "regime_title": (
+                "VIX 数据待拉取 · 仅基于全盘广度监测"
+                if vix_num is None
+                else ("高波动风险警戒 · 结构性主升浪分化筛选" if vix_num >= 22.0 else "流动性常态运行 · 主升浪动量拓展")
+            ),
+            "regime_status": "PENDING_VIX" if vix_num is None else ("VOLATILITY_ALERT" if vix_num >= 25.0 else "NORMAL"),
+            "regime_status_zh": (
+                "VIX 待同步"
+                if vix_num is None
+                else f"{'波动警戒' if vix_num >= 25.0 else '平稳运行'} (VIX {vix_num:.2f})"
+            ),
+            "regime_tone": "accent" if vix_num is None else ("warning" if vix_num >= 25.0 else "good"),
+            "strategy_guidance": (
+                f"当前美股涨跌比 {us_ad}、日股 {jp_ad}；暂无实时 VIX 快照，顺应广度筛选枢轴形态。"
+                if vix_num is None
+                else f"当前美股涨跌比 {us_ad}、日股 {jp_ad}；{'波动率偏高期严控仓位与止损边界，聚焦 VCP 紧绷收缩标的。' if vix_num >= 25.0 else '市场环境稳健，顺应 SEPA 第二阶段主升浪筛选枢轴买点。'}"
+            ),
             "adr_us": f"{us_ad} (中位数 {us_med})",
             "adr_jp": f"{jp_ad} (中位数 {jp_med})",
             "net_highs_52w": f"{'+' if net_exp >= 0 else ''}{net_exp} 席",
         }
 
     def get_dashboard_summary(self) -> Dict[str, Any]:
+        # 短 TTL + 底层文件版本号联合缓存：在无新落盘写入时避免并发刷新与 SSE 推送重复计算
+        scheduler = getattr(self, "scheduler", None)
+        raw_dir = self.data_dir / "google-finance" / "raw"
+        ev_file = self.data_dir / "ledger" / "event_radar.sqlite3"
+        screen_file = self.data_dir / "screening" / "qualified_candidates.json"
+        def _mtime_ns(p) -> int:
+            try:
+                return p.stat().st_mtime_ns
+            except OSError:
+                return 0
+        state_key = (
+            str(self.root),
+            _mtime_ns(raw_dir),
+            _mtime_ns(ev_file),
+            _mtime_ns(screen_file),
+            getattr(self, "_pipeline_state", "IDLE"),
+            getattr(self, "_progress_pct", 0),
+            getattr(scheduler, "_archive_version", 0) if scheduler is not None else 0,
+        )
+        def _cache_hit(wrap: Any, now_val: float) -> bool:
+            return bool(wrap and wrap.get("key") == state_key and (now_val - wrap.get("ts", 0.0)) < 120.0)
+
+        now_epoch = time.time()
+        cached_wrap = getattr(self, "_dashboard_summary_cache", None)
+        if _cache_hit(cached_wrap, now_epoch):
+            payload = cached_wrap["payload"]
+            payload["data"]["recent_logs"] = self.get_logs(limit=8)["data"].get("logs", [])[:8]
+            return payload
+        build_lock = getattr(self, "_summary_build_lock", None)
+        if build_lock is None:
+            build_lock = threading.Lock()
+            self._summary_build_lock = build_lock
+        with build_lock:
+            now_epoch2 = time.time()
+            cached_wrap2 = getattr(self, "_dashboard_summary_cache", None)
+            if _cache_hit(cached_wrap2, now_epoch2):
+                payload = cached_wrap2["payload"]
+                payload["data"]["recent_logs"] = self.get_logs(limit=8)["data"].get("logs", [])[:8]
+                return payload
+            return self._build_dashboard_summary_uncached(state_key)
+
+    def _build_dashboard_summary_uncached(self, state_key: Any) -> Dict[str, Any]:
+        scheduler = getattr(self, "scheduler", None)
+
         quotes_map, as_of_iso = self._read_latest_raw_quotes()
         quotes_res = self.get_market_quotes(market="ALL")
         ind_res = self.get_latest_indicators()
@@ -847,6 +1027,9 @@ class TerminalDashboardMixin:
             else "等待真实日线 OHLCV 批次"
         )
 
+        sec_done = int((col_data.get("lifecycle_tiers") or {}).get("sec_official_files") or 0)
+        sec_pending = int((col_data.get("replenishment_queue") or {}).get("total_pending") or 0)
+        sec_total = sec_done + sec_pending
         kpis = [
             {
                 "id": "kpi_monitored_assets",
@@ -885,7 +1068,7 @@ class TerminalDashboardMixin:
                 "label": "流水线运行状态",
                 "value": pipe_data.get("pipeline_state", "IDLE"),
                 "unit": "",
-                "subtext": f"SEC 平账 {col_data['pipelines'][2]['completed']}/{col_data['pipelines'][2]['total']} · 进度 {pipe_data.get('progress_pct', 0)}%",
+                "subtext": f"SEC 原档 {sec_done}/{sec_total} 家 · 待补 {sec_pending} 家 · 进度 {pipe_data.get('progress_pct', 0)}%",
                 "tone": "good" if pipe_data.get("pipeline_state") in ("SUCCESS", "IDLE") else "accent",
             },
         ]
@@ -906,7 +1089,7 @@ class TerminalDashboardMixin:
             except Exception:
                 scheduler_info = None
 
-        return self._envelope(
+        envelope = self._envelope(
             {
                 "freshness_banner": col_data["readiness"].get("banner_text", ""),
                 "task_scheduler": scheduler_info,
@@ -931,8 +1114,8 @@ class TerminalDashboardMixin:
                     "us_indices": q_data.get("us_indices", []),
                     "jp_indices": q_data.get("jp_indices", []),
                     "jp_core_equities": q_data.get("jp_core_equities", []),
-                    "all_quotes": q_data.get("all_quotes", []),
-                    "daily_archives": scheduler.market_archives() if scheduler else [],
+                    "total_ready_assets": q_data.get("total_ready_assets", 0),
+                    "stale_blocked_count": len(q_data.get("stale_blocked_tickers", [])),
                     "reconciliation": {
                         "us": scheduler.reconciliation_summary("US") if scheduler else None,
                         "jp": scheduler.reconciliation_summary("JP") if scheduler else None,
@@ -955,3 +1138,9 @@ class TerminalDashboardMixin:
             source="watersource_dashboard_aggregator",
             status=quotes_res["meta"]["status"],
         )
+        self._dashboard_summary_cache = {
+            "key": state_key,
+            "ts": time.time(),
+            "payload": envelope,
+        }
+        return envelope

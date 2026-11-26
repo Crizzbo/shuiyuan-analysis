@@ -62,24 +62,30 @@ class TerminalQuotesMixin:
     def _load_ohlcv_archive_index(self) -> Dict[str, Tuple[str, List[Dict[str, Any]]]]:
         """加载本地日线 OHLCV 归档索引，按标的返回 (source_tier, sorted_bars)."""
         now_epoch = time.time()
-        db_mtime = 0.0
+        archive_sig: Tuple[str, int, int] = ("", 0, 0)
         for rel_db in (
             ".cache/terminal/queue.sqlite3",
-            ".cache/terminal/queue.sqlite3-wal",
             ".cache/terminal/terminal_scheduler.sqlite3",
         ):
             p = self.root / rel_db
-            if p.exists():
-                try:
-                    db_mtime = max(db_mtime, p.stat().st_mtime)
-                except OSError:
-                    pass
+            if not p.exists():
+                continue
+            try:
+                with sqlite3.connect(str(p), timeout=2.0) as conn:
+                    row_sig = conn.execute(
+                        "SELECT COUNT(*), COALESCE(MAX(rowid), 0) FROM market_archive"
+                    ).fetchone()
+                    if row_sig:
+                        archive_sig = (rel_db, int(row_sig[0] or 0), int(row_sig[1] or 0))
+                break
+            except Exception:
+                continue
         cache = getattr(self, "_ohlcv_archive_cache", None)
         if (
             cache
             and (now_epoch - cache.get("cached_at", 0.0)) < 300.0
             and cache.get("root") == str(self.root)
-            and cache.get("db_mtime") == db_mtime
+            and cache.get("archive_sig") == archive_sig
         ):
             return cache["index"]
 
@@ -165,7 +171,7 @@ class TerminalQuotesMixin:
 
         self._ohlcv_archive_cache = {
             "cached_at": now_epoch,
-            "db_mtime": db_mtime,
+            "archive_sig": archive_sig,
             "root": str(self.root),
             "index": index,
         }
@@ -518,42 +524,21 @@ class TerminalQuotesMixin:
 
         index_names = {"RUT": "罗素2000指数", "^N225": "日经225指数", "IWM": "罗素2000 ETF"}
 
-        # 聚合日线归档底账，供盘后/休市日自动对齐前收盘基准
-        archives = []
-        scheduler = getattr(self, "scheduler", None)
-        if scheduler is not None:
-            try:
-                archives = scheduler.market_archives()
-            except Exception:
-                archives = []
-        if not archives:
-            db_path = self.root / ".cache/terminal/queue.sqlite3"
-            if not db_path.exists():
-                db_path = self.root / ".cache/terminal/terminal_scheduler.sqlite3"
-            if db_path.exists():
-                try:
-                    with sqlite3.connect(str(db_path)) as conn:
-                        conn.row_factory = sqlite3.Row
-                        rows = conn.execute("SELECT result FROM market_archive ORDER BY symbol").fetchall()
-                        for r in rows:
-                            item = json.loads(r["result"])
-                            if item.get("result_path"):
-                                res_file = self.root / item["result_path"]
-                                if res_file.exists():
-                                    recs = json.loads(res_file.read_text(encoding="utf-8")).get("records", [])
-                                    valid_recs = sorted((x for x in recs if x.get("Date")), key=lambda x: x["Date"])
-                                    if valid_recs:
-                                        last_c = valid_recs[-1].get("Close")
-                                        archives.append({
-                                            "symbol": item["id"],
-                                            "market": item.get("market", "US"),
-                                            "count": len(valid_recs),
-                                            "last_date": str(valid_recs[-1]["Date"])[:10],
-                                            "close": last_c if isinstance(last_c, (int, float)) and math.isfinite(last_c) and last_c > 0 else None,
-                                        })
-                except Exception:
-                    archives = []
-        archive_map = {a["symbol"].replace(".T", ""): a for a in archives if a.get("close")}
+        # 仅按需提取 ~12 个大盘指数符号的日线收盘基线（O(1) 命中缓存，避免序列化全市场 5,700+ 只标的）
+        ohlcv_index = self._load_ohlcv_archive_index()
+        archive_map: Dict[str, Dict[str, Any]] = {}
+        for idx_tk in (*US_INDEX_TICKERS, "RUT", "IWM", *JP_INDEX_TICKERS, "^N225"):
+            clean_tk = idx_tk.replace(".T", "")
+            entry = ohlcv_index.get(idx_tk) or ohlcv_index.get(clean_tk)
+            if entry and entry[1]:
+                last_bar = entry[1][-1]
+                close_v = last_bar.get("close")
+                if isinstance(close_v, (int, float)) and math.isfinite(close_v) and close_v > 0:
+                    archive_map[clean_tk] = {
+                        "symbol": clean_tk,
+                        "last_date": last_bar.get("date") or "",
+                        "close": float(close_v),
+                    }
 
         def index_rows(tickers, market):
             res = []
@@ -887,6 +872,24 @@ class TerminalQuotesMixin:
         dexchus = arch.get("usd_cny_exchange_rate", {})
 
         vix_val = float(vix_q.get("price") or 0.0)
+        n225vi_val = n225vi_q.get("price")
+        n225vi_status = n225vi_q.get("data_status") or "NO_QUOTE"
+        n225vi_asof = n225vi_q.get("timestamp_iso") or as_of_iso
+        n225vi_source = "Google Finance 授权行情"
+        n225vi_sig_zh = "东京市场风险溢价监测"
+        if n225vi_val is None:
+            from ._common import compute_realized_volatility_pct
+
+            n225_ent = self._load_ohlcv_archive_index().get("^N225")
+            if n225_ent and n225_ent[1]:
+                rv = compute_realized_volatility_pct([b["close"] for b in n225_ent[1]])
+                if rv is not None:
+                    n225vi_val = rv
+                    n225vi_status = "ARCHIVED_BASELINE"
+                    n225vi_asof = str(n225_ent[1][-1].get("date") or as_of_iso)
+                    n225vi_source = "日经225日线 (^N225) 21日年化已实现波动率"
+                    n225vi_sig_zh = "Yahoo 无隐含 VI 报价，按 ^N225 实际波动替代监测"
+        n225vi_disp = f"{float(n225vi_val):.2f}" if isinstance(n225vi_val, (int, float)) else "N/A"
         indicators = [
             {
                 "id": "^VIX",
@@ -970,19 +973,15 @@ class TerminalQuotesMixin:
             },
             {
                 "id": "^N225VI",
-                "name_zh": "日经225波动率指数 (^N225VI)",
-                "value": n225vi_q.get("price"),
-                "display_value": (
-                    f"{float(n225vi_q['price']):.2f}"
-                    if n225vi_q.get("price") is not None
-                    else (f"{float(n225vi_q['raw_price']):.2f}" if n225vi_q.get("raw_price") is not None else "N/A")
-                ),
+                "name_zh": "日经波动风险监测 (^N225 21日已实现波动率)" if not n225vi_q.get("price") else "日经225波动率指数 (^N225VI)",
+                "value": n225vi_val,
+                "display_value": n225vi_disp,
                 "unit": "点",
-                "signal": "JP_VOL_WATCH",
-                "signal_zh": "东京市场风险溢价监测",
-                "data_status": n225vi_q.get("data_status", "PREVIOUS_CLOSE"),
-                "as_of": n225vi_q.get("timestamp_iso", as_of_iso),
-                "source": "Google Finance 授权行情",
+                "signal": "JP_VOL_WATCH" if n225vi_val is not None else "NO_QUOTE",
+                "signal_zh": n225vi_sig_zh,
+                "data_status": n225vi_status,
+                "as_of": n225vi_asof,
+                "source": n225vi_source,
             },
             {
                 "id": "US_U3_ARCHIVED",

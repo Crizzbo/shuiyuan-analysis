@@ -173,48 +173,64 @@ export function SepaFunnelAndSentimentCard({
               宏观资金能级与期权情绪
             </h3>
           </div>
-          <span className="text-[10px] text-[var(--text-muted)] font-mono">流动性与期权 PCR</span>
+          <span className="text-[10px] text-[var(--text-muted)] font-mono">量能与真实市场温度</span>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5">
-          {[
-            {
-              id: 'fg',
-              title: 'Fear & Greed 恐慌贪婪',
-              value: sentiment.fear_greed_score,
-              sub: sentiment.fear_greed_gauge,
-              valColor: 'text-rose-600',
-              detail: 'CNN 综合恐慌与贪婪指数（0-100）。综合市场动量、股票价格强度、避险需求与垃圾债利差。读数在 60-75 为健康贪婪蓄势，> 80 触发极度狂热警惕，< 25 为极端恐慌买点。',
-              param_reflection: '读数处于 60-75 温和贪婪区，反映市场情绪向上扩张且未见 80 以上非理性狂热，风险收益比适宜。',
-            },
-            {
-              id: 'pcr',
-              title: '期权看跌/看涨比 (PCR)',
-              value: sentiment.put_call_ratio,
-              sub: sentiment.put_call_signal,
-              valColor: 'text-blue-600',
-              detail: '全市场看跌期权 (Put) 与看涨期权 (Call) 总成交量之比。PCR < 0.70 表明市场看多投机亢奋，0.70 - 0.90 为健康防御中性区间，> 1.0 表明对冲买盘沉重。',
-              param_reflection: 'PCR 0.70-0.90 处于健康中性区间，反映机构下行对冲买盘适度，认购期权未出现极端投机泡沫。',
-            },
-            {
-              id: 'inflow',
-              title: '主力机构资金净流入',
-              value: sentiment.institutional_net_inflow_str,
-              sub: '净买入防御权重',
-              valColor: 'text-rose-600',
-              detail: '基于交易所大单宗数 (Block Trades) 资金流向监测的大机构主力买方净流入。反映聪明钱 (Smart Money) 在核心权重指数及龙头防御板块的战略建仓意愿。',
-              param_reflection: '大额主力资金净流入呈现正向，反映顶级机构做市商与公募基金在核心蓝筹资产上正在持续吸筹建仓。',
-            },
-            {
-              id: 'volume',
-              title: '市场成交量能倍率',
-              value: `${sentiment.volume_expansion_ratio}x`,
-              sub: sentiment.volume_verdict,
-              valColor: 'text-[var(--text-primary)]',
-              detail: '全市场当日总成交额相对 50 日均量 (50-Day Moving Average Volume) 的倍率。倍率在 1.1x - 1.3x 之间伴随指数上涨，代表机构资金真实介入的健康放量主升浪。',
-              param_reflection: '量能倍率在 1.1x-1.3x 伴随指数收阳，反映增量资金进场接力，突破具备充足的量能置信度。',
-            },
-          ].map((item) => {
+          {(() => {
+            const backendCards = Array.isArray(sentiment?.cards) && sentiment.cards.length > 0 ? sentiment.cards : null
+            const fgVal = sentiment?.fear_greed_score
+            const pcrVal = sentiment?.put_call_ratio
+            const volVal = sentiment?.volume_expansion_ratio
+            const cards = backendCards
+              ? backendCards.map((c: any) => ({
+                  id: c.id,
+                  title: c.title,
+                  value: c.value ?? '—',
+                  sub: c.sub || '—',
+                  valColor: c.val_color || 'text-[var(--text-primary)]',
+                  detail: c.detail || '',
+                  param_reflection: c.status_zh ? `当前状态：${c.status_zh}（${c.sub || '—'}）` : '',
+                }))
+              : [
+                  {
+                    id: 'fg',
+                    title: '恐慌贪婪合成情绪',
+                    value: fgVal !== null && fgVal !== undefined ? String(fgVal) : '—',
+                    sub: sentiment?.fear_greed_gauge || 'VIX 待同步',
+                    valColor: fgVal !== null && fgVal !== undefined ? (fgVal >= 60 ? 'text-emerald-500' : fgVal >= 45 ? 'text-[#3987e5]' : 'text-rose-500') : 'text-slate-500',
+                    detail: '仅基于 ^VIX 与市场涨跌广度客观推导的情绪温度指标。',
+                    param_reflection: `当前读数 ${fgVal ?? '—'} · ${sentiment?.fear_greed_gauge || '待同步'}`,
+                  },
+                  {
+                    id: 'pcr',
+                    title: '期权看跌/看涨比 (PCR)',
+                    value: typeof pcrVal === 'number' ? pcrVal.toFixed(2) : '—',
+                    sub: sentiment?.put_call_signal || '待接入期权/CBOE 源',
+                    valColor: typeof pcrVal === 'number' ? 'text-blue-600' : 'text-slate-500',
+                    detail: '需独立 CBOE/交易所期权看跌看涨汇总数据源，拒绝以线性近似填充。',
+                    param_reflection: typeof pcrVal === 'number' ? `当前 PCR=${pcrVal.toFixed(2)}` : '未接入期权 PCR 数据源，已保持空值。',
+                  },
+                  {
+                    id: 'inflow',
+                    title: '主力机构资金净流入',
+                    value: sentiment?.institutional_net_inflow_str || '—',
+                    sub: '未接入大单资金流源',
+                    valColor: 'text-slate-500',
+                    detail: '机构大单/暗池席位资金净流向需独立 Level-2 席位流数据源支持。',
+                    param_reflection: '未接入真实席位资金流源，已拒绝线性拟合伪造数值。',
+                  },
+                  {
+                    id: 'volume',
+                    title: '全盘真实量能倍率',
+                    value: typeof volVal === 'number' ? `${volVal.toFixed(2)}x` : '—',
+                    sub: sentiment?.volume_verdict || '待归档 OHLCV',
+                    valColor: typeof volVal === 'number' ? 'text-[var(--text-primary)]' : 'text-slate-500',
+                    detail: '基于本地已归档全 OHLCV 日线标的的最新成交量相对前 50 日均量真实均值计算。',
+                    param_reflection: typeof volVal === 'number' ? `实算均量倍率 ${volVal.toFixed(2)}x（样本 ${sentiment?.volume_sample_count ?? '—'} 只）` : '待补齐日线成交量归档。',
+                  },
+                ]
+            return cards.map((item: any) => {
             return (
               <div
                 key={item.id}
@@ -260,7 +276,8 @@ export function SepaFunnelAndSentimentCard({
                 </div>
               </div>
             )
-          })}
+          })
+          })()}
         </div>
       </div>
 

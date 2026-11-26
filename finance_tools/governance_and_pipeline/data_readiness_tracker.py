@@ -70,7 +70,7 @@ class DataReadinessTracker:
 
     # 宏观与宽基指数/资产代码集合
     MACRO_INDEX_TICKERS: Set[str] = {
-        "SPY", "QQQ", "DIA", "SMH", "1306", "^VIX", "^N225VI",
+        "SPY", "QQQ", "DIA", "SMH", "1306", "^VIX", "^N225", "^N225VI",
         "DXY", "USDJPY", "^TNX", "TLT", "IEF", "GLD", "IAU", "XLE", "XLK", "XBI"
     }
 

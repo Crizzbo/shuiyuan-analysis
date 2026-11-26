@@ -29,7 +29,7 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
   const [candidatesData, setCandidatesData] = useState<CandidatesData | null>(null)
   const [marketFilter, setMarketFilter] = useState<'ALL' | 'US' | 'JP'>('ALL')
   const [assetCategoryFilter, setAssetCategoryFilter] = useState<string>('ALL')
-  const [selectedTicker, setSelectedTicker] = useState<string>('NVDA')
+  const [selectedTicker, setSelectedTicker] = useState<string>(() => initialTicker || 'NVDA')
   const [searchQuery, setSearchQuery] = useState('')
   const [activeQuery, setActiveQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
@@ -37,7 +37,7 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
 
   // 右侧个股全息诊断与估值状态
   const [analysis, setAnalysis] = useState<CompanyAnalysisData | null>(null)
-  const [loadingAnalysis, setLoadingAnalysis] = useState(false)
+  const [loadingAnalysis, setLoadingAnalysis] = useState(true)
   const [analysisError, setAnalysisError] = useState<string | null>(null)
 
   // 标的量化金融模型矩阵
@@ -68,6 +68,13 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
     if (initialTicker && initialTicker !== selectedTicker) {
       setSelectedTicker(initialTicker)
     }
+  }
+  const [prevLoadingKey, setPrevLoadingKey] = useState(`${selectedTicker}:${refreshKey ?? 0}`)
+  const currentLoadingKey = `${selectedTicker}:${refreshKey ?? 0}`
+  if (currentLoadingKey !== prevLoadingKey) {
+    setPrevLoadingKey(currentLoadingKey)
+    setLoadingAnalysis(true)
+    setAnalysisError(null)
   }
 
   const applyCandidatesResponse = useCallback(

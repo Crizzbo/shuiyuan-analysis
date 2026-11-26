@@ -1,6 +1,7 @@
 import {
   BarChartIcon,
   InfoTooltip,
+  TickerHoverCard,
   TrendUpIcon,
   TrendDownIcon,
 } from '../common'
@@ -11,6 +12,7 @@ interface MarketBreadthAndSectorsCardProps {
   histogram: any[]
   sectors: any[]
   ma: any
+  onSelectTicker?: (ticker: string) => void
 }
 
 export function MarketBreadthAndSectorsCard({
@@ -19,6 +21,7 @@ export function MarketBreadthAndSectorsCard({
   histogram,
   sectors,
   ma,
+  onSelectTicker,
 }: MarketBreadthAndSectorsCardProps) {
   return (
     <div className="space-y-5">
@@ -238,8 +241,27 @@ export function MarketBreadthAndSectorsCard({
                   <div className="text-xs font-bold text-[var(--text-primary)]">
                     {sec.name_zh}
                   </div>
-                  <div className="text-[10px] text-[var(--text-muted)] font-mono">
-                    领涨龙头: <span className="text-[var(--text-secondary)] font-semibold">{sec.top_driver}</span>
+                  <div className="flex items-center flex-wrap gap-1 mt-0.5 text-[10px] text-[var(--text-muted)] font-mono">
+                    <span>领涨龙头:</span>
+                    {(() => {
+                      const tickers: string[] = Array.isArray(sec.top_driver_tickers) && sec.top_driver_tickers.length > 0
+                        ? sec.top_driver_tickers
+                        : String(sec.top_driver || '').split(',').map((s: string) => s.trim()).filter(Boolean)
+                      if (tickers.length === 0 || (tickers.length === 1 && tickers[0] === '样本标的')) {
+                        return <span className="text-[var(--text-secondary)] font-semibold">{sec.top_driver || '样本标的'}</span>
+                      }
+                      return tickers.map((tk: string) => (
+                        <TickerHoverCard key={tk} ticker={tk} onSelectTicker={onSelectTicker}>
+                          <button
+                            type="button"
+                            onClick={() => onSelectTicker?.(tk)}
+                            className="px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-800/80 hover:bg-sky-50 dark:hover:bg-sky-900/50 text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300 border border-slate-200/80 dark:border-slate-700/70 font-semibold transition-colors cursor-pointer"
+                          >
+                            {tk}
+                          </button>
+                        </TickerHoverCard>
+                      ))
+                    })()}
                   </div>
                 </div>
               </div>
@@ -263,7 +285,7 @@ export function MarketBreadthAndSectorsCard({
                 <div className="text-right">
                   <div className="text-[9px] text-[var(--text-muted)]">量能倍率</div>
                   <div className="text-xs font-mono font-semibold text-[var(--text-primary)]">
-                    {sec.volume_ratio}x
+                    {typeof sec.volume_ratio === 'number' ? `${sec.volume_ratio.toFixed(2)}x` : '—'}
                   </div>
                 </div>
                 <div className="min-w-[80px] text-right">
@@ -419,11 +441,11 @@ export function MarketBreadthAndSectorsCard({
                   </p>
                   <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
                     <span className="font-semibold text-sky-700 dark:text-sky-300">【参数反映情况】：</span>
-                    当前净扩展为 +{ma.high_low.net_expansion} 席（52周新高 {ma.high_low.new_52w_highs} 席 vs 52周新低 {ma.high_low.new_52w_lows} 席），新高持续处于净主导地位，反映市场整体赚钱效应充沛，属于典型多头进攻浪潮。
+                    当前净{ma.high_low.net_expansion >= 0 ? '扩展' : '收缩'}为 {ma.high_low.net_expansion >= 0 ? '+' : ''}{ma.high_low.net_expansion} 席（52周新高 {ma.high_low.new_52w_highs} 席 vs 52周新低 {ma.high_low.new_52w_lows} 席），{ma.high_low.net_expansion >= 0 ? '新高持续处于净主导地位，反映市场整体赚钱效应充沛。' : '新低家数暂时占优，结构分化防御权重上升，宜严控突破试仓频率。'}
                   </div>
                   <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/40 flex items-center justify-between text-[10px] text-[var(--text-muted)] font-mono">
                     <span>统计范围: 双市场全量</span>
-                    <span>净差: +{ma.high_low.net_expansion}</span>
+                    <span>净差: {ma.high_low.net_expansion >= 0 ? '+' : ''}{ma.high_low.net_expansion}</span>
                   </div>
                 </InfoTooltip>
               </div>
@@ -443,7 +465,9 @@ export function MarketBreadthAndSectorsCard({
             </div>
             <div className="text-center pl-3 border-l border-[var(--border-color)]">
               <div className="text-[9px] text-[var(--text-muted)]">净扩展指数</div>
-              <div className="text-base font-black text-rose-600">+{ma.high_low.net_expansion} 席</div>
+              <div className={`text-base font-black ${ma.high_low.net_expansion >= 0 ? 'text-rose-600' : 'text-blue-600'}`}>
+                {ma.high_low.net_expansion >= 0 ? '+' : ''}{ma.high_low.net_expansion} 席
+              </div>
             </div>
           </div>
         </div>

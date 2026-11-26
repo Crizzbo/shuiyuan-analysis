@@ -62,13 +62,13 @@ const DEFAULT_MARKET_STATS: MarketStatisticsData = {
     top_candidates: [],
   },
   capital_and_sentiment: {
-    fear_greed_score: 50,
-    fear_greed_gauge: '中性 (Neutral)',
-    put_call_ratio: 0.85,
-    put_call_signal: '中性防御',
+    fear_greed_score: null,
+    fear_greed_gauge: '待同步 VIX',
+    put_call_ratio: null,
+    put_call_signal: '待接入期权/PCR数据源',
     institutional_net_inflow_str: '—',
-    volume_expansion_ratio: 1.0,
-    volume_verdict: '基准量能',
+    volume_expansion_ratio: null,
+    volume_verdict: '待计算日线量能',
   },
 }
 
@@ -270,6 +270,7 @@ export function DashboardTab({ onNavigateTab, onSelectEvent, onSelectTicker, ref
             histogram={stats.advance_decline.histogram}
             sectors={stats.sectors}
             ma={stats.ma_penetration}
+            onSelectTicker={onSelectTicker}
           />
         </div>
 

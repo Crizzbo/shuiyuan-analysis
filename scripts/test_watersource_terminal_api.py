@@ -1013,6 +1013,66 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
             raw_quotes, _ = svc._read_latest_raw_quotes()
             self.assertAlmostEqual(raw_quotes["NVDA"]["previous_close"], 155.38)
 
+    def test_phase1_to_phase3_honesty_slim_payload_and_close_only_sepa_state(self) -> None:
+        """验证 Phase 1-3：彻底消除伪造 PCR/资金流/SEC 0/0，接口瘦身且区分收盘序列与全量 OHLCV SEPA 状态."""
+        import time
+        from unittest.mock import patch
+
+        t0 = time.perf_counter()
+        code_1, res_1 = self._http_json("/api/dashboard/summary")
+        self.assertEqual(code_1, 200)
+        t1 = time.perf_counter()
+        code_2, res_2 = self._http_json("/api/dashboard/summary")
+        self.assertEqual(code_2, 200)
+        dt2_ms = (time.perf_counter() - t1) * 1000.0
+        self.assertLess(dt2_ms, 500.0)
+
+        data = res_2["data"]
+        # 1. KPI 不再出现虚假 SEC 平账 0/0
+        kpi_pipe = next(k for k in data["kpis"] if k["id"] == "kpi_pipeline_state")
+        self.assertNotIn("SEC 平账 0/0", kpi_pipe["subtext"])
+        self.assertIn("SEC 原档", kpi_pipe["subtext"])
+
+        # 2. 未接入的期权 PCR 与主力大单资金流保持真实空值/占位，绝不用线性拟合充数
+        sent = data["market_statistics"]["capital_and_sentiment"]
+        self.assertIsNone(sent["put_call_ratio"])
+        self.assertEqual(sent["institutional_net_inflow_str"], "—")
+        for sec in data["market_statistics"]["sectors"]:
+            self.assertIn("top_driver_tickers", sec)
+            if sec["volume_ratio"] is not None:
+                self.assertGreater(sec["volume_ratio"], 0.0)
+
+        # 3. 宏观日经波动率不得退回硬编码 24.35，若无源应使用 ^N225 21日实际波动率
+        n225_g = next(g for g in data["macro_gauges"] if g["id"] == "^N225VI")
+        self.assertNotEqual(n225_g["value"], "24.35")
+
+        # 4. /api/dashboard/summary 已剔除冗余全盘 daily_archives 与 all_quotes 大数组
+        self.assertNotIn("daily_archives", data["markets"])
+        self.assertNotIn("all_quotes", data["markets"])
+
+        # 5. 纯收盘序列标的必须标示 SEPA_CLOSE_TREND_ONLY，不伪称日内 VCP OHLCV
+        cur_aapl = self.service._read_latest_raw_quotes()[0].get("AAPL", {}).get("price") or 230.0
+        start_px = float(cur_aapl) * 0.88
+        step_px = (float(cur_aapl) - start_px) / 119.0
+        fake_bars = [
+            {
+                "date": f"2026-{(i // 28) + 1:02d}-{(i % 28) + 1:02d}",
+                "open": start_px + i * step_px,
+                "high": start_px + i * step_px,
+                "low": start_px + i * step_px,
+                "close": start_px + i * step_px,
+                "volume": 0.0,
+            }
+            for i in range(120)
+        ]
+        with patch.object(self.service, "_load_single_ticker_ohlcv", return_value=("daily_archive", fake_bars)):
+            code_c, res_c = self._http_json("/api/analytics/company?ticker=AAPL")
+            self.assertEqual(code_c, 200)
+            probe = res_c["data"]["quantitative_probes"]["timing_and_ohlcv_probe"]
+            self.assertEqual(probe["status"], "SEPA_CLOSE_TREND_ONLY")
+            self.assertEqual(probe["sepa_telemetry"]["price_basis"], "close_series")
+            self.assertEqual(probe["sepa_telemetry"]["contractions"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

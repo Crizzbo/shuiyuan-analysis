@@ -1,4 +1,5 @@
-import React, { useState, useRef, useEffect } from 'react'
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react'
+import { createPortal } from 'react-dom'
 import { Sparkline } from './Sparkline'
 import { api } from '../../services/api'
 import type { TickerSparklineData } from '../../types/api'
@@ -42,6 +43,9 @@ export const TickerHoverCard: React.FC<TickerHoverCardProps> = ({
 }) => {
   const [isVisible, setIsVisible] = useState(false)
   const timerRef = useRef<number | null>(null)
+  const closeTimerRef = useRef<number | null>(null)
+  const triggerRef = useRef<HTMLDivElement | null>(null)
+  const panelRef = useRef<HTMLDivElement | null>(null)
   const cleanTicker = extractCanonicalTicker(ticker) || ticker.trim().toUpperCase()
   const [remoteSpark, setRemoteSpark] = useState<TickerSparklineData | null>(
     () => sparkCache.get(cleanTicker) ?? null,
@@ -73,10 +77,28 @@ export const TickerHoverCard: React.FC<TickerHoverCardProps> = ({
     stage: '阶段待核验',
   }
 
+  const clearTimers = useCallback(() => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current)
+      closeTimerRef.current = null
+    }
+  }, [])
+
   const handleMouseEnter = () => {
-    timerRef.current = window.setTimeout(() => {
-      setIsVisible(true)
-    }, 220)
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current)
+      closeTimerRef.current = null
+    }
+    if (!timerRef.current && !isVisible) {
+      timerRef.current = window.setTimeout(() => {
+        timerRef.current = null
+        setIsVisible(true)
+      }, 200)
+    }
   }
 
   const handleMouseLeave = () => {
@@ -84,8 +106,51 @@ export const TickerHoverCard: React.FC<TickerHoverCardProps> = ({
       clearTimeout(timerRef.current)
       timerRef.current = null
     }
-    setIsVisible(false)
+    closeTimerRef.current = window.setTimeout(() => {
+      setIsVisible(false)
+    }, 120)
   }
+
+  useEffect(() => () => clearTimers(), [clearTimers])
+
+  useLayoutEffect(() => {
+    if (!isVisible) return
+    const updatePos = () => {
+      const trig = triggerRef.current
+      const panel = panelRef.current
+      if (!trig || !panel) return
+      const rect = trig.getBoundingClientRect()
+      const pr = panel.getBoundingClientRect()
+      const pw = pr.width || 224
+      const ph = pr.height || 180
+      const margin = 12
+      const gap = 8
+      const navSafeTop = 72
+      const vw = window.innerWidth
+      const vh = window.innerHeight
+      let left = rect.left + rect.width / 2 - pw / 2
+      left = Math.min(Math.max(margin, left), Math.max(margin, vw - pw - margin))
+      let top = rect.top - ph - gap
+      if (top < navSafeTop) {
+        const belowTop = rect.bottom + gap
+        if (belowTop + ph <= vh - margin) {
+          top = belowTop
+        } else {
+          top = Math.max(navSafeTop, vh - ph - margin)
+        }
+      }
+      panel.style.left = `${Math.round(left)}px`
+      panel.style.top = `${Math.round(top)}px`
+      panel.style.visibility = 'visible'
+    }
+    updatePos()
+    window.addEventListener('scroll', updatePos, true)
+    window.addEventListener('resize', updatePos)
+    return () => {
+      window.removeEventListener('scroll', updatePos, true)
+      window.removeEventListener('resize', updatePos)
+    }
+  }, [isVisible, cleanTicker])
 
   const liveSpark =
     sparkCache.get(cleanTicker) ?? (remoteSpark?.ticker === cleanTicker ? remoteSpark : null)
@@ -110,19 +175,24 @@ export const TickerHoverCard: React.FC<TickerHoverCardProps> = ({
 
   return (
     <div
+      ref={triggerRef}
       className="relative inline-flex items-center"
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
     >
       {children}
 
-      {isVisible && (
+      {isVisible && typeof document !== 'undefined' && createPortal(
         <div
-          className="absolute z-50 bottom-full left-1/2 -translate-x-1/2 mb-2 w-56 p-3 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-sky-300/80 dark:border-slate-700 rounded-xl shadow-xl text-left pointer-events-auto animate-in fade-in zoom-in-95 duration-150"
+          ref={panelRef}
+          className="fixed z-[9999] w-56 p-3 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-sky-300/80 dark:border-slate-700 rounded-xl shadow-xl text-left pointer-events-auto animate-in fade-in zoom-in-95 duration-150"
           style={{
+            visibility: 'hidden',
             boxShadow:
               'inset 0 1px 1px rgba(255, 255, 255, 1), 0 12px 28px -6px rgba(12, 74, 110, 0.25)',
           }}
+          onMouseEnter={handleMouseEnter}
+          onMouseLeave={handleMouseLeave}
           onClick={(e) => e.stopPropagation()}
         >
           {/* 顶部标题与代码 */}
@@ -216,7 +286,8 @@ export const TickerHoverCard: React.FC<TickerHoverCardProps> = ({
               </button>
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   )

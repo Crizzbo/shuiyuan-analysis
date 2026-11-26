@@ -535,13 +535,20 @@ def main() -> None:
 
     server = create_terminal_server(host=args.host, port=args.port)
 
+    last_snap_broadcast = 0.0
+
     def _on_scheduler_status(run_id: str, task: str, status: str, result: Dict[str, Any]) -> None:
+        nonlocal last_snap_broadcast
         server.service._broadcast_sse("collection_update", {"task": task, "run_id": run_id, "status": status, "result": result})
-        if status in ("SUCCESS", "FINISHED", "IDLE"):
-            try:
-                server.service._broadcast_sse("snapshot", server.service.get_dashboard_summary()["data"])
-            except Exception:
-                pass
+        if status in ("SUCCESS", "FINISHED", "IDLE", "PARTIAL_SUCCESS"):
+            server.service._dashboard_summary_cache = None
+            now_mono = time.monotonic()
+            if (now_mono - last_snap_broadcast) >= 2.0:
+                last_snap_broadcast = now_mono
+                try:
+                    server.service._broadcast_sse("snapshot", server.service.get_dashboard_summary()["data"])
+                except Exception:
+                    pass
 
     scheduler = TerminalScheduler(
         PROJECT_ROOT / ".cache/terminal",
@@ -551,6 +558,11 @@ def main() -> None:
     )
     server.service.scheduler = scheduler
     scheduler.start()
+    threading.Thread(
+        target=lambda: server.service.get_dashboard_summary(),
+        name="terminal-summary-warmup",
+        daemon=True,
+    ).start()
     actual_host, actual_port = server.server_address
     url = f"http://{actual_host}:{actual_port}/"
     print(f"[WaterSource Terminal] 服务已启动: {url}")

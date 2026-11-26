@@ -384,9 +384,10 @@ export interface MarketStatisticsData {
     name_zh: string
     return_pct: number
     return_formatted: string
-    volume_ratio: number
+    volume_ratio: number | null
     advancers_pct: number
     top_driver: string
+    top_driver_tickers?: string[]
     is_up: boolean
     strength_rank: number
   }>
@@ -407,13 +408,25 @@ export interface MarketStatisticsData {
     }>
   }
   capital_and_sentiment: {
-    fear_greed_score: number
+    vix?: number | null
+    fear_greed_score: number | null
     fear_greed_gauge: string
-    put_call_ratio: number
+    put_call_ratio: number | null
     put_call_signal: string
     institutional_net_inflow_str: string
-    volume_expansion_ratio: number
+    volume_expansion_ratio: number | null
     volume_verdict: string
+    volume_sample_count?: number
+    cards?: Array<{
+      id: string
+      title: string
+      value: string
+      status: string
+      status_zh: string
+      sub: string
+      val_color: string
+      detail: string
+    }>
   }
 }
 

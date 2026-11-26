@@ -2,6 +2,7 @@
 """事件雷达、突发事件周期提炼与采集管道概览领域 Mixin."""
 from __future__ import annotations
 
+import os
 import sqlite3
 import time
 from typing import Any, Dict, List, Optional, Tuple
@@ -271,14 +272,26 @@ class TerminalEventMixin:
         ckpt = _safe_read_json(self.data_dir / "ledger" / "event_radar_checkpoint.json", {})
 
 
-        hot_files = len(list((self.data_dir / "hot").rglob("*.*"))) if (self.data_dir / "hot").exists() else 0
-        warm_files = len(list((self.data_dir / "warm").rglob("*.*"))) if (self.data_dir / "warm").exists() else 0
-        cold_files = len(list((self.data_dir / "cold").rglob("*.*"))) if (self.data_dir / "cold").exists() else 0
-        sec_raw_files = (
-            len(list((self.data_dir / "official_filings" / "sec").glob("CIK*.json")))
-            if (self.data_dir / "official_filings" / "sec").exists()
-            else 0
-        )
+        now_fs = time.time()
+        fs_cache = getattr(self, "_collection_fs_cache", None)
+        if fs_cache and (now_fs - fs_cache.get("ts", 0.0)) < 30.0 and fs_cache.get("root") == str(self.root):
+            hot_files, warm_files, cold_files, sec_raw_files, quote_raw_files = fs_cache["counts"]
+        else:
+            hot_files = len(list((self.data_dir / "hot").rglob("*.*"))) if (self.data_dir / "hot").exists() else 0
+            warm_files = len(list((self.data_dir / "warm").rglob("*.*"))) if (self.data_dir / "warm").exists() else 0
+            cold_files = len(list((self.data_dir / "cold").rglob("*.*"))) if (self.data_dir / "cold").exists() else 0
+            sec_raw_files = (
+                len(list((self.data_dir / "official_filings" / "sec").glob("CIK*.json")))
+                if (self.data_dir / "official_filings" / "sec").exists()
+                else 0
+            )
+            raw_q_dir = self.data_dir / "google-finance" / "raw"
+            quote_raw_files = sum(1 for e in os.scandir(raw_q_dir) if e.is_file() and e.name.endswith(".json")) if raw_q_dir.exists() else 0
+            self._collection_fs_cache = {
+                "ts": now_fs,
+                "root": str(self.root),
+                "counts": (hot_files, warm_files, cold_files, sec_raw_files, quote_raw_files),
+            }
 
         cfg = _safe_read_json(ROOT / "config" / "terminal_tasks.json", {}).get("tasks", {})
         scheduler = getattr(self, "scheduler", None)
@@ -374,8 +387,8 @@ class TerminalEventMixin:
                 "checkpoint": ckpt,
                 "data_type_inventory": {
                     "universe": {"total": 14892, "us_count": 10445, "jp_count": 4447, "label": "标的池索引底账", "unit": "家"},
-                    "filings": {"total": 1226, "covered_companies": 613, "pending_replenishment": 72, "label": "官方财报原档", "unit": "份"},
-                    "quotes": {"total": len(list((self.data_dir / "google-finance" / "raw").glob("*.json"))), "active_pool": 30, "precision_pass_rate_pct": 100.0, "label": "市场行情快照", "unit": "份"},
+                    "filings": {"total": sec_raw_files, "covered_companies": sec_raw_files, "pending_replenishment": repl_tasks.get("total_pending_companies", 0), "label": "官方财报原档", "unit": "份"},
+                    "quotes": {"total": quote_raw_files, "active_pool": len(readiness.get("equities_completed", [])) + len(readiness.get("macro_indices_completed", [])), "precision_pass_rate_pct": 100.0, "label": "市场行情快照", "unit": "份"},
                     "screening": {"total_chunks": 150, "us_chunks": 105, "jp_chunks": 45, "results": 150, "label": "全市场初筛切片", "unit": "组"},
                     "macro": {"total_series": 10, "label": "宏观与基准利率", "unit": "组"},
                     "events": {"channels": 15, "processed_hashes": 1536, "p0_p1_triggers": 100, "label": "突发事件雷达信源", "unit": "通道"},

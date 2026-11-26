@@ -6,7 +6,9 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import email.utils
 import json
+import math
 from pathlib import Path
+from statistics import stdev
 import sys
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -141,3 +143,16 @@ def _parse_event_datetime(dt_str: Optional[str]) -> Tuple[str, str, str, datetim
     first_10 = dt_str[:10] if len(dt_str) >= 10 else dt_str
     epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
     return first_10, "", dt_str, epoch
+
+
+def compute_realized_volatility_pct(closes: List[float], window: int = 21) -> Optional[float]:
+    """根据连续正向收盘价计算年化已实现波动率（百分比），样本不足返回 None."""
+    clean = [float(c) for c in closes if isinstance(c, (int, float)) and math.isfinite(c) and c > 0]
+    if len(clean) < window + 1:
+        return None
+    tail = clean[-(window + 1):]
+    log_rets = [math.log(tail[i] / tail[i - 1]) for i in range(1, len(tail))]
+    if len(log_rets) < max(2, window - 1):
+        return None
+    vol = stdev(log_rets) * math.sqrt(252.0) * 100.0
+    return round(vol, 2) if math.isfinite(vol) and vol > 0 else None
