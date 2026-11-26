@@ -63,7 +63,11 @@ class TerminalQuotesMixin:
         """加载本地日线 OHLCV 归档索引，按标的返回 (source_tier, sorted_bars)."""
         now_epoch = time.time()
         db_mtime = 0.0
-        for rel_db in (".cache/terminal/queue.sqlite3", ".cache/terminal/terminal_scheduler.sqlite3"):
+        for rel_db in (
+            ".cache/terminal/queue.sqlite3",
+            ".cache/terminal/queue.sqlite3-wal",
+            ".cache/terminal/terminal_scheduler.sqlite3",
+        ):
             p = self.root / rel_db
             if p.exists():
                 try:
@@ -73,37 +77,57 @@ class TerminalQuotesMixin:
         cache = getattr(self, "_ohlcv_archive_cache", None)
         if (
             cache
-            and (now_epoch - cache.get("cached_at", 0.0)) < 60.0
+            and (now_epoch - cache.get("cached_at", 0.0)) < 300.0
             and cache.get("root") == str(self.root)
             and cache.get("db_mtime") == db_mtime
         ):
             return cache["index"]
 
         index: Dict[str, Tuple[str, List[Dict[str, Any]]]] = {}
+        summary_flags: Dict[str, Dict[str, Any]] = {}
 
-        # Tier 1: .cache/terminal/queue.sqlite3 / terminal_scheduler.sqlite3 内的 2026 日线归档
+        # Tier 1: .cache/terminal/queue.sqlite3 / terminal_scheduler.sqlite3 内的日线归档
         for rel_db in (".cache/terminal/queue.sqlite3", ".cache/terminal/terminal_scheduler.sqlite3"):
             db_path = self.root / rel_db
             if not db_path.exists():
                 continue
             try:
-                with sqlite3.connect(str(db_path)) as conn:
+                with sqlite3.connect(str(db_path), timeout=10.0) as conn:
                     conn.row_factory = sqlite3.Row
                     rows = conn.execute("SELECT symbol, result FROM market_archive").fetchall()
                 for row in rows:
                     item = json.loads(row["result"])
-                    rp = item.get("result_path")
-                    if not rp:
-                        continue
-                    res_file = self.root / rp
-                    if not res_file.exists():
-                        continue
-                    payload = _safe_read_json(res_file, {})
-                    bars = _norm_hist_bars(payload.get("records") if isinstance(payload, dict) else [])
-                    if len(bars) < 2:
-                        continue
                     raw_sym = str(row["symbol"] or "").strip().upper()
                     clean_sym = raw_sym[:-2] if raw_sym.endswith(".T") else raw_sym
+                    s = item.get("summary")
+                    if s and isinstance(s.get("tail_dates"), list) and isinstance(s.get("tail_closes"), list) and len(s["tail_dates"]) >= 2:
+                        vol_stub = 1.0 if s.get("has_volume") else 0.0
+                        bars = [
+                            {
+                                "date": str(dt)[:10],
+                                "open": float(c),
+                                "high": float(c),
+                                "low": float(c),
+                                "close": float(c),
+                                "volume": vol_stub,
+                            }
+                            for dt, c in zip(s["tail_dates"], s["tail_closes"])
+                            if dt and isinstance(c, (int, float)) and c > 0
+                        ]
+                        for k in {raw_sym, clean_sym}:
+                            summary_flags[k] = s
+                    else:
+                        rp = item.get("result_path")
+                        if not rp:
+                            continue
+                        res_file = self.root / rp
+                        try:
+                            payload = json.loads(res_file.read_bytes())
+                        except (OSError, ValueError):
+                            continue
+                        bars = _norm_hist_bars(payload.get("records") if isinstance(payload, dict) else [])
+                    if len(bars) < 2:
+                        continue
                     for k in {raw_sym, clean_sym}:
                         prev_entry = index.get(k)
                         if prev_entry is None or bars[-1]["date"] >= prev_entry[1][-1]["date"]:
@@ -111,6 +135,7 @@ class TerminalQuotesMixin:
                 break
             except Exception:
                 continue
+        self._ohlcv_summary_flags = summary_flags
 
         # Tier 2: data/history/**/normalized/*_bars.json 作为未覆盖标的的 10 年历史日线补位
         history_dirs: List[Path] = []
@@ -146,6 +171,41 @@ class TerminalQuotesMixin:
         }
         return index
 
+    def _load_single_ticker_ohlcv(self, ticker: str) -> Optional[Tuple[str, List[Dict[str, Any]]]]:
+        """为单票深度技术与 SEPA 诊断按需读取完整 250 日 OHLCV 全量柱线."""
+        clean = str(ticker or "").strip().upper().removesuffix(".T").removesuffix("_T")
+        cand_syms = tuple({ticker.strip().upper(), clean, f"{clean}.T"})
+        for rel_db in (".cache/terminal/queue.sqlite3", ".cache/terminal/terminal_scheduler.sqlite3"):
+            db_path = self.root / rel_db
+            if not db_path.exists():
+                continue
+            try:
+                placeholders = ",".join("?" for _ in cand_syms)
+                with sqlite3.connect(str(db_path), timeout=5.0) as conn:
+                    conn.row_factory = sqlite3.Row
+                    rows = conn.execute(
+                        f"SELECT symbol, result FROM market_archive WHERE upper(symbol) IN ({placeholders})",
+                        cand_syms,
+                    ).fetchall()
+                best_bars: Optional[List[Dict[str, Any]]] = None
+                for r in rows:
+                    item = json.loads(r["result"])
+                    rp = item.get("result_path")
+                    if not rp:
+                        continue
+                    res_file = self.root / rp
+                    if not res_file.exists():
+                        continue
+                    payload = json.loads(res_file.read_bytes())
+                    bars = _norm_hist_bars(payload.get("records") if isinstance(payload, dict) else [])
+                    if len(bars) >= 2 and (best_bars is None or (len(bars), bars[-1]["date"]) > (len(best_bars), best_bars[-1]["date"])):
+                        best_bars = bars
+                if best_bars:
+                    return ("daily_archive", best_bars)
+            except Exception:
+                continue
+        return self._load_ohlcv_archive_index().get(ticker.strip().upper()) or self._load_ohlcv_archive_index().get(clean)
+
     def _build_price_sparkline(
         self,
         ticker: str,
@@ -154,13 +214,14 @@ class TerminalQuotesMixin:
         current_date: Optional[str] = None,
         is_valid_current: bool = True,
         limit: int = 30,
+        archive_index: Optional[Dict[str, Tuple[str, List[Dict[str, Any]]]]] = None,
     ) -> Dict[str, Any]:
         """构建真实多点收盘序列，严格防止跨年度或拆股量纲悬崖失真."""
         clean_sym = ticker.strip().upper()
         if clean_sym.endswith(".T") or clean_sym.endswith("_T"):
             clean_sym = clean_sym[:-2]
 
-        index = self._load_ohlcv_archive_index()
+        index = archive_index if archive_index is not None else self._load_ohlcv_archive_index()
         entry = index.get(ticker.strip().upper()) or index.get(clean_sym)
         if entry:
             source_tier, bars = entry
@@ -261,7 +322,7 @@ class TerminalQuotesMixin:
 
         now_epoch = time.time()
         cache = getattr(self, "_raw_quotes_cache", None)
-        if cache and cache.get("mtime") == dir_mtime and cache.get("raw_dir") == str(raw_dir) and (now_epoch - cache.get("cached_at", 0.0)) < 15.0:
+        if cache and cache.get("mtime") == dir_mtime and cache.get("raw_dir") == str(raw_dir) and (now_epoch - cache.get("cached_at", 0.0)) < 120.0:
             return cache["formatted_quotes"], cache["as_of_iso"]
 
         # 仅对同一标的选取文件名时间戳最新的文件再行读取 JSON，避免重复读数万份旧批次文件
@@ -279,7 +340,10 @@ class TerminalQuotesMixin:
                 ts_prefix, tk_hint = m.group(1), m.group(2)
                 if ts_prefix == "20261113T060000":
                     p = Path(entry.path)
-                    payload_check = _safe_read_json(p, {})
+                    try:
+                        payload_check = json.loads(p.read_bytes())
+                    except (OSError, ValueError):
+                        payload_check = {}
                     if isinstance(payload_check, dict) and is_excluded_quote(p, payload_check):
                         continue
                 prev = candidate_files_by_ticker.get(tk_hint)
@@ -290,7 +354,10 @@ class TerminalQuotesMixin:
 
         latest_by_ticker: Dict[str, Tuple[str, Dict[str, Any], str]] = {}
         for ts_prefix, fp in candidate_files_by_ticker.values():
-            payload = _safe_read_json(fp, {})
+            try:
+                payload = json.loads(fp.read_bytes())
+            except (OSError, ValueError):
+                continue
             if not isinstance(payload, dict):
                 continue
             acquired_at = str(payload.get("acquired_at") or "")
@@ -311,10 +378,10 @@ class TerminalQuotesMixin:
                     item["_acquired_at"] = acquired_at
                     latest_by_ticker[ticker] = (ts_prefix, item, acquired_at)
 
-        from finance_tools.governance_and_pipeline.universe_definitions import REPLENISHMENT_UNIVERSE
         now_utc = datetime.now(timezone.utc)
         is_weekend = now_utc.weekday() in (5, 6)
         now_iso_cur = now_utc.isoformat()
+        ohlcv_index = self._load_ohlcv_archive_index()
 
         formatted_quotes: Dict[str, Dict[str, Any]] = {}
         for ticker, (_, obj, acq) in latest_by_ticker.items():
@@ -339,17 +406,33 @@ class TerminalQuotesMixin:
                 "STALE_BLOCKED" if not is_valid else
                 "PREVIOUS_CLOSE" if staleness == "previous_close_baseline" else "FRESH"
             )
-            meta = REPLENISHMENT_UNIVERSE.get(ticker)
-            prev_close = meta.get("prev_close") if meta else obj.get("previous_close")
-            chg = round(price - prev_close, 2) if (is_valid and price is not None and prev_close) else None
-            chg_pct = round(((price - prev_close) / prev_close) * 100.0, 2) if (is_valid and price is not None and prev_close) else None
-            spark = self._build_price_sparkline(
-                ticker,
-                current_price=price if is_valid else None,
-                prev_close=prev_close,
-                current_date=timestamp,
-                is_valid_current=is_valid,
+            raw_prev = obj.get("previous_close")
+            prev_close = (
+                float(raw_prev)
+                if isinstance(raw_prev, (int, float)) and math.isfinite(raw_prev) and raw_prev > 0
+                else None
             )
+            chg = obj.get("change") if isinstance(obj.get("change"), (int, float)) and math.isfinite(obj.get("change")) else None
+            chg_pct = obj.get("change_percent") if isinstance(obj.get("change_percent"), (int, float)) and math.isfinite(obj.get("change_percent")) else None
+            if is_valid and price is not None and prev_close and prev_close > 0:
+                chg = round(price - prev_close, 4)
+                chg_pct = round(((price - prev_close) / prev_close) * 100.0, 2)
+            if ticker in ohlcv_index or ticker.removesuffix(".T") in ohlcv_index or (is_valid and prev_close):
+                spark = self._build_price_sparkline(
+                    ticker,
+                    current_price=price if is_valid else None,
+                    prev_close=prev_close,
+                    current_date=timestamp,
+                    is_valid_current=is_valid,
+                    archive_index=ohlcv_index,
+                )
+            else:
+                spark = {
+                    "sparkline_data": [],
+                    "sparkline_dates": [],
+                    "sparkline_basis": "unavailable",
+                    "sparkline_period": "",
+                }
 
             formatted_quotes[ticker] = {
                 "ticker": ticker,
@@ -602,46 +685,37 @@ class TerminalQuotesMixin:
         except Exception:
             pass
 
+        # 清理内部缓存以便实时读取最新落盘结果
+        self._raw_quotes_cache = None
         quotes_map, _ = self._read_latest_raw_quotes()
 
-        # 权威基准价格表与公司名称索引
-        KNOWN_BASE_QUOTES: Dict[str, Dict[str, Any]] = {
-            "SPY": {"price": 735.34, "prev_close": 730.20, "name": "标普500指数 ETF", "market": "US", "cur": "USD", "vol": "42.8M"},
-            "QQQ": {"price": 656.10, "prev_close": 648.50, "name": "纳斯达克100 ETF", "market": "US", "cur": "USD", "vol": "35.2M"},
-            "DIA": {"price": 468.20, "prev_close": 469.10, "name": "道琼斯工业平均指数 ETF", "market": "US", "cur": "USD", "vol": "3.1M"},
-            "SMH": {"price": 454.62, "prev_close": 445.80, "name": "VanEck 费城半导体芯片 ETF", "market": "US", "cur": "USD", "vol": "18.6M"},
-            "IWM": {"price": 242.80, "prev_close": 239.50, "name": "罗素2000 ETF", "market": "US", "cur": "USD", "vol": "22.1M"},
-            "TLT": {"price": 88.50, "prev_close": 89.20, "name": "20年期以上美国国债 ETF", "market": "US", "cur": "USD", "vol": "15.4M"},
-            "GLD": {"price": 238.50, "prev_close": 241.10, "name": "SPDR 黄金信托 ETF", "market": "US", "cur": "USD", "vol": "7.8M"},
-            "USDJPY": {"price": 154.20, "prev_close": 154.50, "name": "美元兑日元汇率", "market": "JP", "cur": "JPY", "vol": "全球外汇"},
-            "DXY": {"price": 105.80, "prev_close": 105.60, "name": "美元指数 (DXY)", "market": "US", "cur": "USD", "vol": "全球流动性"},
-            "^VIX": {"price": 28.18, "prev_close": 27.50, "name": "标普500波动率指数", "market": "US", "cur": "USD", "vol": "期权定价"},
-            "^TNX": {"price": 4.42, "prev_close": 4.40, "name": "美国10年期国债收益率", "market": "US", "cur": "USD", "vol": "国债基准"},
-            "^N225VI": {"price": 29.80, "prev_close": 29.20, "name": "日经225波动率指数", "market": "JP", "cur": "JPY", "vol": "期权定价"},
-            "1306": {"price": 3726.50, "prev_close": 3710.00, "name": "东证指数 TOPIX ETF", "market": "JP", "cur": "JPY", "vol": "2.4M"},
-            "NVDA": {"price": 186.64, "prev_close": 179.80, "name": "英伟达 (AI 算力 GPU 全球垄断霸主)", "market": "US", "cur": "USD", "vol": "58.4M"},
-            "AAPL": {"price": 268.50, "prev_close": 265.20, "name": "苹果公司 (端侧 AI 与硬件生态霸主)", "market": "US", "cur": "USD", "vol": "42.1M"},
-            "MSFT": {"price": 507.12, "prev_close": 501.30, "name": "微软公司 (Azure 云计算与 Copilot 生态)", "market": "US", "cur": "USD", "vol": "21.6M"},
-            "GOOGL": {"price": 312.40, "prev_close": 308.50, "name": "谷歌 Alphabet (Gemini 模型与 TPU 集群)", "market": "US", "cur": "USD", "vol": "19.8M"},
-            "META": {"price": 685.20, "prev_close": 672.40, "name": "Meta Platforms (开源 LLaMA 大模型龙头)", "market": "US", "cur": "USD", "vol": "14.2M"},
-            "AMZN": {"price": 215.30, "prev_close": 211.80, "name": "亚马逊 (AWS 全球云与企业级 AI 平台)", "market": "US", "cur": "USD", "vol": "28.9M"},
-            "TSLA": {"price": 245.50, "prev_close": 238.20, "name": "特斯拉 (FSD 自动驾驶与人形机器人先驱)", "market": "US", "cur": "USD", "vol": "65.3M"},
-            "AMD": {"price": 449.04, "prev_close": 438.50, "name": "超威半导体 (MI350/MI400 算力多元化代表)", "market": "US", "cur": "USD", "vol": "26.4M"},
-            "AVGO": {"price": 245.50, "prev_close": 240.10, "name": "博通 (定制 AI ASIC 芯片与网络交换)", "market": "US", "cur": "USD", "vol": "16.8M"},
-            "TSM": {"price": 375.44, "prev_close": 368.20, "name": "台积电 ADR (全球先进制程代工垄断)", "market": "US", "cur": "USD", "vol": "18.2M"},
-            "PLTR": {"price": 175.40, "prev_close": 168.90, "name": "Palantir (企业与国防级本体 AI 智能平台)", "market": "US", "cur": "USD", "vol": "32.1M"},
-            "IREN": {"price": 24.80, "prev_close": 23.40, "name": "IREN (可再生能源 AI 超算数据中心)", "market": "US", "cur": "USD", "vol": "12.5M"},
-            "STX": {"price": 132.80, "prev_close": 129.50, "name": "希捷科技 (AI 海量数据集 HAMR 高密度硬盘)", "market": "US", "cur": "USD", "vol": "5.6M"},
-            "LLY": {"price": 818.28, "prev_close": 825.40, "name": "礼来制药 (GLP-1 减重与阿尔茨海默病专利)", "market": "US", "cur": "USD", "vol": "2.8M"},
-            "RXRX": {"price": 4.36, "prev_close": 4.15, "name": "Recursion AI 制药 (TechBio 先锋)", "market": "US", "cur": "USD", "vol": "9.4M"},
-            "INTU": {"price": 650.00, "prev_close": 642.10, "name": "财捷集团 (Intuit 企业智能财税工作流)", "market": "US", "cur": "USD", "vol": "1.9M"},
-            "8035": {"price": 8263.00, "prev_close": 8190.00, "name": "东京电子 (EUV 涂布显影机全球绝对垄断)", "market": "JP", "cur": "JPY", "vol": "3.8M"},
-            "6857": {"price": 9850.00, "prev_close": 9620.00, "name": "爱德万测试 (HBM3e/HBM4 测试机全球垄断)", "market": "JP", "cur": "JPY", "vol": "4.2M"},
-            "9984": {"price": 11200.00, "prev_close": 11050.00, "name": "软银集团 (掌控 ARM 90% 股权/AI 生态主权投资)", "market": "JP", "cur": "JPY", "vol": "5.1M"},
-            "7203": {"price": 2910.50, "prev_close": 2895.00, "name": "丰田汽车 (全球精益生产与混动现金流造血基石)", "market": "JP", "cur": "JPY", "vol": "11.2M"},
-            "6501": {"price": 4020.00, "prev_close": 3980.00, "name": "日立制作所 (变压器电网与 AI 数据中心电力)", "market": "JP", "cur": "JPY", "vol": "6.8M"},
-            "7974": {"price": 8360.00, "prev_close": 8410.00, "name": "任天堂 (超级 IP 资产帝国与次世代主机周期)", "market": "JP", "cur": "JPY", "vol": "2.9M"},
-        }
+        # 若部分标的仍缺失或过期，再直接走 Yahoo spark 批量接口精准补齐（绝不使用静态虚构价格表）
+        missing_or_stale: List[str] = []
+        for tk in cleaned_tickers:
+            eq = quotes_map.get(tk)
+            if force_refresh or not eq or not eq.get("is_valid") or eq.get("price") is None:
+                missing_or_stale.append(tk)
+
+        direct_fetched: Dict[str, Dict[str, Any]] = {}
+        if missing_or_stale:
+            try:
+                from data_ingestion.providers import fetch_yahoo_spark_batch
+                from financial_core.engines.universe_filter_engine import to_yahoo_symbol
+
+                y_to_tk: Dict[str, str] = {}
+                for tk in missing_or_stale:
+                    is_jp_t = (tk.isdigit() or tk.endswith(".T") or tk in ("^N225", "^N225VI", "1306", "USDJPY"))
+                    ysym = to_yahoo_symbol("JP" if is_jp_t else "US", tk)
+                    if ysym:
+                        y_to_tk[ysym] = tk
+                if y_to_tk:
+                    raw_spark = fetch_yahoo_spark_batch(list(y_to_tk.keys()), range_str="1mo", timeout=12)
+                    for ysym, qinfo in raw_spark.items():
+                        orig_tk = y_to_tk.get(ysym)
+                        if orig_tk:
+                            direct_fetched[orig_tk] = qinfo
+            except Exception:
+                direct_fetched = {}
 
         # 动态市场时段
         us_session = QuoteFreshnessGateway.resolve_latest_market_session("US")
@@ -657,28 +731,24 @@ class TerminalQuotesMixin:
             currency = "JPY" if is_jp else "USD"
             session = jp_session if is_jp else us_session
 
-            # 寻找价格依据
-            base_info = KNOWN_BASE_QUOTES.get(ticker)
             existing_q = quotes_map.get(ticker)
+            live_q = direct_fetched.get(ticker)
 
             price = None
             prev_close = None
             company_name = TICKER_ZH_FALLBACK.get(ticker, ticker)
-            volume = "—"
+            volume: Any = "—"
 
-            # 优先从归档与实时拉取的行情底账中获取最新报价
-            if existing_q and existing_q.get("price") is not None and existing_q.get("is_valid"):
-                price = existing_q["price"]
-                prev_close = existing_q.get("previous_close") or (base_info.get("prev_close") if base_info else None)
+            if live_q and isinstance(live_q.get("latest_price"), (int, float)) and math.isfinite(live_q["latest_price"]) and live_q["latest_price"] > 0:
+                price = float(live_q["latest_price"])
+                prev_close = live_q.get("previous_close")
+                if existing_q and existing_q.get("company_name"):
+                    company_name = existing_q["company_name"]
+            elif existing_q and existing_q.get("price") is not None and existing_q.get("is_valid"):
+                price = float(existing_q["price"])
+                prev_close = existing_q.get("previous_close")
                 company_name = existing_q.get("company_name", company_name)
-                volume = str(existing_q.get("volume", base_info.get("vol", "—") if base_info else "—"))
-            elif base_info:
-                price = base_info["price"]
-                prev_close = base_info.get("prev_close")
-                company_name = base_info.get("name", company_name)
-                volume = base_info.get("vol", "—")
-            else:
-                price = None
+                volume = str(existing_q.get("volume", "—"))
 
             if price is None or not math.isfinite(price) or price <= 0:
                 failed_count += 1
@@ -696,22 +766,20 @@ class TerminalQuotesMixin:
                     "session_type": session.session_status,
                     "is_valid": False,
                     "is_fresh_today": False,
-                    "data_status": "STALE_BLOCKED",
+                    "data_status": "STALE_BLOCKED" if existing_q else "NO_QUOTE",
                     "status": "failed",
-                    "message": "未能取得该标的权威价格凭证",
+                    "message": "未能取得公开市场实时报价（已拒绝填入静态假数据）",
                 })
                 continue
 
-            # 算涨跌与涨跌幅
             if prev_close and prev_close > 0:
-                change = round(price - prev_close, 2)
+                change = round(price - prev_close, 4)
                 change_percent = round((change / prev_close) * 100.0, 2)
             else:
                 change = 0.0
                 change_percent = 0.0
 
             try:
-                # 严格美分级精度核验并只追加归档至 data/google-finance/raw/
                 verified = verifier.archive_verified_quote(
                     ticker=ticker,
                     company_name=company_name,
@@ -719,6 +787,9 @@ class TerminalQuotesMixin:
                     currency=currency,
                     quote_timestamp_iso=session.timestamp_iso,
                     market=market,
+                    previous_close=prev_close,
+                    change=change,
+                    change_percent=change_percent,
                 )
                 success_count += 1
                 collected_items.append({

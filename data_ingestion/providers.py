@@ -1,14 +1,129 @@
 """免费来源适配。官方 API 只转换请求，不擅自推断财务业务口径。"""
 from datetime import date
 import csv
+import datetime as dt_mod
 import io
 import math
 import re
 from html.parser import HTMLParser
 from urllib.parse import urljoin
+import urllib.error
+import urllib.parse
+import urllib.request
 import xml.etree.ElementTree as ET
+from zoneinfo import ZoneInfo
 
 from .core import IngestionError, encode, json_response, require_env, utcnow
+
+
+YAHOO_SPARK_MAX_SYMBOLS = 20
+
+
+def _yahoo_headers() -> dict:
+    return {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        "Accept": "application/json",
+    }
+
+
+def fetch_yahoo_spark_batch(symbols, range_str="1y", timeout=12, _depth=0):
+    """直连 Yahoo 公开 v8/finance/spark 批量拉取多只标的收盘序列与最新价（<=20只/请求，异常自动二分隔离）."""
+    cleaned = []
+    seen = set()
+    for raw in symbols or []:
+        s = str(raw or "").strip()
+        if s and s not in seen:
+            seen.add(s)
+            cleaned.append(s)
+    if not cleaned:
+        return {}
+    if len(cleaned) > YAHOO_SPARK_MAX_SYMBOLS:
+        merged = {}
+        for i in range(0, len(cleaned), YAHOO_SPARK_MAX_SYMBOLS):
+            merged.update(fetch_yahoo_spark_batch(cleaned[i : i + YAHOO_SPARK_MAX_SYMBOLS], range_str=range_str, timeout=timeout))
+        return merged
+
+    if range_str not in ("5d", "1mo", "3mo", "6mo", "1y", "2y", "5y"):
+        raise IngestionError("invalid_request", f"不支持的 spark 时间窗口: {range_str}")
+
+    joined = ",".join(urllib.parse.quote(s, safe="^.=_-") for s in cleaned)
+    url = f"https://query1.finance.yahoo.com/v8/finance/spark?symbols={joined}&range={range_str}&interval=1d"
+    req = urllib.request.Request(url, headers=_yahoo_headers())
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            payload = json_response(resp.read())
+    except urllib.error.HTTPError as exc:
+        if exc.code == 429:
+            raise IngestionError("rate_limited", "Yahoo 批量接口返回 HTTP 429") from None
+        if exc.code in (400, 404) and len(cleaned) > 1 and _depth < 6:
+            mid = len(cleaned) // 2
+            merged = {}
+            merged.update(fetch_yahoo_spark_batch(cleaned[:mid], range_str=range_str, timeout=timeout, _depth=_depth + 1))
+            merged.update(fetch_yahoo_spark_batch(cleaned[mid:], range_str=range_str, timeout=timeout, _depth=_depth + 1))
+            return merged
+        if exc.code in (400, 404) and len(cleaned) == 1:
+            return {}
+        raise IngestionError("upstream_error", f"Yahoo 批量接口返回 HTTP {exc.code}") from None
+    except IngestionError:
+        raise
+    except Exception:
+        raise IngestionError("upstream_error", "Yahoo 批量接口请求失败，未回退虚构价格") from None
+
+    if not isinstance(payload, dict):
+        return {}
+
+    results = {}
+    for sym, node in payload.items():
+        if not isinstance(node, dict):
+            continue
+        is_jp = sym.endswith(".T") or sym.startswith("^N225") or sym.endswith("JPY=X")
+        zone = ZoneInfo("Asia/Tokyo" if is_jp else "America/New_York")
+        timestamps = node.get("timestamp") or []
+        closes = node.get("close") or []
+        by_day = {}
+        for idx, ts in enumerate(timestamps):
+            if not isinstance(ts, (int, float)) or idx >= len(closes):
+                continue
+            val = closes[idx]
+            if not isinstance(val, (int, float)) or not math.isfinite(val) or val <= 0:
+                continue
+            day_str = dt_mod.datetime.fromtimestamp(ts, zone).strftime("%Y-%m-%d")
+            by_day[day_str] = float(val)
+
+        bars = [{"Date": d, "Close": round(by_day[d], 6)} for d in sorted(by_day)]
+        fullday = node.get("fulldayPrice")
+        latest_price = None
+        if bars:
+            latest_price = bars[-1]["Close"]
+        if isinstance(fullday, (int, float)) and math.isfinite(fullday) and fullday > 0:
+            latest_price = float(fullday)
+
+        if latest_price is None or not math.isfinite(latest_price) or latest_price <= 0:
+            continue
+
+        prev_close = None
+        if len(bars) >= 2:
+            if bars[-1]["Close"] == latest_price or abs(bars[-1]["Close"] - latest_price) <= 1e-4:
+                prev_close = bars[-2]["Close"]
+            else:
+                prev_close = bars[-1]["Close"]
+        elif isinstance(node.get("chartPreviousClose"), (int, float)) and math.isfinite(node["chartPreviousClose"]) and node["chartPreviousClose"] > 0:
+            prev_close = float(node["chartPreviousClose"])
+        elif isinstance(node.get("previousClose"), (int, float)) and math.isfinite(node["previousClose"]) and node["previousClose"] > 0:
+            prev_close = float(node["previousClose"])
+
+        chg = round(latest_price - prev_close, 4) if prev_close else 0.0
+        chg_pct = round((chg / prev_close) * 100.0, 2) if prev_close else 0.0
+        results[sym] = {
+            "symbol": sym,
+            "latest_price": round(latest_price, 6),
+            "previous_close": round(prev_close, 6) if prev_close else None,
+            "change": chg,
+            "change_percent": chg_pct,
+            "last_date": bars[-1]["Date"] if bars else dt_mod.datetime.now(zone).strftime("%Y-%m-%d"),
+            "bars": bars,
+        }
+    return results
 
 
 def token(value, pattern, label):
@@ -352,8 +467,45 @@ class Providers:
         return [{"entity_id": args.get("entity_id"), "document_url": args["url"], "format": expected}], ["发行人官方原文；未自动审核发行人、报告期、会计准则及发布时间", "公司集团与上市子公司必须区分，不能以品牌名合并财报"]
 
     def source_yfinance(self, dataset, args):
+        if dataset == "spark_batch":
+            raw_syms = args.get("symbols", [])
+            if isinstance(raw_syms, str):
+                raw_syms = [s.strip() for s in raw_syms.split(",") if s.strip()]
+            symbols = [token(s, r"[A-Za-z0-9.^=_-]{1,30}", "Yahoo 批量代码") for s in raw_syms]
+            if not 1 <= len(symbols) <= YAHOO_SPARK_MAX_SYMBOLS:
+                raise IngestionError("invalid_request", f"spark_batch 单批须为 1~{YAHOO_SPARK_MAX_SYMBOLS} 只标的")
+            range_str = str(args.get("range", "1y") or "1y").strip()
+            identity = encode(["yfinance", "spark_batch", sorted(symbols), range_str])
+            import hashlib
+            request_id = hashlib.sha256(identity).hexdigest()
+            config = self.http.sources["yfinance"]
+            cached = self.http.archive.cached(request_id, config["ttl_seconds"])
+            if cached:
+                raw, metadata = cached
+                self.artifacts.append(metadata)
+                return json_response(raw), ["缓存批量日线；观察时间保持原归档时间"]
+            self.http.archive.reserve("yfinance", config["interval_seconds"], config["daily_limit"])
+            batch_map = fetch_yahoo_spark_batch(symbols, range_str=range_str)
+            rows = list(batch_map.values())
+            if not rows:
+                raise IngestionError("no_data", "Yahoo spark_batch 返回空有效标的")
+            info = self.http.archive.save("yfinance", request_id, encode(rows), {
+                "origin_url": "https://query1.finance.yahoo.com/v8/finance/spark",
+                "source_kind": "secondary",
+                "dataset_kind": "market",
+                "published_at": None,
+                "quality_status": "unreviewed",
+                "symbol_count": len(rows),
+                "range": range_str,
+                "raw_transport": "yahoo_v8_spark_batch",
+            })
+            self.artifacts.append(info)
+            missing = [s for s in symbols if s not in batch_map]
+            note = f"批量拉取 {len(rows)}/{len(symbols)} 只标的最新收盘与走势" + (f"（缺失 {len(missing)} 只）" if missing else "")
+            return rows, [note]
+
         if dataset != "daily":
-            raise IngestionError("unsupported", "yfinance 仅启用日线及拆股分红，不将二手财务数据作为原始事实")
+            raise IngestionError("unsupported", "yfinance 仅启用 daily 与 spark_batch 日线及拆股分红，不将二手财务数据作为原始事实")
         symbol = token(args.get("symbol", ""), r"[A-Za-z0-9.^=_-]{1,30}", "Yahoo 代码")
         start, end = iso_date(args["start"]), iso_date(args["end"])
         if start >= end:

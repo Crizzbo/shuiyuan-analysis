@@ -276,11 +276,11 @@
       "source_kind": "secondary",
       "dataset_kind": "market",
       "interval_seconds": 0.25,
-      "daily_limit": 1500,
+      "daily_limit": 4000,
       "ttl_seconds": 86400,
       "env": null,
       "docs": "https://github.com/ranaroussi/yfinance",
-      "notes": "直连 Yahoo 公开 chart 端点为主、yfinance 1.7.0 为辅，个人研究，美股和日股核心与轮询自动同步；内置 429 熔断限速。",
+      "notes": "直连 Yahoo 公开 chart/spark 端点为主、yfinance 1.7.0 为辅，支持 <=20 只/次多股批量采集与全盘轮询同步；内置 429 熔断限速。",
       "enabled": true,
       "disabled_reason": null
     },

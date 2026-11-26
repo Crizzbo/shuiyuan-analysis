@@ -102,6 +102,7 @@ def check_circular_imports() -> list[str]:
         "financial_core.engines.prediction_ledger",
         "financial_core.engines.quote_freshness_gateway",
         "financial_core.engines.data_lifecycle_engine",
+        "financial_core.engines.universe_filter_engine",
         "financial_core.pipeline.systemic_analysis_pipeline",
         "finance_tools",
         "finance_tools.data_lifecycle_manager",

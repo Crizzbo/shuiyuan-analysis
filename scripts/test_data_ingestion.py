@@ -653,6 +653,73 @@ class IngestionTests(unittest.TestCase):
         with self.assertRaises(IngestionError):
             import_document("no-such-file", receipt, self.archive)
 
+    def test_yfinance_spark_batch_and_bisect(self):
+        """验证 spark_batch 20股批量采集与 HTTP 400 自动二分隔离单只坏代码契约."""
+        import io
+        import urllib.error
+        from data_ingestion.providers import fetch_yahoo_spark_batch
+
+        good_payload = {
+            "NVDA": {
+                "timestamp": [1795530600, 1795617000],
+                "close": [155.38, 149.30],
+                "fulldayPrice": 149.30,
+            },
+            "7203.T": {
+                "timestamp": [1795564800, 1795651200],
+                "close": [3406.0, 3397.0],
+                "fulldayPrice": 3397.0,
+            },
+        }
+
+        class _FakeResp:
+            def __init__(self, body):
+                self._b = json.dumps(body).encode("utf-8")
+
+            def read(self):
+                return self._b
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        calls = []
+
+        def fake_urlopen(req, timeout=12):
+            url = req.full_url
+            calls.append(url)
+            if "BADTICKER" in url and "NVDA" in url:
+                raise urllib.error.HTTPError(url, 400, "Bad Request", {}, io.BytesIO(b"bad"))
+            if "BADTICKER" in url:
+                raise urllib.error.HTTPError(url, 404, "Not Found", {}, io.BytesIO(b"not found"))
+            return _FakeResp({k: v for k, v in good_payload.items() if k in url})
+
+        with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            res = fetch_yahoo_spark_batch(["NVDA", "BADTICKER", "7203.T"], range_str="1mo")
+        self.assertIn("NVDA", res)
+        self.assertIn("7203.T", res)
+        self.assertNotIn("BADTICKER", res)
+        self.assertAlmostEqual(res["NVDA"]["latest_price"], 149.30)
+        self.assertAlmostEqual(res["NVDA"]["previous_close"], 155.38)
+        self.assertGreaterEqual(len(calls), 3)  # 主批400触发二分后成功捞回好标的
+
+        sources = dict(self.sources)
+        sources["yfinance"] = {
+            "hosts": ["finance.yahoo.com", "query1.finance.yahoo.com"],
+            "interval_seconds": 0,
+            "daily_limit": 100,
+            "ttl_seconds": 86400,
+            "source_kind": "secondary",
+            "dataset_kind": "market",
+        }
+        providers = Providers(HTTP(self.archive, sources))
+        with patch("data_ingestion.providers.fetch_yahoo_spark_batch", return_value={"NVDA": res["NVDA"]}):
+            out = providers.execute({"id": "spark-1", "provider": "yfinance", "dataset": "spark_batch", "params": {"symbols": ["NVDA"], "range": "1y"}})
+        self.assertEqual(out["status"], "collected")
+        self.assertEqual(len(out["records"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

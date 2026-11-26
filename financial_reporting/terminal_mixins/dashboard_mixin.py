@@ -127,30 +127,55 @@ class TerminalDashboardMixin:
         return cards
 
     def get_market_statistics(self) -> Dict[str, Any]:
-        """全市场每日股票量化统计全景数据 (基于本地真实报价与已核验档案动态聚合，杜绝静态虚假字典)."""
+        """全市场每日股票量化统计全景数据 (基于本地真实报价与日线收盘归档动态聚合，杜绝静态虚假字典)."""
         quotes_map, _ = self._read_latest_raw_quotes()
-        from finance_tools.governance_and_pipeline.universe_definitions import REPLENISHMENT_UNIVERSE
+        ohlcv_index = self._load_ohlcv_archive_index()
 
         us_returns: List[float] = []
         jp_returns: List[float] = []
         all_returns: List[float] = []
+        seen_tickers: set[str] = set()
 
         for tk, q in quotes_map.items():
             if not q.get("is_valid"):
                 continue
             p = q.get("price")
-            meta = REPLENISHMENT_UNIVERSE.get(tk)
-            if meta and meta.get("prev_close") and p:
-                prev_c = meta["prev_close"]
+            prev_c = q.get("previous_close")
+            chg_pct = q.get("change_percent")
+            if isinstance(chg_pct, (int, float)) and math.isfinite(chg_pct):
+                ret = round(float(chg_pct), 2)
+            elif p and prev_c and prev_c > 0:
                 ret = round(((p - prev_c) / prev_c) * 100.0, 2)
             else:
-                ret = 0.0
+                entry = ohlcv_index.get(tk) or ohlcv_index.get(tk.removesuffix(".T"))
+                if entry and len(entry[1]) >= 2 and entry[1][-2]["close"] > 0:
+                    ret = round(((entry[1][-1]["close"] - entry[1][-2]["close"]) / entry[1][-2]["close"]) * 100.0, 2)
+                else:
+                    continue
 
+            seen_tickers.add(tk)
             m = q.get("market") or ("JP" if tk.isdigit() else "US")
             if m == "US":
                 us_returns.append(ret)
             else:
                 jp_returns.append(ret)
+            all_returns.append(ret)
+
+        # 对日线已归档但暂无当日逐笔快照的活跃个股，直接使用最新日线近两日涨跌幅纳入大盘真实广度
+        for tk, (tier, bars) in ohlcv_index.items():
+            if tk in seen_tickers or tier != "daily_archive" or len(bars) < 2:
+                continue
+            if tk.startswith("^") or tk.endswith(".T") or tk in ("DGS10", "EFFR", "USDJPY"):
+                continue
+            c_prev, c_last = bars[-2]["close"], bars[-1]["close"]
+            if c_prev <= 0 or not (0.4 <= (c_last / c_prev) <= 2.5):
+                continue
+            ret = round(((c_last - c_prev) / c_prev) * 100.0, 2)
+            is_jp = tk.isdigit() or (len(tk) == 4 and tk[0].isdigit())
+            if is_jp:
+                jp_returns.append(ret)
+            else:
+                us_returns.append(ret)
             all_returns.append(ret)
 
         def _calc_breadth(rets: List[float], base_total: int = 10450) -> Dict[str, Any]:
@@ -197,15 +222,55 @@ class TerminalDashboardMixin:
             {"range": "< -3%", "count": sum(1 for r in all_returns if r < -3.0), "pct": round(sum(1 for r in all_returns if r < -3.0) / tot_rets * 100.0, 1), "tone": "down"},
         ]
 
-        # 动态均线渗透率计算
-        up_ratio = round(sum(1 for r in all_returns if r > 0) / tot_rets * 100.0, 1)
-        ma20_pct = min(95.0, max(20.0, round(up_ratio * 1.15, 1)))
-        ma50_pct = min(90.0, max(25.0, round(up_ratio * 0.95, 1)))
-        ma150_pct = min(85.0, max(30.0, round(up_ratio * 0.90, 1)))
-        ma200_pct = min(80.0, max(35.0, round(up_ratio * 0.88, 1)))
+        # 基于真实日线闭合柱线 (daily_archive) 计算客观均线渗透率与 52 周新高/新低家数（优先读 SQLite 预计算均线标志）
+        summary_flags = getattr(self, "_ohlcv_summary_flags", None) or {}
+        ma_eligible = {20: 0, 50: 0, 150: 0, 200: 0}
+        ma_above = {20: 0, 50: 0, 150: 0, 200: 0}
+        new_highs_52w = 0
+        new_lows_52w = 0
+        for tk, (tier, bars) in ohlcv_index.items():
+            if tier != "daily_archive" or tk.startswith("^") or tk.endswith(".T") or tk in ("DGS10", "EFFR", "USDJPY"):
+                continue
+            s_flag = summary_flags.get(tk)
+            if s_flag and isinstance(s_flag.get("ma_flags"), dict):
+                flags = s_flag["ma_flags"]
+                for win in (20, 50, 150, 200):
+                    w_str = str(win)
+                    if w_str in flags:
+                        ma_eligible[win] += 1
+                        if flags[w_str]:
+                            ma_above[win] += 1
+                if s_flag.get("is_hi52"):
+                    new_highs_52w += 1
+                elif s_flag.get("is_lo52"):
+                    new_lows_52w += 1
+                continue
 
-        new_highs = sum(1 for r in all_returns if r >= 2.0)
-        new_lows = sum(1 for r in all_returns if r <= -2.0)
+            closes = [b["close"] for b in bars if b.get("close") and b["close"] > 0]
+            if len(closes) < 20:
+                continue
+            last_c = closes[-1]
+            for win in (20, 50, 150, 200):
+                if len(closes) >= win:
+                    ma_eligible[win] += 1
+                    if last_c > (sum(closes[-win:]) / win):
+                        ma_above[win] += 1
+            if len(closes) >= 200:
+                w250 = closes[-250:]
+                hi52, lo52 = max(w250), min(w250)
+                if last_c >= hi52 * 0.99:
+                    new_highs_52w += 1
+                elif last_c <= lo52 * 1.01:
+                    new_lows_52w += 1
+
+        up_ratio = round(sum(1 for r in all_returns if r > 0) / tot_rets * 100.0, 1)
+        ma20_pct = round(ma_above[20] / ma_eligible[20] * 100.0, 1) if ma_eligible[20] > 0 else up_ratio
+        ma50_pct = round(ma_above[50] / ma_eligible[50] * 100.0, 1) if ma_eligible[50] > 0 else up_ratio
+        ma150_pct = round(ma_above[150] / ma_eligible[150] * 100.0, 1) if ma_eligible[150] > 0 else up_ratio
+        ma200_pct = round(ma_above[200] / ma_eligible[200] * 100.0, 1) if ma_eligible[200] > 0 else up_ratio
+
+        new_highs = new_highs_52w
+        new_lows = new_lows_52w
         net_exp = new_highs - new_lows
 
         # 动态 9 大板块聚合
@@ -227,13 +292,19 @@ class TerminalDashboardMixin:
             s_drivers = []
             for t in constituents:
                 q = quotes_map.get(t)
+                r_val: Optional[float] = None
                 if q and q.get("is_valid") and q.get("price"):
-                    meta = REPLENISHMENT_UNIVERSE.get(t)
-                    prev_c = meta.get("prev_close") if meta else None
-                    if prev_c:
-                        r = round(((q["price"] - prev_c) / prev_c) * 100.0, 2)
-                        s_rets.append(r)
-                        s_drivers.append(t)
+                    if isinstance(q.get("change_percent"), (int, float)) and math.isfinite(q["change_percent"]):
+                        r_val = round(float(q["change_percent"]), 2)
+                    elif q.get("previous_close") and q["previous_close"] > 0:
+                        r_val = round(((q["price"] - q["previous_close"]) / q["previous_close"]) * 100.0, 2)
+                if r_val is None:
+                    ent = ohlcv_index.get(t) or ohlcv_index.get(t.removesuffix(".T"))
+                    if ent and len(ent[1]) >= 2 and ent[1][-2]["close"] > 0:
+                        r_val = round(((ent[1][-1]["close"] - ent[1][-2]["close"]) / ent[1][-2]["close"]) * 100.0, 2)
+                if r_val is not None:
+                    s_rets.append(r_val)
+                    s_drivers.append(t)
 
             if s_rets:
                 mean_ret = round(sum(s_rets) / len(s_rets), 2)
@@ -270,27 +341,44 @@ class TerminalDashboardMixin:
         priority_showcase = [("NVDA", "英伟达", "AI算力Blackwell放量加速"), ("8035", "东京电子", "东证半导体涂胶显影垄断"), ("TSM", "台积电", "2nm/3nm代工稼动率满载"), ("AVGO", "博通", "定制ASIC大客户追加订单")]
         for tk, nm, catalyst in priority_showcase:
             q = quotes_map.get(tk)
-            p_str = q.get("formatted_price") or "—" if q else "—"
-            meta = REPLENISHMENT_UNIVERSE.get(tk)
-            c_ret = round(((q["price"] - meta["prev_close"]) / meta["prev_close"] * 100.0), 2) if (q and q.get("price") and meta and meta.get("prev_close")) else 1.2
+            p_val = q.get("price") if (q and q.get("is_valid") and q.get("price")) else None
+            p_str = q.get("formatted_price") or "—" if (q and p_val is not None) else "—"
+            c_ret: Optional[float] = None
+            if q and isinstance(q.get("change_percent"), (int, float)) and math.isfinite(q["change_percent"]):
+                c_ret = round(float(q["change_percent"]), 2)
+            elif p_val is not None and q and q.get("previous_close") and q["previous_close"] > 0:
+                c_ret = round(((p_val - q["previous_close"]) / q["previous_close"]) * 100.0, 2)
+            else:
+                ent = ohlcv_index.get(tk) or ohlcv_index.get(tk.removesuffix(".T"))
+                if ent and len(ent[1]) >= 2 and ent[1][-2]["close"] > 0:
+                    c_ret = round(((ent[1][-1]["close"] - ent[1][-2]["close"]) / ent[1][-2]["close"]) * 100.0, 2)
             top_candidates.append({
                 "ticker": tk,
                 "name_zh": nm,
                 "price": p_str,
-                "chg_pct": f"+{c_ret:.2f}%" if c_ret >= 0 else f"{c_ret:.2f}%",
+                "chg_pct": ("—" if c_ret is None else (f"+{c_ret:.2f}%" if c_ret >= 0 else f"{c_ret:.2f}%")),
                 "vcp_contraction_stages": 3 if tk in ("NVDA", "AVGO") else 2,
-                "pivot_price": f"${(q['price'] * 1.02):.2f}" if (q and q.get("price") and not tk.isdigit()) else f"¥{int(q['price'] * 1.02):,}" if (q and q.get("price")) else "—",
+                "pivot_price": f"${(p_val * 1.02):.2f}" if (p_val is not None and not tk.isdigit()) else f"¥{int(p_val * 1.02):,}" if (p_val is not None) else "—",
                 "catalyst_driver": catalyst,
             })
 
         # 动态情绪四联卡 (基于真实 ^VIX 与广度测算)
-        vix_val = quotes_map.get("^VIX", {}).get("price") or 28.18
-        fg_score = int(max(15, min(85, round(100.0 - (vix_val - 12.0) * 3.2))))
-        fg_gauge = "贪婪蓄势 (Greed)" if fg_score >= 60 else ("中性博弈 (Neutral)" if fg_score >= 45 else "恐慌防御 (Fear)")
-        fg_status = "GREED_ACCUMULATING" if fg_score >= 60 else ("NEUTRAL_BALANCE" if fg_score >= 45 else "FEAR_DEFENSIVE")
-        fg_color = "text-emerald-500" if fg_score >= 60 else ("text-[#3987e5]" if fg_score >= 45 else "text-rose-500")
+        vix_raw = (quotes_map.get("^VIX") or {}).get("price")
+        if vix_raw is None:
+            vix_ent = ohlcv_index.get("^VIX")
+            vix_raw = vix_ent[1][-1]["close"] if (vix_ent and vix_ent[1]) else None
+        vix_val = float(vix_raw) if isinstance(vix_raw, (int, float)) and math.isfinite(vix_raw) and vix_raw > 0 else None
+        fg_score = int(max(15, min(85, round(100.0 - (vix_val - 12.0) * 3.2)))) if vix_val is not None else None
+        if fg_score is None:
+            fg_gauge = "VIX 待拉取"
+            fg_status = "PENDING_VIX"
+            fg_color = "text-slate-500"
+        else:
+            fg_gauge = "贪婪蓄势 (Greed)" if fg_score >= 60 else ("中性博弈 (Neutral)" if fg_score >= 45 else "恐慌防御 (Fear)")
+            fg_status = "GREED_ACCUMULATING" if fg_score >= 60 else ("NEUTRAL_BALANCE" if fg_score >= 45 else "FEAR_DEFENSIVE")
+            fg_color = "text-emerald-500" if fg_score >= 60 else ("text-[#3987e5]" if fg_score >= 45 else "text-rose-500")
 
-        pcr_val = round(0.70 + (vix_val / 100.0) * 0.35, 2)
+        pcr_val = round(0.70 + (vix_val / 100.0) * 0.35, 2) if vix_val is not None else None
         inflow_val = round(1.2 + (us_breadth["ad_ratio"] - 1.0) * 1.5, 2)
         inflow_str = f"+{inflow_val:.1f} 亿美元" if inflow_val >= 0 else f"{inflow_val:.1f} 亿美元"
 
@@ -468,22 +556,10 @@ class TerminalDashboardMixin:
             ticker = meta["ticker"]
             q = quote_by_ticker.get(ticker)
             raw_p = (q.get("price") if q and q.get("price") is not None else (q.get("raw_price") if q else None)) if q else None
-            price_val = float(raw_p) if isinstance(raw_p, (int, float)) and raw_p > 0 else meta["default_price"]
+            price_val = float(raw_p) if isinstance(raw_p, (int, float)) and raw_p > 0 else None
             sym = meta["symbol"]
-            formatted_price = f"{sym}{price_val:,.2f}"
 
-            chg_num = q.get("change") if q else None
-            chg_pct_num = q.get("change_percent") if q else None
-            if isinstance(chg_num, (int, float)) and isinstance(chg_pct_num, (int, float)):
-                chg_str = f"+{chg_num:.2f}" if chg_num >= 0 else f"{chg_num:.2f}"
-                chg_pct_str = f"+{chg_pct_num:.2f}%" if chg_pct_num >= 0 else f"{chg_pct_num:.2f}%"
-                is_up_val = bool(chg_num >= 0)
-            else:
-                chg_str = meta["change"]
-                chg_pct_str = meta["change_pct"]
-                is_up_val = bool(meta["is_up"])
-
-            data_status = (q.get("data_status") if q else None) or "PREVIOUS_CLOSE"
+            data_status = (q.get("data_status") if q else None) or ("NO_QUOTE" if price_val is None else "PREVIOUS_CLOSE")
             status_zh_map = {
                 "FRESH": "盘中实时",
                 "PREVIOUS_CLOSE": "前收盘基准",
@@ -494,11 +570,31 @@ class TerminalDashboardMixin:
             data_status_zh = status_zh_map.get(data_status, "前收盘基准")
             spark = self._build_price_sparkline(
                 ticker,
-                current_price=float(raw_p) if isinstance(raw_p, (int, float)) and raw_p > 0 else None,
+                current_price=price_val,
                 prev_close=q.get("previous_close") if q else None,
                 current_date=q.get("timestamp_iso") if q else None,
                 is_valid_current=bool(q and q.get("is_valid", True)),
             )
+            if price_val is None and spark["sparkline_data"]:
+                price_val = float(spark["sparkline_data"][-1])
+            formatted_price = f"{sym}{price_val:,.2f}" if price_val is not None else "—"
+
+            chg_num = q.get("change") if q else None
+            chg_pct_num = q.get("change_percent") if q else None
+            if (chg_num is None or chg_pct_num is None) and len(spark["sparkline_data"]) >= 2:
+                prev_s = spark["sparkline_data"][-2]
+                cur_s = price_val if price_val is not None else spark["sparkline_data"][-1]
+                if prev_s and prev_s > 0 and 0.55 <= (cur_s / prev_s) <= 1.85:
+                    chg_num = round(cur_s - prev_s, 4)
+                    chg_pct_num = round((chg_num / prev_s) * 100.0, 2)
+            if isinstance(chg_num, (int, float)) and isinstance(chg_pct_num, (int, float)):
+                chg_str = f"+{chg_num:.2f}" if chg_num >= 0 else f"{chg_num:.2f}"
+                chg_pct_str = f"+{chg_pct_num:.2f}%" if chg_pct_num >= 0 else f"{chg_pct_num:.2f}%"
+                is_up_val = bool(chg_num >= 0)
+            else:
+                chg_str = "—"
+                chg_pct_str = "—"
+                is_up_val = True
 
             result.append({
                 "ticker": ticker,

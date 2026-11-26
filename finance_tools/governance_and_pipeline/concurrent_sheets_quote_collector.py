@@ -455,13 +455,10 @@ class ConcurrentSheetsQuoteCollector:
         while attempt < max_retries:
             attempt += 1
             try:
-                # 执行取数逻辑
-                if dry_run or not self.load_config().get("enabled", False):
-                    # 仿真/离线模式: 使用权威基础价或模拟价格
+                # 执行取数逻辑: 仅显式 dry_run 允许走本地仿真；生产运行强制实采，严禁静态假数据兜底
+                if dry_run:
                     return self._simulate_shard_fetch(shard, simulated_prices)
-                else:
-                    # 宿主 MCP 模式: 从 Google Sheets MCP 读取
-                    return self._fetch_from_host_mcp(shard)
+                return self._fetch_from_host_mcp(shard)
             except Exception as e:
                 last_error = str(e)
                 # 指数退避：0.2s, 0.4s, 0.8s ...
@@ -482,7 +479,9 @@ class ConcurrentSheetsQuoteCollector:
             t = item["ticker"]
             mkt = item.get("market", "US")
             curr = item.get("currency", "USD" if mkt == "US" else "JPY")
-            base_p = item.get("price", 100.0)
+            base_p = item.get("price")
+            if base_p is None:
+                base_p = 2500.0 if mkt == "JP" else 100.0
             if simulated_prices and t in simulated_prices:
                 price = simulated_prices[t]
             else:
@@ -564,36 +563,133 @@ class ConcurrentSheetsQuoteCollector:
         except Exception:
             return None
 
+    def _fetch_via_yahoo_spark_batch(
+        self,
+        shard: SheetShard,
+        items_subset: Optional[List[Dict[str, Any]]] = None,
+    ) -> List[Dict[str, Any]]:
+        """通过公开 Yahoo v8/finance/spark 批量拉取分片真实最新报价（20只/请求），无则如实标 NA."""
+        from data_ingestion.providers import fetch_yahoo_spark_batch
+        from financial_core.engines.universe_filter_engine import to_yahoo_symbol
+
+        targets = items_subset if items_subset is not None else shard.tickers
+        now_utc = datetime.now(timezone.utc)
+        us_session = QuoteFreshnessGateway.resolve_latest_market_session("US", now_utc)
+        jp_session = QuoteFreshnessGateway.resolve_latest_market_session("JP", now_utc)
+
+        yahoo_map: Dict[str, List[Dict[str, Any]]] = {}
+        unmapped_items: List[Dict[str, Any]] = []
+        for item in targets:
+            t = str(item.get("ticker", "")).strip().upper()
+            mkt = item.get("market", "JP" if (t.isdigit() or t.endswith(".T") or t in ("^N225", "^N225VI", "1306", "USDJPY")) else "US")
+            ysym = to_yahoo_symbol(mkt, t)
+            if not ysym:
+                unmapped_items.append(item)
+            else:
+                yahoo_map.setdefault(ysym, []).append(item)
+
+        batch_data: Dict[str, Dict[str, Any]] = {}
+        if yahoo_map:
+            try:
+                batch_data = fetch_yahoo_spark_batch(list(yahoo_map.keys()), range_str="1mo", timeout=12)
+            except Exception:
+                batch_data = {}
+
+        results: List[Dict[str, Any]] = []
+        for item in unmapped_items:
+            t = str(item.get("ticker", "")).strip().upper()
+            mkt = item.get("market", "US")
+            results.append({
+                "ticker": t,
+                "full_symbol": item.get("full_symbol", t),
+                "company_name": item.get("name_zh") or item.get("company_name") or t,
+                "price": None,
+                "currency": item.get("currency", "JPY" if mkt == "JP" else "USD"),
+                "market": mkt,
+                "is_na": True,
+                "na_reason": "UNMAPPED_SYMBOL",
+            })
+
+        for ysym, item_list in yahoo_map.items():
+            quote_info = batch_data.get(ysym)
+            for item in item_list:
+                t = str(item.get("ticker", "")).strip().upper()
+                mkt = item.get("market", "JP" if (t.isdigit() or t.endswith(".T") or t in ("^N225", "^N225VI", "1306", "USDJPY")) else "US")
+                curr = item.get("currency", "JPY" if mkt == "JP" else "USD")
+                comp_name = item.get("name_zh") or item.get("company_name") or t
+                if not quote_info or not quote_info.get("latest_price"):
+                    results.append({
+                        "ticker": t,
+                        "full_symbol": item.get("full_symbol", t),
+                        "company_name": comp_name,
+                        "price": None,
+                        "currency": curr,
+                        "market": mkt,
+                        "is_na": True,
+                        "na_reason": "NO_PUBLIC_QUOTE",
+                    })
+                    continue
+                session = jp_session if mkt == "JP" else us_session
+                price_val = float(quote_info["latest_price"])
+                prev_val = quote_info.get("previous_close")
+                chg_val = quote_info.get("change", 0.0)
+                chg_pct_val = quote_info.get("change_percent", 0.0)
+                results.append({
+                    "ticker": t,
+                    "full_symbol": item.get("full_symbol", t),
+                    "company_name": comp_name,
+                    "price": price_val,
+                    "previous_close": prev_val,
+                    "currency": curr,
+                    "market": mkt,
+                    "change": chg_val,
+                    "changepct": chg_pct_val,
+                    "volume": 0,
+                    "tradetime": session.timestamp_iso,
+                    "datadelay": 0,
+                    "is_na": False,
+                })
+        return results
+
     def _fetch_from_host_mcp(self, shard: SheetShard) -> Dict[str, Any]:
-        """通过宿主连接的 Google Drive / Sheets CLI 并发读取当前分片实际云端数据."""
+        """优先从 Google Sheets MCP 读取挂载分片；未挂载或返回 #N/A 的标的自动直连公开 Yahoo spark 批量实采（零虚构回退）."""
         config = self.load_config()
         live_shards = config.get("live_shards", {})
         spreadsheet_id = shard.spreadsheet_id or live_shards.get(shard.shard_id)
-        if not spreadsheet_id:
-            # 该分片未在 Google Drive 中配置独立挂载表，自动使用权威本地离线基准进行高通量落盘
-            return self._simulate_shard_fetch(shard)
+        if not spreadsheet_id or not config.get("enabled", False):
+            live_items = self._fetch_via_yahoo_spark_batch(shard)
+            return {
+                "shard_id": shard.shard_id,
+                "status": "success",
+                "mode": "live_yahoo_spark_batch",
+                "items": live_items,
+            }
 
         import subprocess
         end_row = max(1 + len(shard.tickers), 30)
-        # sheet_name 在由 CSV 导入时默认为文件名，如 shard_01_core_etfs.csv
         sheet_tab = f"{shard.shard_id}.csv"
         range_spec = f"'{sheet_tab}'!A1:M{end_row}"
         cmd = f'gsheets readonly read {spreadsheet_id} "{range_spec}" --json'
 
-        res = subprocess.run(
-            cmd, shell=True, capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=30,
-        )
-        if res.returncode != 0 or not res.stdout.strip():
-            raise RuntimeError(f"gsheets 读取失败: {res.stderr.strip() or '无返回内容'}")
-
         try:
+            res = subprocess.run(
+                cmd, shell=True, capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=30,
+            )
+            if res.returncode != 0 or not res.stdout.strip():
+                raise RuntimeError(res.stderr.strip() or "gsheets CLI 未就绪或返回为空")
             rows = json.loads(res.stdout)
-        except Exception as e:
-            raise ValueError(f"Google Sheets 返回内容非有效 JSON: {e}")
-
-        if not rows or len(rows) < 2:
-            raise ValueError(f"分片 {shard.shard_id} 返回数据为空或无数据行")
+            if not rows or len(rows) < 2:
+                raise ValueError("Google Sheets 返回行数为空")
+        except Exception:
+            # 宿主 CLI 不可用或表格读取失败时，无缝改用 Yahoo 公开批量接口拉取真实报价（绝不伪造价格）
+            live_items = self._fetch_via_yahoo_spark_batch(shard)
+            return {
+                "shard_id": shard.shard_id,
+                "status": "success",
+                "mode": "live_yahoo_spark_batch_fallback",
+                "items": live_items,
+            }
 
         results = []
         now_utc = datetime.now(timezone.utc)
@@ -674,6 +770,29 @@ class ConcurrentSheetsQuoteCollector:
                 "datadelay": 0,
                 "is_na": False,
             })
+
+        # 若挂载表中有部分标的返回 #N/A（如日本东证 TYO 访问受限），通过公开 Yahoo spark 批量接口补齐真实行情
+        na_tickers = {r["ticker"] for r in results if r.get("is_na")}
+        seen_tickers = {r["ticker"] for r in results}
+        missing_from_rows = [item for item in shard.tickers if item["ticker"].upper() not in seen_tickers]
+        unresolved_items = [item for item in shard.tickers if item["ticker"].upper() in na_tickers] + missing_from_rows
+        if unresolved_items:
+            spark_backfill = {
+                item["ticker"]: item
+                for item in self._fetch_via_yahoo_spark_batch(shard, items_subset=unresolved_items)
+            }
+            patched_results = []
+            for r in results:
+                tk = r["ticker"]
+                if r.get("is_na") and tk in spark_backfill and not spark_backfill[tk].get("is_na"):
+                    patched_results.append(spark_backfill[tk])
+                else:
+                    patched_results.append(r)
+            for item in missing_from_rows:
+                tk = item["ticker"].upper()
+                if tk in spark_backfill:
+                    patched_results.append(spark_backfill[tk])
+            results = patched_results
 
         return {
             "shard_id": shard.shard_id,
@@ -763,6 +882,10 @@ class ConcurrentSheetsQuoteCollector:
                     source_label="google_sheets_concurrent_collector",
                     market=mkt,
                     time_slug=time_slug,
+                    previous_close=rec.get("previous_close"),
+                    change=rec.get("change"),
+                    change_percent=rec.get("changepct"),
+                    volume=rec.get("volume"),
                 )
                 successful_tickers += 1
             except Exception as e:
@@ -991,7 +1114,7 @@ class ConcurrentSheetsQuoteCollector:
                     "market": r.market,
                     "category": f"chunk_{chunk_num:03d}",
                     "industry": r.industry or r.sector,
-                    "price": 100.0 if r.market == "US" else 2500.0,
+                    "price": None,
                     "currency": "USD" if r.market == "US" else "JPY",
                 }
         except Exception:
@@ -1129,7 +1252,10 @@ class ConcurrentSheetsQuoteCollector:
 
         # 美股 SEC EDGAR 全量
         if m_upper in ("ALL", "US"):
-            for t, rec in tum._us_companies.items():
+            from financial_core.engines.universe_filter_engine import classify_us_ticker
+            us_items = list(tum._us_companies.items())
+            us_items.sort(key=lambda kv: (0 if classify_us_ticker(kv[0], kv[1].company_name) == "common_or_etf" else 1))
+            for t, rec in us_items:
                 records[t] = {
                     "ticker": t,
                     "name": rec.company_name,
@@ -1138,13 +1264,16 @@ class ConcurrentSheetsQuoteCollector:
                     "category": rec.tier,
                     "cik": rec.cik,
                     "currency": "USD",
-                    "price": 100.0,
+                    "price": None,
                     "has_filing": rec.has_local_filing,
                 }
 
         # 日股 JPX 东证全市场
         if m_upper in ("ALL", "JP"):
-            for t, rec in tum._jp_companies.items():
+            from financial_core.engines.universe_filter_engine import classify_jp_ticker
+            jp_items = list(tum._jp_companies.items())
+            jp_items.sort(key=lambda kv: (0 if classify_jp_ticker(kv[1].jpx_code or kv[0]) == "common_or_etf" else 1))
+            for t, rec in jp_items:
                 clean_t = rec.ticker.split(":")[-1]
                 records[clean_t] = {
                     "ticker": clean_t,
@@ -1154,7 +1283,7 @@ class ConcurrentSheetsQuoteCollector:
                     "category": rec.tier,
                     "jpx_code": rec.jpx_code,
                     "currency": "JPY",
-                    "price": 2500.0,
+                    "price": None,
                     "industry": rec.industry or rec.sector,
                     "has_filing": rec.has_local_filing,
                 }

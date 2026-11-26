@@ -254,6 +254,38 @@ class TerminalSchedulerTest(unittest.TestCase):
                 finally:
                     scheduler.close()
 
+    def test_universe_filter_and_spark_batch_sweep_reconciliation(self):
+        from financial_core.engines.market_reconciliation_engine import MarketReconciliationEngine
+        from financial_core.engines.universe_filter_engine import classify_jp_ticker, classify_us_ticker, filter_active_equities
+
+        report = filter_active_equities(
+            [
+                {"ticker": "AAPL", "title": "Apple Inc."},
+                {"ticker": "SWAGW", "title": "Stran Warrant"},
+                {"ticker": "KCAC-UN", "title": "Unit"},
+                {"ticker": "OAK-PA", "title": "Preferred"},
+                {"ticker": "NONE.", "title": "Invalid"},
+            ],
+            "US",
+        )
+        self.assertEqual(report.active_common_codes, ["AAPL"])
+        self.assertEqual(classify_us_ticker("SWAGW"), "warrant")
+        self.assertEqual(classify_jp_ticker("130A"), "common_or_etf")
+        self.assertEqual(classify_jp_ticker("25935"), "preferred_special")
+
+        # close_series 模式应计入 matched_count，而显式 Volume=0 仍计入 no_trade_count
+        recon = MarketReconciliationEngine.reconcile_target_day(
+            market="US",
+            target_date="2026-11-25",
+            universe_symbols=["AAPL", "HALT"],
+            archived_records={
+                "AAPL": [{"Date": "2026-11-25", "Close": 231.5, "price_basis": "close_series"}],
+                "HALT": [{"Date": "2026-11-25", "Close": 10.0, "Volume": 0}],
+            },
+        )
+        self.assertEqual((recon.matched_count, recon.no_trade_count), (1, 1))
+        self.assertTrue(recon.is_balanced)
+
 
 if __name__ == "__main__":
     unittest.main()

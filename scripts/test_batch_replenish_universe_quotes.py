@@ -57,9 +57,9 @@ class TestBatchUniverseReplenisher(unittest.TestCase):
         self.assertEqual(status["basket_breakdown"]["all_priority"]["covered_count"], 0)
 
     def test_replenish_custom_tickers(self):
-        """测试按自定义代码列表执行补数并验证落盘."""
+        """测试按自定义代码列表执行仿真演练补数并验证落盘."""
         targets = ["SCHD", "TLT", "ARM"]
-        res = self.replenisher.replenish(tickers=targets, batch_size=2)
+        res = self.replenisher.replenish(tickers=targets, batch_size=2, dry_run=True)
         self.assertEqual(res["total_requested"], 3)
         self.assertEqual(res["success_count"], 3)
         self.assertEqual(res["failed_count"], 0)
@@ -76,8 +76,8 @@ class TestBatchUniverseReplenisher(unittest.TestCase):
             self.assertEqual(content["source"], "batch_offline_universe_replenisher")
 
     def test_replenish_basket_core_etfs(self):
-        """测试按特定资产篮子进行补数."""
-        res = self.replenisher.replenish(basket_name="gold_metals")
+        """测试按特定资产篮子进行仿真补数."""
+        res = self.replenisher.replenish(basket_name="gold_metals", dry_run=True)
         self.assertEqual(res["total_requested"], 8)
         self.assertEqual(res["success_count"], 8)
         self.assertEqual(res["failed_count"], 0)
@@ -85,6 +85,24 @@ class TestBatchUniverseReplenisher(unittest.TestCase):
         # 检查收据
         receipts = list(self.replenisher.manifest_dir.glob("replenishment_receipt_*.json"))
         self.assertEqual(len(receipts), 1)
+
+    def test_live_mode_never_writes_fake_100_fallback(self):
+        """实采模式下缺失标的必须如实失败，严禁写入 $100 / ¥1000 静态假数据."""
+        from unittest.mock import patch
+
+        fake_live = {
+            "NVDA": {"symbol": "NVDA", "latest_price": 149.30, "previous_close": 155.38, "change": -6.08, "change_percent": -3.91},
+        }
+        with patch("data_ingestion.providers.fetch_yahoo_spark_batch", return_value=fake_live):
+            res = self.replenisher.replenish(tickers=["NVDA", "FAKEUNLISTED"], batch_size=10, dry_run=False)
+        self.assertEqual(res["success_count"], 1)
+        self.assertEqual(res["failed_count"], 1)
+        self.assertEqual(res["failures"][0]["ticker"], "FAKEUNLISTED")
+        raw_files = list(self.replenisher.raw_dir.glob("*_market_quote.json"))
+        self.assertEqual(len(raw_files), 1)
+        saved = json.loads(raw_files[0].read_text(encoding="utf-8"))
+        self.assertAlmostEqual(saved["quotes"]["NVDA"]["current_price"], 149.30)
+        self.assertAlmostEqual(saved["quotes"]["NVDA"]["previous_close"], 155.38)
 
 
 if __name__ == "__main__":

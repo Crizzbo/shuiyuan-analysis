@@ -168,6 +168,10 @@ class MarketQuoteVerifier:
         source_label: str = "google_finance_verified_quote",
         market: Optional[str] = None,
         time_slug: Optional[str] = None,
+        previous_close: Optional[float] = None,
+        change: Optional[float] = None,
+        change_percent: Optional[float] = None,
+        volume: Optional[float] = None,
     ) -> VerifiedQuote:
         """核验并增量归档最新行情快照至本地二级来源 (绝不篡改已有历史文件)。"""
         ticker_clean = ticker.strip().upper()
@@ -224,6 +228,10 @@ class MarketQuoteVerifier:
                     "is_valid": gateway_res.is_valid,
                     "staleness_status": gateway_res.session_status,
                     "formatted_price": formatted_price,
+                    **({"previous_close": round(float(previous_close), 4)} if isinstance(previous_close, (int, float)) and math.isfinite(previous_close) and previous_close > 0 else {}),
+                    **({"change": round(float(change), 4)} if isinstance(change, (int, float)) and math.isfinite(change) else {}),
+                    **({"change_percent": round(float(change_percent), 2)} if isinstance(change_percent, (int, float)) and math.isfinite(change_percent) else {}),
+                    **({"volume": int(volume)} if isinstance(volume, (int, float)) and math.isfinite(volume) and volume > 0 else {}),
                 }
             },
         }

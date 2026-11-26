@@ -128,14 +128,15 @@ class MarketReconciliationEngine:
                 )
                 if target_row is not None:
                     close = target_row.get("Close")
-                    vol = target_row.get("Volume", 0)
+                    vol = target_row.get("Volume")
                     has_valid_close = (
                         isinstance(close, (int, float)) and
                         math.isfinite(close) and
                         close > 0
                     )
-                    # 成交量大于 0 且价格有效为正常匹配交易
-                    if has_valid_close and vol and vol > 0:
+                    is_close_series = (target_row.get("price_basis") == "close_series") and ("Volume" not in target_row or vol is None)
+                    # 成交量大于 0 或官方/Yahoo 批量收盘序列且价格有效为正常匹配；显式 Volume<=0 为停牌无成交
+                    if has_valid_close and ((vol and vol > 0) or is_close_series):
                         matched_count += 1
                         if symbol in core_set:
                             core_matched_count += 1

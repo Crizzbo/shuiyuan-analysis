@@ -17,10 +17,15 @@ from typing import Any, Dict, List, Optional
 import uuid
 from zoneinfo import ZoneInfo
 
-from data_ingestion.core import Archive, project_path
+from data_ingestion.core import Archive, encode, project_path
 from finance_tools.events_and_verification.event_radar_collector import EventRadarCollector, RadarDatabaseManager
 from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 from financial_core.engines.market_reconciliation_engine import MarketReconciliationEngine
+from financial_core.engines.universe_filter_engine import (
+    classify_jp_ticker,
+    classify_us_ticker,
+    to_yahoo_symbol,
+)
 from scripts.ingest_data import read, run_plan
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -29,8 +34,8 @@ TOKYO = timezone(timedelta(hours=9))
 NEW_YORK = ZoneInfo("America/New_York")
 MARKET_SESSIONS = {"US": (NEW_YORK, 800, 930), "JP": (TOKYO, 730, 900)}
 TASKS = {
-    "QUOTE_COLLECT": ("授权行情归档核对", "手动"),
-    "FULL_UNIVERSE_COLLECT": ("美日万家标的全盘流式抽取", "全量 14,897 家上市公司分片并发"),
+    "QUOTE_COLLECT": ("实时行情与公开报价批量同步", "每小时自动与日线联动"),
+    "FULL_UNIVERSE_COLLECT": ("美日万家标的分批轮询全覆盖", "每小时活跃股 20x 批量轮询（断点续传）"),
     "US_DAILY": ("美股全市场盘前日线与宏观", "工作日 08:00（纽约）"),
     "JP_DAILY": ("日股全市场盘前日线", "工作日 07:30（东京）"),
     "OFFICIAL_NEWS": ("官方财经资讯", "每小时"),
@@ -43,7 +48,7 @@ TASKS = {
 }
 START_COLLECTION_TASKS = ("US_DAILY", "JP_DAILY", "OFFICIAL_NEWS")
 COLLECTION_TASKS = (*START_COLLECTION_TASKS, "QUOTE_COLLECT", "FULL_UNIVERSE_COLLECT", "INCREMENTAL_COLLECT", "STOCK_DOSSIER_COLLECT")
-AUTOMATIC_TASKS = {*START_COLLECTION_TASKS, "STOCK_SCREENING", "INDICATOR_UPDATE", "INCREMENTAL_COLLECT"}
+AUTOMATIC_TASKS = {*START_COLLECTION_TASKS, "QUOTE_COLLECT", "FULL_UNIVERSE_COLLECT", "STOCK_SCREENING", "INDICATOR_UPDATE", "INCREMENTAL_COLLECT"}
 
 TASK_METADATA = {
     "QUOTE_COLLECT": {
@@ -153,6 +158,8 @@ def due_slots(now):
         yield "STOCK_SCREENING", local.date().isoformat()
     yield "INDICATOR_UPDATE", local.strftime("%Y-%m-%dT%H")
     yield "INCREMENTAL_COLLECT", local.strftime("%Y-%m-%dT%H")
+    yield "QUOTE_COLLECT", local.strftime("%Y-%m-%dT%H")
+    yield "FULL_UNIVERSE_COLLECT", local.strftime("%Y-%m-%dT%H")
 
 
 def catchup_daily_slots(now):
@@ -161,6 +168,7 @@ def catchup_daily_slots(now):
         session = now.astimezone(zone)
         target_day = ExchangeCalendarEngine.resolve_target_trading_day(market, session).isoformat()
         yield f"{market}_DAILY", f"sync:{target_day}"
+    yield "QUOTE_COLLECT", f"sync:{now.astimezone(TOKYO).strftime('%Y-%m-%dT%H')}"
 
 
 class TerminalScheduler:
@@ -417,19 +425,97 @@ class TerminalScheduler:
                     })
         return items
 
+    @staticmethod
+    def _build_archive_summary(records: List[Dict[str, Any]], *, has_volume: Optional[bool] = None) -> Dict[str, Any]:
+        """构造紧凑的日线摘要信息，避免全市场统计与看板刷新时重复打开并反序列化数千份全量 JSON."""
+        valid = [
+            (str(r.get("Date", ""))[:10], float(r["Close"]), r.get("Volume"))
+            for r in records
+            if r.get("Date") and isinstance(r.get("Close"), (int, float)) and math.isfinite(r["Close"]) and r["Close"] > 0
+        ]
+        if not valid:
+            return {}
+        valid.sort(key=lambda x: x[0])
+        closes = [c for _, c, _ in valid]
+        dates = [d for d, _, _ in valid]
+        last_c = closes[-1]
+        last_v = valid[-1][2]
+        eff_has_vol = has_volume if has_volume is not None else bool(isinstance(last_v, (int, float)) and math.isfinite(last_v) and last_v > 0)
+        is_close_series = any(r.get("price_basis") == "close_series" for r in records[-3:])
+        ma_flags = {
+            str(w): (last_c > fmean(closes[-w:]))
+            for w in (20, 50, 150, 200)
+            if len(closes) >= w
+        }
+        w250 = closes[-250:]
+        is_hi52 = len(closes) >= 200 and last_c >= max(w250) * 0.99
+        is_lo52 = len(closes) >= 200 and last_c <= min(w250) * 1.01
+        return {
+            "last_date": dates[-1],
+            "last_close": round(last_c, 6),
+            "prev_close": round(closes[-2], 6) if len(closes) >= 2 else None,
+            "count": len(closes),
+            "tail_closes": [round(c, 4) for c in closes[-30:]],
+            "tail_dates": dates[-30:],
+            "ma_flags": ma_flags,
+            "is_hi52": is_hi52,
+            "is_lo52": is_lo52,
+            "has_volume": eff_has_vol,
+            "price_basis": "close_series" if is_close_series else "ohlcv",
+        }
+
     def market_archives(self):
-        """只提供日线归档覆盖与日期。市场报价继续走独立时效门禁。"""
+        """只提供日线归档覆盖与日期；优先直读 SQLite 紧凑摘要以在万家规模下保持毫秒级响应."""
+        with self._connect() as conn:
+            rows = conn.execute("SELECT market, symbol, result FROM market_archive ORDER BY market, symbol").fetchall()
+        if not rows:
+            items = []
+            for task in ("US_DAILY", "JP_DAILY"):
+                for item, records in self._archived_records(task):
+                    if not records:
+                        continue
+                    s = item.get("summary") or self._build_archive_summary(records)
+                    if s:
+                        items.append({
+                            "symbol": item["id"], "market": task[:2], "count": s["count"],
+                            "last_date": s["last_date"], "close": s["last_close"],
+                            "archived_at": item.get("completed_at", ""),
+                        })
+            return items
+
         items = []
-        for task in ("US_DAILY", "JP_DAILY"):
-            for item, records in self._archived_records(task):
-                if not records:
-                    continue
-                rows = sorted((row for row in records if row.get("Date")), key=lambda row: row["Date"])
-                close = rows[-1].get("Close") if rows else None
-                items.append({"symbol": item["id"], "market": task[:2], "count": len(rows),
-                              "last_date": str(rows[-1]["Date"])[:10] if rows else None,
-                              "close": close if isinstance(close, (int, float)) and math.isfinite(close) and close > 0 else None,
-                              "archived_at": item.get("completed_at", "")})
+        for r in rows:
+            item = json.loads(r["result"])
+            if item.get("status") != "collected":
+                continue
+            s = item.get("summary")
+            if s and s.get("last_date"):
+                items.append({
+                    "symbol": item.get("id") or r["symbol"],
+                    "market": r["market"],
+                    "count": s.get("count", item.get("record_count", 0)),
+                    "last_date": s["last_date"],
+                    "close": s.get("last_close"),
+                    "archived_at": item.get("completed_at", ""),
+                })
+                continue
+            rp = item.get("result_path")
+            if not rp:
+                continue
+            try:
+                records = json.loads(project_path(rp).read_bytes()).get("records", [])
+                s = self._build_archive_summary(records)
+                if s:
+                    items.append({
+                        "symbol": item.get("id") or r["symbol"],
+                        "market": r["market"],
+                        "count": s["count"],
+                        "last_date": s["last_date"],
+                        "close": s["last_close"],
+                        "archived_at": item.get("completed_at", ""),
+                    })
+            except (OSError, ValueError):
+                continue
         return items
 
     def _core_symbol_set(self, market: str, universe_set: set[str]) -> set[str]:
@@ -521,23 +607,52 @@ class TerminalScheduler:
             res_list = run_plan({"schema_version": "1.0.0", "jobs": [job]}, archive, sources, refresh=refresh)
         item = res_list[0] if res_list else {"status": "failed"}
         if item.get("status") == "collected" and item.get("record_count", 0) > 0:
+            rp = item.get("result_path")
+            if rp and not item.get("summary"):
+                try:
+                    recs = json.loads(project_path(rp).read_bytes()).get("records", [])
+                    item = {**item, "summary": self._build_archive_summary(recs)}
+                except (OSError, ValueError):
+                    pass
             with self._connect() as conn:
                 conn.execute("INSERT OR REPLACE INTO market_archive VALUES (?,?,?)",
                              (market, base_code, json.dumps(item, ensure_ascii=False)))
         return item
 
     def reconciliation_summary(self, market: str, target_date=None):
-        """执行目标交易日全市场全息对账核算与平账自检。"""
+        """执行目标交易日全市场全息对账核算与平账自检（优先使用 SQLite 紧凑摘要）."""
         market_upper = market.upper()
         codes = market_symbols(market_upper)
         task = f"{market_upper}_DAILY"
         zone = MARKET_SESSIONS[market_upper][0]
         now_local = datetime.now(zone)
         eff_date = target_date[:10] if target_date else ExchangeCalendarEngine.resolve_target_trading_day(market_upper, now_local).isoformat()
-        archived_map = {}
-        for item, records in self._archived_records(task):
-            if records:
-                archived_map[item["id"]] = records
+        archived_map: Dict[str, List[Dict[str, Any]]] = {}
+        with self._connect() as conn:
+            saved_rows = conn.execute("SELECT symbol, result FROM market_archive WHERE market=?", (market_upper,)).fetchall()
+        missing_summary_syms: set[str] = set()
+        for r in saved_rows:
+            item = json.loads(r["result"])
+            if item.get("status") != "collected":
+                continue
+            sym_id = item.get("id") or r["symbol"]
+            s = item.get("summary")
+            if s and s.get("last_date"):
+                row_stub: Dict[str, Any] = {
+                    "Date": s["last_date"],
+                    "Close": s.get("last_close"),
+                }
+                if s.get("price_basis") == "close_series" and not s.get("has_volume"):
+                    row_stub["price_basis"] = "close_series"
+                else:
+                    row_stub["Volume"] = 1 if s.get("has_volume") else 0
+                archived_map[sym_id] = [row_stub]
+            else:
+                missing_summary_syms.add(sym_id)
+        if not saved_rows or missing_summary_syms:
+            for item, records in self._archived_records(task, ids_filter=missing_summary_syms if saved_rows else None):
+                if records:
+                    archived_map[item["id"]] = records
         core_set = self._core_symbol_set(market_upper, set(codes))
         return MarketReconciliationEngine.reconcile_target_day(
             market=market_upper,
@@ -547,29 +662,59 @@ class TerminalScheduler:
             core_symbols=core_set,
         ).to_dict()
 
-    def _archived_records(self, task):
+    def _archived_records(self, task, ids_filter: Optional[set[str]] = None):
         daily = task in ("US_DAILY", "JP_DAILY")
         with self._connect() as conn:
             market_items = conn.execute("SELECT result FROM market_archive WHERE market=? ORDER BY symbol",
                                         (task[:2],)).fetchall() if daily else []
             row = conn.execute(
-                "SELECT result FROM runs WHERE task=? AND (status IN ('SUCCESS','PARTIAL_SUCCESS') "
+                "SELECT rowid, result FROM runs WHERE task=? AND (status IN ('SUCCESS','PARTIAL_SUCCESS') "
                 "OR (? AND status='BLOCKED')) AND result IS NOT NULL "
                 "ORDER BY finished_at DESC, rowid DESC LIMIT 1", (task, daily),
             ).fetchone()
+        run_rowid = row["rowid"] if row else None
+        cache_key = (task, len(market_items), run_rowid)
+        cache_store = getattr(self, "_archived_records_mem_cache", None)
+        if cache_store is None:
+            cache_store = {}
+            self._archived_records_mem_cache = cache_store
+
+        cached_list = None
+        if ids_filter is None and cache_key in cache_store:
+            cached_list = cache_store[cache_key]
+
+        if cached_list is not None:
+            for item, records in cached_list:
+                yield item, records
+            return
+
         items = {item["id"]: item for item in json.loads(row["result"]).get("items", [])} if row else {}
         for saved in market_items:
             item = json.loads(saved["result"])
             items[item["id"]] = item
-        for item in items.values():
+
+        collected_pairs = []
+        for item_id, item in items.items():
+            if ids_filter is not None and item_id not in ids_filter:
+                continue
             try:
                 if item.get("status") != "collected" or not item.get("result_path"):
                     continue
                 content = project_path(item["result_path"]).read_bytes()
                 if sha256(content).hexdigest() == item.get("result_sha256"):
-                    yield item, json.loads(content).get("records", [])
+                    records = json.loads(content).get("records", [])
+                    if ids_filter is None:
+                        collected_pairs.append((item, records))
+                    else:
+                        yield item, records
             except (OSError, ValueError):
                 continue
+
+        if ids_filter is None:
+            cache_store.clear()
+            cache_store[cache_key] = collected_pairs
+            for item, records in collected_pairs:
+                yield item, records
 
     def _dispatch(self):
         active = {}
@@ -581,9 +726,11 @@ class TerminalScheduler:
                     if self.scheduled:
                         now_utc = datetime.now(timezone.utc)
                         for task, slot in due_slots(now_utc):
-                            self.submit(task, slot)
+                            if task in self.handlers:
+                                self.submit(task, slot)
                         for task, slot in catchup_daily_slots(now_utc):
-                            self.submit(task, slot)
+                            if task in self.handlers:
+                                self.submit(task, slot)
                     launched = []
                     with self._connect() as conn:
                         queued = conn.execute("SELECT * FROM runs WHERE status='QUEUED' ORDER BY rowid").fetchall()
@@ -619,10 +766,25 @@ class TerminalScheduler:
                 if result["next_market_cursor"]:
                     conn.execute("INSERT OR REPLACE INTO market_cursor VALUES (?,?)",
                                  (market, result["next_market_cursor"]))
-                conn.executemany("INSERT OR REPLACE INTO market_archive VALUES (?,?,?)", (
-                    (market, item["id"], json.dumps(item, ensure_ascii=False))
-                    for item in result["items"] if item["status"] == "collected" and item.get("record_count", 0)
-                ))
+                existing_sums = {
+                    r["symbol"]: r["result"]
+                    for r in conn.execute("SELECT symbol, result FROM market_archive WHERE market=?", (market,)).fetchall()
+                }
+                to_write = []
+                for item in result["items"]:
+                    if item["status"] != "collected" or not item.get("record_count", 0):
+                        continue
+                    prev_raw = existing_sums.get(item["id"])
+                    if not item.get("summary") and prev_raw:
+                        try:
+                            prev_obj = json.loads(prev_raw)
+                            if prev_obj.get("summary") and prev_obj.get("result_sha256") == item.get("result_sha256"):
+                                continue  # _execute_market_daily 已持久化带 summary 的完整记录，避免覆盖清除摘要
+                        except ValueError:
+                            pass
+                    to_write.append((market, item["id"], json.dumps(item, ensure_ascii=False)))
+                if to_write:
+                    conn.executemany("INSERT OR REPLACE INTO market_archive VALUES (?,?,?)", to_write)
             conn.execute("UPDATE runs SET status=?, finished_at=?, result=? WHERE run_id=?",
                          (status, utc_now(), json.dumps(result, ensure_ascii=False), run["run_id"]))
             self._log(conn, run["task"], status, f"{TASKS[run['task']][0]}：{result.get('message', status)}", run["run_id"])
@@ -703,6 +865,172 @@ class TerminalScheduler:
             return self._execute_incremental_collect(run)
         return self._execute_market_daily(run)
 
+    def _run_spark_batch_sweep(
+        self,
+        market: str,
+        ordered_candidates: List[str],
+        target_date_str: str,
+        archived_map: Dict[str, List[Dict[str, Any]]],
+        sources: Dict[str, Any],
+        *,
+        core_set: set[str],
+        dead_set: set[str],
+        max_symbols: int = 800,
+        run_id: str = "spark-sweep",
+    ) -> Dict[str, Any]:
+        """以 20 只/请求的高通量 Yahoo spark_batch 模式批量补齐活跃普通股/ETF 近一年收盘序列与现价基准."""
+        tier_common: List[str] = []
+        tier_special: List[str] = []
+        tier_tail: List[str] = []
+
+        sec_titles: Dict[str, str] = {}
+        if market == "US":
+            try:
+                sec_raw = read("data/universe/sec_company_tickers.json")
+                for row in (sec_raw.values() if isinstance(sec_raw, dict) else sec_raw):
+                    if isinstance(row, dict) and row.get("ticker"):
+                        sec_titles[str(row["ticker"]).strip().upper()] = str(row.get("title") or "")
+            except Exception:
+                pass
+
+        for code in ordered_candidates:
+            if code in dead_set:
+                continue
+            if any(str(r.get("Date", ""))[:10] == target_date_str for r in archived_map.get(code, [])):
+                continue
+            if market == "JP":
+                cat = classify_jp_ticker(code)
+                if cat == "common_or_etf":
+                    tier_common.append(code)
+                elif cat == "preferred_special":
+                    tier_special.append(code)
+            else:
+                cat = classify_us_ticker(code, sec_titles.get(code, ""))
+                if cat == "common_or_etf":
+                    tier_common.append(code)
+                elif cat != "unmapped":
+                    tier_tail.append(code)
+
+        prioritized = tier_common + tier_special + tier_tail
+        sweep_pairs: List[tuple[str, str]] = []
+        sym_to_code: Dict[str, str] = {}
+        for code in prioritized:
+            ysym = to_yahoo_symbol(market, code)
+            if not ysym or ysym in sym_to_code:
+                continue
+            sym_to_code[ysym] = code
+            sweep_pairs.append((code, ysym))
+            if len(sweep_pairs) >= max_symbols:
+                break
+
+        if not sweep_pairs:
+            return {"collected_items": [], "collected_codes": [], "failed_codes": [], "cursor": None, "stop": None}
+
+        jobs = []
+        chunk_codes_list: List[List[str]] = []
+        for idx, start_i in enumerate(range(0, len(sweep_pairs), 20), start=1):
+            chunk = sweep_pairs[start_i : start_i + 20]
+            chunk_codes_list.append([c for c, _ in chunk])
+            jobs.append({
+                "id": f"spark-{market}-{idx:03d}",
+                "provider": "yfinance",
+                "dataset": "spark_batch",
+                "params": {"symbols": [y for _, y in chunk], "range": "1y"},
+            })
+
+        collected_items: List[Dict[str, Any]] = []
+        collected_codes: List[str] = []
+        failed_codes: List[str] = []
+        last_processed_code: Optional[str] = None
+        stop_reason: Optional[str] = None
+        new_archive_rows: List[tuple[str, str, str]] = []
+
+        with closing(Archive()) as archive:
+            results_dir = archive.base / "results"
+            results_dir.mkdir(parents=True, exist_ok=True)
+            for wave_i in range(0, len(jobs), 10):
+                wave_jobs = jobs[wave_i : wave_i + 10]
+                wave_codes_slice = chunk_codes_list[wave_i : wave_i + 10]
+                wave_res = run_plan({"schema_version": "1.0.0", "jobs": wave_jobs}, archive, sources, refresh=True)
+                for res, req_codes in zip(wave_res, wave_codes_slice):
+                    st = res.get("status")
+                    if st in {"quota_exhausted", "rate_limited", "browser_required"}:
+                        stop_reason = st
+                        break
+                    last_processed_code = req_codes[-1] if req_codes else last_processed_code
+                    if st != "collected" or not res.get("result_path"):
+                        failed_codes.extend(c for c in req_codes if c not in core_set)
+                        continue
+                    try:
+                        batch_payload = json.loads(project_path(res["result_path"]).read_bytes())
+                        entries = batch_payload.get("records", [])
+                    except (OSError, ValueError):
+                        failed_codes.extend(c for c in req_codes if c not in core_set)
+                        continue
+
+                    seen_in_batch: set[str] = set()
+                    for entry in entries:
+                        ysym = entry.get("symbol")
+                        code = sym_to_code.get(str(ysym or ""))
+                        if not code:
+                            continue
+                        seen_in_batch.add(code)
+                        raw_bars = entry.get("bars") or []
+                        bars = [
+                            {"Date": b["Date"], "Close": b["Close"], "price_basis": "close_series"}
+                            for b in raw_bars
+                            if b.get("Date") and isinstance(b.get("Close"), (int, float)) and math.isfinite(b["Close"]) and b["Close"] > 0
+                        ]
+                        if not bars:
+                            continue
+                        file_bytes = encode({"symbol": code, "price_basis": "close_series", "records": bars})
+                        digest = sha256(file_bytes).hexdigest()
+                        safe_code = re.sub(r"[^A-Za-z0-9._-]", "_", code)
+                        per_sym_path = results_dir / f"spark_{safe_code}_{digest[:16]}.json"
+                        if not per_sym_path.exists():
+                            per_sym_path.write_bytes(file_bytes)
+                        rel_path = per_sym_path.relative_to(PROJECT_ROOT).as_posix()
+                        item_desc = {
+                            "id": code,
+                            "provider": "yfinance",
+                            "dataset": "spark_batch",
+                            "status": "collected",
+                            "record_count": len(bars),
+                            "result_path": rel_path,
+                            "result_sha256": digest,
+                            "artifacts": res.get("artifacts", []),
+                            "completed_at": res.get("completed_at") or utc_now(),
+                            "summary": self._build_archive_summary(bars, has_volume=False),
+                        }
+                        collected_items.append(item_desc)
+                        collected_codes.append(code)
+                        archived_map[code] = bars
+                        new_archive_rows.append((market, code, json.dumps(item_desc, ensure_ascii=False)))
+
+                    for c in req_codes:
+                        if c not in seen_in_batch and c not in core_set:
+                            failed_codes.append(c)
+
+                if stop_reason:
+                    break
+
+        if new_archive_rows:
+            try:
+                with self._connect() as conn:
+                    conn.executemany("INSERT OR REPLACE INTO market_archive VALUES (?,?,?)", new_archive_rows)
+            except Exception:
+                pass
+        if failed_codes:
+            self._record_dead_symbols(failed_codes, target_date_str)
+
+        return {
+            "collected_items": collected_items,
+            "collected_codes": collected_codes,
+            "failed_codes": failed_codes,
+            "cursor": last_processed_code,
+            "stop": stop_reason,
+        }
+
     def _execute_market_daily(self, run):
         from bisect import bisect_right
 
@@ -734,6 +1062,7 @@ class TerminalScheduler:
         sources = read("data/ingestion-sources.json")["sources"]
         limit = sources["yfinance"].get("daily_limit")
         is_compact_pool = len(codes) <= 200
+        use_spark_sweep = len(codes) > 500
         if is_compact_pool:
             budget = min(45, limit * 45 // 100) if limit is not None else 45
             benchmarks = BENCHMARKS[market][:max(0, budget - 1)]
@@ -751,6 +1080,7 @@ class TerminalScheduler:
         rotated = ordered[offset:] + ordered[:offset]
 
         core_set = self._core_symbol_set(market, set(codes)) if not is_compact_pool else set()
+        dead_set: set[str] = set()
         if is_compact_pool:
             priority_batch: List[str] = []
             cursor_batch = rotated[:max(0, budget - len(benchmarks))]
@@ -770,10 +1100,10 @@ class TerminalScheduler:
                 and not any(str(r.get("Date", ""))[:10] == target_date_str for r in archived_map.get(code, []))
             ]
             priority_candidates = core_candidates + sec_candidates
-            max_stock_budget = max(0, budget - len(benchmarks))
+            max_stock_budget = max(0, (min(80, budget) if use_spark_sweep else budget) - len(benchmarks))
             priority_batch = priority_candidates[:max_stock_budget]
             priority_used = set(priority_batch) | set(benchmarks)
-            cursor_cap = max(0, max_stock_budget - len(priority_batch))
+            cursor_cap = 0 if use_spark_sweep else max(0, max_stock_budget - len(priority_batch))
             cursor_batch = []
             for code in rotated:
                 if len(cursor_batch) >= cursor_cap:
@@ -819,8 +1149,7 @@ class TerminalScheduler:
         new_archive_rows = []
         for item in results:
             if item.get("status") == "collected" and item.get("record_count", 0) > 0:
-                if not item.get("id") in {"DGS10", "EFFR"}:
-                    new_archive_rows.append((market, item["id"], json.dumps(item, ensure_ascii=False)))
+                recs: List[Dict[str, Any]] = []
                 rp = item.get("result_path")
                 if rp:
                     try:
@@ -829,12 +1158,38 @@ class TerminalScheduler:
                             archived_map[item["id"]] = recs
                     except (OSError, ValueError):
                         pass
+                if item.get("id") not in {"DGS10", "EFFR"}:
+                    saved_item = item
+                    if recs and not saved_item.get("summary"):
+                        saved_item = {**saved_item, "summary": self._build_archive_summary(recs)}
+                    new_archive_rows.append((market, item["id"], json.dumps(saved_item, ensure_ascii=False)))
         if new_archive_rows:
             try:
                 with self._connect() as conn:
                     conn.executemany("INSERT OR REPLACE INTO market_archive VALUES (?,?,?)", new_archive_rows)
             except Exception:
                 pass
+
+        # Stage 2 (真实全市场 >500 标的): 以 20 只/请求的 spark_batch 极速横扫 800 只活跃普通股/ETF
+        sweep_summary: Dict[str, Any] = {}
+        if use_spark_sweep and stop is None:
+            sweep_summary = self._run_spark_batch_sweep(
+                market=market,
+                ordered_candidates=rotated,
+                target_date_str=target_date_str,
+                archived_map=archived_map,
+                sources=sources,
+                core_set=core_set,
+                dead_set=dead_set,
+                max_symbols=800,
+                run_id=run["run_id"],
+            )
+            results.extend(sweep_summary["collected_items"])
+            complete.extend(sweep_summary["collected_items"])
+            if sweep_summary.get("cursor"):
+                next_cursor = sweep_summary["cursor"]
+            if sweep_summary.get("stop"):
+                stop = sweep_summary["stop"]
 
         if market == "US":
             macro_jobs = [
@@ -844,6 +1199,7 @@ class TerminalScheduler:
             results.extend(self._collect_jobs(run["run_id"], macro_jobs, sources))
 
         error_symbols = {row["id"] for row in stock_results if row.get("status") in {"failed", "rate_limited", "quota_exhausted", "upstream_error"}}
+        error_symbols.update(sweep_summary.get("failed_codes", []))
         reconciliation = MarketReconciliationEngine.reconcile_target_day(
             market=market,
             target_date=target_date_str,
@@ -854,14 +1210,15 @@ class TerminalScheduler:
         )
 
         reason = {"quota_exhausted": "来源额度用尽", "rate_limited": "上游限流",
-                  "browser_required": "行情来源不可自动调用"}.get(stop, "按核心优先 + 全盘轮询")
+                  "browser_required": "行情来源不可自动调用"}.get(stop, "按核心全OHLCV + 20x批量轮询")
+        requested_total = len(batch) + (800 if use_spark_sweep and sweep_summary else 0)
         status = ("SUCCESS" if len(complete) == len(codes) else
                   "PARTIAL_SUCCESS" if complete else "BLOCKED")
         return status, {
             "message": f"{end} 盘后/补偿日线（目标交易日 {target_date_str}）：核心命中 {reconciliation.core_matched_count}/{reconciliation.core_universe_count}，"
-                       f"本轮新归档 {len(complete)}/{len(batch)}，全市场目标日匹配 {reconciliation.matched_count} 个。{reason}",
+                       f"本轮新归档 {len(complete)} 个，全市场目标日匹配 {reconciliation.matched_count}/{reconciliation.universe_count} 个。{reason}",
             "items": results,
-            "universe_count": len(codes), "requested_symbols": len(batch), "archived_symbols": len(complete),
+            "universe_count": len(codes), "requested_symbols": requested_total, "archived_symbols": len(complete),
             "target_trading_day": target_date_str,
             "reconciliation": reconciliation.to_dict(),
             "unmapped_symbols": sorted(set(codes) - mapped.keys()), "next_market_cursor": next_cursor,
@@ -1019,9 +1376,9 @@ class TerminalScheduler:
                 if item.get("signal") == "SAMPLE_BREADTH"] if row else []
 
     def macro_indicators(self):
-        """把已校验摘要的 FRED 序列投影到首页的宏观指标契约。"""
+        """把已校验摘要的 FRED 序列投影到首页的宏观指标契约."""
         labels = {"DGS10": "美国 10 年期国债收益率", "EFFR": "美国有效联邦基金利率"}
-        for item, records in self._archived_records("US_DAILY"):
+        for item, records in self._archived_records("US_DAILY", ids_filter=set(labels)):
             series = item["id"]
             if item["provider"] != "fred_csv" or series not in labels or not records:
                 continue
@@ -1106,12 +1463,19 @@ class TerminalScheduler:
         try:
             collector = ConcurrentSheetsQuoteCollector(data_root=PROJECT_ROOT / "data")
             shards = collector.create_shards()
-            res = collector.collect_all(shards=shards, max_workers=4)
-            msg = f"已通过 Google Sheets 多表并发引擎全量同步 {res.successful_tickers}/{res.total_tickers} 只标的最新价格"
-            return "SUCCESS", {
+            # 将指数与 FX 基准纳入报价同步队列，确保宏观卡片全覆盖最新报价
+            existing = {item["ticker"] for s in shards for item in s.tickers}
+            extra = [t.removesuffix(".T") for mk in BENCHMARKS.values() for t in mk if t.removesuffix(".T") not in existing]
+            if extra:
+                shards.extend(collector.create_shards(tickers_filter=extra))
+            res = collector.collect_all(shards=shards, max_workers=4, dry_run=False)
+            msg = f"已通过公开批量接口同步 {res.successful_tickers}/{res.total_tickers} 只重点标的与宏观指数最新报价"
+            status = "SUCCESS" if res.successful_tickers > 0 and res.failed_tickers == 0 else ("PARTIAL_SUCCESS" if res.successful_tickers > 0 else "BLOCKED")
+            return status, {
                 "message": msg,
                 "total_tickers": res.total_tickers,
                 "successful_tickers": res.successful_tickers,
+                "failed_tickers": res.failed_tickers,
                 "elapsed_seconds": round(res.elapsed_seconds, 2),
                 "receipt_file": res.receipt_file,
             }
@@ -1119,28 +1483,77 @@ class TerminalScheduler:
             data = WatersourceTerminalService().get_market_quotes()["data"]
             valid = sum(bool(quote.get("is_valid")) for quote in data["all_quotes"])
             return ("PARTIAL_SUCCESS" if valid else "BLOCKED"), {
-                "message": f"云端采集降级，本地归档中 {valid} 项通过时效门禁: {e}",
+                "message": f"行情批量拉取异常，本地归档中 {valid} 项通过时效门禁: {e}",
                 "verified_count": valid, "blocked_count": len(data["stale_blocked_tickers"]),
             }
 
     def _execute_full_universe_collect(self, run):
-        """全盘万家美日上市公司固化流式分批采集调度执行器 (14,897 家全覆盖)."""
-        from scripts.concurrent_sheets_quote_collector import ConcurrentSheetsQuoteCollector
+        """动态全盘活跃普通股分批轮询补数器 (US+JP 每轮各推进至多 1,000 只，支持断点续传)."""
+        from bisect import bisect_right
 
-        try:
-            collector = ConcurrentSheetsQuoteCollector(data_root=PROJECT_ROOT / "data")
-            mkt = run.get("market") or "ALL"
-            res = collector.stream_collect_full_universe(market=mkt, chunk_size=50, max_workers=4, dry_run=False)
-            msg = f"已通过流式管道完成 {mkt} 市场全盘万家企业抽取，成功入账 {res['total_tickers_collected']} 条权威报价"
-            return "SUCCESS", {
-                "message": msg,
-                "total_shards": res["total_shards"],
-                "successful_shards": res["successful_shards"],
-                "total_tickers": res["total_tickers_collected"],
-                "elapsed_seconds": res["elapsed_seconds"],
+        sources = read("data/ingestion-sources.json")["sources"]
+        total_collected = 0
+        market_stats: Dict[str, Any] = {}
+
+        for market in ("US", "JP"):
+            zone = MARKET_SESSIONS[market][0]
+            now_local = datetime.now(zone)
+            target_date_str = ExchangeCalendarEngine.resolve_target_trading_day(market, now_local).isoformat()
+            codes = market_symbols(market)
+            archived_map: Dict[str, List[Dict[str, Any]]] = {}
+            for item, records in self._archived_records(f"{market}_DAILY"):
+                if records:
+                    archived_map[item["id"]] = records
+
+            with self._connect() as conn:
+                cursor_row = conn.execute("SELECT last_symbol FROM market_cursor WHERE market=?", (market,)).fetchone()
+            offset = bisect_right(codes, cursor_row["last_symbol"]) if cursor_row else 0
+            rotated = codes[offset:] + codes[:offset]
+
+            sweep = self._run_spark_batch_sweep(
+                market=market,
+                ordered_candidates=rotated,
+                target_date_str=target_date_str,
+                archived_map=archived_map,
+                sources=sources,
+                core_set=self._core_symbol_set(market, set(codes)),
+                dead_set=self._load_recent_dead_symbols(target_date_str),
+                max_symbols=1000,
+                run_id=run["run_id"],
+            )
+            if sweep.get("cursor"):
+                with self._connect() as conn:
+                    conn.execute("INSERT OR REPLACE INTO market_cursor VALUES (?,?)", (market, sweep["cursor"]))
+            cnt = len(sweep["collected_codes"])
+            total_collected += cnt
+            recon = MarketReconciliationEngine.reconcile_target_day(
+                market=market,
+                target_date=target_date_str,
+                universe_symbols=codes,
+                archived_records=archived_map,
+                error_symbols=set(sweep.get("failed_codes", [])),
+                core_symbols=self._core_symbol_set(market, set(codes)),
+            )
+            market_stats[market] = {
+                "newly_collected": cnt,
+                "matched_count": recon.matched_count,
+                "universe_count": recon.universe_count,
+                "coverage_rate_pct": recon.coverage_rate_pct,
+                "next_cursor": sweep.get("cursor"),
             }
-        except Exception as e:
-            return "BLOCKED", {"message": f"全盘万家抽取异常: {e}"}
+
+        us_s = market_stats.get("US", {})
+        jp_s = market_stats.get("JP", {})
+        msg = (
+            f"动态全盘轮询补数完成：本轮新归档 {total_collected} 只活跃标的日线"
+            f"（美股目标日 {us_s.get('matched_count', 0)}/{us_s.get('universe_count', 0)}，"
+            f"日股目标日 {jp_s.get('matched_count', 0)}/{jp_s.get('universe_count', 0)}）"
+        )
+        return ("SUCCESS" if total_collected > 0 or (us_s.get("matched_count", 0) > 0 and jp_s.get("matched_count", 0) > 0) else "PARTIAL_SUCCESS"), {
+            "message": msg,
+            "total_tickers": total_collected,
+            "markets": market_stats,
+        }
 
     def _execute_stock_dossier_collect(self, run):
         """精准执行单票全维度数据收集与自动估值（行情、OHLCV日线、三表平账、DCF走廊、事件穿透）."""

@@ -88,5 +88,30 @@ class TestFullUniverseQuoteCollector(unittest.TestCase):
         self.assertIn("万家", title)
 
 
+    def test_live_unmounted_shard_never_falls_back_to_fake_simulation(self):
+        """生产模式 (dry_run=False) 下未挂载分片严禁调用 _simulate_shard_fetch 或填入 $100 假价."""
+        from unittest.mock import patch
+
+        shard = SheetShard(
+            shard_id="unmounted_shard_test",
+            shard_title="未挂载分片测试",
+            sheet_name="UnmountedSheet",
+            tickers=[
+                {"ticker": "AAPL", "market": "US", "currency": "USD"},
+                {"ticker": "NONE.", "market": "US", "currency": "USD"},
+            ],
+        )
+        fake_spark = {
+            "AAPL": {"symbol": "AAPL", "latest_price": 231.50, "previous_close": 229.00, "change": 2.50, "change_percent": 1.09},
+        }
+        with patch.object(self.collector, "_simulate_shard_fetch", side_effect=AssertionError("禁止回退静态仿真!")), \
+             patch("data_ingestion.providers.fetch_yahoo_spark_batch", return_value=fake_spark):
+            res = self.collector.collect_all(shards=[shard], dry_run=False, max_workers=1)
+        self.assertEqual(res.successful_tickers, 1)
+        self.assertEqual(res.failed_tickers, 1)
+        recs = self.collector.get_full_universe_records(market="US")
+        self.assertIsNone(recs["AAPL"]["price"])
+
+
 if __name__ == "__main__":
     unittest.main()

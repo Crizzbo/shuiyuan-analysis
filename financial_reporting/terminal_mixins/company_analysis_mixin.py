@@ -860,10 +860,9 @@ class TerminalCompanyAnalysisMixin:
                 except Exception:
                     scenario_cards = None
 
-        # 8. 时机与历史 K 线序列边界诚实声明（对接真实多日 OHLCV 归档序列）
+        # 8. 时机与历史 K 线序列边界诚实声明（按需读取单票全量 250 日 OHLCV 归档序列）
         clean_sym = clean_ticker[:-2] if clean_ticker.endswith((".T", "_T")) else clean_ticker
-        ohlcv_index = self._load_ohlcv_archive_index()
-        arch_entry = ohlcv_index.get(clean_ticker) or ohlcv_index.get(clean_sym)
+        arch_entry = self._load_single_ticker_ohlcv(clean_ticker)
 
         recent_closes: List[float] = []
         recent_dates: List[str] = []

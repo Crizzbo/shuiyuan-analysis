@@ -13,21 +13,21 @@ export interface TickerHoverCardProps {
   market?: string
 }
 
-// 常用龙头与常见标的快照缓存（对齐官方前收盘价基准）
-const TICKER_SNAPSHOTS: Record<
+// 常用龙头基础标签（仅保留中文简称与市场属性，严禁硬编码虚假静态报价）
+const TICKER_LABELS: Record<
   string,
-  { name: string; market: 'US' | 'JP'; price: number; changePct: number; balanced: boolean; stage: string }
+  { name: string; market: 'US' | 'JP'; balanced: boolean; stage: string }
 > = {
-  NVDA: { name: '英伟达 (NVIDIA)', market: 'US', price: 186.64, changePct: 3.8, balanced: true, stage: '第二阶段主升' },
-  AAPL: { name: '苹果公司 (Apple)', market: 'US', price: 268.5, changePct: 0.6, balanced: true, stage: '高位收敛整理' },
-  MSFT: { name: '微软 (Microsoft)', market: 'US', price: 507.12, changePct: -0.4, balanced: true, stage: '多头排列' },
-  VRT: { name: '维谛技术 (Vertiv)', market: 'US', price: 124.6, changePct: 3.5, balanced: true, stage: 'VCP突破临界' },
-  '8035': { name: '东京电子 (Tokyo Electron)', market: 'JP', price: 26450, changePct: 0.85, balanced: true, stage: '第二阶段' },
-  '6857': { name: '爱德万测试 (Advantest)', market: 'JP', price: 9850, changePct: 1.55, balanced: true, stage: '第二阶段主升' },
-  '7203': { name: '丰田汽车 (Toyota)', market: 'JP', price: 2680, changePct: 0.75, balanced: true, stage: '区间震荡' },
-  '9984': { name: '软银集团 (SoftBank)', market: 'JP', price: 9200, changePct: -0.54, balanced: true, stage: '高位盘整' },
-  TSM: { name: '台积电 (TSMC)', market: 'US', price: 198.5, changePct: 2.1, balanced: true, stage: '第二阶段主升' },
-  SMCI: { name: '超微电脑 (SMCI)', market: 'US', price: 28.5, changePct: -4.2, balanced: false, stage: '均线破位' },
+  NVDA: { name: '英伟达 (NVIDIA)', market: 'US', balanced: true, stage: '第二阶段跟踪' },
+  AAPL: { name: '苹果公司 (Apple)', market: 'US', balanced: true, stage: '多头跟踪' },
+  MSFT: { name: '微软 (Microsoft)', market: 'US', balanced: true, stage: '多头跟踪' },
+  VRT: { name: '维谛技术 (Vertiv)', market: 'US', balanced: true, stage: 'AI 电力温控' },
+  '8035': { name: '东京电子 (Tokyo Electron)', market: 'JP', balanced: true, stage: '半导体设备' },
+  '6857': { name: '爱德万测试 (Advantest)', market: 'JP', balanced: true, stage: 'AI 测试设备' },
+  '7203': { name: '丰田汽车 (Toyota)', market: 'JP', balanced: true, stage: '日本旗舰制造' },
+  '9984': { name: '软银集团 (SoftBank)', market: 'JP', balanced: true, stage: 'AI 基础设施' },
+  TSM: { name: '台积电 (TSMC)', market: 'US', balanced: true, stage: '先进制程代工' },
+  SMCI: { name: '超微电脑 (SMCI)', market: 'US', balanced: false, stage: '待核验复核' },
 }
 
 /**
@@ -65,12 +65,10 @@ export const TickerHoverCard: React.FC<TickerHoverCardProps> = ({
     return () => controller.abort()
   }, [isVisible, cleanTicker])
 
-  const staticSnap = TICKER_SNAPSHOTS[cleanTicker]
+  const staticSnap = TICKER_LABELS[cleanTicker]
   const snap = staticSnap || {
     name: `${cleanTicker} 上市主体`,
     market: (propMarket as 'US' | 'JP') || (/^\d{4}$/.test(cleanTicker) ? 'JP' : 'US'),
-    price: 0,
-    changePct: 0.0,
     balanced: true,
     stage: '阶段待核验',
   }
@@ -94,17 +92,11 @@ export const TickerHoverCard: React.FC<TickerHoverCardProps> = ({
   const market =
     liveSpark?.market === 'JP' || liveSpark?.market === 'US' ? liveSpark.market : snap.market
   const displayPrice =
-    liveSpark?.price !== null && liveSpark?.price !== undefined
-      ? liveSpark.price
-      : staticSnap
-        ? staticSnap.price
-        : null
+    liveSpark?.price !== null && liveSpark?.price !== undefined ? liveSpark.price : null
   const displayChangePct =
     liveSpark?.change_percent !== null && liveSpark?.change_percent !== undefined
       ? liveSpark.change_percent
-      : staticSnap
-        ? staticSnap.changePct
-        : null
+      : null
   const isUp = (displayChangePct ?? 0) >= 0
   const sym = market === 'JP' ? '¥' : '$'
   const sparkData =

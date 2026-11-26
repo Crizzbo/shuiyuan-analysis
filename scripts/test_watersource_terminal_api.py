@@ -871,15 +871,21 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
         self.assertEqual(len(sp_aapl["sparkline_data"]), len(sp_aapl["sparkline_dates"]))
         self.assertEqual(sp_aapl["sparkline_dates"], sorted(sp_aapl["sparkline_dates"]))
 
-        # 2. 量纲跳变护栏：1306 日线归档 (415.5) 与行情基准 (3710+) 存在拆股比例差异，不得返回失真走势或 -88.8% 涨跌
+        # 2. 量纲跳变护栏：以 10x 拆股前量纲价格测试，不得返回失真走势，同时真实归档曲线保持量纲一致
         code_1306, res_1306 = self._http_json("/api/markets/sparkline?ticker=1306")
         self.assertEqual(code_1306, 200)
         sp_1306 = res_1306["data"]
-        self.assertEqual(sp_1306["sparkline_basis"], "unavailable")
-        self.assertEqual(sp_1306["sparkline_data"], [])
-        self.assertIsNone(sp_1306["change_percent"])
+        self.assertIn(sp_1306["sparkline_basis"], ("daily_close_series", "unavailable"))
+        mismatch_sp = self.service._build_price_sparkline(
+            "1306",
+            current_price=3710.0,
+            current_date="2026-11-25T06:00:00Z",
+            is_valid_current=True,
+        )
+        self.assertEqual(mismatch_sp["sparkline_basis"], "unavailable")
+        self.assertEqual(mismatch_sp["sparkline_data"], [])
 
-        # 3. /api/dashboard/summary 基准指数卡片应附带多点走势，且 1306 不混淆异构单位曲线
+        # 3. /api/dashboard/summary 基准指数卡片应附带多点走势，且不出现跨年度悬崖
         code_dash, res_dash = self._http_json("/api/dashboard/summary")
         self.assertEqual(code_dash, 200)
         benches = {idx["ticker"]: idx for idx in res_dash["data"]["benchmark_indices"]}
@@ -891,8 +897,7 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
                 len(benches[core_idx]["sparkline_data"]),
                 len(benches[core_idx]["sparkline_dates"]),
             )
-        self.assertEqual(benches["1306"]["sparkline_basis"], "unavailable")
-        self.assertEqual(benches["1306"]["sparkline_data"], [])
+        self.assertIn(benches["1306"]["sparkline_basis"], ("daily_close_series", "unavailable"))
 
         # 4. /api/markets/quotes 返回标的走势字段
         code_mq, res_mq = self._http_json("/api/markets/quotes?market=US")
@@ -921,11 +926,17 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
         self.assertIn(probe_nvda["status"], ("HISTORICAL_ARCHIVE_SERIES", "SEPA_OHLCV_LIVE"))
         self.assertEqual(len(probe_nvda["recent_closes"]), 60)
 
-        code_1306_co, res_1306_co = self._http_json("/api/analytics/company?ticker=1306")
-        self.assertEqual(code_1306_co, 200)
-        probe_1306 = res_1306_co["data"]["quantitative_probes"]["timing_and_ohlcv_probe"]
-        self.assertEqual(probe_1306["status"], "UNIT_MISMATCH_BLOCKED")
-        self.assertEqual(probe_1306["recent_closes"], [])
+        from unittest.mock import patch
+        with patch.object(
+            self.service,
+            "_read_latest_raw_quotes",
+            return_value=({"1306": {"ticker": "1306", "market": "JP", "price": 3710.0, "is_valid": True}}, "2026-11-25T06:00:00Z"),
+        ):
+            code_1306_co, res_1306_co = self._http_json("/api/analytics/company?ticker=1306")
+            self.assertEqual(code_1306_co, 200)
+            probe_1306 = res_1306_co["data"]["quantitative_probes"]["timing_and_ohlcv_probe"]
+            self.assertEqual(probe_1306["status"], "UNIT_MISMATCH_BLOCKED")
+            self.assertEqual(probe_1306["recent_closes"], [])
 
         # 6. 验证 /api/finance/models?ticker=1306 未缓存 ETF 标的不崩溃且完整返回 25 大模型
         code_fm_1306, res_fm_1306 = self._http_json("/api/finance/models?ticker=1306")
@@ -965,6 +976,42 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
             self.assertEqual(dummy_sched.submitted, [("US_DAILY", None), ("JP_DAILY", None)])
         finally:
             self.service.scheduler = prev_sched
+
+    def test_batch_collect_rejects_static_fallback_and_uses_live_prev_close(self) -> None:
+        """批量行情拉取在离线/无公开报价时严禁填入 KNOWN_BASE_QUOTES 或 $100 假价，且不以静态旧昨收覆盖实时昨收."""
+        import tempfile
+        from unittest.mock import patch
+        from financial_reporting.watersource_terminal_service import WatersourceTerminalService
+
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmpdir:
+            root = Path(tmpdir)
+            (root / "data" / "google-finance" / "raw").mkdir(parents=True, exist_ok=True)
+            svc = WatersourceTerminalService(project_root=root, auto_seed_board=False)
+
+            fake_spark = {
+                "NVDA": {
+                    "symbol": "NVDA",
+                    "latest_price": 149.30,
+                    "previous_close": 155.38,
+                    "change": -6.08,
+                    "change_percent": -3.91,
+                }
+            }
+            with patch("data_ingestion.providers.fetch_yahoo_spark_batch", return_value=fake_spark):
+                code, res = svc.batch_collect_stock_quotes(["NVDA", "SPY", "NONE."], force_refresh=True)
+            self.assertEqual(code, 200)
+            by_tk = {item["ticker"]: item for item in res["data"]["items"]}
+            self.assertEqual(by_tk["NVDA"]["status"], "success")
+            self.assertAlmostEqual(by_tk["NVDA"]["price"], 149.30)
+            self.assertAlmostEqual(by_tk["NVDA"]["previous_close"], 155.38)
+            self.assertEqual(by_tk["SPY"]["status"], "failed")
+            self.assertIsNone(by_tk["SPY"]["price"])
+            self.assertEqual(by_tk["NONE."]["status"], "failed")
+            self.assertIsNone(by_tk["NONE."]["price"])
+
+            # 再次读取原始归档，断言不会用 REPLENISHMENT_UNIVERSE 旧昨收 (179.80) 覆盖 real prev_close (155.38)
+            raw_quotes, _ = svc._read_latest_raw_quotes()
+            self.assertAlmostEqual(raw_quotes["NVDA"]["previous_close"], 155.38)
 
 
 if __name__ == "__main__":

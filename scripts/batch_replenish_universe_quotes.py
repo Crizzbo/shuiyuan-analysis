@@ -94,6 +94,7 @@ class BatchUniverseReplenisher:
         tickers: Optional[List[str]] = None,
         force_refresh: bool = False,
         batch_size: int = 50,
+        dry_run: bool = False,
     ) -> Dict[str, Any]:
         """执行指定资产篮子或代码列表的离线分批补数与时效归档.
 
@@ -150,26 +151,58 @@ class BatchUniverseReplenisher:
 
         print(f"\n[启动离线补数批处理] 目标标的数: {len(target_tickers)} | 批次大小: {batch_size} | 统一批次标识: {batch_prefix}")
 
-        # 分块处理
+        # 分块处理: 实采模式批量直连 Yahoo spark (每批 <= 20 只)，仅 dry_run 允许读取静态参考基线
         for chunk_idx, i in enumerate(range(0, len(target_tickers), batch_size)):
             chunk = target_tickers[i : i + batch_size]
-            print(f"  --> 正在调度第 {chunk_idx + 1} 批次 ({len(chunk)} 只标的)...")
+            print(f"  --> 正在调度第 {chunk_idx + 1} 批次 ({len(chunk)} 只标的, {'仿真' if dry_run else '实时实采'})...")
+
+            live_quotes_by_ticker: Dict[str, Dict[str, Any]] = {}
+            if not dry_run:
+                from data_ingestion.providers import fetch_yahoo_spark_batch
+                from financial_core.engines.universe_filter_engine import to_yahoo_symbol
+
+                ysym_map: Dict[str, str] = {}
+                for ticker in chunk:
+                    meta = REPLENISHMENT_UNIVERSE.get(ticker)
+                    is_jp = (meta["market"] == "JP") if meta else (ticker.isdigit() or ticker.startswith("^N225") or ticker == "USDJPY")
+                    ysym = to_yahoo_symbol("JP" if is_jp else "US", ticker)
+                    if ysym:
+                        ysym_map[ysym] = ticker
+                if ysym_map:
+                    try:
+                        fetched = fetch_yahoo_spark_batch(list(ysym_map.keys()), range_str="1mo", timeout=12)
+                        for ysym, qinfo in fetched.items():
+                            if ysym in ysym_map:
+                                live_quotes_by_ticker[ysym_map[ysym]] = qinfo
+                    except Exception:
+                        live_quotes_by_ticker = {}
 
             for seq_idx, ticker in enumerate(chunk):
-                # 提取基准价格与资产元数据
                 meta = REPLENISHMENT_UNIVERSE.get(ticker)
-                if not meta:
-                    # 允许通用美股/日股合理外推基准
-                    is_jp = ticker.isdigit() or ticker.startswith("^N225") or ticker == "USDJPY"
-                    market = "JP" if is_jp else "US"
-                    currency = "JPY" if is_jp else "USD"
-                    name_zh = f"标的 {ticker}"
-                    price = 1000.0 if is_jp else 100.0
+                is_jp = (meta["market"] == "JP") if meta else (ticker.isdigit() or ticker.startswith("^N225") or ticker == "USDJPY")
+                market = "JP" if is_jp else "US"
+                currency = (meta["currency"] if meta else ("JPY" if is_jp else "USD"))
+                name_zh = meta["name_zh"] if meta else f"标的 {ticker}"
+
+                prev_close: Optional[float] = None
+                chg: Optional[float] = None
+                chg_pct: Optional[float] = None
+                if dry_run:
+                    price = meta["price"] if meta else (1000.0 if is_jp else 100.0)
+                    prev_close = meta.get("prev_close") if meta else None
                 else:
-                    market = meta["market"]
-                    currency = meta["currency"]
-                    name_zh = meta["name_zh"]
-                    price = meta["price"]
+                    live_q = live_quotes_by_ticker.get(ticker)
+                    if not live_q or not live_q.get("latest_price"):
+                        failed_records.append({
+                            "ticker": ticker,
+                            "name_zh": name_zh,
+                            "error": "未能取得公开市场实时报价，拒绝写入 $100/¥1000 静态假数据",
+                        })
+                        continue
+                    price = float(live_q["latest_price"])
+                    prev_close = live_q.get("previous_close")
+                    chg = live_q.get("change")
+                    chg_pct = live_q.get("change_percent")
 
                 session = jp_session if market == "JP" else us_session
                 ts_iso = session.timestamp_iso
@@ -188,6 +221,9 @@ class BatchUniverseReplenisher:
                         source_label="batch_offline_universe_replenisher",
                         market=market,
                         time_slug=time_slug,
+                        previous_close=prev_close,
+                        change=chg,
+                        change_percent=chg_pct,
                     )
                     success_records.append({
                         "ticker": ticker,
@@ -238,6 +274,7 @@ def main() -> int:
     parser.add_argument("--tickers", type=str, help="自定义待补数股票代码列表 (逗号分隔，如 AAPL,NVDA,TSM,8035)")
     parser.add_argument("--batch-size", type=int, default=50, help="分块批次大小 (默认 50)")
     parser.add_argument("--force", action="store_true", help="强制覆盖重刷新")
+    parser.add_argument("--dry-run", action="store_true", help="仅使用本地参考价格做离线演练（不写假价至生产行情）")
     args = parser.parse_args()
 
     # 1. 每次前置打印最新数据拉取完备度底账提醒
@@ -277,6 +314,7 @@ def main() -> int:
         tickers=tickers_list,
         force_refresh=args.force,
         batch_size=args.batch_size,
+        dry_run=args.dry_run,
     )
 
     # 3. 打印后置最新状态
