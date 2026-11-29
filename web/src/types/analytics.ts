@@ -39,6 +39,10 @@ export interface CandidateItem {
   ev_to_ebit?: number | null
   ev_to_sales?: number | null
   ev_to_fcf?: number | null
+  p_to_e?: number | null
+  p_to_b?: number | null
+  p_to_sales?: number | null
+  p_to_fcf?: number | null
   fcf_yield_pct?: number | null
   roic_pct?: number | null
   roic_minus_wacc_pct?: number | null
@@ -647,10 +651,14 @@ export interface AutomatedValuationData {
     fcf_conversion_pct?: number
   }
   valuation_multiples?: {
-    enterprise_value?: number
+    enterprise_value?: number | null
     ev_to_ebit?: number | null
     ev_to_sales?: number | null
     ev_to_fcf?: number | null
+    p_to_e?: number | null
+    p_to_b?: number | null
+    p_to_sales?: number | null
+    p_to_fcf?: number | null
     fcf_yield_pct?: number | null
     roic_pct?: number | null
     roic_minus_wacc_pct?: number | null

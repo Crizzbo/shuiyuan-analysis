@@ -47,7 +47,13 @@ def load_screener_valuation_index(data_dir: Path) -> Dict[str, Dict[str, Any]]:
     return {}
 
 
-def _extract_index_record(svc: Any, item: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
+def _extract_index_record(
+    svc: Any,
+    item: Dict[str, Any],
+    *,
+    quotes_map: Optional[Dict[str, Any]] = None,
+    as_of_iso: Optional[str] = None,
+) -> Tuple[str, Dict[str, Any]]:
     """复用意图与真实估值 Mixin（SSOT）生成单只标的轻量索引记录，杜绝口径分叉."""
     tk = str(item.get("ticker") or "").strip().upper()
     mkt = str(item.get("market") or "US").upper()
@@ -62,7 +68,12 @@ def _extract_index_record(svc: Any, item: Dict[str, Any]) -> Tuple[str, Dict[str
     q_yoy = (q_pulse or {}).get("revenue_yoy_pct")
     q_op_m = (q_pulse or {}).get("operating_margin_pct")
 
-    status_code, val_resp = svc.auto_calculate_company_valuation(tk, skip_ledger_verify=True)
+    status_code, val_resp = svc.auto_calculate_company_valuation(
+        tk,
+        quotes_map=quotes_map,
+        as_of_iso=as_of_iso,
+        skip_ledger_verify=True,
+    )
     if status_code == 200 and val_resp.get("ok"):
         vd = val_resp["data"]
         cor = vd.get("valuation_corridor") or {}
@@ -110,6 +121,10 @@ def _extract_index_record(svc: Any, item: Dict[str, Any]) -> Tuple[str, Dict[str
             "ev_to_ebit": mults.get("ev_to_ebit"),
             "ev_to_sales": mults.get("ev_to_sales"),
             "ev_to_fcf": mults.get("ev_to_fcf"),
+            "p_to_e": mults.get("p_to_e"),
+            "p_to_b": mults.get("p_to_b"),
+            "p_to_sales": mults.get("p_to_sales"),
+            "p_to_fcf": mults.get("p_to_fcf"),
             "fcf_yield_pct": mults.get("fcf_yield_pct"),
             "roic_pct": mults.get("roic_pct"),
             "roic_minus_wacc_pct": mults.get("roic_minus_wacc_pct"),
@@ -138,6 +153,10 @@ def _extract_index_record(svc: Any, item: Dict[str, Any]) -> Tuple[str, Dict[str
         "ev_to_ebit": None,
         "ev_to_sales": None,
         "ev_to_fcf": None,
+        "p_to_e": None,
+        "p_to_b": None,
+        "p_to_sales": None,
+        "p_to_fcf": None,
         "fcf_yield_pct": None,
         "roic_pct": None,
         "roic_minus_wacc_pct": None,
@@ -180,12 +199,16 @@ def build_screener_valuation_index(
         ):
             targets.append(it)
 
+    quotes_map, as_of_iso = svc._read_latest_raw_quotes()
     existing = dict(load_screener_valuation_index(svc.data_dir))
     updated = 0
+    total_targets = len(targets)
     for it in targets:
-        tk, rec = _extract_index_record(svc, it)
+        tk, rec = _extract_index_record(svc, it, quotes_map=quotes_map, as_of_iso=as_of_iso)
         existing[tk] = rec
         updated += 1
+        if updated % 100 == 0 or updated == total_targets:
+            print(f"[screener-index] processed {updated}/{total_targets}")
 
     out_path = _index_path(svc.data_dir)
     out_path.parent.mkdir(parents=True, exist_ok=True)

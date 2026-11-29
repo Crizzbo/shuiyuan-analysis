@@ -201,8 +201,10 @@ const TradeExecutionPlannerBody: React.FC<{
                 相对估值参考
               </span>
               <span>
-                EV/Sales {valuation.valuation_multiples?.ev_to_sales != null ? `${valuation.valuation_multiples.ev_to_sales.toFixed(2)}x` : '—'} · EV/EBIT{' '}
-                {valuation.valuation_multiples?.ev_to_ebit != null ? `${valuation.valuation_multiples.ev_to_ebit.toFixed(1)}x` : '负 EBIT'} · 请严守硬止损边界执行趋势交易
+                {valuation.valuation_multiples?.ev_to_sales != null
+                  ? `EV/Sales ${valuation.valuation_multiples.ev_to_sales.toFixed(2)}x · EV/EBIT ${valuation.valuation_multiples.ev_to_ebit != null ? `${valuation.valuation_multiples.ev_to_ebit.toFixed(1)}x` : '负 EBIT'}`
+                  : `P/E ${valuation.valuation_multiples?.p_to_e != null ? `${valuation.valuation_multiples.p_to_e.toFixed(1)}x` : '—'} · P/FCF ${valuation.valuation_multiples?.p_to_fcf != null ? `${valuation.valuation_multiples.p_to_fcf.toFixed(1)}x` : '—'}`}{' '}
+                · 请严守硬止损边界执行趋势交易
               </span>
             </div>
           )}

@@ -605,11 +605,27 @@ class OfficialSecEdgarCollector:
         debt_val = get_best_flow_for_date(cls.TOTAL_DEBT_TAGS, best_end)
         inv_val = get_best_flow_for_date(cls.INVENTORY_TAGS, best_end)
 
-        # 稀释股数：合并 us-gaap 与 dei，严限 <=400 天内匹配；若维度拆分缺档则通过同区间分红/EPS精确反推
-        shares_merged = {**get_all_series(cls.SHARES_TAGS, dei), **get_all_series(cls.SHARES_TAGS, us_gaap)}
+        # 稀释股数：合并 ifrs-full、dei 与 us-gaap，严限 <=400 天内匹配；若维度拆分缺档则通过同区间分红/EPS精确反推，末位兜底最近期 10-Q/6-K 股本
+        shares_merged = {
+            **get_all_series(cls.SHARES_TAGS, ifrs),
+            **get_all_series(cls.SHARES_TAGS, dei),
+            **get_all_series(cls.SHARES_TAGS, us_gaap),
+        }
         shares_val = _series_val_for_date(shares_merged, best_end, strict=False) or 0.0
         if shares_val <= 0.0:
             shares_val = cls._derive_shares_by_period_ratio([us_gaap, ifrs], best_end)
+        if shares_val <= 0.0:
+            q_shares: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+            for ns in (us_gaap, ifrs, dei):
+                for tag in cls.SHARES_TAGS:
+                    for it in (ns.get(tag) or {}).get("units", {}).get("shares", []):
+                        end_dt = it.get("end")
+                        v = it.get("val")
+                        if end_dt and isinstance(v, (int, float)) and v > 0 and it.get("form") in ("10-Q", "6-K", "20-F", "40-F"):
+                            prev_q = q_shares.get(end_dt)
+                            if prev_q is None or str(it.get("filed", "")) > str(prev_q[1].get("filed", "")):
+                                q_shares[end_dt] = (float(v), it)
+            shares_val = _series_val_for_date(q_shares, best_end, strict=False) or 0.0
 
         if gross_profit := rev_val - cogs_val if cogs_val > 0 else rev_val * 0.4:
             pass

@@ -191,40 +191,91 @@ class _QuotesOhlcvMixin:
             _SHARED_OHLCV_ARCHIVE_CACHE[str(self.root)] = cache_payload
         return index
 
+    _SINGLE_OHLCV_LOCK = threading.Lock()
+    _SINGLE_OHLCV_CACHE: Dict[Tuple[str, str], Tuple[float, Tuple[Any, ...], Optional[Tuple[str, List[Dict[str, Any]]]]]] = {}
+    _ARCHIVE_PATH_INDEX_CACHE: Dict[str, Tuple[Tuple[int, int], Dict[str, List[str]]]] = {}
+
+    @classmethod
+    def _load_db_archive_path_map(cls, db_path: Path, sig: Tuple[int, int]) -> Dict[str, List[str]]:
+        """按文件 mtime/size 缓存 market_archive 的 symbol -> result_path 映射，避免 O(N) 全表扫描."""
+        key = str(db_path)
+        with cls._SINGLE_OHLCV_LOCK:
+            cached = cls._ARCHIVE_PATH_INDEX_CACHE.get(key)
+            if cached and cached[0] == sig:
+                return cached[1]
+        mapping: Dict[str, List[str]] = {}
+        with sqlite3.connect(key, timeout=5.0) as conn:
+            has_tbl = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='market_archive'"
+            ).fetchone()
+            if not has_tbl:
+                with cls._SINGLE_OHLCV_LOCK:
+                    cls._ARCHIVE_PATH_INDEX_CACHE[key] = (sig, mapping)
+                return mapping
+            for sym, res_raw in conn.execute("SELECT symbol, result FROM market_archive").fetchall():
+                try:
+                    rp = json.loads(res_raw).get("result_path")
+                except Exception:
+                    rp = None
+                if rp:
+                    mapping.setdefault(str(sym or "").strip().upper(), []).append(str(rp))
+        with cls._SINGLE_OHLCV_LOCK:
+            if len(cls._ARCHIVE_PATH_INDEX_CACHE) > 8:
+                cls._ARCHIVE_PATH_INDEX_CACHE.clear()
+            cls._ARCHIVE_PATH_INDEX_CACHE[key] = (sig, mapping)
+        return mapping
+
     def _load_single_ticker_ohlcv(self, ticker: str) -> Optional[Tuple[str, List[Dict[str, Any]]]]:
         """为单票深度技术与 SEPA 诊断按需读取完整 250 日 OHLCV 全量柱线."""
         clean = str(ticker or "").strip().upper().removesuffix(".T").removesuffix("_T")
         cand_syms = tuple({ticker.strip().upper(), clean, f"{clean}.T"})
-        for rel_db in (".cache/terminal/queue.sqlite3", ".cache/terminal/terminal_scheduler.sqlite3"):
-            db_path = self.root / rel_db
-            if not db_path.exists():
+        db_paths = [self.root / rel for rel in (".cache/terminal/queue.sqlite3", ".cache/terminal/terminal_scheduler.sqlite3")]
+        db_sigs: List[Tuple[Path, Optional[Tuple[int, int]]]] = []
+        for p in db_paths:
+            try:
+                st = p.stat()
+                db_sigs.append((p, (st.st_mtime_ns, st.st_size)))
+            except OSError:
+                db_sigs.append((p, None))
+        sig_key = tuple(s for _, s in db_sigs)
+        cache_key = (str(self.root), clean)
+        now = time.monotonic()
+        with self._SINGLE_OHLCV_LOCK:
+            hit = self._SINGLE_OHLCV_CACHE.get(cache_key)
+            if hit and hit[1] == sig_key and (now - hit[0]) < 120.0:
+                return hit[2]
+
+        result_entry: Optional[Tuple[str, List[Dict[str, Any]]]] = None
+        for db_path, sig in db_sigs:
+            if sig is None:
                 continue
             try:
-                placeholders = ",".join("?" for _ in cand_syms)
-                with sqlite3.connect(str(db_path), timeout=5.0) as conn:
-                    conn.row_factory = sqlite3.Row
-                    rows = conn.execute(
-                        f"SELECT symbol, result FROM market_archive WHERE upper(symbol) IN ({placeholders})",
-                        cand_syms,
-                    ).fetchall()
+                path_map = self._load_db_archive_path_map(db_path, sig)
                 best_bars: Optional[List[Dict[str, Any]]] = None
-                for r in rows:
-                    item = json.loads(r["result"])
-                    rp = item.get("result_path")
-                    if not rp:
-                        continue
-                    res_file = self.root / rp
-                    if not res_file.exists():
-                        continue
-                    payload = json.loads(res_file.read_bytes())
-                    bars = _norm_hist_bars(payload.get("records") if isinstance(payload, dict) else [])
-                    if len(bars) >= 2 and (best_bars is None or (len(bars), bars[-1]["date"]) > (len(best_bars), best_bars[-1]["date"])):
-                        best_bars = bars
+                for sym in cand_syms:
+                    for rp in path_map.get(sym, ()):
+                        res_file = self.root / rp
+                        if not res_file.exists():
+                            continue
+                        payload = json.loads(res_file.read_bytes())
+                        bars = _norm_hist_bars(payload.get("records") if isinstance(payload, dict) else [])
+                        if len(bars) >= 2 and (best_bars is None or (len(bars), bars[-1]["date"]) > (len(best_bars), best_bars[-1]["date"])):
+                            best_bars = bars
                 if best_bars:
-                    return ("daily_archive", best_bars)
+                    result_entry = ("daily_archive", best_bars)
+                    break
             except Exception:
                 continue
-        return self._load_ohlcv_archive_index().get(ticker.strip().upper()) or self._load_ohlcv_archive_index().get(clean)
+
+        if result_entry is None:
+            arch = self._load_ohlcv_archive_index()
+            result_entry = arch.get(ticker.strip().upper()) or arch.get(clean)
+
+        with self._SINGLE_OHLCV_LOCK:
+            if len(self._SINGLE_OHLCV_CACHE) > 1024:
+                self._SINGLE_OHLCV_CACHE.clear()
+            self._SINGLE_OHLCV_CACHE[cache_key] = (now, sig_key, result_entry)
+        return result_entry
 
     def _build_price_sparkline(
         self,

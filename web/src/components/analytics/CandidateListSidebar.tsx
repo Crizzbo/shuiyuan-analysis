@@ -404,7 +404,11 @@ export function CandidateListSidebar({
                     )}
                     {item.valuation_mode === 'RELATIVE_MULTIPLES' && (
                       <span className="px-1.5 py-0.2 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-semibold">
-                        相对估值 EV/S {item.ev_to_sales != null ? `${item.ev_to_sales.toFixed(1)}x` : '—'}
+                        {item.ev_to_sales != null
+                          ? `相对估值 EV/S ${item.ev_to_sales.toFixed(1)}x`
+                          : item.p_to_e != null
+                            ? `相对估值 P/E ${item.p_to_e.toFixed(1)}x`
+                            : '相对估值'}
                       </span>
                     )}
                     {item.margin_of_safety_pct != null && (

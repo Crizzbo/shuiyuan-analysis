@@ -216,6 +216,46 @@ class TestWorkflowReitRelAdrAndDualTriggers(unittest.TestCase):
             self.assertGreaterEqual(v, 10.0)
         self.assertEqual(yoy_vals, sorted(yoy_vals, reverse=True))
 
+    def test_08_jp_dossier_equity_relative_zero_debt_and_insurers(self) -> None:
+        """FT-JP-08: 东证企业对称权益推导、明确零负债 DCF (7309)、未拆有息债股权相对锚 (4901/4307) 与险企剩余收益 (8630)."""
+        c_7309, d_7309 = self.svc.auto_calculate_company_valuation("7309", skip_ledger_verify=True)
+        self.assertEqual(c_7309, 200, d_7309)
+        self.assertEqual(d_7309["data"]["valuation_mode"], "DCF")
+        self.assertEqual(d_7309["data"]["underlying_facts"]["total_debt"], 0.0)
+
+        for sym in ("4901", "4307"):
+            code, resp = self.svc.auto_calculate_company_valuation(sym, skip_ledger_verify=True)
+            self.assertEqual(code, 200, resp)
+            vd = resp["data"]
+            self.assertEqual(vd["valuation_mode"], "RELATIVE_MULTIPLES", sym)
+            self.assertEqual(vd["valuation_model"], "EQUITY_RELATIVE_MULTIPLES", sym)
+            self.assertIsNone(vd["underlying_facts"]["total_debt"], sym)
+            self.assertIsNone(vd["valuation_multiples"]["enterprise_value"], sym)
+            self.assertGreater(float(vd["valuation_multiples"]["p_to_e"]), 0.0, sym)
+
+        for ins in ("8630", "8725"):
+            code, resp = self.svc.auto_calculate_company_valuation(ins, skip_ledger_verify=True)
+            self.assertEqual(code, 200, resp)
+            self.assertEqual(resp["data"]["valuation_mode"], "RESIDUAL_INCOME", ins)
+            self.assertEqual(resp["data"]["valuation_model"], "RESIDUAL_INCOME_PB_ROE", ins)
+
+    def test_09_sec_multiclass_ifrs_shares_and_live_fx_adrs(self) -> None:
+        """FT-ADR-09: 多类股/IFRS 股本提取 (FWONA/TRI) 及实盘汇率归一化 20-F ADR (TSM/ASML/SONY/RACE/DEO/BEKE)."""
+        for sym in ("FWONA", "TRI", "TSM", "ASML", "SONY", "RACE", "DEO"):
+            code, resp = self.svc.auto_calculate_company_valuation(sym, skip_ledger_verify=True)
+            self.assertEqual(code, 200, f"{sym} returned {resp}")
+            fair = float(resp["data"]["valuation_corridor"]["base_fair_value"]["value_per_share"])
+            self.assertGreater(fair, 0.0, sym)
+
+        c_beke, d_beke = self.svc.auto_calculate_company_valuation("BEKE", skip_ledger_verify=True)
+        self.assertEqual(c_beke, 200, d_beke)
+        self.assertIn(d_beke["data"]["valuation_mode"], ("DCF", "RELATIVE_MULTIPLES"))
+        self.assertGreater(float(d_beke["data"]["valuation_multiples"]["ev_to_sales"]), 0.0)
+
+        c_kof, d_kof = self.svc.auto_calculate_company_valuation("KOF", skip_ledger_verify=True)
+        self.assertEqual(c_kof, 422)
+        self.assertEqual(d_kof["error"]["code"], "VALUATION_CURRENCY_MISMATCH")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

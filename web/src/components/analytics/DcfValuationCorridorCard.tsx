@@ -130,15 +130,27 @@ export function DcfValuationCorridorCard({
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               <div className="ice-block rounded-lg p-2.5">
-                <div className="text-[10px] text-[var(--text-muted)]">EV / 营业收入 (Sales)</div>
+                <div className="text-[10px] text-[var(--text-muted)]">
+                  {m.ev_to_sales != null ? 'EV / 营业收入 (Sales)' : '市销率 (P / Sales)'}
+                </div>
                 <div className="font-mono font-bold text-sm text-[var(--text-primary)] mt-0.5">
-                  {m.ev_to_sales != null ? `${m.ev_to_sales.toFixed(2)}x` : '—'}
+                  {m.ev_to_sales != null
+                    ? `${m.ev_to_sales.toFixed(2)}x`
+                    : m.p_to_sales != null
+                      ? `${m.p_to_sales.toFixed(2)}x`
+                      : '—'}
                 </div>
               </div>
               <div className="ice-block rounded-lg p-2.5">
-                <div className="text-[10px] text-[var(--text-muted)]">EV / EBIT</div>
+                <div className="text-[10px] text-[var(--text-muted)]">
+                  {m.ev_to_ebit != null || m.ev_to_sales != null ? 'EV / EBIT' : '市盈率 (P/E) · 市净率 (P/B)'}
+                </div>
                 <div className="font-mono font-bold text-sm text-[var(--text-primary)] mt-0.5">
-                  {m.ev_to_ebit != null ? `${m.ev_to_ebit.toFixed(1)}x` : '负 EBIT'}
+                  {m.ev_to_ebit != null
+                    ? `${m.ev_to_ebit.toFixed(1)}x`
+                    : m.p_to_e != null
+                      ? `${m.p_to_e.toFixed(1)}x · ${m.p_to_b != null ? `${m.p_to_b.toFixed(2)}x` : '—'}`
+                      : '负 EBIT'}
                 </div>
               </div>
               <div className="ice-block rounded-lg p-2.5">
@@ -148,9 +160,15 @@ export function DcfValuationCorridorCard({
                 </div>
               </div>
               <div className="ice-block rounded-lg p-2.5">
-                <div className="text-[10px] text-[var(--text-muted)]">NOPAT / 总资产</div>
+                <div className="text-[10px] text-[var(--text-muted)]">
+                  {m.p_to_fcf != null ? 'P/FCF · 自由现金流率' : 'NOPAT / 总资产'}
+                </div>
                 <div className="font-mono font-bold text-sm text-[var(--text-primary)] mt-0.5">
-                  {m.nopat_to_assets_pct != null ? `${m.nopat_to_assets_pct.toFixed(2)}%` : '—'}
+                  {m.p_to_fcf != null
+                    ? `${m.p_to_fcf.toFixed(1)}x · ${m.fcf_yield_pct != null ? `${m.fcf_yield_pct.toFixed(1)}%` : '—'}`
+                    : m.nopat_to_assets_pct != null
+                      ? `${m.nopat_to_assets_pct.toFixed(2)}%`
+                      : '—'}
                 </div>
               </div>
             </div>

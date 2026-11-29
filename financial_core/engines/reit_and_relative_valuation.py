@@ -6,7 +6,9 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
+
+from .filing_mapper import OfficialFilingMapper
 
 
 def analyze_roic_and_multiples(
@@ -32,6 +34,8 @@ def analyze_roic_and_multiples(
     ev_to_sales = round(ev / rev, 2) if (rev is not None and rev > 0) else None
     ev_to_fcf = round(ev / fcf, 2) if (fcf is not None and fcf > 0) else None
     fcf_yield_pct = round((fcf / market_equity) * 100.0, 2) if (fcf is not None and market_equity > 0) else None
+    p_to_sales = round(market_equity / rev, 2) if (market_equity > 0 and rev is not None and rev > 0) else None
+    p_to_fcf = round(market_equity / fcf, 2) if (market_equity > 0 and fcf is not None and fcf > 0) else None
     net_debt_to_ebit = round(net_debt / op_inc, 2) if (op_inc is not None and op_inc > 0) else None
 
     nopat = (op_inc * (1.0 - tax_rate)) if op_inc is not None else None
@@ -61,6 +65,8 @@ def analyze_roic_and_multiples(
         "ev_to_ebit": ev_to_ebit,
         "ev_to_sales": ev_to_sales,
         "ev_to_fcf": ev_to_fcf,
+        "p_to_sales": p_to_sales,
+        "p_to_fcf": p_to_fcf,
         "fcf_yield_pct": fcf_yield_pct,
         "roic_pct": roic_pct,
         "roic_minus_wacc_pct": roic_minus_wacc_pct,
@@ -265,3 +271,209 @@ def build_relative_multiples_fallback(
         "valuation_model_zh": "负自由现金流相对估值锚 (EV/Sales · EV/EBIT · 不强算假 DCF)",
         "relative_valuation_note": " · ".join(summary_parts),
     }
+
+
+_ZERO_DEBT_MARKERS = (
+    "完全无任何有息负债",
+    "完全零有息负债",
+    "完全无有息借款",
+    "无任何有息负债",
+    "零有息负债",
+    "zero debt",
+    "完全无净负债",
+)
+
+
+def enrich_jp_dossier_table(
+    *,
+    market: str,
+    raw_table: Dict[str, Any],
+    dossier: Optional[Dict[str, Any]],
+    is_financial_industry: bool = False,
+) -> Tuple[Dict[str, Any], Optional[str], bool]:
+    """对已核验日股三表执行对称恒等补全、深潜现金抽取及有息债务完整性判定.
+
+    严格禁止臆测有息债务：仅在明确披露零负债时记 0.0；若确未单独披露有息负债且非金融行业，
+    标记 `debt_unverified_equity_only=True`，引导上层切换至纯市值相对估值倍数而非强算 DCF/EV。
+    """
+    tbl = dict(raw_table or {})
+    notes: List[str] = []
+    debt_unverified_equity_only = False
+    if market != "JP" or not tbl:
+        return tbl, None, False
+
+    parsed_assets = OfficialFilingMapper.parse_optional_financial_number(tbl.get("total_assets"), "total_assets")
+    parsed_liab = OfficialFilingMapper.parse_optional_financial_number(tbl.get("total_liabilities"), "total_liabilities")
+    raw_eq_val = (
+        tbl.get("stockholders_equity")
+        if tbl.get("stockholders_equity") is not None
+        else (tbl.get("equity") if tbl.get("equity") is not None else tbl.get("total_equity"))
+    )
+    parsed_eq = OfficialFilingMapper.parse_optional_financial_number(raw_eq_val, "stockholders_equity")
+
+    if parsed_liab is None and parsed_assets is not None and parsed_eq is not None and parsed_assets > 0 and parsed_assets >= parsed_eq:
+        parsed_liab = parsed_assets - parsed_eq
+        tbl["total_liabilities"] = parsed_liab
+    elif parsed_eq is None and parsed_assets is not None and parsed_liab is not None and parsed_assets > 0 and 0 <= parsed_liab <= parsed_assets:
+        parsed_eq = parsed_assets - parsed_liab
+        tbl["stockholders_equity"] = parsed_eq
+        notes.append("按资产减负债恒等式对齐股东权益")
+
+    deep = (dossier or {}).get("financial_statement_deep_dive") or {}
+    cash_blk = deep.get("cash_and_liquidity") or {}
+    debt_blk = deep.get("debt_structure_and_solvency") or {}
+
+    if tbl.get("cash") is None and tbl.get("cash_and_equivalents") is None:
+        raw_cash_txt = cash_blk.get("total_cash_and_equivalents")
+        parsed_cash = OfficialFilingMapper.parse_optional_financial_number(raw_cash_txt, "cash_and_equivalents")
+        if parsed_cash is not None and parsed_cash >= 0:
+            tbl["cash_and_equivalents"] = parsed_cash
+
+    if tbl.get("shares") is None and tbl.get("shares_outstanding") is None and tbl.get("diluted_shares") is None:
+        ni_val = OfficialFilingMapper.parse_optional_financial_number(tbl.get("net_income"), "net_income")
+        eps_val = OfficialFilingMapper.parse_optional_financial_number(tbl.get("eps"), "eps")
+        if ni_val is not None and eps_val is not None and ni_val > 1_000_000.0 and eps_val > 0.5:
+            tbl["shares"] = round(ni_val / eps_val, 0)
+
+    debt_val = OfficialFilingMapper.parse_optional_financial_number(tbl.get("total_debt"), "total_debt")
+    if debt_val is None:
+        prose_blob = " ".join([
+            str(cash_blk.get("net_cash_status") or ""),
+            str(debt_blk.get("short_vs_long_term_debt") or ""),
+            str(tbl.get("total_liabilities") or ""),
+        ]).lower()
+        if any(m in prose_blob for m in _ZERO_DEBT_MARKERS):
+            tbl["total_debt"] = 0.0
+            notes.append("档案披露无有息负债 (Debt=¥0)")
+        else:
+            # 仅为通过三表输入校验，严禁将 debt=0.0 用于工业 EV/DCF 计算
+            tbl["total_debt"] = 0.0
+            if not is_financial_industry:
+                debt_unverified_equity_only = True
+
+    diag = f"东证三表标准化对齐：{'；'.join(notes)}" if notes else None
+    return tbl, diag, debt_unverified_equity_only
+
+
+def build_equity_only_relative_fallback(
+    *,
+    market_equity: float,
+    net_inc: float,
+    equity: float,
+    rev: float,
+    fcf: float,
+    op_inc: Optional[float],
+    assets: float,
+    tax_rate: float,
+    ratios: Dict[str, Any],
+    currency_symbol: str,
+) -> Dict[str, Any]:
+    """当企业未拆分有息债务口径时，仅输出纯粹股权相对倍数 (P/E·P/B·P/S·FCF Yield)，绝不伪造 EV 或净负债."""
+    p_to_e = round(market_equity / net_inc, 2) if (market_equity > 0 and net_inc > 0) else None
+    p_to_b = round(market_equity / equity, 2) if (market_equity > 0 and equity > 0) else None
+    p_to_sales = round(market_equity / rev, 2) if (market_equity > 0 and rev > 0) else None
+    p_to_fcf = round(market_equity / fcf, 2) if (market_equity > 0 and fcf > 0) else None
+    fcf_yield_pct = round((fcf / market_equity) * 100.0, 2) if market_equity > 0 else None
+    nopat = (op_inc * (1.0 - tax_rate)) if op_inc is not None else None
+    nopat_to_assets_pct = round((nopat / assets) * 100.0, 2) if (nopat is not None and assets > 1_000_000.0) else None
+
+    parts: List[str] = [
+        "当前东证决算摘要未单独拆分有息债务明细，为防误设零负债造成 EV 与 DCF 高估失真，已自动切换至纯股权相对估值倍数："
+    ]
+    if p_to_e is not None:
+        parts.append(f"P/E = {p_to_e:.1f}x")
+    if p_to_b is not None:
+        parts.append(f"P/B = {p_to_b:.2f}x")
+    if p_to_sales is not None:
+        parts.append(f"P/S = {p_to_sales:.2f}x")
+    if p_to_fcf is not None:
+        parts.append(f"P/FCF = {p_to_fcf:.1f}x")
+    if ratios.get("roe_pct") is not None:
+        parts.append(f"ROE = {ratios['roe_pct']:.1f}%")
+    if ratios.get("operating_margin_pct") is not None:
+        parts.append(f"营业利润率 = {ratios['operating_margin_pct']:.1f}%")
+    if market_equity > 0:
+        parts.append(f"测算总市值 {currency_symbol}{market_equity / 1e9:.1f}B")
+
+    mults: Dict[str, Any] = {
+        "enterprise_value": None,
+        "ev_to_ebit": None,
+        "ev_to_sales": None,
+        "ev_to_fcf": None,
+        "p_to_e": p_to_e,
+        "p_to_b": p_to_b,
+        "p_to_sales": p_to_sales,
+        "p_to_fcf": p_to_fcf,
+        "fcf_yield_pct": fcf_yield_pct,
+        "roic_pct": None,
+        "roic_minus_wacc_pct": None,
+        "nopat_to_assets_pct": nopat_to_assets_pct,
+        "roic_distorted_by_buyback": False,
+        "net_debt_to_ebit": None,
+        "intangible_capex_adjusted": False,
+        "sbc_adjusted": False,
+        "stock_based_compensation": None,
+    }
+    return {
+        "valuation_mode": "RELATIVE_MULTIPLES",
+        "valuation_model": "EQUITY_RELATIVE_MULTIPLES",
+        "valuation_model_zh": "股权相对估值锚 (P/E · P/B · P/FCF · 未拆分有息负债防误算)",
+        "relative_valuation_note": " · ".join(parts),
+        "valuation_multiples": mults,
+    }
+
+
+def assemble_valuation_payload(
+    *,
+    ticker: str,
+    company_name: str,
+    market: str,
+    currency: str,
+    currency_symbol: str,
+    valuation_mode: str,
+    valuation_model: str,
+    valuation_model_zh: str,
+    industry_id: str,
+    industry_name_zh: str,
+    cur_price: float,
+    quote_timestamp: str,
+    underlying_facts: Dict[str, Any],
+    valuation_corridor: Optional[Dict[str, Any]],
+    capital_cost_wacc: Dict[str, Any],
+    profitability_ratios: Dict[str, Any],
+    valuation_multiples: Dict[str, Any],
+    valuation_diagnostics: List[str],
+    method_version: Optional[str],
+    input_sha256: Optional[str],
+    implementation_path: Optional[str],
+    relative_valuation_note: Optional[str] = None,
+) -> Dict[str, Any]:
+    """统一组装多模型估值输出信封载荷，消除 DCF / REIT / 相对估值分支间字典构建重复."""
+    payload: Dict[str, Any] = {
+        "ticker": ticker,
+        "company_name": company_name,
+        "market": market,
+        "currency": currency,
+        "currency_symbol": currency_symbol,
+        "valuation_mode": valuation_mode,
+        "valuation_model": valuation_model,
+        "valuation_model_zh": valuation_model_zh,
+        "industry_id": industry_id,
+        "industry_name_zh": industry_name_zh,
+        "current_price": cur_price,
+        "quote_timestamp": quote_timestamp,
+        "underlying_facts": underlying_facts,
+        "valuation_corridor": valuation_corridor,
+        "capital_cost_wacc": capital_cost_wacc,
+        "profitability_ratios": profitability_ratios,
+        "valuation_multiples": valuation_multiples,
+        "valuation_diagnostics": valuation_diagnostics,
+        "calculation_provenance": {
+            "method_version": method_version,
+            "input_sha256": input_sha256,
+            "implementation_path": implementation_path,
+        },
+    }
+    if relative_valuation_note is not None:
+        payload["relative_valuation_note"] = relative_valuation_note
+    return payload

@@ -12,8 +12,11 @@ from financial_core.engines.multi_asset_screening_engine import AssetClassClassi
 from financial_core.engines.prediction_ledger import PredictionLedger
 from financial_core.engines.reit_and_relative_valuation import (
     analyze_roic_and_multiples,
+    assemble_valuation_payload,
+    build_equity_only_relative_fallback,
     build_relative_multiples_fallback,
     compute_reit_ffo_valuation,
+    enrich_jp_dossier_table,
 )
 from finance_tools.governance_and_pipeline.service import calculate
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
@@ -255,6 +258,9 @@ class TerminalValuationMixin:
                     422,
                 )
 
+        resolved_ind = IndustryTaxonomyBridge().resolve_industry_from_ticker_or_sector(clean_ticker, "")
+        is_financial_ind = resolved_ind.industry_id in ("banks", "insurance")
+
         # 财报事实、平账与估值假设分别核对。缺字段时保留原因供个股页展示。
         try:
             cash_val = raw_table["cash"] if raw_table.get("cash") is not None else raw_table.get("cash_and_equivalents")
@@ -265,16 +271,12 @@ class TerminalValuationMixin:
                 "cash_and_equivalents": cash_val,
                 "source_filing": src_val,
             }
-            # 日股决算短信摘要常见仅列总资产与净资产 (equity)，安全推算合法负债合计以通过恒等式核验
-            if market == "JP" and ingestable_table.get("total_liabilities") is None:
-                parsed_assets = OfficialFilingMapper.parse_optional_financial_number(raw_table.get("total_assets"), "total_assets")
-                parsed_eq = OfficialFilingMapper.parse_optional_financial_number(
-                    raw_table.get("stockholders_equity") if raw_table.get("stockholders_equity") is not None
-                    else (raw_table.get("equity") if raw_table.get("equity") is not None else raw_table.get("total_equity")),
-                    "stockholders_equity",
-                )
-                if parsed_assets is not None and parsed_eq is not None and parsed_assets > 0 and parsed_assets >= parsed_eq:
-                    ingestable_table["total_liabilities"] = parsed_assets - parsed_eq
+            ingestable_table, jp_enrich_diag, debt_unverified_equity_only = enrich_jp_dossier_table(
+                market=market,
+                raw_table=ingestable_table,
+                dossier=dossier,
+                is_financial_industry=is_financial_ind,
+            )
 
             filing = UnifiedDataCollectionGateway.ingest_company_financials(clean_ticker, market, ingestable_table)
             assets, liabilities, equity = (filing[key] for key in (
@@ -285,12 +287,12 @@ class TerminalValuationMixin:
             if fcf is None and filing["operating_cash_flow"] is not None and filing["capex"] is not None:
                 fcf = filing["operating_cash_flow"] - abs(filing["capex"])
             raw_shares = (
-                raw_table.get("shares")
-                if raw_table.get("shares") is not None
+                ingestable_table.get("shares")
+                if ingestable_table.get("shares") is not None
                 else (
-                    raw_table.get("shares_outstanding")
-                    if raw_table.get("shares_outstanding") is not None
-                    else raw_table.get("diluted_shares")
+                    ingestable_table.get("shares_outstanding")
+                    if ingestable_table.get("shares_outstanding") is not None
+                    else ingestable_table.get("diluted_shares")
                 )
             )
             shares = OfficialFilingMapper.parse_optional_financial_number(raw_shares, "shares")
@@ -385,6 +387,8 @@ class TerminalValuationMixin:
         valuation_diagnostics = []
         if adr_fx_diag:
             valuation_diagnostics.append(adr_fx_diag)
+        if jp_enrich_diag:
+            valuation_diagnostics.append(jp_enrich_diag)
         if jp_split_diag:
             valuation_diagnostics.append(jp_split_diag)
         pre_mcap = cur_price * shares
@@ -504,7 +508,6 @@ class TerminalValuationMixin:
             return self.error_envelope("WACC_CALCULATION_FAILED", f"资本成本计算失败：{exc}", 422)
 
         computed_wacc = float(wacc_calc["result"]["value"])
-        resolved_ind = IndustryTaxonomyBridge().resolve_industry_from_ticker_or_sector(clean_ticker, "")
         base_terminal_growth = float(adjustments.get("terminal_growth") or (0.015 if market == "JP" else 0.025))
         if adjustments.get("discount_rate") is not None:
             base_discount_rate = float(adjustments["discount_rate"])
@@ -730,87 +733,67 @@ class TerminalValuationMixin:
         )
 
         if reit_res is not None:
-            valuation_mode = "REIT_FFO"
-            valuation_model = "REIT_FFO_CAP_RATE"
-            valuation_model_zh = "REIT 权益运营现金流与资本化率模型 (P/FFO · Cap Rate)"
             valuation_diagnostics.append(reit_res["diagnostic"])
             multiples_dict["p_to_ffo"] = reit_res["p_to_ffo"]
             multiples_dict["implied_cap_rate_pct"] = reit_res["implied_cap_rate_pct"]
-            base_underlying_facts["ffo"] = reit_res["ffo"]
-            base_underlying_facts["ffo_per_share"] = reit_res["ffo_per_share"]
-            base_underlying_facts["p_to_ffo"] = reit_res["p_to_ffo"]
-            base_underlying_facts["implied_cap_rate_pct"] = reit_res["implied_cap_rate_pct"]
+            base_underlying_facts.update({
+                "ffo": reit_res["ffo"],
+                "ffo_per_share": reit_res["ffo_per_share"],
+                "p_to_ffo": reit_res["p_to_ffo"],
+                "implied_cap_rate_pct": reit_res["implied_cap_rate_pct"],
+            })
             wacc_block["growth_basis"] = f"REIT_FFO_{reit_res['ffo_basis']}"
             wacc_block["discount_rate_used_pct"] = round(reit_res["base_discount_rate"] * 100.0, 2)
-            res_payload = {
-                "ticker": clean_ticker,
-                "company_name": company_name,
-                "market": market,
-                "currency": currency,
-                "currency_symbol": currency_symbol,
-                "valuation_mode": valuation_mode,
-                "valuation_model": valuation_model,
-                "valuation_model_zh": valuation_model_zh,
-                "industry_id": resolved_ind.industry_id,
-                "industry_name_zh": resolved_ind.industry_name_zh,
-                "current_price": cur_price,
-                "quote_timestamp": quote_info.get("timestamp_iso", as_of_iso),
-                "underlying_facts": base_underlying_facts,
-                "valuation_corridor": reit_res["corridor"],
-                "capital_cost_wacc": wacc_block,
-                "profitability_ratios": ratios_dict,
-                "valuation_multiples": multiples_dict,
-                "valuation_diagnostics": valuation_diagnostics,
-                "calculation_provenance": {
-                    "method_version": "reit_ffo_cap_rate_v1",
-                    "input_sha256": None,
-                    "implementation_path": "financial_core/engines/reit_and_relative_valuation.py",
-                },
-            }
+            res_payload = assemble_valuation_payload(
+                ticker=clean_ticker, company_name=company_name, market=market, currency=currency,
+                currency_symbol=currency_symbol, valuation_mode="REIT_FFO",
+                valuation_model="REIT_FFO_CAP_RATE",
+                valuation_model_zh="REIT 权益运营现金流与资本化率模型 (P/FFO · Cap Rate)",
+                industry_id=resolved_ind.industry_id, industry_name_zh=resolved_ind.industry_name_zh,
+                cur_price=cur_price, quote_timestamp=quote_info.get("timestamp_iso", as_of_iso),
+                underlying_facts=base_underlying_facts, valuation_corridor=reit_res["corridor"],
+                capital_cost_wacc=wacc_block, profitability_ratios=ratios_dict,
+                valuation_multiples=multiples_dict, valuation_diagnostics=valuation_diagnostics,
+                method_version="reit_ffo_cap_rate_v1", input_sha256=None,
+                implementation_path="financial_core/engines/reit_and_relative_valuation.py",
+            )
             return 200, self._envelope(
-                res_payload,
-                as_of=as_of_iso,
+                res_payload, as_of=as_of_iso,
                 source=f"Official Filing + Google Finance Quotes + {rf_src_note} + REIT P/FFO Engine",
                 status="AUTOMATED_VALUATION",
             )
 
-        if not use_residual_income and fcf <= 0 and adjustments.get("cash_flow") is None:
-            rel_fallback = build_relative_multiples_fallback(
-                fcf=fcf,
-                multiples=multiples_dict,
-                ratios=ratios_dict,
-                currency_symbol=currency_symbol,
-            )
+        if not use_residual_income and (debt_unverified_equity_only or (fcf <= 0 and adjustments.get("cash_flow") is None)):
+            if debt_unverified_equity_only:
+                rel_fallback = build_equity_only_relative_fallback(
+                    market_equity=market_equity, net_inc=net_inc, equity=equity, rev=rev, fcf=fcf,
+                    op_inc=op_inc, assets=assets, tax_rate=tax_rate, ratios=ratios_dict, currency_symbol=currency_symbol,
+                )
+                multiples_dict = rel_fallback["valuation_multiples"]
+                base_underlying_facts["total_debt"] = None
+                base_underlying_facts["debt_formatted"] = "未拆有息负债"
+                base_underlying_facts["net_debt"] = None
+                base_underlying_facts["net_cash_status"] = "摘要未单独列示有息负债 (已防误设零负债)"
+            else:
+                rel_fallback = build_relative_multiples_fallback(
+                    fcf=fcf, multiples=multiples_dict, ratios=ratios_dict, currency_symbol=currency_symbol,
+                )
             valuation_diagnostics.append(rel_fallback["relative_valuation_note"])
-            res_payload = {
-                "ticker": clean_ticker,
-                "company_name": company_name,
-                "market": market,
-                "currency": currency,
-                "currency_symbol": currency_symbol,
-                "valuation_mode": rel_fallback["valuation_mode"],
-                "valuation_model": rel_fallback["valuation_model"],
-                "valuation_model_zh": rel_fallback["valuation_model_zh"],
-                "relative_valuation_note": rel_fallback["relative_valuation_note"],
-                "industry_id": resolved_ind.industry_id,
-                "industry_name_zh": resolved_ind.industry_name_zh,
-                "current_price": cur_price,
-                "quote_timestamp": quote_info.get("timestamp_iso", as_of_iso),
-                "underlying_facts": base_underlying_facts,
-                "valuation_corridor": None,
-                "capital_cost_wacc": wacc_block,
-                "profitability_ratios": ratios_dict,
-                "valuation_multiples": multiples_dict,
-                "valuation_diagnostics": valuation_diagnostics,
-                "calculation_provenance": {
-                    "method_version": "relative_multiples_v1",
-                    "input_sha256": None,
-                    "implementation_path": "financial_core/engines/reit_and_relative_valuation.py",
-                },
-            }
+            res_payload = assemble_valuation_payload(
+                ticker=clean_ticker, company_name=company_name, market=market, currency=currency,
+                currency_symbol=currency_symbol, valuation_mode=rel_fallback["valuation_mode"],
+                valuation_model=rel_fallback["valuation_model"], valuation_model_zh=rel_fallback["valuation_model_zh"],
+                industry_id=resolved_ind.industry_id, industry_name_zh=resolved_ind.industry_name_zh,
+                cur_price=cur_price, quote_timestamp=quote_info.get("timestamp_iso", as_of_iso),
+                underlying_facts=base_underlying_facts, valuation_corridor=None,
+                capital_cost_wacc=wacc_block, profitability_ratios=ratios_dict,
+                valuation_multiples=multiples_dict, valuation_diagnostics=valuation_diagnostics,
+                method_version="relative_multiples_v1", input_sha256=None,
+                implementation_path="financial_core/engines/reit_and_relative_valuation.py",
+                relative_valuation_note=rel_fallback["relative_valuation_note"],
+            )
             return 200, self._envelope(
-                res_payload,
-                as_of=as_of_iso,
+                res_payload, as_of=as_of_iso,
                 source=f"Official Filing + Google Finance Quotes + {rf_src_note} + Relative Multiples Engine",
                 status="AUTOMATED_VALUATION",
             )

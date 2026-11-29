@@ -1443,8 +1443,13 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
         self.assertLess(float(d_all["data"]["valuation_corridor"]["base_fair_value"]["value_per_share"]), 600.0)
 
         c_sony, d_sony = self._http_json("/api/finance/auto-calculate?ticker=SONY")
-        self.assertEqual(c_sony, 422)
-        self.assertEqual(d_sony["error"]["code"], "VALUATION_CURRENCY_MISMATCH")
+        self.assertEqual(c_sony, 200)
+        self.assertEqual(d_sony["data"]["valuation_model"], "MULTISTAGE_FCFF_DCF")
+        self.assertGreater(float(d_sony["data"]["valuation_corridor"]["base_fair_value"]["value_per_share"]), 0.0)
+
+        c_kof, d_kof = self._http_json("/api/finance/auto-calculate?ticker=KOF")
+        self.assertEqual(c_kof, 422)
+        self.assertEqual(d_kof["error"]["code"], "VALUATION_CURRENCY_MISMATCH")
 
         c_nvda, d_nvda = self._http_json("/api/finance/auto-calculate?ticker=NVDA")
         self.assertEqual(c_nvda, 200)
