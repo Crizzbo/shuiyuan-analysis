@@ -63,6 +63,7 @@ export interface AnalyticsFilterPreset {
   sepaStage?: 'ALL' | 'PIVOT_READY' | 'WATCHLIST' | 'STAGE2'
   filingsOnly?: boolean
   valueOnly?: boolean
+  qYoyOnly?: boolean
   watchlistOnly?: boolean
   sortBy?: string
   version: number

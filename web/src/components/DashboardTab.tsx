@@ -6,6 +6,7 @@ import type { AnalyticsFilterPreset } from '../App'
 import { TradingSessionBar } from './dashboard/TradingSessionBar'
 import { WatchlistMonitorCard } from './dashboard/WatchlistMonitorCard'
 import { MacroCompassCard } from './dashboard/MacroCompassCard'
+import { MacroMultiAssetMatrixCard } from './dashboard/MacroMultiAssetMatrixCard'
 import { MarketBreadthAndSectorsCard } from './dashboard/MarketBreadthAndSectorsCard'
 import { SepaFunnelAndSentimentCard } from './dashboard/SepaFunnelAndSentimentCard'
 import { SepaValueBreakoutBoard } from './dashboard/SepaValueBreakoutBoard'
@@ -295,6 +296,11 @@ export function DashboardTab({
             jpAD={stats.advance_decline.jp}
             ma={stats.ma_penetration}
             onNavigateTab={onNavigateTab}
+            onSelectTicker={onSelectTicker}
+          />
+
+          <MacroMultiAssetMatrixCard
+            items={data?.macro_multi_assets}
             onSelectTicker={onSelectTicker}
           />
 

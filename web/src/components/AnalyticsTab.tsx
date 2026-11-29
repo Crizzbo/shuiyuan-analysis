@@ -54,6 +54,7 @@ export function AnalyticsTab({
   const [sepaStageFilter, setSepaStageFilter] = useState<'ALL' | 'PIVOT_READY' | 'WATCHLIST' | 'STAGE2'>('ALL')
   const [filingsOnly, setFilingsOnly] = useState(false)
   const [valueOnly, setValueOnly] = useState(false)
+  const [qYoyOnly, setQYoyOnly] = useState(false)
   const [watchlistOnly, setWatchlistOnly] = useState(false)
   const [maxBudgetJpy, setMaxBudgetJpy] = useState<number | null>(null)
   const [includeOddLot, setIncludeOddLot] = useState(false)
@@ -109,6 +110,7 @@ export function AnalyticsTab({
     if (filterPreset.sepaStage) setSepaStageFilter(filterPreset.sepaStage)
     if (typeof filterPreset.filingsOnly === 'boolean') setFilingsOnly(filterPreset.filingsOnly)
     if (typeof filterPreset.valueOnly === 'boolean') setValueOnly(filterPreset.valueOnly)
+    if (typeof filterPreset.qYoyOnly === 'boolean') setQYoyOnly(filterPreset.qYoyOnly)
     if (typeof filterPreset.watchlistOnly === 'boolean') setWatchlistOnly(filterPreset.watchlistOnly)
     if (filterPreset.sortBy) setSortBy(filterPreset.sortBy)
     setCurrentPage(1)
@@ -198,6 +200,7 @@ export function AnalyticsTab({
           sepaStage: sepaStageFilter,
           filingsOnly,
           valueOnly,
+          qYoyOnly,
           tickers: watchlistOnly ? watchlist : undefined,
           sortBy,
           maxBudgetJpy,
@@ -212,7 +215,7 @@ export function AnalyticsTab({
         if (!signal?.aborted) setLoadingCandidates(false)
       }
     },
-    [applyCandidatesResponse, sepaStageFilter, filingsOnly, valueOnly, watchlistOnly, watchlist, sortBy, maxBudgetJpy, includeOddLot]
+    [applyCandidatesResponse, sepaStageFilter, filingsOnly, valueOnly, qYoyOnly, watchlistOnly, watchlist, sortBy, maxBudgetJpy, includeOddLot]
   )
 
   const applyAnalysisResponse = useCallback((res: Awaited<ReturnType<typeof api.getCompanyAnalysis>>) => {
@@ -222,8 +225,8 @@ export function AnalyticsTab({
       setOverrideValuation(null)
       setShowSensitivity(false)
       const autoVal = res.data.automated_valuation
-      if (autoVal) {
-        const baseFair = autoVal.valuation_corridor.base_fair_value
+      const baseFair = autoVal?.valuation_corridor?.base_fair_value
+      if (autoVal && baseFair) {
         const rfPct = Number(((autoVal.underlying_facts?.risk_free_rate ?? 0.0442) * 100).toFixed(2))
         setCustomDiscountRate(baseFair.discount_rate_pct)
         setBaseLoadedDiscountRate(baseFair.discount_rate_pct)
@@ -374,8 +377,11 @@ export function AnalyticsTab({
       })
       if (res.ok) {
         setOverrideValuation(res.data)
-        setCustomDiscountRate(res.data.valuation_corridor.base_fair_value.discount_rate_pct)
-        setBaseLoadedDiscountRate(res.data.valuation_corridor.base_fair_value.discount_rate_pct)
+        const baseFair = res.data.valuation_corridor?.base_fair_value
+        if (baseFair) {
+          setCustomDiscountRate(baseFair.discount_rate_pct)
+          setBaseLoadedDiscountRate(baseFair.discount_rate_pct)
+        }
       } else {
         showToast({ type: 'error', title: '估值参数试算未通过', message: res.error?.message || '请检查参数有效性' })
       }
@@ -390,8 +396,8 @@ export function AnalyticsTab({
   const handleResetSensitivity = () => {
     setOverrideValuation(null)
     const autoVal = analysis?.automated_valuation
-    if (autoVal) {
-      const baseFair = autoVal.valuation_corridor.base_fair_value
+    const baseFair = autoVal?.valuation_corridor?.base_fair_value
+    if (autoVal && baseFair) {
       const rfPct = Number(((autoVal.underlying_facts?.risk_free_rate ?? 0.0442) * 100).toFixed(2))
       setCustomDiscountRate(baseFair.discount_rate_pct)
       setBaseLoadedDiscountRate(baseFair.discount_rate_pct)
@@ -464,6 +470,7 @@ export function AnalyticsTab({
         sepaStage: sepaStageFilter,
         filingsOnly,
         valueOnly,
+        qYoyOnly,
         tickers: watchlistOnly ? watchlist : undefined,
         sortBy,
         maxBudgetJpy,
@@ -481,7 +488,7 @@ export function AnalyticsTab({
         if (!controller.signal.aborted) setLoadingCandidates(false)
       })
     return () => controller.abort()
-  }, [applyCandidatesResponse, currentPage, marketFilter, activeQuery, assetCategoryFilter, sepaStageFilter, filingsOnly, valueOnly, watchlistOnly, watchlist, sortBy, maxBudgetJpy, includeOddLot, searchTrigger, refreshKey])
+  }, [applyCandidatesResponse, currentPage, marketFilter, activeQuery, assetCategoryFilter, sepaStageFilter, filingsOnly, valueOnly, qYoyOnly, watchlistOnly, watchlist, sortBy, maxBudgetJpy, includeOddLot, searchTrigger, refreshKey])
 
   useEffect(() => {
     if (!selectedTicker) return
@@ -611,6 +618,7 @@ export function AnalyticsTab({
             sepaStageFilter={sepaStageFilter}
             filingsOnly={filingsOnly}
             valueOnly={valueOnly}
+            qYoyOnly={qYoyOnly}
             watchlistOnly={watchlistOnly}
             maxBudgetJpy={maxBudgetJpy}
             includeOddLot={includeOddLot}
@@ -633,6 +641,10 @@ export function AnalyticsTab({
             }}
             onToggleValueOnly={() => {
               setValueOnly((p) => !p)
+              setCurrentPage(1)
+            }}
+            onToggleQYoyOnly={() => {
+              setQYoyOnly((p) => !p)
               setCurrentPage(1)
             }}
             onToggleWatchlistOnly={() => {
@@ -927,6 +939,7 @@ export function AnalyticsTab({
                   market={analysis.market}
                   sym={sym}
                   plan={analysis.trading_execution_plan}
+                  valuation={activeValuation}
                   onPositionRecorded={() => setSearchTrigger((n) => n + 1)}
                 />
               </ErrorBoundary>

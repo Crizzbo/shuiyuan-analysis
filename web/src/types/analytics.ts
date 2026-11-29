@@ -34,14 +34,22 @@ export interface CandidateItem {
   sec_sic?: string | null
   fair_value?: number | null
   margin_of_safety_pct?: number | null
+  valuation_mode?: 'DCF' | 'REIT_FFO' | 'RESIDUAL_INCOME' | 'RELATIVE_MULTIPLES' | string | null
   valuation_model?: string | null
   ev_to_ebit?: number | null
+  ev_to_sales?: number | null
   ev_to_fcf?: number | null
   fcf_yield_pct?: number | null
   roic_pct?: number | null
   roic_minus_wacc_pct?: number | null
+  nopat_to_assets_pct?: number | null
+  roic_distorted_by_buyback?: boolean
+  sbc_adjusted?: boolean
   gross_margin_pct?: number | null
   operating_margin_pct?: number | null
+  latest_quarter_frame?: string | null
+  latest_quarter_yoy_pct?: number | null
+  latest_quarter_op_margin_pct?: number | null
   fundamental_rating?: string | null
   fundamental_stance?: string | null
 }
@@ -62,11 +70,13 @@ export interface CandidatesData {
   sepa_watchlist_count?: number
   filings_ready_count?: number
   value_quality_count?: number
+  q_yoy_accelerated_count?: number
   value_index_size?: number
   market: string
   asset_category?: string
   sepa_stage?: string
   value_only?: boolean
+  q_yoy_only?: boolean
   asset_category_breakdown?: Record<string, number>
   candidates: CandidateItem[]
 }
@@ -571,6 +581,10 @@ export interface AutomatedValuationData {
   market: string
   currency: string
   currency_symbol: string
+  valuation_mode?: 'DCF' | 'REIT_FFO' | 'RESIDUAL_INCOME' | 'RELATIVE_MULTIPLES' | string
+  valuation_model?: string
+  valuation_model_zh?: string
+  relative_valuation_note?: string
   current_price: number
   quote_timestamp: string
   underlying_facts: {
@@ -578,6 +592,10 @@ export interface AutomatedValuationData {
     period_end: string
     free_cash_flow: number
     free_cash_flow_formatted: string
+    ffo?: number
+    ffo_per_share?: number
+    p_to_ffo?: number
+    implied_cap_rate_pct?: number
     diluted_shares: number
     shares_formatted: string
     cash: number
@@ -600,7 +618,7 @@ export interface AutomatedValuationData {
     market_equity: number
     market_debt: number
   }
-  valuation_corridor: {
+  valuation_corridor?: {
     conservative_floor: ValuationScenarioItem
     base_fair_value: ValuationScenarioItem
     optimistic_target: ValuationScenarioItem
@@ -608,7 +626,7 @@ export interface AutomatedValuationData {
     margin_of_safety_pct: number
     verdict_grade: string
     valuation_verdict: string
-  }
+  } | null
   capital_cost_wacc: {
     wacc_pct: number
     cost_of_equity_pct: number
@@ -631,11 +649,16 @@ export interface AutomatedValuationData {
   valuation_multiples?: {
     enterprise_value?: number
     ev_to_ebit?: number | null
+    ev_to_sales?: number | null
     ev_to_fcf?: number | null
     fcf_yield_pct?: number | null
     roic_pct?: number | null
     roic_minus_wacc_pct?: number | null
+    nopat_to_assets_pct?: number | null
+    roic_distorted_by_buyback?: boolean
     net_debt_to_ebit?: number | null
+    p_to_ffo?: number | null
+    implied_cap_rate_pct?: number | null
     intangible_capex_adjusted?: boolean
     sbc_adjusted?: boolean
     stock_based_compensation?: number | null

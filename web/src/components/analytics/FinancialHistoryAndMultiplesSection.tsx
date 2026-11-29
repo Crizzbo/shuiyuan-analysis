@@ -63,7 +63,13 @@ export function FinancialHistoryAndMultiplesSection({ analysis, activeValuation,
       )}
       {/* 1. 相对估值倍数与 ROIC vs WACC 价值创造率 */}
       {mults && (
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
+        <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 text-xs">
+          <div className="ice-block rounded-lg p-2.5">
+            <div className="text-[10px] text-[var(--text-muted)]">EV / Sales (市销)</div>
+            <div className="font-mono font-bold text-sm text-[var(--text-primary)] mt-0.5">
+              {mults.ev_to_sales != null ? `${mults.ev_to_sales.toFixed(2)}x` : '—'}
+            </div>
+          </div>
           <div className="ice-block rounded-lg p-2.5">
             <div className="text-[10px] text-[var(--text-muted)]">EV / EBIT</div>
             <div className="font-mono font-bold text-sm text-[var(--text-primary)] mt-0.5">
@@ -99,8 +105,22 @@ export function FinancialHistoryAndMultiplesSection({ analysis, activeValuation,
               {mults.fcf_yield_pct != null ? `${mults.fcf_yield_pct.toFixed(2)}%` : '—'}
             </div>
           </div>
-          <div className="ice-block rounded-lg p-2.5">
-            <div className="text-[10px] text-[var(--text-muted)]">ROIC vs WACC 利差</div>
+          <div
+            className="ice-block rounded-lg p-2.5"
+            title={
+              mults.roic_distorted_by_buyback && mults.nopat_to_assets_pct != null
+                ? `连续大额股票回购致净资产缩水，建议参照 NOPAT/总资产 ${mults.nopat_to_assets_pct.toFixed(2)}%`
+                : undefined
+            }
+          >
+            <div className="flex items-center justify-between gap-1 text-[10px] text-[var(--text-muted)]">
+              <span>{mults.roic_distorted_by_buyback ? 'ROIC (回购失真)' : 'ROIC vs WACC'}</span>
+              {mults.roic_distorted_by_buyback && mults.nopat_to_assets_pct != null && (
+                <span className="font-mono text-[9px] px-1 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300">
+                  ROA {mults.nopat_to_assets_pct.toFixed(1)}%
+                </span>
+              )}
+            </div>
             <div
               className={`font-mono font-bold text-sm mt-0.5 ${
                 (mults.roic_minus_wacc_pct ?? 0) >= 2

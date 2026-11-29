@@ -150,19 +150,34 @@ export function SepaValueBreakoutBoard({
           </button>
 
           {onNavigateAnalyticsPreset && (
-            <button
-              type="button"
-              onClick={() =>
-                onNavigateAnalyticsPreset({
-                  market,
-                  valueOnly,
-                  sortBy: 'value_quality',
-                })
-              }
-              className="px-2.5 py-1 text-[11px] font-semibold rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 hover:bg-sky-100 cursor-pointer"
-            >
-              选股器展开 →
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() =>
+                  onNavigateAnalyticsPreset({
+                    market,
+                    qYoyOnly: true,
+                    sortBy: 'q_yoy_desc',
+                  })
+                }
+                className="px-2.5 py-1 text-[11px] font-semibold rounded bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 cursor-pointer"
+              >
+                ⚡ 单季加速≥10% →
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onNavigateAnalyticsPreset({
+                    market,
+                    valueOnly,
+                    sortBy: 'value_quality',
+                  })
+                }
+                className="px-2.5 py-1 text-[11px] font-semibold rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 hover:bg-sky-100 cursor-pointer"
+              >
+                选股器展开 →
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -184,6 +199,7 @@ export function SepaValueBreakoutBoard({
                 <th className="py-2 px-2 font-semibold text-right">安全边际</th>
                 <th className="py-2 px-2 font-semibold text-right">EV / EBIT</th>
                 <th className="py-2 px-2 font-semibold text-right">FCF 收益率</th>
+                <th className="py-2 px-2 font-semibold text-right">⚡ 单季 YoY%</th>
                 <th className="py-2 px-2 font-semibold text-right">ROIC (超额)</th>
                 <th className="py-2 px-2 font-semibold text-right">RS / 距枢轴</th>
                 <th className="py-2 pl-2 font-semibold text-right">基本面评级</th>
@@ -236,6 +252,25 @@ export function SepaValueBreakoutBoard({
                     </td>
                     <td className="py-2 px-2 text-right font-mono text-[var(--text-secondary)]">
                       {item.fcf_yield_pct != null ? `${item.fcf_yield_pct.toFixed(1)}%` : '—'}
+                    </td>
+                    <td className="py-2 px-2 text-right font-mono">
+                      {item.latest_quarter_yoy_pct != null ? (
+                        <span
+                          title={item.latest_quarter_frame ? `10-Q ${item.latest_quarter_frame}` : undefined}
+                          className={
+                            item.latest_quarter_yoy_pct >= 10
+                              ? 'text-emerald-600 dark:text-emerald-400 font-bold'
+                              : item.latest_quarter_yoy_pct < 0
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : 'text-[var(--text-secondary)]'
+                          }
+                        >
+                          {item.latest_quarter_yoy_pct >= 0 ? '+' : ''}
+                          {item.latest_quarter_yoy_pct.toFixed(1)}%
+                        </span>
+                      ) : (
+                        '—'
+                      )}
                     </td>
                     <td className="py-2 px-2 text-right font-mono">
                       {item.roic_pct != null ? (

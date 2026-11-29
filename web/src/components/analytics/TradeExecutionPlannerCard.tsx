@@ -1,12 +1,13 @@
 import React, { useState } from 'react'
 import { api } from '../../services/api'
-import type { PositionSizingPlan, TradingExecutionPlanData } from '../../types/api'
+import type { AutomatedValuationData, PositionSizingPlan, TradingExecutionPlanData } from '../../types/api'
 
 interface TradeExecutionPlannerCardProps {
   ticker: string
   market: string
   sym: string
   plan?: TradingExecutionPlanData | null
+  valuation?: AutomatedValuationData | null
   onPositionRecorded?: () => void
 }
 
@@ -22,8 +23,9 @@ const TradeExecutionPlannerBody: React.FC<{
   market: string
   sym: string
   plan: TradingExecutionPlanData
+  valuation?: AutomatedValuationData | null
   onPositionRecorded?: () => void
-}> = ({ ticker, market, sym, plan, onPositionRecorded }) => {
+}> = ({ ticker, market, sym, plan, valuation, onPositionRecorded }) => {
   const isJp = market === 'JP'
   const lv = plan.price_levels!
   const ch = plan.chandelier_exit
@@ -148,6 +150,64 @@ const TradeExecutionPlannerBody: React.FC<{
           交易所手数单位: {isJp ? '100股/手 (JPX 単元株)' : '1股起买 (US)'}
         </span>
       </div>
+
+      {/* 价值 × 技术双维入场可行性总控横幅 */}
+      {valuation && (
+        <div className="rounded-xl p-3 border border-sky-200/70 dark:border-sky-800/60 bg-sky-50/50 dark:bg-sky-950/25 flex flex-wrap items-center justify-between gap-2 text-xs">
+          {valuation.valuation_corridor?.base_fair_value ? (
+            (() => {
+              const cor = valuation.valuation_corridor!
+              const fv = cor.base_fair_value.value_per_share
+              const floorV = cor.conservative_floor.value_per_share
+              const mosV = cor.margin_of_safety_pct
+              const techOk = lv.is_within_buy_range || plan.buy_signal === 'Pivot_Triggered'
+              const valOk = mosV >= 10
+              return (
+                <>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`text-[10px] px-2 py-0.5 rounded font-bold border ${
+                        techOk && valOk
+                          ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-700'
+                          : valOk || techOk
+                            ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-700'
+                            : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                      }`}
+                    >
+                      {techOk && valOk
+                        ? '双共振可执行 (低估 × 买区)'
+                        : valOk
+                          ? '低估待右侧信号'
+                          : techOk
+                            ? '趋势破位但估值偏高'
+                            : '双维观望'}
+                    </span>
+                    <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+                      中性锚 {fmtMoney(fv, sym, isJp)} · 底线 {fmtMoney(floorV, sym, isJp)} · MoS{' '}
+                      <strong className={mosV >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}>
+                        {mosV >= 0 ? '+' : ''}{mosV.toFixed(1)}%
+                      </strong>
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-[var(--text-muted)] font-mono">
+                    {valuation.valuation_mode === 'REIT_FFO' ? 'REIT P/FFO 锚' : 'DCF/ROE 估值锚'} × 枢轴 {fmtMoney(lv.pivot_price, sym, isJp)}
+                  </span>
+                </>
+              )
+            })()
+          ) : (
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-secondary)]">
+              <span className="px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-bold text-[10px]">
+                相对估值参考
+              </span>
+              <span>
+                EV/Sales {valuation.valuation_multiples?.ev_to_sales != null ? `${valuation.valuation_multiples.ev_to_sales.toFixed(2)}x` : '—'} · EV/EBIT{' '}
+                {valuation.valuation_multiples?.ev_to_ebit != null ? `${valuation.valuation_multiples.ev_to_ebit.toFixed(1)}x` : '负 EBIT'} · 请严守硬止损边界执行趋势交易
+              </span>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* 两栏布局：左侧 8项趋势门禁 + 价位纪律 | 右侧交互仓位计算器 */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
@@ -481,6 +541,7 @@ export const TradeExecutionPlannerCard: React.FC<TradeExecutionPlannerCardProps>
   market,
   sym,
   plan,
+  valuation,
   onPositionRecorded,
 }) => {
   if (!plan || plan.status !== 'READY' || !plan.price_levels) {
@@ -493,6 +554,7 @@ export const TradeExecutionPlannerCard: React.FC<TradeExecutionPlannerCardProps>
       market={market}
       sym={sym}
       plan={plan}
+      valuation={valuation}
       onPositionRecorded={onPositionRecorded}
     />
   )

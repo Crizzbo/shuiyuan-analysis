@@ -13,6 +13,7 @@ interface WatchlistMonitorCardProps {
 }
 
 const ALERT_BADGE: Record<string, string> = {
+  DUAL_RESONANCE_TRIGGER: 'bg-gradient-to-r from-emerald-100 to-rose-100 dark:from-emerald-950/90 dark:to-rose-950/90 text-emerald-900 dark:text-emerald-200 border-emerald-500 dark:border-emerald-500 shadow-sm',
   PRICE_ALERT_ABOVE: 'bg-rose-100 dark:bg-rose-950/80 text-rose-800 dark:text-rose-200 border-rose-400 dark:border-rose-600 animate-pulse',
   PRICE_ALERT_BELOW: 'bg-indigo-100 dark:bg-indigo-950/80 text-indigo-800 dark:text-indigo-200 border-indigo-400 dark:border-indigo-600 animate-pulse',
   PIVOT_BUY_ZONE: 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-700',
@@ -416,10 +417,26 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                     )}
 
                     <div className="flex items-center justify-between gap-1 pt-1 border-t border-[var(--border-color)]/40">
-                      <span className={`text-[9px] px-1.5 py-0.2 rounded border font-semibold ${ALERT_BADGE[row.alert_tag] || ALERT_BADGE.WATCH}`}>
-                        {row.alert_zh}
-                      </span>
-                      <div className="flex items-center gap-0.5">
+                      <div className="flex items-center gap-1 flex-wrap min-w-0">
+                        <span className={`text-[9px] px-1.5 py-0.2 rounded border font-semibold ${ALERT_BADGE[row.alert_tag] || ALERT_BADGE.WATCH}`}>
+                          {row.alert_zh}
+                        </span>
+                        {row.margin_of_safety_pct != null && Number.isFinite(row.margin_of_safety_pct) && (
+                          <span
+                            title={`估值基准 ${row.fair_value ?? '—'} · ROIC ${row.roic_pct != null ? `${row.roic_pct.toFixed(1)}%` : '—'}`}
+                            className={`text-[9px] font-mono px-1 py-0.2 rounded border ${
+                              row.margin_of_safety_pct >= 15
+                                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
+                                : row.margin_of_safety_pct < -15
+                                  ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                                  : 'bg-slate-50 dark:bg-slate-800/70 text-[var(--text-muted)] border-[var(--border-color)]'
+                            }`}
+                          >
+                            MoS {row.margin_of_safety_pct >= 0 ? '+' : ''}{row.margin_of_safety_pct.toFixed(0)}%
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-0.5 shrink-0">
                         <button
                           type="button"
                           onClick={(e) => {

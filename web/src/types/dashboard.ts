@@ -174,6 +174,26 @@ export interface MacroGaugeItem {
   data_status_zh: string
 }
 
+export interface MacroMultiAssetItem {
+  ticker: string
+  name_zh: string
+  group: string
+  role: string
+  market: 'US' | 'JP' | string
+  currency: string
+  symbol: string
+  price: number | null
+  formatted_price: string
+  change_pct: number | null
+  change_pct_str: string
+  momentum_20d_pct: number | null
+  above_ma50?: boolean | null
+  is_up: boolean
+  data_status: string
+  data_status_zh: string
+  sparkline_data?: number[]
+}
+
 export interface DashboardSummaryData {
   as_of?: string
   freshness_banner: string
@@ -182,6 +202,7 @@ export interface DashboardSummaryData {
   trading_sessions?: TradingSessionsData
   market_regime?: MarketRegimeData
   benchmark_indices?: BenchmarkIndexItem[]
+  macro_multi_assets?: MacroMultiAssetItem[]
   macro_gauges?: MacroGaugeItem[]
   kpis: KpiItem[]
   markets: {
@@ -335,10 +356,17 @@ export interface WatchlistMonitorItem {
   ma50?: number | null
   above_ma50?: boolean | null
   vol_ratio?: number | null
+  fair_value?: number | null
+  margin_of_safety_pct?: number | null
+  roic_pct?: number | null
+  fundamental_rating?: string | null
+  valuation_mode?: string | null
+  valuation_buy_zone?: boolean
   alert_above?: number | null
   alert_below?: number | null
   alert_triggered?: boolean
   alert_tag:
+    | 'DUAL_RESONANCE_TRIGGER'
     | 'PRICE_ALERT_ABOVE'
     | 'PRICE_ALERT_BELOW'
     | 'PIVOT_BUY_ZONE'

@@ -3,7 +3,8 @@ import type { AutomatedValuationData, CompanyAnalysisData } from '../../types/ap
 import { api } from '../../services/api'
 import { showToast, getErrorMessage } from '../../utils/toast'
 import { InfoCircleIcon, InfoTooltip, LightBulbIcon } from '../common'
-import { FinancialHistoryAndMultiplesSection } from './FinancialHistoryAndMultiplesSection'
+import { FinancialStatementsSection } from './FinancialStatementsCard'
+import { fmtStatementValue } from './statementUtils'
 
 interface DcfValuationCorridorCardProps {
   activeValuation: AutomatedValuationData | null | undefined
@@ -25,107 +26,6 @@ interface DcfValuationCorridorCardProps {
   setCustomRiskFreeRate: (v: number) => void
   onApplySensitivity: (e: FormEvent, overrideRfPct?: number) => void
   onResetSensitivity: () => void
-}
-
-function fmtStatementValue(val: unknown, sym: string, isPercent = false): string {
-  if (val === null || val === undefined || val === '') return '—'
-  if (typeof val === 'number' && Number.isFinite(val)) {
-    if (isPercent) return `${val.toFixed(2)}%`
-    const abs = Math.abs(val)
-    if (abs >= 1e9) return `${val < 0 ? '-' : ''}${sym}${(abs / 1e9).toFixed(2)}B`
-    if (abs >= 1e6) return `${val < 0 ? '-' : ''}${sym}${(abs / 1e6).toFixed(2)}M`
-    return `${val < 0 ? '-' : ''}${sym}${abs.toLocaleString(undefined, { maximumFractionDigits: 2 })}`
-  }
-  return String(val)
-}
-
-function FinancialStatementsSection({
-  analysis,
-  facts,
-  activeValuation,
-  sym,
-}: {
-  analysis: CompanyAnalysisData
-  facts?: AutomatedValuationData['underlying_facts']
-  activeValuation?: AutomatedValuationData | null
-  sym: string
-}) {
-  const audit = analysis?.quantitative_probes?.financial_audit
-  const m = (audit?.metrics || {}) as Record<string, unknown>
-  const hasAny = Boolean(audit?.has_audited_statement || facts)
-
-  return (
-    <div id="sec-financials" className="scroll-mt-16 ice-panel rounded-2xl p-5 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-color)]">
-        <div>
-          <h3 className="text-sm font-bold text-[var(--text-primary)]">
-            官方财务三表底稿与平账核验 (Three-Statement Audit)
-          </h3>
-          <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-            原档来源: {facts?.source_filing || audit?.source_filing || '待补全官方披露'}
-            {(facts?.period_end || audit?.period) ? ` · 会计期: ${facts?.period_end || audit?.period}` : ''}
-          </p>
-        </div>
-        <span
-          className={`text-[11px] px-2.5 py-0.5 rounded-full font-semibold border ${
-            audit?.balance_sheet_balanced === true
-              ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-700'
-              : audit?.balance_sheet_balanced === false
-                ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-700'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-          }`}
-        >
-          {audit?.balance_sheet_balanced === true
-            ? '资产 = 负债 + 权益 严格平账'
-            : audit?.balance_sheet_balanced === false
-              ? `平账偏差 ${audit?.balance_sheet_abs_diff ?? ''}`
-              : '等待三表恒等式校验'}
-        </span>
-      </div>
-
-      {!hasAny ? (
-        <div className="p-4 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)] text-xs text-[var(--text-muted)]">
-          当前标的尚未在本地归档官方三表（10-K/Q 或 EDINET 决算短信），可在【采集中心 → 待补充权威财报清单】中搜索并导入本地官方原档。
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-          {/* 利润表 */}
-          <div className="ice-block rounded-xl p-3.5 space-y-2">
-            <div className="text-xs font-bold text-sky-800 dark:text-sky-300 border-b border-[var(--border-color)]/70 pb-1.5">
-              利润表核心科目 (Income)
-            </div>
-            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">营业收入</span><span className="font-mono font-semibold">{fmtStatementValue(facts?.revenue ?? m.revenue, sym)}</span></div>
-            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">毛利润 / 毛利率</span><span className="font-mono">{fmtStatementValue(m.gross_profit, sym)} ({m.gross_margin_pct != null ? `${m.gross_margin_pct}%` : '—'})</span></div>
-            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">营业利润 (EBIT)</span><span className="font-mono">{fmtStatementValue(facts?.operating_income ?? m.operating_income, sym)} ({m.operating_margin_pct != null ? `${m.operating_margin_pct}%` : '—'})</span></div>
-            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">归母净利润</span><span className="font-mono font-bold text-[var(--text-primary)]">{fmtStatementValue(facts?.net_income ?? m.net_income, sym)}</span></div>
-          </div>
-
-          {/* 资产负债表 */}
-          <div className="ice-block rounded-xl p-3.5 space-y-2">
-            <div className="text-xs font-bold text-emerald-800 dark:text-emerald-300 border-b border-[var(--border-color)]/70 pb-1.5">
-              资产负债表勾稽 (Balance Sheet)
-            </div>
-            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">资产总计 (Assets)</span><span className="font-mono font-semibold">{fmtStatementValue(facts?.total_assets ?? m.total_assets, sym)}</span></div>
-            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">负债合计 (Liabilities)</span><span className="font-mono">{fmtStatementValue(facts?.total_liabilities ?? m.total_liabilities, sym)}</span></div>
-            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">股东权益 (Equity)</span><span className="font-mono font-bold">{fmtStatementValue(facts?.stockholders_equity ?? m.stockholders_equity, sym)}</span></div>
-            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">现金 / 有息债务</span><span className="font-mono">{facts?.cash_formatted || fmtStatementValue(m.cash, sym)} / {facts?.debt_formatted || fmtStatementValue(m.total_debt, sym)}</span></div>
-          </div>
-
-          {/* 现金流量与股本 */}
-          <div className="ice-block rounded-xl p-3.5 space-y-2">
-            <div className="text-xs font-bold text-indigo-800 dark:text-indigo-300 border-b border-[var(--border-color)]/70 pb-1.5">
-              现金流量表与股本 (Cash Flow)
-            </div>
-            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">经营现金流 (OCF)</span><span className="font-mono">{fmtStatementValue(m.operating_cash_flow, sym)}</span></div>
-            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">资本开支 (CapEx)</span><span className="font-mono">{fmtStatementValue(m.capex, sym)}</span></div>
-            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">自由现金流 (FCF)</span><span className="font-mono font-bold text-sky-700 dark:text-sky-300">{facts?.free_cash_flow_formatted || fmtStatementValue(m.free_cash_flow, sym)}</span></div>
-            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">稀释总股数</span><span className="font-mono">{facts?.shares_formatted || (m.shares != null ? String(m.shares) : '—')}</span></div>
-          </div>
-        </div>
-      )}
-      <FinancialHistoryAndMultiplesSection analysis={analysis} activeValuation={activeValuation} sym={sym} />
-    </div>
-  )
 }
 
 export function DcfValuationCorridorCard({
@@ -205,6 +105,60 @@ export function DcfValuationCorridorCard({
   }
 
   if (!activeValuation || !corridor) {
+    if (activeValuation && activeValuation.valuation_mode === 'RELATIVE_MULTIPLES') {
+      const m = activeValuation.valuation_multiples || {}
+      const pr = activeValuation.profitability_ratios || {}
+      return (
+        <>
+          <div id="sec-dcf" className="ice-panel rounded-2xl border border-amber-300/80 dark:border-amber-600/40 bg-amber-50/40 dark:bg-amber-950/20 p-5 space-y-3.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
+                  <span>{activeValuation.valuation_model_zh || '负自由现金流相对估值锚 (Relative Multiples)'}</span>
+                  <span className="text-[10px] px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 font-mono">
+                    RELATIVE_MULTIPLES
+                  </span>
+                </h3>
+                <p className="text-[var(--text-secondary)] mt-1 leading-relaxed">
+                  {activeValuation.relative_valuation_note ||
+                    '当前标的自由现金流为负（资本开支扩展或亏损期），已旁路自由现金流贴现并保留相对估值倍数锚。'}
+                </p>
+              </div>
+              <span className="font-mono font-bold text-sm text-[var(--text-primary)]">
+                现价 {sym}{curPrice.toFixed(2)}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="ice-block rounded-lg p-2.5">
+                <div className="text-[10px] text-[var(--text-muted)]">EV / 营业收入 (Sales)</div>
+                <div className="font-mono font-bold text-sm text-[var(--text-primary)] mt-0.5">
+                  {m.ev_to_sales != null ? `${m.ev_to_sales.toFixed(2)}x` : '—'}
+                </div>
+              </div>
+              <div className="ice-block rounded-lg p-2.5">
+                <div className="text-[10px] text-[var(--text-muted)]">EV / EBIT</div>
+                <div className="font-mono font-bold text-sm text-[var(--text-primary)] mt-0.5">
+                  {m.ev_to_ebit != null ? `${m.ev_to_ebit.toFixed(1)}x` : '负 EBIT'}
+                </div>
+              </div>
+              <div className="ice-block rounded-lg p-2.5">
+                <div className="text-[10px] text-[var(--text-muted)]">毛利率 / 营业利润率</div>
+                <div className="font-mono font-bold text-sm text-[var(--text-primary)] mt-0.5">
+                  {pr.gross_margin_pct != null ? `${pr.gross_margin_pct.toFixed(1)}%` : '—'} / {pr.operating_margin_pct != null ? `${pr.operating_margin_pct.toFixed(1)}%` : '—'}
+                </div>
+              </div>
+              <div className="ice-block rounded-lg p-2.5">
+                <div className="text-[10px] text-[var(--text-muted)]">NOPAT / 总资产</div>
+                <div className="font-mono font-bold text-sm text-[var(--text-primary)] mt-0.5">
+                  {m.nopat_to_assets_pct != null ? `${m.nopat_to_assets_pct.toFixed(2)}%` : '—'}
+                </div>
+              </div>
+            </div>
+          </div>
+          <FinancialStatementsSection analysis={analysis} facts={facts} activeValuation={activeValuation} sym={sym} />
+        </>
+      )
+    }
     if (analysis?.asset_category === 'Broad_Or_Sector_ETF') {
       return (
         <>
@@ -402,10 +356,18 @@ export function DcfValuationCorridorCard({
     <div id="sec-dcf" className="ice-panel rounded-2xl p-5 space-y-5">
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-3 border-b border-[var(--border-color)]">
         <div>
-          <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
-            <span>多阶段 DCF 内在价值走廊与估值区间</span>
+          <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2 flex-wrap">
+            <span>
+              {activeValuation.valuation_mode === 'REIT_FFO'
+                ? 'REIT P/FFO Cap Rate 内在价值走廊与估值区间'
+                : activeValuation.valuation_mode === 'RESIDUAL_INCOME'
+                  ? '剩余收益 (P/B-ROE) 内在价值走廊与估值区间'
+                  : '多阶段 DCF 内在价值走廊与估值区间'}
+            </span>
             <span className="text-[10px] px-2 py-0.5 rounded bg-sky-50/90 dark:bg-slate-800/90 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-slate-700 font-medium">
-              官方财报数据代入
+              {activeValuation.valuation_mode === 'REIT_FFO'
+                ? `REIT P/FFO ${facts?.p_to_ffo ?? '—'}x · Cap Rate ${facts?.implied_cap_rate_pct ?? '—'}%`
+                : '官方财报数据代入'}
             </span>
           </h3>
           <p className="text-xs text-[var(--text-muted)] mt-0.5">

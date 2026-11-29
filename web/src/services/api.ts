@@ -214,6 +214,7 @@ export const api = {
       sepaStage?: string
       filingsOnly?: boolean
       valueOnly?: boolean
+      qYoyOnly?: boolean
       tickers?: string[]
       sortBy?: string
       maxBudgetJpy?: number | null
@@ -229,6 +230,7 @@ export const api = {
     if (extra?.sepaStage && extra.sepaStage !== 'ALL') params.set('sepa_stage', extra.sepaStage)
     if (extra?.filingsOnly) params.set('filings_only', 'true')
     if (extra?.valueOnly) params.set('value_only', 'true')
+    if (extra?.qYoyOnly) params.set('q_yoy_only', 'true')
     if (extra?.tickers && extra.tickers.length > 0) params.set('tickers', extra.tickers.join(','))
     if (extra?.sortBy && extra.sortBy !== 'default') params.set('sort_by', extra.sortBy)
     if (extra?.maxBudgetJpy && extra.maxBudgetJpy > 0) params.set('max_budget_jpy', String(extra.maxBudgetJpy))

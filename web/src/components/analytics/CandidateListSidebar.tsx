@@ -9,6 +9,7 @@ interface CandidateListSidebarProps {
   sepaStageFilter: 'ALL' | 'PIVOT_READY' | 'WATCHLIST' | 'STAGE2'
   filingsOnly: boolean
   valueOnly: boolean
+  qYoyOnly: boolean
   watchlistOnly: boolean
   maxBudgetJpy: number | null
   includeOddLot: boolean
@@ -24,6 +25,7 @@ interface CandidateListSidebarProps {
   onSepaStageChange: (stage: 'ALL' | 'PIVOT_READY' | 'WATCHLIST' | 'STAGE2') => void
   onToggleFilingsOnly: () => void
   onToggleValueOnly: () => void
+  onToggleQYoyOnly: () => void
   onToggleWatchlistOnly: () => void
   onMaxBudgetChange: (budget: number | null) => void
   onToggleOddLot: () => void
@@ -52,6 +54,7 @@ export function CandidateListSidebar({
   sepaStageFilter,
   filingsOnly,
   valueOnly,
+  qYoyOnly,
   watchlistOnly,
   maxBudgetJpy,
   includeOddLot,
@@ -67,6 +70,7 @@ export function CandidateListSidebar({
   onSepaStageChange,
   onToggleFilingsOnly,
   onToggleValueOnly,
+  onToggleQYoyOnly,
   onToggleWatchlistOnly,
   onMaxBudgetChange,
   onToggleOddLot,
@@ -176,6 +180,18 @@ export function CandidateListSidebar({
           </button>
           <button
             type="button"
+            onClick={onToggleQYoyOnly}
+            className={`px-2 py-0.5 text-[10px] font-semibold rounded border cursor-pointer transition-all ${
+              qYoyOnly
+                ? 'bg-amber-600 text-white border-amber-600 shadow-sm'
+                : 'bg-[var(--surface-color)] text-[var(--text-secondary)] border-[var(--border-color)] hover:text-amber-700'
+            }`}
+            title="仅筛选最新 SEC 10-Q 单季营收同比增速 ≥ 10% 的加速增长标的"
+          >
+            ⚡单季加速{candidatesData?.q_yoy_accelerated_count != null ? `(${candidatesData.q_yoy_accelerated_count})` : ''}
+          </button>
+          <button
+            type="button"
             onClick={onToggleWatchlistOnly}
             className={`px-2 py-0.5 text-[10px] font-semibold rounded border cursor-pointer transition-all ${
               watchlistOnly
@@ -193,6 +209,7 @@ export function CandidateListSidebar({
           >
             <option value="default">排序: 综合优先</option>
             <option value="value_quality">排序: 价值与ROIC共振</option>
+            <option value="q_yoy_desc">排序: 单季营收YoY加速</option>
             <option value="mos_desc">排序: 安全边际降序</option>
             <option value="roic_desc">排序: ROIC降序</option>
             <option value="affordable_vcp">排序: 预算VCP优选</option>
@@ -380,6 +397,16 @@ export function CandidateListSidebar({
 
                 {item.valuation_status === 'OK' && (
                   <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
+                    {item.valuation_mode === 'REIT_FFO' && (
+                      <span className="px-1.5 py-0.2 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-semibold">
+                        REIT FFO
+                      </span>
+                    )}
+                    {item.valuation_mode === 'RELATIVE_MULTIPLES' && (
+                      <span className="px-1.5 py-0.2 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-semibold">
+                        相对估值 EV/S {item.ev_to_sales != null ? `${item.ev_to_sales.toFixed(1)}x` : '—'}
+                      </span>
+                    )}
                     {item.margin_of_safety_pct != null && (
                       <span
                         className={`px-1.5 py-0.2 rounded font-bold border ${
@@ -389,14 +416,37 @@ export function CandidateListSidebar({
                             ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'
                             : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
                         }`}
-                        title={item.fair_value != null ? `中性DCF估值 ${item.currency === 'JPY' ? '¥' : '$'}${item.fair_value}` : undefined}
+                        title={item.fair_value != null ? `公允锚 ${item.currency === 'JPY' ? '¥' : '$'}${item.fair_value}` : undefined}
                       >
                         MoS {item.margin_of_safety_pct >= 0 ? '+' : ''}{item.margin_of_safety_pct.toFixed(1)}%
                       </span>
                     )}
+                    {item.latest_quarter_yoy_pct != null && (
+                      <span
+                        title={item.latest_quarter_frame ? `10-Q ${item.latest_quarter_frame}` : undefined}
+                        className={`px-1.5 py-0.2 rounded border ${
+                          item.latest_quarter_yoy_pct >= 10
+                            ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200'
+                            : 'bg-[var(--bg-card)] text-[var(--text-muted)] border-[var(--border-color)]'
+                        }`}
+                      >
+                        Q {item.latest_quarter_yoy_pct >= 0 ? '+' : ''}{item.latest_quarter_yoy_pct.toFixed(0)}%
+                      </span>
+                    )}
                     {item.roic_pct != null && (
-                      <span className={`px-1.5 py-0.2 rounded border ${(item.roic_minus_wacc_pct ?? 0) > 0 ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 border-teal-200/70' : 'bg-[var(--bg-card)] text-[var(--text-muted)] border-[var(--border-color)]'}`}>
-                        ROIC {item.roic_pct.toFixed(0)}%
+                      <span
+                        title={item.roic_distorted_by_buyback && item.nopat_to_assets_pct != null ? `回购失真 · NOPAT/资产 ${item.nopat_to_assets_pct.toFixed(1)}%` : undefined}
+                        className={`px-1.5 py-0.2 rounded border ${
+                          item.roic_distorted_by_buyback
+                            ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200'
+                            : (item.roic_minus_wacc_pct ?? 0) > 0
+                              ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 border-teal-200/70'
+                              : 'bg-[var(--bg-card)] text-[var(--text-muted)] border-[var(--border-color)]'
+                        }`}
+                      >
+                        {item.roic_distorted_by_buyback && item.nopat_to_assets_pct != null
+                          ? `ROA ${item.nopat_to_assets_pct.toFixed(1)}%`
+                          : `ROIC ${item.roic_pct.toFixed(0)}%`}
                       </span>
                     )}
                     {item.ev_to_ebit != null && (
