@@ -182,6 +182,97 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             })
         return result
 
+    def _build_macro_multi_assets(self, all_quotes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """聚合美股/日股宽基、行业主题、美债久期与黄金多资产轮动矩阵 (真实归档与行情口径)."""
+        quote_by_ticker = {q.get("ticker"): q for q in (all_quotes or []) if q.get("ticker")}
+        ohlcv_index = self._load_ohlcv_archive_index()
+        asset_specs = [
+            ("SPY", "标普500 ETF", "宽基与科技", "美股权重定价锚", "US", "USD", "$"),
+            ("QQQ", "纳斯达克100", "宽基与科技", "科技成长久期风向标", "US", "USD", "$"),
+            ("SMH", "半导体 ETF", "宽基与科技", "算力资本开支晴雨表", "US", "USD", "$"),
+            ("1306", "东证 TOPIX", "宽基与科技", "日本实体企业基准", "JP", "JPY", "¥"),
+            ("TLT", "20Y+长债 ETF", "美债久期", "长端利率与衰退对冲", "US", "USD", "$"),
+            ("IEF", "7-10Y美债", "美债久期", "中段国债无风险锚", "US", "USD", "$"),
+            ("GLD", "SPDR 黄金", "黄金贵金属", "实际利率与去美元对冲", "US", "USD", "$"),
+            ("IAU", "iShares 黄金", "黄金贵金属", "低费率主权避险替代", "US", "USD", "$"),
+            ("SCHD", "红利现金流", "红利防御", "高股息质量轮动防守", "US", "USD", "$"),
+        ]
+        status_zh_map = {
+            "FRESH": "盘中实时",
+            "PREVIOUS_CLOSE": "前收盘基准",
+            "STALE_BLOCKED": "前收盘基准",
+            "ARCHIVED_DAILY": "本地日线归档",
+            "NOT_CONFIGURED": "待配置源",
+            "NO_QUOTE": "待同步",
+        }
+        rows: List[Dict[str, Any]] = []
+        loader = getattr(self, "_load_single_ticker_ohlcv", None)
+        for tk, name_zh, grp, role, mkt, curr, sym in asset_specs:
+            q = quote_by_ticker.get(tk)
+            raw_p = q.get("price") if (q and q.get("is_valid") and isinstance(q.get("price"), (int, float))) else None
+            price_val = float(raw_p) if isinstance(raw_p, (int, float)) and raw_p > 0 else None
+            entry = ohlcv_index.get(tk)
+            bars: List[Dict[str, Any]] = entry[1] if (entry and len(entry[1]) >= 21) else []
+            if len(bars) < 50 and callable(loader) and entry is not None:
+                full_entry = loader(tk)
+                if full_entry and full_entry[0] == "daily_archive":
+                    bars = full_entry[1] or bars
+            spark = self._build_price_sparkline(
+                tk,
+                current_price=price_val,
+                prev_close=q.get("previous_close") if q else None,
+                current_date=q.get("timestamp_iso") if q else None,
+                is_valid_current=bool(q and q.get("is_valid", True)),
+                archive_index=ohlcv_index,
+            )
+            if price_val is None and bars:
+                price_val = float(bars[-1]["close"])
+            elif price_val is None and spark["sparkline_data"]:
+                price_val = float(spark["sparkline_data"][-1])
+
+            chg_pct = q.get("change_percent") if (q and q.get("is_valid") and isinstance(q.get("change_percent"), (int, float))) else None
+            if chg_pct is None and len(bars) >= 2 and price_val is not None:
+                prev_c = float(bars[-2]["close"])
+                if prev_c > 0 and 0.55 <= (price_val / prev_c) <= 1.85:
+                    chg_pct = round(((price_val - prev_c) / prev_c) * 100.0, 2)
+            elif chg_pct is None and len(spark["sparkline_data"]) >= 2 and price_val is not None:
+                prev_s = float(spark["sparkline_data"][-2])
+                if prev_s > 0 and 0.55 <= (price_val / prev_s) <= 1.85:
+                    chg_pct = round(((price_val - prev_s) / prev_s) * 100.0, 2)
+
+            mom_20d: Optional[float] = None
+            above_ma50: Optional[bool] = None
+            closes = [float(b["close"]) for b in bars if isinstance(b.get("close"), (int, float)) and b["close"] > 0]
+            if len(closes) >= 21 and closes[-21] > 0:
+                mom_20d = round(((closes[-1] / closes[-21]) - 1.0) * 100.0, 2)
+            if len(closes) >= 50:
+                ma50 = sum(closes[-50:]) / 50.0
+                above_ma50 = bool(closes[-1] >= ma50)
+
+            d_status = (q.get("data_status") if q and q.get("is_valid") else None) or ("ARCHIVED_DAILY" if bars else ("PREVIOUS_CLOSE" if price_val is not None else "NO_QUOTE"))
+            fmt_p = (f"{sym}{round(price_val):,}" if mkt == "JP" else f"{sym}{price_val:,.2f}") if price_val is not None else "—"
+            chg_str = f"{'+' if chg_pct >= 0 else ''}{chg_pct:.2f}%" if isinstance(chg_pct, (int, float)) else "—"
+            rows.append({
+                "ticker": tk,
+                "name_zh": name_zh,
+                "group": grp,
+                "role": role,
+                "market": mkt,
+                "currency": curr,
+                "symbol": sym,
+                "price": round(price_val, 2) if price_val is not None else None,
+                "formatted_price": fmt_p,
+                "change_pct": round(float(chg_pct), 2) if isinstance(chg_pct, (int, float)) else None,
+                "change_pct_str": chg_str,
+                "momentum_20d_pct": mom_20d,
+                "above_ma50": above_ma50,
+                "is_up": bool((chg_pct or 0) >= 0),
+                "data_status": d_status,
+                "data_status_zh": status_zh_map.get(d_status, "归档基准"),
+                "sparkline_data": spark["sparkline_data"] or closes[-25:],
+            })
+        return rows
+
     def _build_macro_gauges(
         self,
         indicators_list: Optional[List[Dict[str, Any]]] = None,
@@ -543,6 +634,7 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
 
         market_stats = self.get_market_statistics()
         benchmarks = self._build_benchmark_indices(q_data.get("all_quotes", []))
+        macro_multi_assets = self._build_macro_multi_assets(q_data.get("all_quotes", []))
         macro_gauges = self._build_macro_gauges(ind_list, quotes_map)
         trading_sessions = self._build_trading_sessions(col_data.get("readiness", {}))
         market_regime = self._build_market_regime(market_stats, quotes_map)
@@ -636,6 +728,7 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
                 "trading_sessions": trading_sessions,
                 "market_regime": market_regime,
                 "benchmark_indices": benchmarks,
+                "macro_multi_assets": macro_multi_assets,
                 "macro_gauges": macro_gauges,
                 "markets": {
                     "market_status": q_data.get("market_status"),

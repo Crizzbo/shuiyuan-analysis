@@ -444,6 +444,7 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
                 tickers_filter = [t.strip().upper() for t in raw_tickers.split(",") if t.strip()] if raw_tickers else None
                 filings_only = (self._q1(qs, "filings_only", "false") or "false").lower() in ("true", "1")
                 value_only = (self._q1(qs, "value_only", "false") or "false").lower() in ("true", "1")
+                q_yoy_only = (self._q1(qs, "q_yoy_only", "false") or "false").lower() in ("true", "1")
                 include_odd_lot = (self._q1(qs, "include_odd_lot", "false") or "false").lower() in ("true", "1")
                 raw_budget = (self._q1(qs, "max_budget_jpy") or "").strip()
                 try:
@@ -462,6 +463,7 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
                     sepa_stage=(self._q1(qs, "sepa_stage", "ALL") or "ALL").upper(),
                     filings_only=filings_only,
                     value_only=value_only,
+                    q_yoy_only=q_yoy_only,
                     tickers=tickers_filter,
                     sort_by=(self._q1(qs, "sort_by", "default") or "default").lower(),
                     max_budget_jpy=max_budget_jpy,

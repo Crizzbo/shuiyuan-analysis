@@ -1425,11 +1425,17 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
         for sym, ind_id in expected_ind.items():
             self.assertEqual(gw.analyze_industry(sym).industry_id, ind_id, sym)
 
-        for arch_sym in ("PTC", "VTRS", "HST", "CDW"):
+        for arch_sym in ("PTC", "VTRS", "CDW"):
             c_val, d_val = self._http_json(f"/api/finance/auto-calculate?ticker={arch_sym}")
             self.assertEqual(c_val, 200, arch_sym)
             self.assertEqual(d_val["data"]["valuation_model"], "MULTISTAGE_FCFF_DCF", arch_sym)
             self.assertGreater(float(d_val["data"]["valuation_corridor"]["base_fair_value"]["value_per_share"]), 0.0)
+
+        c_hst, d_hst = self._http_json("/api/finance/auto-calculate?ticker=HST")
+        self.assertEqual(c_hst, 200)
+        self.assertEqual(d_hst["data"]["valuation_model"], "REIT_FFO_CAP_RATE")
+        self.assertEqual(d_hst["data"]["valuation_mode"], "REIT_FFO")
+        self.assertGreater(float(d_hst["data"]["valuation_corridor"]["base_fair_value"]["value_per_share"]), 0.0)
 
         c_all, d_all = self._http_json("/api/finance/auto-calculate?ticker=ALL")
         self.assertEqual(c_all, 200)

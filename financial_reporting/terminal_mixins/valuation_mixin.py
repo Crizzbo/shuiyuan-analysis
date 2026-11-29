@@ -5,10 +5,16 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, Optional, Tuple
 
+from financial_core.engines.adr_fx_normalizer import normalize_20f_adr_table
 from financial_core.engines.filing_mapper import OfficialFilingMapper
 from financial_core.engines.industry_taxonomy_bridge import IndustryTaxonomyBridge
 from financial_core.engines.multi_asset_screening_engine import AssetClassClassifier
 from financial_core.engines.prediction_ledger import PredictionLedger
+from financial_core.engines.reit_and_relative_valuation import (
+    analyze_roic_and_multiples,
+    build_relative_multiples_fallback,
+    compute_reit_ffo_valuation,
+)
 from finance_tools.governance_and_pipeline.service import calculate
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 
@@ -229,12 +235,25 @@ class TerminalValuationMixin:
         mismatch_ccy = detect_sec_foreign_filing_currency_mismatch(
             self.data_dir, clean_ticker, currency, pre_source_filing, dossier=dossier, raw_table=raw_table
         )
+        adr_fx_diag: Optional[str] = None
         if mismatch_ccy:
-            return self.error_envelope(
-                "VALUATION_CURRENCY_MISMATCH",
-                f"标的 [{clean_ticker}] 官方 SEC 20-F/40-F 财报披露原币种为 [{mismatch_ccy}]，与盘口计价币种 [{currency}] 不一致；为防 ADR 换股比与跨币种数量级失真，暂不混合测算 {currency} DCF。",
-                422,
+            norm_tbl, adr_fx_diag = normalize_20f_adr_table(
+                ticker=clean_ticker,
+                reporting_ccy=mismatch_ccy,
+                market_ccy=currency,
+                raw_table=raw_table,
+                cur_price=cur_price,
+                quotes_map=quotes_map,
+                data_dir=self.data_dir,
             )
+            if norm_tbl is not None:
+                raw_table = norm_tbl
+            else:
+                return self.error_envelope(
+                    "VALUATION_CURRENCY_MISMATCH",
+                    f"标的 [{clean_ticker}] 官方 SEC 20-F/40-F 财报披露原币种为 [{mismatch_ccy}]，与盘口计价币种 [{currency}] 不一致；为防 ADR 换股比与跨币种数量级失真，暂不混合测算 {currency} DCF。",
+                    422,
+                )
 
         # 财报事实、平账与估值假设分别核对。缺字段时保留原因供个股页展示。
         try:
@@ -364,6 +383,8 @@ class TerminalValuationMixin:
         # 宏观恐慌溢价联动 + 中小盘流动性/规模风险溢价
         macro_erp = 0.055 if raw_vix >= 25.0 else 0.050
         valuation_diagnostics = []
+        if adr_fx_diag:
+            valuation_diagnostics.append(adr_fx_diag)
         if jp_split_diag:
             valuation_diagnostics.append(jp_split_diag)
         pre_mcap = cur_price * shares
@@ -591,14 +612,210 @@ class TerminalValuationMixin:
         opt_terminal_growth = min(0.035, base_terminal_growth + 0.005)
         opt_growth_rates = [min(0.35, round(g * 1.45, 4)) for g in base_growth_rates]
 
-        # 5. 行业模型分流：银行/保险因浮存金与资本监管特征严禁混用工业 FCFF，改用剩余收益 (P/B-ROE) 模型
+        # 5. 先行核算杜邦比率、EV 多维倍数与回购 ROIC 失真监测（通用于所有模型与相对估值旁路）
+        currency_symbol = "$" if currency == "USD" else "¥"
+        ratios_dict: Dict[str, Any] = {}
+        try:
+            if equity > 0 and net_inc != 0:
+                roe_res = calculate("financial_ratio", {"operation": "roe", "numerator": net_inc, "denominator": equity})
+                ratios_dict["roe_pct"] = round(roe_res["result"]["value"] * 100.0, 2)
+            if assets > 0 and net_inc != 0:
+                roa_res = calculate("financial_ratio", {"operation": "roa", "numerator": net_inc, "denominator": assets})
+                ratios_dict["roa_pct"] = round(roa_res["result"]["value"] * 100.0, 2)
+            if rev > 0 and gross_prof > 0:
+                gm_res = calculate("financial_ratio", {"operation": "gross_margin", "numerator": gross_prof, "denominator": rev})
+                ratios_dict["gross_margin_pct"] = round(gm_res["result"]["value"] * 100.0, 2)
+            if rev > 0 and op_inc != 0:
+                om_res = calculate("financial_ratio", {"operation": "operating_margin", "numerator": op_inc, "denominator": rev})
+                ratios_dict["operating_margin_pct"] = round(om_res["result"]["value"] * 100.0, 2)
+            if net_inc > 0 and fcf > 0:
+                ratios_dict["fcf_conversion_pct"] = round((fcf / net_inc) * 100.0, 2)
+        except Exception:
+            pass
+
+        wacc_val_dec = float(wacc_calc["result"]["value"])
+        multiples_dict = analyze_roic_and_multiples(
+            op_inc=op_inc,
+            tax_rate=tax_rate,
+            equity=equity,
+            net_debt=net_debt,
+            assets=assets,
+            rev=rev,
+            fcf=fcf,
+            market_equity=market_equity,
+            wacc_value=wacc_val_dec,
+            intangible_capex_adjusted=intangible_capex_adjusted,
+            sbc_adjusted=sbc_adjusted,
+            raw_sbc=raw_sbc,
+        )
+        if multiples_dict.get("roic_distorted_by_buyback") and multiples_dict.get("nopat_to_assets_pct") is not None:
+            valuation_diagnostics.append(
+                f"大额回购净资产缩水校准：账面投入资本 ROIC ({multiples_dict.get('roic_pct')}%) 易受库藏股分母效应放大，"
+                f"建议对照总资产回报锚 NOPAT/总资产 ({multiples_dict['nopat_to_assets_pct']}%)"
+            )
+
+        base_underlying_facts: Dict[str, Any] = {
+            "source_filing": source_filing,
+            "period_end": period_end,
+            "revenue_cagr_3y": raw_rev_cagr,
+            "free_cash_flow": fcf,
+            "free_cash_flow_formatted": f"{currency_symbol}{fcf / 1e9:.2f} B" if abs(fcf) >= 1e9 else f"{currency_symbol}{fcf / 1e6:.2f} M",
+            "diluted_shares": shares,
+            "shares_formatted": f"{shares / 1e9:.2f} B 股" if shares >= 1e9 else f"{shares / 1e6:.2f} M 股",
+            "cash": cash,
+            "cash_formatted": f"{currency_symbol}{cash / 1e9:.2f} B" if cash >= 1e9 else f"{currency_symbol}{cash / 1e6:.2f} M",
+            "total_debt": debt,
+            "debt_formatted": f"{currency_symbol}{debt / 1e9:.2f} B" if debt >= 1e9 else f"{currency_symbol}{debt / 1e6:.2f} M",
+            "net_debt": net_debt,
+            "net_cash_status": "净现金结构 (现金 > 债务)" if net_debt < 0 else "净负债结构",
+            "total_assets": assets,
+            "total_liabilities": liabilities,
+            "stockholders_equity": equity,
+            "revenue": rev,
+            "operating_income": op_inc,
+            "net_income": net_inc,
+            "is_balanced": is_balanced,
+            "balance_sheet_diff": balance_diff,
+            "balance_sheet_status": "资产负债表严格平账 (Assets = Liabilities + Equity)" if is_balanced else f"平账偏差 {balance_diff}",
+            "risk_free_rate": risk_free_rate,
+            "risk_free_rate_label": rate_source_label,
+            "market_equity": market_equity,
+            "market_debt": market_debt,
+        }
+        wacc_block = {
+            "wacc_pct": round(wacc_val_dec * 100.0, 2),
+            "cost_of_equity_pct": round(float(wacc_calc["result"]["cost_of_equity"]) * 100.0, 2),
+            "after_tax_cost_of_debt_pct": round(float(wacc_calc["result"]["after_tax_cost_of_debt"]) * 100.0, 2),
+            "equity_weight_pct": round(float(wacc_calc["result"]["equity_weight"]) * 100.0, 2),
+            "debt_weight_pct": round(float(wacc_calc["result"]["debt_weight"]) * 100.0, 2),
+            "beta": round(beta, 2),
+            "beta_basis": beta_basis,
+            "beta_basis_zh": beta_basis_zh,
+            "realized_vol_60d_pct": emp_risk.get("realized_vol_60d_pct"),
+            "tax_rate_pct": round(tax_rate * 100.0, 1),
+            "tax_basis": tax_basis,
+            "pretax_cost_of_debt_pct": round(cost_of_debt * 100.0, 2),
+            "kd_basis": kd_basis,
+            "growth_basis": growth_basis,
+            "discount_rate_used_pct": round(base_discount_rate * 100.0, 2),
+        }
+        rf_src_note = "MOF JGB 10Y" if market == "JP" else "US Treasury DGS10 / ^TNX"
+
+        # 6. 行业模型分流：REIT P/FFO -> 金融股 P/B-ROE -> 负现金流相对估值旁路 -> 多阶段 FCFF DCF
+        use_reit_ffo = resolved_ind.industry_id == "equity_reit" and adjustments.get("growth_rates") is None
+        reit_res = (
+            compute_reit_ffo_valuation(
+                net_income=net_inc,
+                depreciation=raw_depreciation,
+                operating_cash_flow=filing.get("operating_cash_flow"),
+                shares=shares,
+                cur_price=cur_price,
+                risk_free_rate=risk_free_rate,
+                net_debt=net_debt,
+                assets=assets,
+                market_equity=market_equity,
+                raw_rev_cagr=raw_rev_cagr,
+                currency_symbol=currency_symbol,
+            )
+            if use_reit_ffo
+            else None
+        )
+
         use_residual_income = (
-            resolved_ind.industry_id in ("banks", "insurance")
+            not reit_res
+            and resolved_ind.industry_id in ("banks", "insurance")
             and adjustments.get("growth_rates") is None
             and equity > 0
             and shares > 0
         )
 
+        if reit_res is not None:
+            valuation_mode = "REIT_FFO"
+            valuation_model = "REIT_FFO_CAP_RATE"
+            valuation_model_zh = "REIT 权益运营现金流与资本化率模型 (P/FFO · Cap Rate)"
+            valuation_diagnostics.append(reit_res["diagnostic"])
+            multiples_dict["p_to_ffo"] = reit_res["p_to_ffo"]
+            multiples_dict["implied_cap_rate_pct"] = reit_res["implied_cap_rate_pct"]
+            base_underlying_facts["ffo"] = reit_res["ffo"]
+            base_underlying_facts["ffo_per_share"] = reit_res["ffo_per_share"]
+            base_underlying_facts["p_to_ffo"] = reit_res["p_to_ffo"]
+            base_underlying_facts["implied_cap_rate_pct"] = reit_res["implied_cap_rate_pct"]
+            wacc_block["growth_basis"] = f"REIT_FFO_{reit_res['ffo_basis']}"
+            wacc_block["discount_rate_used_pct"] = round(reit_res["base_discount_rate"] * 100.0, 2)
+            res_payload = {
+                "ticker": clean_ticker,
+                "company_name": company_name,
+                "market": market,
+                "currency": currency,
+                "currency_symbol": currency_symbol,
+                "valuation_mode": valuation_mode,
+                "valuation_model": valuation_model,
+                "valuation_model_zh": valuation_model_zh,
+                "industry_id": resolved_ind.industry_id,
+                "industry_name_zh": resolved_ind.industry_name_zh,
+                "current_price": cur_price,
+                "quote_timestamp": quote_info.get("timestamp_iso", as_of_iso),
+                "underlying_facts": base_underlying_facts,
+                "valuation_corridor": reit_res["corridor"],
+                "capital_cost_wacc": wacc_block,
+                "profitability_ratios": ratios_dict,
+                "valuation_multiples": multiples_dict,
+                "valuation_diagnostics": valuation_diagnostics,
+                "calculation_provenance": {
+                    "method_version": "reit_ffo_cap_rate_v1",
+                    "input_sha256": None,
+                    "implementation_path": "financial_core/engines/reit_and_relative_valuation.py",
+                },
+            }
+            return 200, self._envelope(
+                res_payload,
+                as_of=as_of_iso,
+                source=f"Official Filing + Google Finance Quotes + {rf_src_note} + REIT P/FFO Engine",
+                status="AUTOMATED_VALUATION",
+            )
+
+        if not use_residual_income and fcf <= 0 and adjustments.get("cash_flow") is None:
+            rel_fallback = build_relative_multiples_fallback(
+                fcf=fcf,
+                multiples=multiples_dict,
+                ratios=ratios_dict,
+                currency_symbol=currency_symbol,
+            )
+            valuation_diagnostics.append(rel_fallback["relative_valuation_note"])
+            res_payload = {
+                "ticker": clean_ticker,
+                "company_name": company_name,
+                "market": market,
+                "currency": currency,
+                "currency_symbol": currency_symbol,
+                "valuation_mode": rel_fallback["valuation_mode"],
+                "valuation_model": rel_fallback["valuation_model"],
+                "valuation_model_zh": rel_fallback["valuation_model_zh"],
+                "relative_valuation_note": rel_fallback["relative_valuation_note"],
+                "industry_id": resolved_ind.industry_id,
+                "industry_name_zh": resolved_ind.industry_name_zh,
+                "current_price": cur_price,
+                "quote_timestamp": quote_info.get("timestamp_iso", as_of_iso),
+                "underlying_facts": base_underlying_facts,
+                "valuation_corridor": None,
+                "capital_cost_wacc": wacc_block,
+                "profitability_ratios": ratios_dict,
+                "valuation_multiples": multiples_dict,
+                "valuation_diagnostics": valuation_diagnostics,
+                "calculation_provenance": {
+                    "method_version": "relative_multiples_v1",
+                    "input_sha256": None,
+                    "implementation_path": "financial_core/engines/reit_and_relative_valuation.py",
+                },
+            }
+            return 200, self._envelope(
+                res_payload,
+                as_of=as_of_iso,
+                source=f"Official Filing + Google Finance Quotes + {rf_src_note} + Relative Multiples Engine",
+                status="AUTOMATED_VALUATION",
+            )
+
+        valuation_mode = "RESIDUAL_INCOME" if use_residual_income else "DCF"
         valuation_model = "RESIDUAL_INCOME_PB_ROE" if use_residual_income else "MULTISTAGE_FCFF_DCF"
         valuation_model_zh = (
             "剩余收益超额回报模型 (Residual Income / P/B-ROE · 适用银行与保险)"
@@ -608,7 +825,7 @@ class TerminalValuationMixin:
 
         try:
             if use_residual_income:
-                ke = max(base_terminal_growth + 0.015, float(wacc_calc["result"]["cost_of_equity"]))
+                ke = max(base_terminal_growth + 0.015, wacc_val_dec)
                 bvps = equity / shares
                 trailing_roe = max(0.06, min(0.24, net_inc / equity)) if equity > 0 else 0.11
                 base_term_roe = round(min(0.145, max(ke + 0.005, trailing_roe * 0.45 + ke * 0.55)), 4)
@@ -658,25 +875,8 @@ class TerminalValuationMixin:
         except Exception as exc:
             return self.error_envelope("DCF_CALCULATION_FAILED", f"多阶段 DCF 估值计算失败: {exc}", 400)
 
-        # 7. 执行杜邦比率核算
-        ratios_dict = {}
-        try:
-            if equity > 0 and net_inc != 0:
-                roe_res = calculate("financial_ratio", {"operation": "roe", "numerator": net_inc, "denominator": equity})
-                ratios_dict["roe_pct"] = round(roe_res["result"]["value"] * 100.0, 2)
-            if assets > 0 and net_inc != 0:
-                roa_res = calculate("financial_ratio", {"operation": "roa", "numerator": net_inc, "denominator": assets})
-                ratios_dict["roa_pct"] = round(roa_res["result"]["value"] * 100.0, 2)
-            if rev > 0 and gross_prof > 0:
-                gm_res = calculate("financial_ratio", {"operation": "gross_margin", "numerator": gross_prof, "denominator": rev})
-                ratios_dict["gross_margin_pct"] = round(gm_res["result"]["value"] * 100.0, 2)
-            if rev > 0 and op_inc != 0:
-                om_res = calculate("financial_ratio", {"operation": "operating_margin", "numerator": op_inc, "denominator": rev})
-                ratios_dict["operating_margin_pct"] = round(om_res["result"]["value"] * 100.0, 2)
-            if net_inc > 0 and fcf > 0:
-                ratios_dict["fcf_conversion_pct"] = round((fcf / net_inc) * 100.0, 2)
-        except Exception:
-            pass
+        wacc_block["growth_basis"] = growth_basis
+        wacc_block["discount_rate_used_pct"] = round(base_discount_rate * 100.0, 2)
 
         # 8. 估值走廊与安全边际商业研判（受股东有限责任下界保护，股权内在价值不低于 $0）
         fair_val = max(0.0, round(float(dcf_base["result"]["value_per_share"]), 2))
@@ -685,7 +885,6 @@ class TerminalValuationMixin:
 
         margin_of_safety_pct = round(((fair_val - cur_price) / fair_val) * 100.0, 2) if fair_val > 0 else -100.0
 
-        currency_symbol = "$" if currency == "USD" else "¥"
         if fair_val <= 0.0:
             valuation_verdict = (
                 f"债务重压预警 · 当前净负债高于保守现金流折现企业价值（股东权益受有限责任保护计 {currency_symbol}0.00），"
@@ -713,40 +912,14 @@ class TerminalValuationMixin:
             "market": market,
             "currency": currency,
             "currency_symbol": currency_symbol,
+            "valuation_mode": valuation_mode,
             "valuation_model": valuation_model,
             "valuation_model_zh": valuation_model_zh,
             "industry_id": resolved_ind.industry_id,
             "industry_name_zh": resolved_ind.industry_name_zh,
             "current_price": cur_price,
             "quote_timestamp": quote_info.get("timestamp_iso", as_of_iso),
-            "underlying_facts": {
-                "source_filing": source_filing,
-                "period_end": period_end,
-                "revenue_cagr_3y": raw_rev_cagr,
-                "free_cash_flow": fcf,
-                "free_cash_flow_formatted": f"{currency_symbol}{fcf / 1e9:.2f} B" if fcf >= 1e9 else f"{currency_symbol}{fcf / 1e6:.2f} M",
-                "diluted_shares": shares,
-                "shares_formatted": f"{shares / 1e9:.2f} B 股" if shares >= 1e9 else f"{shares / 1e6:.2f} M 股",
-                "cash": cash,
-                "cash_formatted": f"{currency_symbol}{cash / 1e9:.2f} B" if cash >= 1e9 else f"{currency_symbol}{cash / 1e6:.2f} M",
-                "total_debt": debt,
-                "debt_formatted": f"{currency_symbol}{debt / 1e9:.2f} B" if debt >= 1e9 else f"{currency_symbol}{debt / 1e6:.2f} M",
-                "net_debt": net_debt,
-                "net_cash_status": "净现金结构 (现金 > 债务)" if net_debt < 0 else "净负债结构",
-                "total_assets": assets,
-                "total_liabilities": liabilities,
-                "stockholders_equity": equity,
-                "revenue": rev,
-                "operating_income": op_inc,
-                "net_income": net_inc,
-                "is_balanced": is_balanced,
-                "balance_sheet_diff": balance_diff,
-                "balance_sheet_status": "资产负债表严格平账 (Assets = Liabilities + Equity)" if is_balanced else f"平账偏差 {balance_diff}",
-                "risk_free_rate": risk_free_rate,
-                "risk_free_rate_label": rate_source_label,
-                "market_equity": market_equity,
-                "market_debt": market_debt,
-            },
+            "underlying_facts": base_underlying_facts,
             "valuation_corridor": {
                 "conservative_floor": {
                     "value_per_share": floor_val,
@@ -790,47 +963,9 @@ class TerminalValuationMixin:
                 "verdict_grade": verdict_grade,
                 "valuation_verdict": valuation_verdict,
             },
-            "capital_cost_wacc": {
-                "wacc_pct": round(float(wacc_calc["result"]["value"]) * 100.0, 2),
-                "cost_of_equity_pct": round(float(wacc_calc["result"]["cost_of_equity"]) * 100.0, 2),
-                "after_tax_cost_of_debt_pct": round(float(wacc_calc["result"]["after_tax_cost_of_debt"]) * 100.0, 2),
-                "equity_weight_pct": round(float(wacc_calc["result"]["equity_weight"]) * 100.0, 2),
-                "debt_weight_pct": round(float(wacc_calc["result"]["debt_weight"]) * 100.0, 2),
-                "beta": round(beta, 2),
-                "beta_basis": beta_basis,
-                "beta_basis_zh": beta_basis_zh,
-                "realized_vol_60d_pct": emp_risk.get("realized_vol_60d_pct"),
-                "tax_rate_pct": round(tax_rate * 100.0, 1),
-                "tax_basis": tax_basis,
-                "pretax_cost_of_debt_pct": round(cost_of_debt * 100.0, 2),
-                "kd_basis": kd_basis,
-                "growth_basis": growth_basis,
-                "discount_rate_used_pct": round(base_discount_rate * 100.0, 2),
-            },
+            "capital_cost_wacc": wacc_block,
             "profitability_ratios": ratios_dict,
-            "valuation_multiples": {
-                "enterprise_value": round(max(0.0, market_equity + net_debt), 2),
-                "ev_to_ebit": round(max(0.0, market_equity + net_debt) / op_inc, 2) if (op_inc and op_inc > 0) else None,
-                "ev_to_fcf": round(max(0.0, market_equity + net_debt) / fcf, 2) if (fcf and fcf > 0) else None,
-                "fcf_yield_pct": round((fcf / market_equity) * 100.0, 2) if (market_equity > 0) else None,
-                "roic_pct": (
-                    round((op_inc * (1.0 - tax_rate) / (equity + net_debt)) * 100.0, 2)
-                    if (op_inc is not None and (equity + net_debt) > 1e6)
-                    else None
-                ),
-                "roic_minus_wacc_pct": (
-                    round(
-                        ((op_inc * (1.0 - tax_rate) / (equity + net_debt)) - float(wacc_calc["result"]["value"])) * 100.0,
-                        2,
-                    )
-                    if (op_inc is not None and (equity + net_debt) > 1e6)
-                    else None
-                ),
-                "net_debt_to_ebit": round(net_debt / op_inc, 2) if (op_inc and op_inc > 0) else None,
-                "intangible_capex_adjusted": intangible_capex_adjusted,
-                "sbc_adjusted": sbc_adjusted,
-                "stock_based_compensation": raw_sbc,
-            },
+            "valuation_multiples": multiples_dict,
             "valuation_diagnostics": valuation_diagnostics,
             "calculation_provenance": {
                 "method_version": dcf_base.get("method_version"),
@@ -839,7 +974,6 @@ class TerminalValuationMixin:
             },
         }
 
-        rf_src_note = "MOF JGB 10Y" if market == "JP" else "US Treasury DGS10 / ^TNX"
         return 200, self._envelope(
             res_payload,
             as_of=as_of_iso,

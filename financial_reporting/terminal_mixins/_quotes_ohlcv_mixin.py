@@ -586,7 +586,9 @@ class _QuotesOhlcvMixin:
                 sepa_lookup[rtk] = {**row, "_stage": "PIVOT_READY"}
 
         from financial_core.engines.multi_asset_screening_engine import AssetClassClassifier
+        from financial_reporting.screener_valuation_indexer import load_screener_valuation_index
 
+        val_idx = load_screener_valuation_index(self.data_dir)
         rows: List[Dict[str, Any]] = []
         for tk in cleaned:
             q = quotes_map.get(tk) or {}
@@ -648,6 +650,21 @@ class _QuotesOhlcvMixin:
             a_below = w_meta.get("alert_below")
             a_above_val = round(float(a_above), 2) if isinstance(a_above, (int, float)) and a_above > 0 else None
             a_below_val = round(float(a_below), 2) if isinstance(a_below, (int, float)) and a_below > 0 else None
+            vrec = val_idx.get(tk) or {}
+            raw_fv = vrec.get("fair_value")
+            fair_val = round(float(raw_fv), 2) if isinstance(raw_fv, (int, float)) and raw_fv > 0 else None
+            raw_mos = vrec.get("margin_of_safety_pct")
+            mos_pct = round(float(raw_mos), 1) if isinstance(raw_mos, (int, float)) and math.isfinite(raw_mos) else None
+            raw_roic = vrec.get("roic_pct")
+            roic_pct = round(float(raw_roic), 1) if isinstance(raw_roic, (int, float)) and math.isfinite(raw_roic) else None
+            fund_rating = vrec.get("fundamental_rating")
+            val_mode = vrec.get("valuation_mode")
+            val_buy_zone = bool(
+                not is_non_corp
+                and vrec.get("valuation_status") == "OK"
+                and mos_pct is not None
+                and mos_pct >= 15.0
+            )
             alert_triggered = False
             sym_c = "¥" if mkt == "JP" else "$"
 
@@ -685,6 +702,11 @@ class _QuotesOhlcvMixin:
                 alert_tag = "BELOW_MA50_WARN"
                 alert_zh = "破50日线警戒"
 
+            if not alert_triggered and val_buy_zone and alert_tag in ("PIVOT_BUY_ZONE", "APPROACHING_PIVOT"):
+                alert_tag = "DUAL_RESONANCE_TRIGGER"
+                alert_zh = f"价值×突破双共振 (MoS +{mos_pct:.0f}%)"
+                alert_triggered = True
+
             rows.append({
                 "ticker": tk,
                 "market": mkt,
@@ -704,6 +726,12 @@ class _QuotesOhlcvMixin:
                 "ma50": ma50_val,
                 "above_ma50": above_ma50,
                 "vol_ratio": vol_ratio,
+                "fair_value": fair_val,
+                "margin_of_safety_pct": mos_pct,
+                "roic_pct": roic_pct,
+                "fundamental_rating": fund_rating,
+                "valuation_mode": val_mode,
+                "valuation_buy_zone": val_buy_zone,
                 "alert_above": a_above_val,
                 "alert_below": a_below_val,
                 "alert_triggered": alert_triggered,

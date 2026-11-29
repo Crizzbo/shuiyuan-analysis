@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from financial_core.engines.industry_taxonomy_bridge import IndustryTaxonomyBridge
 from financial_reporting.ai_research_agent import AIEngineAdapter
+from financial_reporting.terminal_mixins._common import load_sec_history_and_quarter
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -54,6 +55,13 @@ def _extract_index_record(svc: Any, item: Dict[str, Any]) -> Tuple[str, Dict[str
     sic_info = IndustryTaxonomyBridge.get_sec_sic_info(tk) or {}
     ind_rec = IndustryTaxonomyBridge().resolve_industry_from_ticker_or_sector(tk, "")
 
+    q_pulse: Optional[Dict[str, Any]] = None
+    if mkt == "US":
+        _, q_pulse = load_sec_history_and_quarter(svc.data_dir, tk, max_years=2)
+    q_frame = (q_pulse or {}).get("frame")
+    q_yoy = (q_pulse or {}).get("revenue_yoy_pct")
+    q_op_m = (q_pulse or {}).get("operating_margin_pct")
+
     status_code, val_resp = svc.auto_calculate_company_valuation(tk, skip_ledger_verify=True)
     if status_code == 200 and val_resp.get("ok"):
         vd = val_resp["data"]
@@ -85,10 +93,14 @@ def _extract_index_record(svc: Any, item: Dict[str, Any]) -> Tuple[str, Dict[str
             live_mode=False,
             industry_id=vd.get("industry_id") or ind_rec.industry_id,
         )
-        fair_val = cor.get("base_fair_value", {}).get("value_per_share")
+        fair_val = (cor.get("base_fair_value") or {}).get("value_per_share")
         mos = cor.get("margin_of_safety_pct")
+        v_mode = vd.get("valuation_mode") or (
+            "RESIDUAL_INCOME" if "RESIDUAL" in str(vd.get("valuation_model") or "").upper() else "DCF"
+        )
         return tk, {
             "valuation_status": "OK",
+            "valuation_mode": v_mode,
             "industry_id": vd.get("industry_id") or ind_rec.industry_id,
             "industry_name_zh": vd.get("industry_name_zh") or ind_rec.industry_name_zh,
             "sec_sic": sic_info.get("sic"),
@@ -96,12 +108,19 @@ def _extract_index_record(svc: Any, item: Dict[str, Any]) -> Tuple[str, Dict[str
             "margin_of_safety_pct": round(float(mos), 1) if isinstance(mos, (int, float)) and math.isfinite(mos) else None,
             "valuation_model": vd.get("valuation_model"),
             "ev_to_ebit": mults.get("ev_to_ebit"),
+            "ev_to_sales": mults.get("ev_to_sales"),
             "ev_to_fcf": mults.get("ev_to_fcf"),
             "fcf_yield_pct": mults.get("fcf_yield_pct"),
             "roic_pct": mults.get("roic_pct"),
             "roic_minus_wacc_pct": mults.get("roic_minus_wacc_pct"),
+            "nopat_to_assets_pct": mults.get("nopat_to_assets_pct"),
+            "roic_distorted_by_buyback": bool(mults.get("roic_distorted_by_buyback")),
+            "sbc_adjusted": bool(mults.get("sbc_adjusted")),
             "gross_margin_pct": ratios.get("gross_margin_pct"),
             "operating_margin_pct": ratios.get("operating_margin_pct"),
+            "latest_quarter_frame": q_frame,
+            "latest_quarter_yoy_pct": q_yoy,
+            "latest_quarter_op_margin_pct": q_op_m,
             "fundamental_rating": ai.get("rating"),
             "fundamental_stance": ai.get("stance"),
         }
@@ -109,6 +128,7 @@ def _extract_index_record(svc: Any, item: Dict[str, Any]) -> Tuple[str, Dict[str
     err_code = (val_resp.get("error") or {}).get("code") or "UNAVAILABLE"
     return tk, {
         "valuation_status": err_code,
+        "valuation_mode": None,
         "industry_id": ind_rec.industry_id,
         "industry_name_zh": ind_rec.industry_name_zh,
         "sec_sic": sic_info.get("sic"),
@@ -116,12 +136,19 @@ def _extract_index_record(svc: Any, item: Dict[str, Any]) -> Tuple[str, Dict[str
         "margin_of_safety_pct": None,
         "valuation_model": None,
         "ev_to_ebit": None,
+        "ev_to_sales": None,
         "ev_to_fcf": None,
         "fcf_yield_pct": None,
         "roic_pct": None,
         "roic_minus_wacc_pct": None,
+        "nopat_to_assets_pct": None,
+        "roic_distorted_by_buyback": False,
+        "sbc_adjusted": False,
         "gross_margin_pct": None,
         "operating_margin_pct": None,
+        "latest_quarter_frame": q_frame,
+        "latest_quarter_yoy_pct": q_yoy,
+        "latest_quarter_op_margin_pct": q_op_m,
         "fundamental_rating": None,
         "fundamental_stance": (val_resp.get("error") or {}).get("message"),
     }

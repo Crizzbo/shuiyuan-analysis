@@ -43,6 +43,7 @@ class _CompanyScreenerMixin:
             return 155.0
 
         quotes_map, _ = self._read_latest_raw_quotes()
+        ohlcv_index = self._load_ohlcv_archive_index() if hasattr(self, "_load_ohlcv_archive_index") else {}
         fx_usdjpy = _resolve_usdjpy_fx(quotes_map)
         sec_prog = _safe_read_json(self.data_dir / "pipeline_state" / "sec_collection_progress.json", {})
         sec_records = sec_prog.get("records", {}) if isinstance(sec_prog, dict) else {}
@@ -64,6 +65,20 @@ class _CompanyScreenerMixin:
             has_q = q_obj is not None and bool(q_obj.get("is_valid"))
             if px is None and isinstance(scr_px, (int, float)) and scr_px > 0:
                 px = float(scr_px)
+            archived_fallback = False
+            archived_chg: Optional[float] = None
+            if px is None and has_f:
+                ohlcv_entry = ohlcv_index.get(tk_key)
+                if ohlcv_entry and ohlcv_entry[0] == "daily_archive" and ohlcv_entry[1]:
+                    bars = ohlcv_entry[1]
+                    last_c = bars[-1].get("close")
+                    if isinstance(last_c, (int, float)) and math.isfinite(last_c) and last_c > 0:
+                        px = float(last_c)
+                        archived_fallback = True
+                        if len(bars) >= 2:
+                            prev_c = bars[-2].get("close")
+                            if isinstance(prev_c, (int, float)) and prev_c > 0 and 0.5 <= (px / prev_c) <= 2.0:
+                                archived_chg = round(((px - prev_c) / prev_c) * 100.0, 2)
             piv = meta.get("pivot_price")
             dist_piv: Optional[float] = None
             if isinstance(px, (int, float)) and px > 0 and isinstance(piv, (int, float)) and piv > 0:
@@ -73,10 +88,13 @@ class _CompanyScreenerMixin:
                 "行情已就绪 · 财报已归档" if (has_q and has_f)
                 else ("行情已就绪" if has_q else (
                     "初筛就绪 · 财报已归档" if (meta and has_f)
-                    else ("OHLCV 初筛就绪" if meta else ("财报已归档" if has_f else "待补数据"))
+                    else ("财报已归档 · 日线归档" if (archived_fallback and has_f)
+                    else ("OHLCV 初筛就绪" if meta else ("财报已归档" if has_f else "待补数据")))
                 ))
             )
-            raw_chg = q_obj.get("change_percent") if q_obj else meta.get("change_pct")
+            raw_chg = (q_obj.get("change_percent") if q_obj else meta.get("change_pct"))
+            if raw_chg is None and archived_chg is not None:
+                raw_chg = archived_chg
             chg_val = float(raw_chg) if isinstance(raw_chg, (int, float)) and not isinstance(raw_chg, bool) and math.isfinite(raw_chg) else None
             unit_lot = 100 if mkt == "JP" else 1
             jpy_per_share = (float(px) if mkt == "JP" else float(px) * fx_usdjpy) if (isinstance(px, (int, float)) and px > 0) else None
@@ -84,7 +102,7 @@ class _CompanyScreenerMixin:
             return {
                 "latest_price": px,
                 "change_percent": chg_val,
-                "data_status": q_obj["data_status"] if q_obj else ("ARCHIVED_DAILY" if meta else "NO_QUOTE"),
+                "data_status": q_obj["data_status"] if q_obj else ("ARCHIVED_DAILY" if (meta or archived_fallback) else "NO_QUOTE"),
                 "has_quote": has_q or bool(px),
                 "sepa_stage": meta.get("_stage", "NONE"),
                 "vcp_code": meta.get("vcp_code"),
@@ -231,6 +249,7 @@ class _CompanyScreenerMixin:
         sepa_stage: str = "ALL",
         filings_only: bool = False,
         value_only: bool = False,
+        q_yoy_only: bool = False,
         tickers: Optional[List[str]] = None,
         sort_by: str = "default",
         max_budget_jpy: Optional[float] = None,
@@ -299,9 +318,25 @@ class _CompanyScreenerMixin:
 
         if value_only:
             filtered = [x for x in filtered if _is_value_quality(x)]
+        if q_yoy_only:
+            filtered = [
+                x for x in filtered
+                if isinstance(x.get("latest_quarter_yoy_pct"), (int, float))
+                and float(x["latest_quarter_yoy_pct"]) >= 10.0
+            ]
 
         if sort_by == "ticker_asc":
             filtered = sorted(filtered, key=lambda x: x["ticker"])
+        elif sort_by == "q_yoy_desc":
+            filtered = sorted(
+                filtered,
+                key=lambda x: (
+                    x.get("latest_quarter_yoy_pct") is None,
+                    -(float(x.get("latest_quarter_yoy_pct") or -999.0)),
+                    -(float(x.get("rs_rank") or 0.0)),
+                    x["ticker"],
+                ),
+            )
         elif sort_by == "value_quality":
             def _vq_sort_key(item: Dict[str, Any]) -> Tuple[int, int, float, float, str]:
                 s_rank = 0 if item.get("sepa_stage") == "PIVOT_READY" else (1 if item.get("sepa_stage") == "WATCHLIST" else 2)
@@ -416,6 +451,12 @@ class _CompanyScreenerMixin:
             and rec.get("fundamental_rating") in ("买入", "审慎增持")
             and (rec.get("roic_minus_wacc_pct") is None or float(rec["roic_minus_wacc_pct"]) > 0.0)
         )
+        q_yoy_accelerated_count = sum(
+            1
+            for rec in (val_idx or {}).values()
+            if isinstance(rec.get("latest_quarter_yoy_pct"), (int, float))
+            and float(rec["latest_quarter_yoy_pct"]) >= 10.0
+        )
 
         cat_breakdown = {
             "Growth_Equity": sum(1 for x in all_items if x.get("asset_category") == "Growth_Equity"),
@@ -435,6 +476,7 @@ class _CompanyScreenerMixin:
                 "asset_category": cat,
                 "sepa_stage": sepa_f,
                 "value_only": value_only,
+                "q_yoy_only": q_yoy_only,
                 "fx_usdjpy": round(fx_usdjpy, 3),
                 "max_budget_jpy": budget_limit,
                 "include_odd_lot": include_odd_lot,
@@ -445,6 +487,7 @@ class _CompanyScreenerMixin:
                 "sepa_watchlist_count": sepa_watchlist_count,
                 "filings_ready_count": filings_ready_count,
                 "value_quality_count": value_quality_count,
+                "q_yoy_accelerated_count": q_yoy_accelerated_count,
                 "value_index_size": len(val_idx or {}),
                 "asset_category_breakdown": cat_breakdown,
                 "candidates": paged_candidates,
