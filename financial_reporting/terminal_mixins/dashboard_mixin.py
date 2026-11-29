@@ -10,6 +10,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
+from financial_core.engines.holistic_market_synthesis_engine import synthesize_holistic_market_thinking
 from financial_core.engines.prediction_ledger import PredictionLedger
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 
@@ -640,6 +641,20 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
         market_regime = self._build_market_regime(market_stats, quotes_map)
 
         qualified_meta = _safe_read_json(self.data_dir / "screening" / "qualified_candidates.json", {})
+        events_summary_payload = {
+            "total_events": ev_data.get("total_events", 0),
+            "severity_counts": sev,
+            "verification_counts": ev_data.get("verification_counts", {}),
+            "top_events": ev_data.get("events", [])[:5],
+        }
+        holistic_synthesis = synthesize_holistic_market_thinking(
+            macro_gauges=macro_gauges,
+            benchmark_indices=benchmarks,
+            macro_multi_assets=macro_multi_assets,
+            market_stats=market_stats,
+            qualified_meta=qualified_meta,
+            events_summary=events_summary_payload,
+        )
         sepa_total = qualified_meta.get("total_qualified_count")
         sepa_val = f"{sepa_total}" if isinstance(sepa_total, int) and sepa_total > 0 else "待核验"
         sepa_unit = "只" if isinstance(sepa_total, int) and sepa_total > 0 else ""
@@ -727,6 +742,7 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
                 "kpis": kpis,
                 "trading_sessions": trading_sessions,
                 "market_regime": market_regime,
+                "holistic_synthesis": holistic_synthesis,
                 "benchmark_indices": benchmarks,
                 "macro_multi_assets": macro_multi_assets,
                 "macro_gauges": macro_gauges,

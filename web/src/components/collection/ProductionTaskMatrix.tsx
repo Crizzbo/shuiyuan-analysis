@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { TaskSchedulerTask } from '../../types/api'
+import type { TaskSchedulerRun, TaskSchedulerTask } from '../../types/api'
 import {
   BarChartIcon,
   ChevronDownIcon,
@@ -12,7 +12,7 @@ import {
 
 interface ProductionTaskMatrixProps {
   tasks: TaskSchedulerTask[]
-  allRuns: any[]
+  allRuns: TaskSchedulerRun[]
   runningTaskId: string | null
   showRunsHistory: boolean
   onToggleRunsHistory: () => void

@@ -105,7 +105,11 @@ class _DashboardStatsMixin:
                         "optimistic_target": tg,
                         "margin_of_safety_pct": mos,
                         "verdict_grade": gr,
-                        "verdict_zh": "估值透支" if gr == "OVERVALUED" else ("具备安全边际" if gr == "UNDERVALUED" else "估值合理"),
+                        "verdict_zh": (
+                            "估值透支"
+                            if gr == "OVERVALUED"
+                            else ("具备安全边际" if gr in ("DEEPLY_UNDERVALUED", "FAIR_TO_UNDERVALUED", "UNDERVALUED") else "估值合理")
+                        ),
                         "valuation_verdict": c_data.get("valuation_verdict"),
                     }
                     wacc_pct_val = v_data.get("capital_cost_wacc", {}).get("wacc_pct")

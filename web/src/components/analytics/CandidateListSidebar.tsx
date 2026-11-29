@@ -116,13 +116,13 @@ export function CandidateListSidebar({
         </div>
 
         {/* 多资产自适应分类过滤胶囊 */}
-        <div className="grid grid-cols-5 gap-0.5 sm:gap-1 bg-[var(--surface-color)] p-0.5 rounded-lg border border-sky-200/70 dark:border-sky-800/60">
+        <div className="flex flex-wrap gap-1 bg-[var(--surface-color)] p-1 rounded-lg border border-sky-200/70 dark:border-sky-800/60">
           {ASSET_CATEGORIES.map(cat => (
             <button
               key={cat.id}
               type="button"
               onClick={() => onAssetCategoryChange(cat.id)}
-              className={`py-1 px-0.5 text-[10px] font-semibold rounded transition-all cursor-pointer text-center truncate ${
+              className={`py-1 px-2.5 text-[11px] font-semibold rounded transition-all cursor-pointer text-center whitespace-nowrap ${
                 assetCategoryFilter === cat.id
                   ? 'bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-xs'
                   : 'text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300'
@@ -266,7 +266,7 @@ export function CandidateListSidebar({
             type="text"
             value={searchQuery}
             onChange={e => onSearchChange(e.target.value)}
-            placeholder="搜索代码或名称 (如 NVDA, 8035)..."
+            placeholder="搜索代码或名称 (NVDA, 8035)"
             className="w-full text-xs rounded-lg border border-sky-200/80 dark:border-sky-800/60 bg-[var(--bg-card)] px-3 py-1.5 pr-16 text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-sky-500"
           />
           {searchQuery && (

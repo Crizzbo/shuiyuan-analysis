@@ -39,6 +39,8 @@ TASKS = {
     "FULL_UNIVERSE_COLLECT": ("美日万家标的分批轮询全覆盖", "每小时活跃股 20x 批量轮询（断点续传）"),
     "US_DAILY": ("美股全市场盘前日线与宏观", "工作日 08:00（纽约）"),
     "JP_DAILY": ("日股全市场盘前日线", "工作日 07:30（东京）"),
+    "US_BRIEFING": ("美股收盘日报", "东京时间 07:00"),
+    "JP_BRIEFING": ("日股收盘日报", "东京时间 16:00"),
     "OFFICIAL_NEWS": ("官方财经资讯", "每小时"),
     "STOCK_SCREENING": ("股票收集与形态初筛", "周二至周六 08:00 JST"),
     "INDICATOR_UPDATE": ("金融指标与市场宽度计算", "每小时"),
@@ -49,7 +51,7 @@ TASKS = {
 }
 START_COLLECTION_TASKS = ("US_DAILY", "JP_DAILY", "OFFICIAL_NEWS")
 COLLECTION_TASKS = (*START_COLLECTION_TASKS, "QUOTE_COLLECT", "FULL_UNIVERSE_COLLECT", "INCREMENTAL_COLLECT", "STOCK_DOSSIER_COLLECT")
-AUTOMATIC_TASKS = {*START_COLLECTION_TASKS, "QUOTE_COLLECT", "FULL_UNIVERSE_COLLECT", "STOCK_SCREENING", "INDICATOR_UPDATE", "INCREMENTAL_COLLECT"}
+AUTOMATIC_TASKS = {*START_COLLECTION_TASKS, "QUOTE_COLLECT", "FULL_UNIVERSE_COLLECT", "STOCK_SCREENING", "INDICATOR_UPDATE", "INCREMENTAL_COLLECT", "US_BRIEFING", "JP_BRIEFING"}
 
 TASK_METADATA = {
     "QUOTE_COLLECT": {
@@ -163,6 +165,7 @@ def utc_now():
 def due_slots(now):
     """在各市场当地盘前窗口补跑，交易日期按各市场当地日期去重。"""
     local = now.astimezone(TOKYO)
+    yield from briefing_slots(now)
     yield "OFFICIAL_NEWS", local.strftime("%Y-%m-%dT%H")
     for market, (zone, start, end) in MARKET_SESSIONS.items():
         session = now.astimezone(zone)
@@ -175,6 +178,14 @@ def due_slots(now):
     yield "INCREMENTAL_COLLECT", local.strftime("%Y-%m-%dT%H")
     yield "QUOTE_COLLECT", local.strftime("%Y-%m-%dT%H")
     yield "FULL_UNIVERSE_COLLECT", local.strftime("%Y-%m-%dT%H")
+
+
+def briefing_slots(now):
+    """东京定时槽映射至对应市场的交易日期，收盘后重启可补跑同一槽。"""
+    local = now.astimezone(TOKYO)
+    for market, hour, day in (("US", 7, local.date() - timedelta(days=1)), ("JP", 16, local.date())):
+        if local.hour >= hour and ExchangeCalendarEngine.is_trading_day(market, day):
+            yield f"{market}_BRIEFING", day.isoformat()
 
 
 def catchup_daily_slots(now):

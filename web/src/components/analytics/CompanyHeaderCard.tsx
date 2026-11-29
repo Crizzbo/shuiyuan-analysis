@@ -6,11 +6,11 @@ import { InfoTooltip, RefreshIcon, Sparkline } from '../common'
 
 interface CompanyHeaderCardProps {
   analysis: CompanyAnalysisData
-  probes: any
-  indProf: any
-  quote: any
-  wacc: any
-  ratios: any
+  probes: CompanyAnalysisData['quantitative_probes'] | null | undefined
+  indProf: CompanyAnalysisData['industry_profile'] | null | undefined
+  quote: CompanyAnalysisData['quote'] | null | undefined
+  wacc: AutomatedValuationData['capital_cost_wacc'] | null | undefined
+  ratios: AutomatedValuationData['profitability_ratios'] | null | undefined
   curPrice: number
   sym: string
   activeValuation?: AutomatedValuationData | null
@@ -49,7 +49,7 @@ export function CompanyHeaderCard({
   const comm = analysis.multi_asset_profile?.commodity_profile
   const divP = analysis.multi_asset_profile?.dividend_profile
   const ohlcvProbe = probes?.timing_and_ohlcv_probe
-  const ohlcvBarsCount: number = Number(ohlcvProbe?.total_bars ?? ohlcvProbe?.bars_count ?? ohlcvProbe?.recent_closes?.length ?? 0)
+  const ohlcvBarsCount: number = Number(ohlcvProbe?.total_bars ?? ohlcvProbe?.recent_closes?.length ?? 0)
   const roeReal = ratios?.roe_pct ?? probes?.financial_audit?.metrics?.roe_pct
   const fcfConvReal = ratios?.fcf_conversion_pct ?? probes?.financial_audit?.metrics?.fcf_conversion_pct
   const dioProbe = probes?.inventory_dio_probe

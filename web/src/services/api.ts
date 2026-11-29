@@ -306,6 +306,20 @@ export const api = {
   getTerminalTasks: (signal?: AbortSignal) =>
     request<TaskSchedulerInfo>('/api/terminal/tasks', { signal }),
 
+  waitForTerminalTask: async (runId: string) => {
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      const snapshot = await request<TaskSchedulerInfo>('/api/terminal/tasks')
+      if (!snapshot.ok) throw new Error(snapshot.error?.message || '读取任务状态失败')
+      const runs = snapshot.data.runs ?? [
+        ...(snapshot.data.active_runs ?? []), ...(snapshot.data.recent_runs ?? []),
+      ]
+      const run = runs.find((row) => row.run_id === runId)
+      if (run && run.status !== 'QUEUED' && run.status !== 'RUNNING') return run
+      await new Promise((resolve) => setTimeout(resolve, 2000))
+    }
+    throw new Error('任务尚未结束，可在任务调度中继续查看')
+  },
+
   startTerminalBatch: () =>
     request<{ run_id: string }>('/api/terminal/tasks/start', { method: 'POST', body: '{}' }),
 

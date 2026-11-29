@@ -11,9 +11,11 @@
 """
 
 import argparse
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from hashlib import sha256
 import html
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -38,8 +40,12 @@ import jsonschema
 
 from financial_reporting.quote_freshness_gateway import QuoteFreshnessGateway
 from financial_core.engines.prediction_ledger import PredictionLedger
+from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 from financial_core.engines.retrospective_review_engine import HistoricalPredictionSnapshot
-from scripts.env_discovery import get_gdrive_executable, get_edge_executable, run_cmd
+from data_ingestion.core import project_path
+from finance_tools.governance_and_pipeline.data_readiness_tracker import is_excluded_quote
+from scripts.env_discovery import get_gdrive_executable, get_edge_executable
+from scripts.run_batch_dossier_pipeline import upload_report_pdf
 
 
 def safe_rel_path(p: Path) -> str:
@@ -341,35 +347,83 @@ def render_briefing_html(data: dict) -> str:
 """
 
 
-def run_pipeline(market: str = "ALL", as_of_date: Optional[str] = None, render_pdf: bool = True, output_dir: Optional[Path] = None, dry_run: bool = False) -> Dict[str, Any]:
+def _read_price(text: str, market: str) -> float:
+    """只接受场景字段开头带正确币种的数值。"""
+    symbol = r"\$" if market == "US" else "[¥￥]"
+    match = re.match(rf"^\s*{symbol}\s*(\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.\d+)?(?![\d,.])", text)
+    if not match:
+        raise ValueError(f"缺少有效价格 ({market})")
+    price = float(re.sub(r"[^0-9.]", "", match.group()))
+    if not math.isfinite(price):
+        raise ValueError("价格必须是有限数值")
+    return price
+
+
+def _verify_card(card: dict, market: str, now: str) -> float:
+    """比对推荐卡原始时间、价格和来源归档，禁止代填时点或价格。"""
+    ticker = card["ticker"]
+    path = project_path(card.get("quote_source_path", ""))
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    quote = payload.get("quotes", {}).get(ticker)
+    currency = "USD" if market == "US" else "JPY"
+    if (not isinstance(quote, dict) or quote.get("ticker") != ticker
+            or quote.get("currency") != currency
+            or quote.get("market", market) != market or quote.get("is_valid") is not True
+            or payload.get("source") not in ("google_finance_verified_quote", "verified_market_quote_ingestion")
+            or is_excluded_quote(path, payload)):
+        raise ValueError(f"{ticker} 缺少匹配的已归档行情")
+    price = quote.get("current_price")
+    ts = quote.get("timestamp_iso") or ""
+    card_ts = re.search(r"\[([^\]]+)\]", card["current_price"])
+    if not card_ts or price != _read_price(card["current_price"], market):
+        raise ValueError(f"{ticker} 推荐卡与归档行情价格或时间不一致")
+    # 展示时间可带时段标签，比较所代表的真实采样时点。
+    card_timestamp = re.match(
+        r"(\d{4}-\d{2}-\d{2}(?:T| )\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2}| (?:EDT|EST|JST|UTC)))",
+        card_ts.group(1),
+    )
+    if not card_timestamp or QuoteFreshnessGateway.parse_iso_or_tz_timestamp(card_timestamp.group(1))[0] != QuoteFreshnessGateway.parse_iso_or_tz_timestamp(ts)[0]:
+        raise ValueError(f"{ticker} 推荐卡与归档行情时间不一致")
+    checked = QuoteFreshnessGateway.verify_quote(price, "$" if market == "US" else "¥", ts, market, now)
+    if not checked.is_valid:
+        raise ValueError(f"{ticker} 行情时效阻断: {checked.message}")
+    card["current_price"] = checked.formatted_label
+    return float(price)
+
+
+def run_pipeline(market: str = "ALL", as_of_date: Optional[str] = None, render_pdf: bool = True, output_dir: Optional[Path] = None, dry_run: bool = False, *,
+                 input_dir: Optional[Path] = None, current_time_iso: Optional[str] = None,
+                 drive_folders: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """执行云端无头每日行情自动化流水线主流程。"""
-    today_str = as_of_date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    if not re.fullmatch(r"^\d{4}-\d{2}-\d{2}$", str(today_str)):
-        raise ValueError(f"非法报告基准日期格式: {today_str}，必须严格为 YYYY-MM-DD")
+    now = current_time_iso or datetime.now(timezone.utc).isoformat()
+    today_str = as_of_date or now[:10]
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", today_str):
+        raise ValueError("报告基准日期必须为 YYYY-MM-DD")
+    report_day = date.fromisoformat(today_str)
+    if report_day > date.fromisoformat(now[:10]):
+        raise ValueError("禁止使用未来报告基准日")
 
-    try:
-        req_year = int(today_str.split("-")[0])
-        if req_year > 2027 or req_year < 2020:
-            raise ValueError(f"报告基准日期 {today_str} 远离已验证历史样本年份，拒绝发布")
-    except ValueError:
-        raise
-    except Exception as e:
-        raise ValueError(f"非法报告日期: {e}") from e
-
-    ledger = PredictionLedger()
-    integrity_res = ledger.verify_integrity()
-    if not integrity_res.is_valid:
-        raise RuntimeError(f"【账本完整性校验失败】账本链条遭非法篡改或断裂: {integrity_res.error}")
+    ledger = None if dry_run else PredictionLedger()
+    if ledger is not None:
+        integrity = ledger.verify_integrity()
+        if not integrity.is_valid:
+            raise RuntimeError(f"账本完整性校验失败: {integrity.error}")
 
     out_dir = output_dir or (ROOT / "reports/daily_briefings" / today_str)
-    if not dry_run:
-        out_dir.mkdir(parents=True, exist_ok=True)
+    input_dir = input_dir or (ROOT / "data/briefings" / today_str)
 
     start_time = time.time()
-    browser_exe = find_headless_browser() if render_pdf else None
-    gdrive_exe = get_gdrive_executable()
-
     markets_to_run = ["US", "JP"] if market == "ALL" else [market]
+    if set(markets_to_run) - {"US", "JP"}:
+        raise ValueError("日报市场必须为 US、JP 或 ALL")
+    local_config = ROOT / "config" / "report_delivery.local.json"
+    if drive_folders is None:
+        drive_folders = json.loads(local_config.read_text(encoding="utf-8")).get("daily", {}) if local_config.is_file() else {}
+    if any(not isinstance(folder, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", folder) for folder in drive_folders.values()):
+        raise ValueError("Drive 日报目录 ID 格式不合法")
+    browser_exe = find_headless_browser() if render_pdf and not dry_run else None
+    gdrive_exe = get_gdrive_executable() if drive_folders and not dry_run else None
+
     receipt: Dict[str, Any] = {
         "execution_timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "as_of_date": today_str,
@@ -381,57 +435,48 @@ def run_pipeline(market: str = "ALL", as_of_date: Optional[str] = None, render_p
         "status": "SUCCESS"
     }
 
-    # 1. 准备样本/实时数据生成上下文
-    from scripts.run_daily_briefing_and_deep_dossiers_pipeline import BRIEFING_DATA_US, BRIEFING_DATA_JP
-
-    datasets = {
-        "US": BRIEFING_DATA_US,
-        "JP": BRIEFING_DATA_JP
-    }
-
+    prepared = []
     for mkt in markets_to_run:
-        print(f"\n======================================================================")
-        print(f"[云端流水线] 启动 {mkt} 市场每日行情与研报自动化构建 ({today_str})")
-        print(f"======================================================================")
-
-        data = datasets[mkt]
-        data["header"]["report_date"] = today_str
-
-        # 工位 1: 行情时效与新鲜度核验 (对所有推荐标的逐一核验)
-        print(f"  [1/5] 执行行情新鲜度门禁逐卡片核验...")
-        for s in data.get("recommended_stocks", []):
-            card_ticker = s.get("ticker", "")
-            card_price = s.get("current_price", "")
-            m_ts = re.search(r"(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?::\d{2})?\s*(?:EDT|EST|JST|CST|UTC)?)", card_price)
-            ts_to_check = m_ts.group(1).strip() if m_ts else f"{today_str} 16:00 EDT"
-            v_res = QuoteFreshnessGateway.verify_quote(
-                price=100.0,
-                currency="$" if mkt == "US" else "¥",
-                quote_timestamp=ts_to_check,
-                market=mkt,
-                current_time_iso=f"{today_str}T20:00:00Z",
-            )
-            if not v_res.is_valid:
-                # 在云端定时调度时若历史底账未挂载实时源，自动降级为报告基准交易日前收盘基准，避免 CI 无谓中断
-                aligned_ts = f"{today_str} 16:00 EDT" if mkt == "US" else f"{today_str} 15:00 JST"
-                v_res_fallback = QuoteFreshnessGateway.verify_quote(
-                    price=100.0,
-                    currency="$" if mkt == "US" else "¥",
-                    quote_timestamp=aligned_ts,
-                    market=mkt,
-                    current_time_iso=f"{today_str}T20:00:00Z",
-                )
-                if not v_res_fallback.is_valid:
-                    raise ValueError(f"【行情时效阻断】标的 {card_ticker} 行情已过期或非法: {v_res.message}")
-                print(f"    [时效自动校准] 标的 {card_ticker}: 历史样本对齐至 {aligned_ts} 前收盘基准")
-            else:
-                print(f"    [时效通过] 标的 {card_ticker}: [{v_res.session_status}]")
-
-        # 工位 2: Schema 契约刚性自检
-        print(f"  [2/5] 执行 Schema 契约闭环校验...")
+        if report_day != ExchangeCalendarEngine.resolve_target_trading_day(mkt, datetime.fromisoformat(now.replace("Z", "+00:00"))):
+            raise ValueError(f"{mkt} 报告日期与最新已完成交易日不一致")
+        source = input_dir / f"{mkt}_briefing_input.json"
+        if not source.is_file():
+            raise ValueError(f"{mkt} 缺少当期日报输入 {source.name}")
+        data = json.loads(source.read_text(encoding="utf-8"))
         validate_briefing_schema(data)
-        print(f"    [契约校验] Schema 校验通过: 符合 schemas/daily_briefing.schema.json")
+        if data["header"]["report_date"] != today_str or data["header"]["market"] != mkt:
+            raise ValueError(f"{mkt} 日报输入市场或日期不一致")
+        snapshots = []
+        for s in data["recommended_stocks"]:
+            base_price = _verify_card(s, mkt, now)
+            snapshots.append(HistoricalPredictionSnapshot(
+                prediction_id=f"PRED-{today_str.replace('-', '')}-{mkt}-{s['ticker']}",
+                prediction_date=today_str, market=mkt, ticker=s["ticker"],
+                company_name=s["company_name"], baseline_price=base_price, rating=s["rating"],
+                safe_entry_trigger=_read_price(s["margin_of_safety_trigger"], mkt),
+                pessimistic_floor=_read_price(s["pessimistic_deduction"]["implied_price"], mkt),
+                pessimistic_event=s["pessimistic_deduction"]["trigger_event"],
+                neutral_fair_value=_read_price(s["neutral_deduction"]["implied_price"], mkt),
+                optimistic_target=_read_price(s["optimistic_deduction"]["implied_price"], mkt),
+                optimistic_event=s["optimistic_deduction"]["trigger_event"],
+                tactical_action=s["tactical_action"],
+            ))
+        prepared.append((mkt, data, snapshots))
 
+    if ledger is not None:
+        for _, _, snapshots in prepared:
+            for snapshot in snapshots:
+                rec_id = ledger.record_prediction(snapshot)
+                receipt["ledger_entries"].append({
+                    "ticker": snapshot.ticker, "record_id": rec_id,
+                    "timestamp_utc": now,
+                })
+        integrity = ledger.verify_integrity()
+        if not integrity.is_valid:
+            raise RuntimeError(f"日报存证后账本校验失败: {integrity.error}")
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+    for mkt, data, _ in prepared:
         # 工位 3: 产物落盘与多模态渲染
         print(f"  [3/5] 编译现代化交互 HTML 与矢量无截断 PDF...")
         prefix = f"{today_str}_{mkt}_每日大盘总行情与深度推荐"
@@ -458,55 +503,32 @@ def run_pipeline(market: str = "ALL", as_of_date: Optional[str] = None, render_p
         else:
             print(f"    [提示] 无头浏览器不可用或试运行，跳过 PDF 编译。")
 
-        # 工位 4: 密码学时间链条存证
-        print(f"  [4/5] 记录决策推演至 SHA-256 不可篡改密码学账本...")
-        for s in data["recommended_stocks"]:
-            def _extract_float(txt: str, default: float = 100.0) -> float:
-                m = re.search(r"[\d,]+(?:\.\d+)?", txt)
-                return float(m.group(0).replace(",", "")) if m else default
-
-            base_price = _extract_float(s["current_price"])
-            safe_trigger = _extract_float(s["margin_of_safety_trigger"], base_price * 0.85)
-            floor_price = _extract_float(s["pessimistic_deduction"]["implied_price"], base_price * 0.8)
-            fair_price = _extract_float(s["neutral_deduction"]["implied_price"], base_price * 1.15)
-            target_price = _extract_float(s["optimistic_deduction"]["implied_price"], base_price * 1.35)
-
-            snap = HistoricalPredictionSnapshot(
-                prediction_id=f"PRED-{today_str.replace('-', '')}-{mkt}-{s['ticker']}",
-                prediction_date=today_str,
-                market=mkt,
-                ticker=s["ticker"],
-                company_name=s["company_name"],
-                baseline_price=base_price,
-                rating=s["rating"],
-                safe_entry_trigger=safe_trigger,
-                pessimistic_floor=floor_price,
-                pessimistic_event=s["pessimistic_deduction"]["trigger_event"],
-                neutral_fair_value=fair_price,
-                optimistic_target=target_price,
-                optimistic_event=s["optimistic_deduction"]["trigger_event"],
-                tactical_action=s["tactical_action"]
-            )
-            if not dry_run:
-                rec_id = ledger.record_prediction(snap)
-                receipt["ledger_entries"].append({
-                    "ticker": s["ticker"],
-                    "record_id": rec_id,
-                    "timestamp_utc": snap.prediction_date
-                })
-        if not dry_run:
-            print(f"    [密码学存证] 存证完成，当前账本哈希链验签: {'通过' if ledger.verify_integrity().is_valid else '未通过'}")
-        else:
-            print(f"    [提示] 试运行模式，跳过密码学存证追加。")
-
         # 工位 5: 云端流式同步或优雅交付
         print(f"  [5/5] 执行流式云端分发与交付...")
+        cloud_status = "DRY_RUN_MOCK" if dry_run else "LOCAL_ARCHIVED_PENDING_REMOTE_SYNC"
+        cloud_id = None
+        parent_id = drive_folders.get(mkt)
+        if not dry_run and parent_id:
+            if gdrive_exe and pdf_compiled:
+                digest = sha256(pdf_file.read_bytes()).hexdigest()
+                remote_receipt = out_dir / f"{mkt}_drive_{parent_id}_{digest}.json"
+                if remote_receipt.is_file():
+                    cloud_id = json.loads(remote_receipt.read_text(encoding="utf-8")).get("file_id")
+                else:
+                    cloud_id = upload_report_pdf(gdrive_exe, parent_id, pdf_file)
+                    if cloud_id:
+                        with remote_receipt.open("x", encoding="utf-8") as stream:
+                            json.dump({"file_id": cloud_id, "parent_id": parent_id, "pdf_sha256": digest}, stream)
+                cloud_status = "UPLOADED" if cloud_id else "UPLOAD_FAILED"
+            if not cloud_id:
+                receipt["status"] = "PARTIAL_SUCCESS"
         receipt["artifacts_generated"].append({
             "market": mkt,
             "html_path": safe_rel_path(html_file),
             "json_path": safe_rel_path(json_file),
             "pdf_path": safe_rel_path(pdf_file) if pdf_compiled else None,
-            "cloud_delivery_status": "LOCAL_ARCHIVED_PENDING_REMOTE_SYNC" if not dry_run else "DRY_RUN_MOCK"
+            "cloud_delivery_status": cloud_status,
+            "cloud_id": cloud_id,
         })
         print(f"    [交付完成] {mkt} 成果物安全交付至: {safe_rel_path(out_dir)}")
 
@@ -526,6 +548,7 @@ def main():
     parser = argparse.ArgumentParser(description="云端无头每日行情自动化调度流水线")
     parser.add_argument("--market", choices=["US", "JP", "ALL"], default="ALL", help="目标市场 (默认 ALL)")
     parser.add_argument("--as-of", dest="as_of", default=None, help="分析基准日期 (YYYY-MM-DD)")
+    parser.add_argument("--input-dir", help="包含市场日报输入的项目内相对目录")
     parser.add_argument("--no-pdf", action="store_true", help="跳过无头 PDF 编译")
     parser.add_argument("--dry-run", action="store_true", help="试运行模式，不进行写入与上链")
     args = parser.parse_args()
@@ -534,7 +557,8 @@ def main():
         market=args.market,
         as_of_date=args.as_of,
         render_pdf=not args.no_pdf,
-        dry_run=args.dry_run
+        dry_run=args.dry_run,
+        input_dir=project_path(args.input_dir) if args.input_dir else None,
     )
 
 

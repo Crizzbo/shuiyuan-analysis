@@ -2,13 +2,13 @@ import { useState } from 'react'
 import { api } from '../../services/api'
 import { getErrorMessage, showToast } from '../../utils/toast'
 import { TaskDispatcherPanel } from '../TaskDispatcherPanel'
-import type { TradingSessionsData } from '../../types/api'
+import type { TaskSchedulerInfo, TradingSessionsData } from '../../types/api'
 
 interface TradingSessionBarProps {
   benchmarkDate?: string
   benchmarkNote?: string
   tradingSessions?: TradingSessionsData
-  schedulerInfo?: any
+  schedulerInfo?: TaskSchedulerInfo | null
   showDispatcher: boolean
   onToggleDispatcher: () => void
   onNavigateTab: (tabId: string) => void

@@ -290,6 +290,7 @@ export function DashboardTab({
             benchmarkDate={data?.trading_sessions?.benchmark_date || readiness?.latest_date_str}
             benchmarkNote={data?.trading_sessions?.benchmark_note}
             marketRegime={data?.market_regime}
+            holisticSynthesis={data?.holistic_synthesis}
             benchmarkIndices={benchmarkIndices}
             macroGauges={macroGauges}
             usAD={stats.advance_decline.us}

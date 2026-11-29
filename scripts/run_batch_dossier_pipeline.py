@@ -13,13 +13,14 @@ import argparse
 from datetime import datetime, timezone
 import importlib
 import json
-import os
+from hashlib import sha256
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
-import time
+from tempfile import TemporaryDirectory
+from uuid import uuid4
 from typing import Optional, List, Dict, Any
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -38,8 +39,8 @@ from scripts.env_discovery import get_gdrive_executable, get_edge_executable
 import jsonschema
 
 
-FOLDER_US = "CONFIGURE_YOUR_OWN_CLOUD_TARGET"
-FOLDER_JP = "CONFIGURE_YOUR_OWN_CLOUD_TARGET"
+FOLDER_US = ""
+FOLDER_JP = ""
 
 
 def resolve_cloud_id(upload_stdout: str) -> Optional[str]:
@@ -47,10 +48,22 @@ def resolve_cloud_id(upload_stdout: str) -> Optional[str]:
     m = re.search(r"\(ID:\s*([a-zA-Z0-9_-]+)\)", upload_stdout)
     if m:
         return m.group(1)
-    m = re.search(r'"id":\s*"([^"]+)"', upload_stdout)
+    m = re.search(r'"id":\s*"([a-zA-Z0-9_-]+)"', upload_stdout)
     if m:
         return m.group(1)
     return None
+
+
+def upload_report_pdf(executable: str, parent_id: str, pdf_path: Path) -> Optional[str]:
+    """交付只采信实际上传回执。超时后的远端状态由操作方核对。"""
+    try:
+        result = subprocess.run(
+            [executable, "mutate", "upload", "--parent", parent_id, "--json", str(pdf_path.resolve())],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return resolve_cloud_id(result.stdout) if result.returncode == 0 else None
 
 
 def load_batch_dossiers(batch_id: int | str) -> List[Dict[str, Any]]:
@@ -85,8 +98,11 @@ def process_single_batch(
     validator: Optional[jsonschema.Draft7Validator] = None,
     edge_exe: str = "msedge.exe",
     gdrive_exe: Optional[str] = None,
+    drive_folders: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
     """处理单个批次的校验、渲染与上传."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", batch_label):
+        raise ValueError("非法批次标签")
     print("=" * 70)
     print(f"[批次调度] 正在处理批次: {batch_label} (共 {len(dossiers)} 家企业)")
     print(f"时间: {datetime.now(timezone.utc).isoformat()}")
@@ -97,13 +113,24 @@ def process_single_batch(
     dist_dir = ROOT / "reports" / "dossiers_dist"
 
     receipts = []
+    receipt_dir = ROOT / "data" / "audits" / "unified_batch_receipts"
+    receipt_dir.mkdir(parents=True, exist_ok=True)
+    previous = {}
+    for path in sorted(receipt_dir.glob(f"{batch_label}-*.json")):
+        row = json.loads(path.read_text(encoding="utf-8"))
+        if row.get("status") == "UPLOADED" and row.get("cloud_id"):
+            previous[(row.get("market"), row.get("ticker"), row.get("input_sha256"), row.get("parent_id"))] = row
 
     for idx, item in enumerate(dossiers, 1):
         ticker = item["overview"]["ticker"]
         name_zh = item["overview"]["company_name"]
         market = item["overview"]["market"]
         fname = item.get("file_name", f"{market}_{ticker}_公司深度档案.pdf")
-        parent_id = FOLDER_JP if market == "JP" else FOLDER_US
+        if Path(fname).name != fname or "/" in fname or "\\" in fname or ":" in fname or not fname.endswith(".pdf"):
+            raise ValueError("档案文件名必须为单个 PDF 文件名")
+        fallback_folder = FOLDER_JP if market == "JP" else FOLDER_US
+        parent_id = (drive_folders or {}).get(market, fallback_folder)
+        input_hash = sha256(json.dumps(item, sort_keys=True, ensure_ascii=False, allow_nan=False).encode()).hexdigest()
 
         # 1. Schema 契约校验
         if validator:
@@ -113,50 +140,59 @@ def process_single_batch(
 
         # 2. 渲染矢量 HTML
         html_content = render_deep_dossier_pdf_html(item)
-        html_path = work_dir / f"{ticker}.html"
+        html_path = work_dir / f"{market}_{ticker}.html"
         html_path.write_text(html_content, encoding="utf-8")
 
-        # 3. Headless 打印 PDF
         pdf_path = work_dir / fname
-        print(f"  [编译PDF] [{idx}/{len(dossiers)}] 正在编译矢量 PDF: {market}:{ticker} ({name_zh})...")
-        cmd_pdf = [
-            edge_exe,
-            "--headless=new",
-            "--disable-gpu",
-            "--no-pdf-header-footer",
-            f"--print-to-pdf={pdf_path.resolve()}",
-            str(html_path.resolve()),
-        ]
-        res_pdf = subprocess.run(cmd_pdf, capture_output=True, text=True, encoding="utf-8", errors="replace")
-        if not pdf_path.exists() or pdf_path.stat().st_size == 0:
-            raise RuntimeError(f"PDF 编译失败 ({ticker}): {res_pdf.stderr}")
-
-        # 归档到 dossiers_dist
         market_dist = dist_dir / market
+        published = market_dist / fname
+        prior = previous.get((market, ticker, input_hash, parent_id))
+        if (not skip_upload and prior and published.is_file()
+                and sha256(published.read_bytes()).hexdigest() == prior.get("pdf_sha256")):
+            receipts.append(prior)
+            continue
+
+        print(f"  [编译PDF] [{idx}/{len(dossiers)}] 正在编译矢量 PDF: {market}:{ticker} ({name_zh})...")
+        # 每次使用唯一输出路径，失败时从不读取前次生成的 PDF。
+        with TemporaryDirectory(dir=work_dir) as temp:
+            scratch_pdf = Path(temp) / fname
+            cmd_pdf = [
+                edge_exe, "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
+                f"--print-to-pdf={scratch_pdf.resolve()}", str(html_path.resolve()),
+            ]
+            res_pdf = subprocess.run(cmd_pdf, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90)
+            if res_pdf.returncode != 0 or not scratch_pdf.is_file():
+                raise RuntimeError(f"PDF 编译失败 ({ticker}): {res_pdf.stderr}")
+            pdf_bytes = scratch_pdf.read_bytes()
+            if not pdf_bytes.startswith(b"%PDF-"):
+                raise RuntimeError(f"无效 PDF 编译产物 ({ticker})")
+            scratch_pdf.replace(pdf_path)
+
         market_dist.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(pdf_path, market_dist / fname)
+        dist_tmp = published.with_name(f".{uuid4().hex}.tmp")
+        shutil.copy2(pdf_path, dist_tmp)
+        dist_tmp.replace(published)
 
         # 4. 云端流式上传 (若启用)
         cloud_id = None
         status = "RENDERED_LOCAL"
 
         if not skip_upload:
-            if not gdrive_exe:
-                print(f"  [提示] 未检测到 gdrive CLI 工具，跳过云端同步，已安全保留本地成果。")
+            if not gdrive_exe or not parent_id:
+                print("  [待同步] 缺少明确的 Drive 目标或工具，已保留本地成果。")
+                status = "UPLOAD_PENDING"
             else:
-                cmd_up = [gdrive_exe, "files", "upload", "--parent", parent_id, str(pdf_path.resolve())]
-                res_up = subprocess.run(cmd_up, capture_output=True, text=True, encoding="utf-8", errors="replace")
-                cid = resolve_cloud_id(res_up.stdout) if res_up.returncode == 0 else None
-                if res_up.returncode == 0 and cid:
+                cid = upload_report_pdf(gdrive_exe, parent_id, pdf_path)
+                if cid:
                     cloud_id = cid
                     status = "UPLOADED"
                     print(f"  [完成] 云端同步成功: (ID: {cloud_id})")
                 else:
                     status = "UPLOAD_FAILED"
                     cloud_id = None
-                    print(f"  [失败] 云端同步失败: (code: {res_up.returncode}) {res_up.stderr or res_up.stdout}")
+                    print("  [失败] Drive 上传缺少成功文件回执。")
 
-        receipts.append({
+        row = {
             "ticker": ticker,
             "company_name": name_zh,
             "market": market,
@@ -164,8 +200,14 @@ def process_single_batch(
             "pdf_size_bytes": pdf_path.stat().st_size,
             "status": status,
             "cloud_id": cloud_id,
+            "parent_id": parent_id,
+            "input_sha256": input_hash,
+            "pdf_sha256": sha256(pdf_bytes).hexdigest(),
             "processed_at": datetime.now(timezone.utc).isoformat(),
-        })
+        }
+        with (receipt_dir / f"{batch_label}-{uuid4().hex}.json").open("x", encoding="utf-8") as stream:
+            json.dump(row, stream, ensure_ascii=False, indent=2)
+        receipts.append(row)
 
     # 持久化审计收据
     receipt_dir = ROOT / "data" / "audits" / "unified_batch_receipts"
@@ -182,7 +224,9 @@ def process_single_batch(
     return {
         "batch_label": batch_label,
         "count": len(dossiers),
-        "success": True,
+        "success": bool(receipts) and all(
+            row["status"] == ("RENDERED_LOCAL" if skip_upload else "UPLOADED") for row in receipts
+        ),
     }
 
 
@@ -192,6 +236,8 @@ def main():
     parser.add_argument("--range", type=str, help="执行指定批次范围 (如 1-5)")
     parser.add_argument("--phase2-batch", type=str, help="执行 Phase 2 特殊批次 (如 phase2_batch1_gold_metals)")
     parser.add_argument("--skip-upload", action="store_true", help="仅本地编译渲染 PDF，跳过云端上传")
+    parser.add_argument("--us-drive-folder", help="美股档案的已授权 Drive 目录 ID")
+    parser.add_argument("--jp-drive-folder", help="日股档案的已授权 Drive 目录 ID")
     args = parser.parse_args()
 
     schema_path = ROOT / "schemas" / "deep_dossier.schema.json"
@@ -199,26 +245,37 @@ def main():
     validator = jsonschema.Draft7Validator(schema)
 
     edge_exe = get_edge_executable()
-    gdrive_exe = get_gdrive_executable()
+    drive_folders = {m: f for m, f in (("US", args.us_drive_folder), ("JP", args.jp_drive_folder)) if f}
+    if any(not re.fullmatch(r"[A-Za-z0-9_-]+", folder) for folder in drive_folders.values()):
+        parser.error("Drive 目录 ID 格式不合法")
+    gdrive_exe = get_gdrive_executable() if drive_folders and not args.skip_upload else None
 
     if args.batch:
         dossiers = load_batch_dossiers(args.batch)
-        process_single_batch(f"batch{args.batch}", dossiers, args.skip_upload, validator, edge_exe, gdrive_exe)
+        return 0 if process_single_batch(f"batch{args.batch}", dossiers, args.skip_upload, validator, edge_exe, gdrive_exe, drive_folders)["success"] else 1
     elif args.phase2_batch:
+        from scripts.sync_phase2_expansion import verify_phase1
+
+        verify_phase1()
         dossiers = load_batch_dossiers(args.phase2_batch)
-        process_single_batch(args.phase2_batch, dossiers, args.skip_upload, validator, edge_exe, gdrive_exe)
+        return 0 if process_single_batch(args.phase2_batch, dossiers, args.skip_upload, validator, edge_exe, gdrive_exe, drive_folders)["success"] else 1
     elif args.range:
         parts = [int(p.strip()) for p in args.range.split("-")]
         start_b, end_b = parts[0], parts[1]
+        failed = False
         for b in range(start_b, end_b + 1):
             try:
                 dossiers = load_batch_dossiers(b)
-                process_single_batch(f"batch{b}", dossiers, args.skip_upload, validator, edge_exe, gdrive_exe)
+                result = process_single_batch(f"batch{b}", dossiers, args.skip_upload, validator, edge_exe, gdrive_exe, drive_folders)
+                failed |= not result["success"]
             except Exception as e:
                 print(f"  [跳过] 批次 batch{b} 执行遇错跳过: {e}")
+                failed = True
+        return int(failed)
     else:
         parser.print_help()
+        return 2
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

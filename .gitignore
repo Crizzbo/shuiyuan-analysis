@@ -1,6 +1,7 @@
 .venv/
 .venv-ci/
 .cache/
+config/report_delivery.local.json
 __pycache__/
 *.pyc
 # 数据层极致减法与云端隔离边界 (Cloud Tools Only, Never Push Data)

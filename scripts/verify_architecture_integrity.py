@@ -112,6 +112,7 @@ def check_circular_imports() -> list[str]:
         "finance_tools.retrospective_review_engine",
         "financial_reporting.quote_freshness_gateway",
         "financial_reporting.trader_workspace_store",
+        "scripts.serve_watersource_terminal",
         "scripts.env_discovery",
     ]
     failures = []
@@ -178,11 +179,12 @@ def check_git_quarantine_and_boundary_discipline() -> list[str]:
             text=True,
             encoding="utf-8"
         )
-        if res.returncode == 0 and res.stdout.strip():
+        if res.returncode != 0:
+            issues.append(f"Git quarantine scan failed (exit {res.returncode})")
+        elif res.stdout.strip():
             issues.append(f"Forbidden: pstack files are being tracked by git: {res.stdout.strip()}")
-    except Exception as e:
-        # 如果当前环境没有 git 命令，降级为常规目录检查
-        pass
+    except (OSError, UnicodeError) as e:
+        issues.append(f"Git quarantine scan unavailable: {e}")
 
     return issues
 

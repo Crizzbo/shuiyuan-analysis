@@ -1,3 +1,4 @@
+import type { MarketStatisticsData } from '../../types/api'
 import {
   BarChartIcon,
   InfoTooltip,
@@ -7,11 +8,11 @@ import {
 } from '../common'
 
 interface MarketBreadthAndSectorsCardProps {
-  usAD: any
-  jpAD: any
-  histogram: any[]
-  sectors: any[]
-  ma: any
+  usAD: MarketStatisticsData['advance_decline']['us']
+  jpAD: MarketStatisticsData['advance_decline']['jp']
+  histogram: MarketStatisticsData['advance_decline']['histogram']
+  sectors: MarketStatisticsData['sectors']
+  ma: MarketStatisticsData['ma_penetration']
   onSelectTicker?: (ticker: string) => void
 }
 
@@ -40,7 +41,7 @@ export function MarketBreadthAndSectorsCard({
             </div>
           </div>
           <div className="flex items-center gap-2 text-xs font-mono text-[var(--text-muted)]">
-            <span>全市场中位数涨幅:</span>
+            <span className="whitespace-nowrap">全市场中位数涨幅:</span>
             <div className="flex items-center gap-1.5 font-bold">
               <span className={`px-2 py-0.5 rounded border ${
                 !usAD.median_return_pct.startsWith('-')

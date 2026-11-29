@@ -1,4 +1,4 @@
-import type { EventItem } from '../../types/api'
+import type { DashboardSummaryData, EventItem, MarketStatisticsData } from '../../types/api'
 import {
   FilterIcon,
   ZapIcon,
@@ -9,9 +9,9 @@ import {
 import type { AnalyticsFilterPreset } from '../../App'
 
 interface SepaFunnelAndSentimentCardProps {
-  funnel: any
-  sentiment: any
-  eventsSummary: any
+  funnel: MarketStatisticsData['sepa_funnel']
+  sentiment: MarketStatisticsData['capital_and_sentiment']
+  eventsSummary?: DashboardSummaryData['events_summary']
   isExtractingNews: boolean
   onExtractNews: () => void
   onSelectEvent: (eventId: string) => void
@@ -141,7 +141,7 @@ export function SepaFunnelAndSentimentCard({
             <span className="text-[10px] text-sky-700 dark:text-sky-300 font-medium">点击进入分析 &rarr;</span>
           </div>
           <div className="space-y-2">
-            {funnel.top_candidates.map((c: any) => (
+            {funnel.top_candidates.map((c) => (
               <div
                 key={c.ticker}
                 onClick={() => {
@@ -203,7 +203,7 @@ export function SepaFunnelAndSentimentCard({
             const pcrVal = sentiment?.put_call_ratio
             const volVal = sentiment?.volume_expansion_ratio
             const cards = backendCards
-              ? backendCards.map((c: any) => ({
+              ? backendCards.map((c) => ({
                   id: c.id,
                   title: c.title,
                   value: c.value ?? '—',
@@ -250,7 +250,7 @@ export function SepaFunnelAndSentimentCard({
                     param_reflection: typeof volVal === 'number' ? `实算均量倍率 ${volVal.toFixed(2)}x（样本 ${sentiment?.volume_sample_count ?? '—'} 只）` : '待补齐日线成交量归档。',
                   },
                 ]
-            return cards.map((item: any) => {
+            return cards.map((item) => {
             return (
               <div
                 key={item.id}

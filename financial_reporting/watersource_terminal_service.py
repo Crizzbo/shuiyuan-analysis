@@ -276,7 +276,7 @@ class WatersourceTerminalService(
     def calculate_finance(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
         # 计算器使用用户输入的情景假设，复用工程计算登记与校验。
         method, params = body.get("method"), body.get("parameters")
-        if not isinstance(method, str) or method not in {"multistage_dcf", "wacc", "cashflow", "financial_ratio"}:
+        if not isinstance(method, str) or method not in {"multistage_dcf", "fixed_dcf", "wacc", "cashflow", "financial_ratio"}:
             return self.error_envelope("UNSUPPORTED_CALCULATION", "不支持的计算模型")
         try:
             calculation = calculate(method, params)

@@ -103,11 +103,20 @@ export function TaskDispatcherPanel({ schedulerInfo, onTaskCompleted, onManage, 
     })
     try {
       const res = await api.runTerminalTask('STOCK_DOSSIER_COLLECT', symbol)
-      if (res.ok) {
+      if (res.ok && res.data.run_id) {
+        const run = await api.waitForTerminalTask(res.data.run_id)
+        if (run.status !== 'SUCCESS') {
+          showToast({
+            type: run.status === 'FAILED' ? 'error' : 'warning',
+            title: `标的 [${symbol}] 任务状态 ${run.status}`,
+            message: run.result?.message || '请查看任务记录',
+          })
+          return
+        }
         showToast({
           type: 'success',
-          title: `标的 [${symbol}] 数据拉取与核算已完成`,
-          message: `已同步最新报价、财报勾稽核验与 DCF 估值 (Run ID: ${res.data.run_id?.slice(0, 8)})`,
+          title: `标的 [${symbol}] 数据更新任务完成`,
+          message: run.result?.message || `Run ID: ${run.run_id.slice(0, 8)}`,
         })
         await onTaskCompleted()
         if (onSelectTicker) {

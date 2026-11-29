@@ -446,11 +446,13 @@ class QuoteFreshnessGateway:
                 return "previous_close_baseline"
 
         if market == "US":
+            close_clock = ExchangeCalendarEngine.regular_close_clock(market, q_local.date())
+            close_hour = close_clock // 100 + (close_clock % 100) / 60
             if 4.0 <= q_h < 9.5:
                 return "pre_market"
-            if 9.5 <= q_h <= 16.0:
+            if 9.5 <= q_h <= close_hour:
                 return "regular_trading"
-            if 16.0 < q_h <= 20.0:
+            if close_hour < q_h <= 20.0:
                 return "after_hours"
             return "previous_close_baseline"
 

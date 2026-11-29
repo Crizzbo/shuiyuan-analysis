@@ -1,6 +1,6 @@
 import type { AutomatedValuationData, CompanyAnalysisData } from '../../types/api'
 import { FinancialHistoryAndMultiplesSection } from './FinancialHistoryAndMultiplesSection'
-import { fmtStatementValue } from './statementUtils'
+import { currencyCodeToSymbol, fmtStatementValue } from './statementUtils'
 
 export function FinancialStatementsSection({
   analysis,
@@ -16,6 +16,7 @@ export function FinancialStatementsSection({
   const audit = analysis?.quantitative_probes?.financial_audit
   const m = (audit?.metrics || {}) as Record<string, unknown>
   const hasAny = Boolean(audit?.has_audited_statement || facts)
+  const stmtSym = currencyCodeToSymbol(audit?.currency || activeValuation?.currency, sym)
 
   return (
     <div id="sec-financials" className="scroll-mt-16 ice-panel rounded-2xl p-5 space-y-4">
@@ -56,34 +57,34 @@ export function FinancialStatementsSection({
             <div className="text-xs font-bold text-sky-800 dark:text-sky-300 border-b border-[var(--border-color)]/70 pb-1.5">
               利润表核心科目 (Income)
             </div>
-            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">营业收入</span><span className="font-mono font-semibold">{fmtStatementValue(facts?.revenue ?? m.revenue, sym)}</span></div>
-            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">毛利润 / 毛利率</span><span className="font-mono">{fmtStatementValue(m.gross_profit, sym)} ({m.gross_margin_pct != null ? `${m.gross_margin_pct}%` : '—'})</span></div>
-            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">营业利润 (EBIT)</span><span className="font-mono">{fmtStatementValue(facts?.operating_income ?? m.operating_income, sym)} ({m.operating_margin_pct != null ? `${m.operating_margin_pct}%` : '—'})</span></div>
-            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">归母净利润</span><span className="font-mono font-bold text-[var(--text-primary)]">{fmtStatementValue(facts?.net_income ?? m.net_income, sym)}</span></div>
+            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">营业收入</span><span className="font-mono font-semibold">{fmtStatementValue(facts?.revenue ?? m.revenue, stmtSym)}</span></div>
+            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">毛利润 / 毛利率</span><span className="font-mono">{fmtStatementValue(m.gross_profit, stmtSym)} ({m.gross_margin_pct != null ? `${m.gross_margin_pct}%` : '—'})</span></div>
+            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">营业利润 (EBIT)</span><span className="font-mono">{fmtStatementValue(facts?.operating_income ?? m.operating_income, stmtSym)} ({m.operating_margin_pct != null ? `${m.operating_margin_pct}%` : '—'})</span></div>
+            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">归母净利润</span><span className="font-mono font-bold text-[var(--text-primary)]">{fmtStatementValue(facts?.net_income ?? m.net_income, stmtSym)}</span></div>
           </div>
 
           <div className="ice-block rounded-xl p-3.5 space-y-2">
             <div className="text-xs font-bold text-emerald-800 dark:text-emerald-300 border-b border-[var(--border-color)]/70 pb-1.5">
               资产负债表勾稽 (Balance Sheet)
             </div>
-            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">资产总计 (Assets)</span><span className="font-mono font-semibold">{fmtStatementValue(facts?.total_assets ?? m.total_assets, sym)}</span></div>
-            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">负债合计 (Liabilities)</span><span className="font-mono">{fmtStatementValue(facts?.total_liabilities ?? m.total_liabilities, sym)}</span></div>
-            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">股东权益 (Equity)</span><span className="font-mono font-bold">{fmtStatementValue(facts?.stockholders_equity ?? m.stockholders_equity, sym)}</span></div>
-            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">现金 / 有息债务</span><span className="font-mono">{facts?.cash_formatted || fmtStatementValue(m.cash, sym)} / {facts?.debt_formatted || fmtStatementValue(m.total_debt, sym)}</span></div>
+            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">资产总计 (Assets)</span><span className="font-mono font-semibold">{fmtStatementValue(facts?.total_assets ?? m.total_assets, stmtSym)}</span></div>
+            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">负债合计 (Liabilities)</span><span className="font-mono">{fmtStatementValue(facts?.total_liabilities ?? m.total_liabilities, stmtSym)}</span></div>
+            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">股东权益 (Equity)</span><span className="font-mono font-bold">{fmtStatementValue(facts?.stockholders_equity ?? m.stockholders_equity, stmtSym)}</span></div>
+            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">现金 / 有息债务</span><span className="font-mono">{facts?.cash_formatted || fmtStatementValue(m.cash, stmtSym)} / {facts?.debt_formatted || fmtStatementValue(m.total_debt, stmtSym)}</span></div>
           </div>
 
           <div className="ice-block rounded-xl p-3.5 space-y-2">
             <div className="text-xs font-bold text-indigo-800 dark:text-indigo-300 border-b border-[var(--border-color)]/70 pb-1.5">
               现金流量表与股本 (Cash Flow)
             </div>
-            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">经营现金流 (OCF)</span><span className="font-mono">{fmtStatementValue(m.operating_cash_flow, sym)}</span></div>
-            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">资本开支 (CapEx)</span><span className="font-mono">{fmtStatementValue(m.capex, sym)}</span></div>
-            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">自由现金流 (FCF)</span><span className="font-mono font-bold text-sky-700 dark:text-sky-300">{facts?.free_cash_flow_formatted || fmtStatementValue(m.free_cash_flow, sym)}</span></div>
+            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">经营现金流 (OCF)</span><span className="font-mono">{fmtStatementValue(m.operating_cash_flow, stmtSym)}</span></div>
+            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">资本开支 (CapEx)</span><span className="font-mono">{fmtStatementValue(m.capex, stmtSym)}</span></div>
+            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">自由现金流 (FCF)</span><span className="font-mono font-bold text-sky-700 dark:text-sky-300">{facts?.free_cash_flow_formatted || fmtStatementValue(m.free_cash_flow, stmtSym)}</span></div>
             <div className="flex justify-between"><span className="text-[var(--text-secondary)]">稀释总股数</span><span className="font-mono">{facts?.shares_formatted || (m.shares != null ? String(m.shares) : '—')}</span></div>
           </div>
         </div>
       )}
-      <FinancialHistoryAndMultiplesSection analysis={analysis} activeValuation={activeValuation} sym={sym} />
+      <FinancialHistoryAndMultiplesSection analysis={analysis} activeValuation={activeValuation} sym={stmtSym} />
     </div>
   )
 }

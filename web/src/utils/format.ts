@@ -118,10 +118,14 @@ export const CHINESE_LABELS: Record<string, string> = {
   AI_BROWSER_REPLENISHMENT: '权威财报核查清单',
   EVENT_RADAR_POLLING: '事件雷达脉冲轮询',
 
-  // 6. 市场
+  // 6. 市场与交易时段
   ALL: '全部市场',
   US: '美股市场 (SEC)',
   JP: '日股市场 (JPX)',
+  previous_close_baseline: '前收盘基准',
+  regular_trading: '盘中实时',
+  pre_market: '盘前交易',
+  after_hours: '盘后交易',
 }
 
 /**

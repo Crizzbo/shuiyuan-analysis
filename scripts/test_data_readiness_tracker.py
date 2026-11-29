@@ -19,13 +19,17 @@ class TestDataReadinessTracker(unittest.TestCase):
 
     def test_inspect_real_data_readiness(self):
         """独立验证批次排序与资产分类，避免随生产归档滚动失效。"""
-        tickers = ("SPY", "QQQ", "^VIX", "NVDA", "TSM", "AAPL")
+        tickers = ("SPY", "QQQ", "^VIX", "NVDA", "TSM", "AAPL", "7203.T")
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmpdir:
             path = Path(tmpdir)
             for ticker in tickers:
                 (path / f"20261107T124149_123Z_{ticker}_market_quote.json").write_text(
-                    json.dumps({"quotes": {ticker: {"ticker": ticker}}}), encoding="utf-8"
+                    json.dumps({"source": "verified_market_quote_ingestion", "quotes": {ticker: {
+                        "ticker": ticker, "current_price": 100, "is_valid": True,
+                        "timestamp_iso": "2026-11-07T12:41:49Z",
+                    }}}), encoding="utf-8"
                 )
+            (path / "20990101T000000_123Z_FAKE_market_quote.json").write_text("broken", encoding="utf-8")
             snapshot = DataReadinessTracker(path).inspect_latest_readiness()
 
         self.assertIsInstance(snapshot, DataReadinessSnapshot)
@@ -42,6 +46,7 @@ class TestDataReadinessTracker(unittest.TestCase):
         self.assertIn("NVDA", snapshot.equities_completed)
         self.assertIn("TSM", snapshot.equities_completed)
         self.assertIn("AAPL", snapshot.equities_completed)
+        self.assertIn("7203.T", snapshot.equities_completed)
 
         # 验证横幅文本生成
         self.assertIn("最新数据拉取完成度与时效底账前置提醒", snapshot.banner_text)

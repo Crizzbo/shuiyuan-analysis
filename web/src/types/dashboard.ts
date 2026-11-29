@@ -29,6 +29,7 @@ export interface TaskSchedulerRun {
   created_at: string
   started_at: string | null
   finished_at: string | null
+  error?: string | null
   result?: {
     message?: string
     items?: unknown[]
@@ -194,6 +195,30 @@ export interface MacroMultiAssetItem {
   sparkline_data?: number[]
 }
 
+export interface HolisticPillarItem {
+  id: string
+  name_zh: string
+  responsibility_zh: string
+  status: 'FAVORABLE' | 'NEUTRAL' | 'CAUTION' | 'ADVERSE' | 'UNAVAILABLE' | string
+  tone: 'good' | 'accent' | 'warning' | 'critical' | 'info' | string
+  score: number
+  summary_zh: string
+}
+
+export interface HolisticMarketSynthesis {
+  overall_stance: string
+  overall_stance_zh: string
+  stance_tone: 'good' | 'accent' | 'warning' | 'critical' | string
+  composite_score: number
+  recommended_strategy_model: string
+  suggested_equity_exposure_pct: number
+  stop_loss_policy_zh: string
+  executive_thesis_zh: string
+  divergences: string[]
+  pillars: HolisticPillarItem[]
+  action_checklist_zh: string[]
+}
+
 export interface DashboardSummaryData {
   as_of?: string
   freshness_banner: string
@@ -201,6 +226,7 @@ export interface DashboardSummaryData {
   task_scheduler?: TaskSchedulerInfo | null
   trading_sessions?: TradingSessionsData
   market_regime?: MarketRegimeData
+  holistic_synthesis?: HolisticMarketSynthesis
   benchmark_indices?: BenchmarkIndexItem[]
   macro_multi_assets?: MacroMultiAssetItem[]
   macro_gauges?: MacroGaugeItem[]

@@ -116,7 +116,13 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
             pass
 
     def _send_cors_headers(self) -> None:
-        self.send_header("Access-Control-Allow-Origin", "*")
+        origin = self.headers.get("Origin")
+        allowed = self.headers.get("Host") or "127.0.0.1:8765"
+        if origin:
+            parsed = urlparse(origin)
+            if parsed.hostname in ("127.0.0.1", "localhost", "::1") or parsed.netloc == allowed:
+                self.send_header("Access-Control-Allow-Origin", origin)
+                self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Accept")
 
@@ -394,12 +400,6 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
                 tks_list = [t.strip() for t in re.split(r"[,;\s]+", raw_tks) if t.strip()] if raw_tks else None
                 self._send_json(200, svc.get_watchlist_monitor(tks_list))
                 return
-            if path in ("/api/terminal/quotes/batch-collect", "/api/quotes/batch-collect"):
-                raw_tickers = self._q1(qs, "tickers") or ""
-                tickers = [t.strip().upper() for t in re.split(r"[,;\s]+", raw_tickers) if t.strip()]
-                force_refresh = (self._q1(qs, "force_refresh", "false") or "false").lower() in ("true", "1")
-                self._send_json(*svc.batch_collect_stock_quotes(tickers, force_refresh=force_refresh))
-                return
             if path in ("/api/terminal/quotes/stream-chunk-status", "/api/quotes/stream-chunk-status"):
                 self._send_json(*svc.get_stream_chunk_status())
                 return
@@ -559,9 +559,14 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
             self._send_json(*svc.error_envelope("INVALID_TASK", "未知任务", 400))
             return
         if path.endswith("/run"):
-            target_ticker = (body.get("ticker") or body.get("target_ticker") or "").strip().upper()
-            slot = target_ticker if task == "STOCK_DOSSIER_COLLECT" and target_ticker else None
-            run_id, status = scheduler.submit_with_status(task, slot=slot)
+            ticker_arg = body.get("ticker") or body.get("target_ticker") or ""
+            target_ticker = ticker_arg.strip().upper() if isinstance(ticker_arg, str) else ""
+            if task == "STOCK_DOSSIER_COLLECT" and not re.fullmatch(r"[A-Z0-9][A-Z0-9.\-]{0,14}", target_ticker):
+                self._send_json(*svc.error_envelope("INVALID_TICKER", "请提供合法的股票代码", 400))
+                return
+            run_id, status = scheduler.submit_with_status(
+                task, target_ticker=target_ticker if task == "STOCK_DOSSIER_COLLECT" else None,
+            )
             self._send_json(200, svc._envelope({"run_id": run_id, "status": status, "task": task, "ticker": target_ticker}, as_of="", source="terminal_scheduler", status=status, run_id=run_id))
             return
         if task not in AUTOMATIC_TASKS or not isinstance(body.get("enabled"), bool):

@@ -32,7 +32,7 @@ export function QuantMetricsSuiteCard({
 
   // 提取核心量化指标与底账平账状态用于文字与状态卡动态反映
   const allModels = suite24Data?.models || []
-  const modelsMap = allModels.reduce<Record<string, any>>((acc, m) => {
+  const modelsMap = allModels.reduce<Record<string, ComprehensiveFinanceSuiteData['models'][number]>>((acc, m) => {
     acc[m.model_id] = m
     return acc
   }, {})

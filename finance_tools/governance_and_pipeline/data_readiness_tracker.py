@@ -9,6 +9,7 @@
 """
 
 import json
+import math
 import os
 import time
 from dataclasses import dataclass, field
@@ -16,6 +17,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional, Set
+
+from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -107,46 +110,33 @@ class DataReadinessTracker:
         if cached and (cached.get("mtime") == current_mtime) and (now_ts - cached.get("cached_at", 0) < 30.0):
             return cached["snapshot"]
 
-        # 匹配形如 20261107T124149_134772Z_SPY_market_quote.json 的文件
-        pattern = re.compile(r"^(\d{8})T(\d{6})_(\d+Z)_([A-Za-z0-9_\^]+)_market_quote\.json$")
-
+        pattern = re.compile(r"^\d{8}T\d{6}_\d+Z_([A-Za-z0-9_.^=-]+)_market_quote\.json$")
         batches: Dict[str, Dict[str, Any]] = {}
-
-        try:
-            with os.scandir(self.raw_dir) as entries:
-                for entry in entries:
-                    if not entry.is_file():
-                        continue
-                    m = pattern.match(entry.name)
-                    if not m:
-                        continue
-                    if entry.name.startswith("20261113T060000_"):
-                        try:
-                            p = Path(entry.path)
-                            payload = json.loads(p.read_text(encoding="utf-8"))
-                            if not isinstance(payload, dict) or is_excluded_quote(p, payload):
-                                continue
-                            quotes = payload.get("quotes")
-                            if not isinstance(quotes, dict) or not quotes:
-                                continue
-                        except (OSError, ValueError):
-                            continue
-
-                    date_part, time_part, _, ticker = m.groups()
-                    batch_key = f"{date_part}T{time_part}"
-                    date_formatted = f"{date_part[:4]}-{date_part[4:6]}-{date_part[6:]}"
-
-                    if batch_key not in batches:
-                        batches[batch_key] = {
-                            "date": date_formatted,
-                            "batch_key": batch_key,
-                            "tickers": set(),
-                            "file_count": 0,
-                        }
-                    batches[batch_key]["tickers"].add(ticker)
-                    batches[batch_key]["file_count"] += 1
-        except OSError:
-            pass
+        now = datetime.now(timezone.utc)
+        for path in self.raw_dir.glob("*_market_quote.json"):
+            match = pattern.fullmatch(path.name)
+            if not match:
+                continue
+            ticker = match.group(1).upper()
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+                if (payload.get("source") not in ("google_finance_verified_quote", "verified_market_quote_ingestion")
+                        or is_excluded_quote(path, payload)):
+                    continue
+                quote = payload.get("quotes", {}).get(ticker)
+                if not isinstance(quote, dict) or quote.get("ticker") != ticker or quote.get("is_valid") is not True:
+                    continue
+                price = quote.get("current_price")
+                if type(price) not in (int, float) or not math.isfinite(price) or price <= 0:
+                    continue
+                observed, _ = QuoteFreshnessGateway.parse_iso_or_tz_timestamp(quote.get("timestamp_iso") or "")
+                if observed > now:
+                    continue
+            except (OSError, AttributeError, TypeError, ValueError):
+                continue
+            key = observed.strftime("%Y%m%dT%H%M%S")
+            batch = batches.setdefault(key, {"date": observed.date().isoformat(), "tickers": set()})
+            batch["tickers"].add(ticker)
 
         if not batches:
             # 兼容历史无前缀格式如 20261014_market_quotes.json
@@ -198,8 +188,8 @@ class DataReadinessTracker:
 
         banner = (
             f"📊 **【最新数据拉取完成度与时效底账前置提醒】**\n"
-            f"- **探测最新基准日期**：`{latest_date}`（精确时间戳：`{timestamp_utc}`，前收盘价基准 / 闭市状态）\n"
-            f"- **已完成核心拉取标的**：共计 **{len(all_tickers)}** 只资产标的已完全落盘至 `data/google-finance/raw/`\n"
+            f"- **探测最新基准日期**：`{latest_date}`（行情采样时间：`{timestamp_utc}`）\n"
+            f"- **已归档行情的标的**：共计 **{len(all_tickers)}** 只资产标的已完全落盘至 `data/google-finance/raw/`\n"
             f"  • **宏观与指数（{len(macro_indices)}只）**：{macro_str}\n"
             f"  • **核心美日个股（{len(equities)}只）**：{equities_str}\n"
             f"- **覆盖范围**：上述数量仅统计行情快照归档。日线、成交量与三表需要分别核对。"
@@ -212,7 +202,7 @@ class DataReadinessTracker:
             equities_completed=equities,
             total_completed_count=len(all_tickers),
             data_source_summary="Google Finance 授权专用行情表与公开交易所归档",
-            market_session_note="前一交易日收盘基准 (闭市状态)",
+            market_session_note="报价按各自时间戳与市场时段验核，日线、量与三表单独核对",
             banner_text=banner,
         )
         _READINESS_CACHE[raw_path_str] = {"mtime": current_mtime, "cached_at": now_ts, "snapshot": snapshot}

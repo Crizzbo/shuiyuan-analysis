@@ -1,0 +1,186 @@
+"""SEC EDGAR US-GAAP / IFRS / DEI 标准 XBRL 科目优先级标签表 (Layer 1: financial_core).
+
+从 sec_edgar_collector 剥离的权威 XBRL 标签优先级字典，按报表精确程度降序排列。
+"""
+
+from typing import Tuple
+
+REVENUE_TAGS: Tuple[str, ...] = (
+    "Revenues",
+    "RevenuesNetOfInterestExpense",
+    "RevenueFromContractWithCustomerExcludingAssessedTax",
+    "RevenueFromContractWithCustomerIncludingAssessedTax",
+    "SalesRevenueNet",
+    "SalesRevenueGoodsNet",
+    "TotalRevenuesAndOtherIncome",
+    "Revenue",
+    "RevenueFromContractsWithCustomers",
+    "RevenueFromSaleOfGoods",
+    "RevenueAndOperatingIncome",
+    "OperatingRevenue",
+    "InterestAndDividendIncomeOperating",
+    "InterestIncomeExpenseNet",
+    "InterestIncomeOperating",
+)
+
+OPERATING_EXPENSES_TAGS: Tuple[str, ...] = (
+    "CostsAndExpenses",
+    "OperatingExpenses",
+    "OperatingCostsAndExpenses",
+    "CostAndExpenses",
+    "TotalOperatingExpenses",
+)
+
+COGS_TAGS: Tuple[str, ...] = (
+    "CostOfGoodsAndServicesSold",
+    "CostOfRevenue",
+    "CostOfGoodsSold",
+    "CostOfSales",
+)
+
+OP_INCOME_TAGS: Tuple[str, ...] = (
+    "OperatingIncomeLoss",
+    "ProfitLossFromOperatingActivities",
+    "OperatingProfit",
+    "OperatingIncome",
+    "ProfitLossBeforeTax",
+)
+
+NET_INCOME_TAGS: Tuple[str, ...] = (
+    "NetIncomeLoss",
+    "ProfitLoss",
+    "ProfitLossAttributableToOwnersOfParent",
+    "ProfitLossFromContinuingOperations",
+)
+
+CFO_TAGS: Tuple[str, ...] = (
+    "NetCashProvidedByUsedInOperatingActivities",
+    "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+    "CashFlowsFromUsedInOperatingActivities",
+)
+
+CAPEX_TAGS: Tuple[str, ...] = (
+    "PaymentsToAcquirePropertyPlantAndEquipment",
+    "PaymentsToAcquireProductiveAssets",
+    "PaymentsToAcquirePropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAsset",
+    "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",
+    "PurchaseOfPropertyPlantAndEquipmentAndIntangibleAssets",
+)
+
+INTANGIBLE_CAPEX_TAGS: Tuple[str, ...] = (
+    "PaymentsToAcquireIntangibleAssets",
+    "PaymentsToAcquireIntangibleAssetsClassifiedAsInvestingActivities",
+)
+
+CASH_TAGS: Tuple[str, ...] = (
+    "CashAndCashEquivalentsAtCarryingValue",
+    "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
+    "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsIncludingDisposalGroupAndDiscontinuedOperations",
+    "CashEquivalentsAtCarryingValue",
+    "CashAndShortTermInvestments",
+    "CashAndCashEquivalents",
+    "Cash",
+)
+
+TOTAL_DEBT_TAGS: Tuple[str, ...] = (
+    "LongTermDebtAndFinanceLeaseObligationsIncludingCurrentMaturities",
+    "DebtAndFinanceLeaseObligations",
+    "DebtAndCapitalLeaseObligations",
+    "LongTermDebtAndCapitalLeaseObligations",
+    "LongTermDebtNoncurrent",
+    "LongTermDebt",
+    "Borrowings",
+    "NoncurrentBorrowings",
+    "CurrentBorrowings",
+)
+
+SHARES_TAGS: Tuple[str, ...] = (
+    "WeightedAverageNumberOfDilutedSharesOutstanding",
+    "WeightedAverageNumberOfOrdinarySharesIssued",
+    "NumberOfSharesIssued",
+    "NumberOfOrdinarySharesIssued",
+    "WeightedAverageNumberOfSharesOutstandingBasic",
+    "EntityCommonStockSharesOutstanding",
+    "WeightedAverageShares",
+    "AdjustedWeightedAverageShares",
+)
+
+INVENTORY_TAGS: Tuple[str, ...] = (
+    "InventoryNet",
+    "Inventories",
+    "InventoryFinishedGoodsNetOfReserves",
+)
+
+TAX_EXPENSE_TAGS: Tuple[str, ...] = (
+    "IncomeTaxExpenseBenefit",
+    "IncomeTaxExpense",
+)
+
+PRETAX_INCOME_TAGS: Tuple[str, ...] = (
+    "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+    "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments",
+    "IncomeLossFromContinuingOperationsBeforeIncomeTaxesDomestic",
+    "ProfitLossBeforeTax",
+)
+
+INTEREST_EXPENSE_TAGS: Tuple[str, ...] = (
+    "InterestExpense",
+    "InterestExpenseDebt",
+    "InterestAndDebtExpense",
+)
+
+SHORT_TERM_DEBT_TAGS: Tuple[str, ...] = (
+    "DebtCurrent",
+    "ShortTermBorrowings",
+    "LongTermDebtCurrent",
+    "CurrentBorrowings",
+)
+
+LONG_TERM_DEBT_TAGS: Tuple[str, ...] = (
+    "LongTermDebtNoncurrent",
+    "LongTermDebtAndCapitalLeaseObligations",
+    "LongTermDebt",
+    "NoncurrentBorrowings",
+)
+
+DEPRECIATION_TAGS: Tuple[str, ...] = (
+    "DepreciationDepletionAndAmortization",
+    "DepreciationAndAmortization",
+    "Depreciation",
+)
+
+AR_TAGS: Tuple[str, ...] = (
+    "AccountsReceivableNetCurrent",
+    "ReceivablesNetCurrent",
+    "AccountsReceivableNet",
+)
+
+CURRENT_ASSETS_TAGS: Tuple[str, ...] = (
+    "AssetsCurrent",
+    "CurrentAssets",
+)
+
+CURRENT_LIAB_TAGS: Tuple[str, ...] = (
+    "LiabilitiesCurrent",
+    "CurrentLiabilities",
+)
+
+RETAINED_EARNINGS_TAGS: Tuple[str, ...] = (
+    "RetainedEarningsAccumulatedDeficit",
+    "RetainedEarnings",
+)
+
+PPE_NET_TAGS: Tuple[str, ...] = (
+    "PropertyPlantAndEquipmentNet",
+    "PropertyPlantAndEquipment",
+)
+
+SGA_TAGS: Tuple[str, ...] = (
+    "SellingGeneralAndAdministrativeExpense",
+    "GeneralAndAdministrativeExpense",
+)
+
+SBC_TAGS: Tuple[str, ...] = (
+    "AllocatedShareBasedCompensationExpense",
+    "ShareBasedCompensation",
+)

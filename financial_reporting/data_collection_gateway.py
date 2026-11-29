@@ -402,3 +402,37 @@ class UnifiedDataCollectionGateway:
 
         target_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
         return manifest
+
+
+def load_sec_history_and_quarter(
+    data_dir: Path,
+    ticker: str,
+    max_years: int = 4,
+) -> Tuple[List[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    """一次读取本地 SEC CIK 归档，同步提取近 3-4 年连续年报走势与最新单季 (10-Q) 同比动量."""
+    clean_t = ticker.strip().upper()
+    univ = TieredUniverseManager.get_instance()
+    univ.load_universe()
+    rec = univ.lookup(clean_t, "US")
+    cik = str(rec.cik).zfill(10) if (rec and rec.cik) else None
+    if not cik:
+        prog_path = data_dir / "pipeline_state" / "sec_collection_progress.json"
+        if prog_path.is_file():
+            try:
+                p_rec = json.loads(prog_path.read_text(encoding="utf-8")).get("records", {}).get(clean_t) or {}
+                if p_rec.get("cik"):
+                    cik = str(p_rec["cik"]).zfill(10)
+            except Exception:
+                pass
+    if not cik:
+        return [], None
+    sec_path = data_dir / "official_filings" / "sec" / f"CIK{cik}.json"
+    if not sec_path.is_file():
+        return [], None
+    try:
+        companyfacts = json.loads(sec_path.read_text(encoding="utf-8"))
+        hist = OfficialSecEdgarCollector.extract_multi_year_history(companyfacts, max_years=max_years)
+        q_pulse = OfficialSecEdgarCollector.extract_latest_quarterly_pulse(companyfacts)
+        return hist, q_pulse
+    except Exception:
+        return [], None

@@ -1,0 +1,454 @@
+"""单一事实来源 (SSOT) 企业财务事实标准化归口引擎.
+
+统一收口 SEC XBRL/20-F ADR 汇率与股本对齐、东证官方拆股校准、东证对称净资产与债务完整性识别，
+确保 DCF 估值走廊、个股全息探针 (KMV / Reverse-DCF / 财务三表) 与 25 模型量化矩阵始终同源同口径。
+严格处于四层架构底层 (`financial_core/`)，纯无状态输入驱动，零外层依赖。
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import json
+import math
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+from .adr_fx_normalizer import compute_adr_normalization_details
+from .filing_mapper import OfficialFilingMapper
+from .reit_and_relative_valuation import enrich_jp_dossier_table
+
+VERIFIED_CORPORATE_SPLITS: Dict[str, Tuple[float, float, str]] = {
+    "6501": (5.0, 2_000_000_000.0, "2024-07-01 东证 5:1 官方拆股"),
+    "6758": (5.0, 2_500_000_000.0, "2024-10-01 东证 5:1 官方拆股"),
+    "6762": (5.0, 800_000_000.0, "2024-10-01 东证 5:1 官方拆股"),
+}
+
+_PRIOR_MONETARY_KEYS = (
+    "revenue_prior",
+    "gross_profit_prior",
+    "operating_income_prior",
+    "net_income_prior",
+    "total_assets_prior",
+    "accounts_receivable_prior",
+    "depreciation_prior",
+    "sga_expense_prior",
+    "current_assets_prior",
+    "current_liabilities_prior",
+    "ppe_net_prior",
+    "total_debt_prior",
+    "accounts_receivable",
+    "current_assets",
+    "current_liabilities",
+    "working_capital",
+    "retained_earnings",
+    "ppe_net",
+    "sga_expense",
+)
+
+
+def detect_foreign_reporting_currency(
+    *,
+    data_dir: Path,
+    clean_ticker: str,
+    expected_currency: str,
+    source_filing: str,
+    dossier: Optional[Dict[str, Any]] = None,
+    raw_table: Optional[Dict[str, Any]] = None,
+) -> Optional[str]:
+    """检测 20-F/40-F 海外存托凭证原始财报币种是否与市场计价币种冲突."""
+    if not any(tag in str(source_filing or "") for tag in ("20-F", "40-F")):
+        return None
+    rt = raw_table or {}
+    filing_ccy = rt.get("reporting_currency") or rt.get("currency")
+    if not filing_ccy:
+        cik_raw = str(((dossier or {}).get("overview") or {}).get("cik") or "").strip()
+        if not cik_raw:
+            prog_p = data_dir / "pipeline_state" / "sec_collection_progress.json"
+            if prog_p.is_file():
+                try:
+                    prog_data = json.loads(prog_p.read_text(encoding="utf-8"))
+                    cik_raw = str(((prog_data.get("records") or {}).get(clean_ticker) or {}).get("cik") or "").strip()
+                except Exception:
+                    cik_raw = ""
+        if cik_raw:
+            cik_path = data_dir / "official_filings" / "sec" / f"CIK{cik_raw.zfill(10)}.json"
+            if cik_path.is_file():
+                try:
+                    cd = json.loads(cik_path.read_text(encoding="utf-8"))
+                    for tax in ("ifrs-full", "us-gaap"):
+                        for tag, obj in (cd.get("facts", {}).get(tax, {}) or {}).items():
+                            if "Revenue" in tag or "Assets" in tag or "CashAndCashEquivalents" in tag:
+                                for u in (obj.get("units") or {}).keys():
+                                    if u not in ("shares", "pure") and len(u) == 3 and u.isalpha():
+                                        filing_ccy = u
+                                        break
+                            if filing_ccy:
+                                break
+                        if filing_ccy:
+                            break
+                except Exception:
+                    pass
+    if filing_ccy and str(filing_ccy).upper() != str(expected_currency).upper():
+        return str(filing_ccy).upper()
+    return None
+
+
+@dataclass
+class NormalizedCompanyFacts:
+    """经单一口径边界归一化后的完整企业财务事实."""
+
+    ticker: str
+    market: str
+    display_currency: str
+    currency_symbol: str
+    source_filing: str
+    period_end: str
+    has_audited_statement: bool
+    revenue: Optional[float]
+    cost_of_revenue: Optional[float]
+    gross_profit: Optional[float]
+    operating_income: Optional[float]
+    net_income: Optional[float]
+    operating_cash_flow: Optional[float]
+    capex: Optional[float]
+    free_cash_flow: Optional[float]
+    total_assets: Optional[float]
+    total_liabilities: Optional[float]
+    stockholders_equity: Optional[float]
+    cash: Optional[float]
+    total_debt: Optional[float]
+    net_debt: Optional[float]
+    diluted_shares: Optional[float]
+    short_term_debt: Optional[float] = None
+    long_term_debt: Optional[float] = None
+    inventory: Optional[float] = None
+    depreciation: Optional[float] = None
+    intangible_capex: Optional[float] = None
+    stock_based_compensation: Optional[float] = None
+    effective_tax_rate: Optional[float] = None
+    interest_expense: Optional[float] = None
+    revenue_cagr_3y: Optional[float] = None
+    fcf_cagr_3y: Optional[float] = None
+    extra_fields: Dict[str, Optional[float]] = field(default_factory=dict)
+    is_balanced: Optional[bool] = None
+    balance_diff: Optional[float] = None
+    balance_rel_ratio: Optional[float] = None
+    fx_multiplier: float = 1.0
+    shares_ratio: float = 1.0
+    adr_currency_blocked: Optional[str] = None
+    debt_unverified_equity_only: bool = False
+    adr_fx_diag: Optional[str] = None
+    jp_enrich_diag: Optional[str] = None
+    jp_split_diag: Optional[str] = None
+    normalized_table: Dict[str, Any] = field(default_factory=dict)
+    diagnostics: List[str] = field(default_factory=list)
+
+
+def _first_present(mapping: Dict[str, Any], *keys: str) -> Any:
+    for k in keys:
+        if mapping.get(k) is not None:
+            return mapping.get(k)
+    return None
+
+
+def _parse_field(mapping: Dict[str, Any], target_key: str, *aliases: str) -> Optional[float]:
+    raw = _first_present(mapping, target_key, *aliases)
+    if raw is None or raw == "":
+        return None
+    return OfficialFilingMapper.parse_optional_financial_number(raw, target_key)
+
+
+def build_normalized_company_facts(
+    *,
+    ticker: str,
+    market: str,
+    display_currency: str,
+    raw_table: Optional[Dict[str, Any]],
+    dossier: Optional[Dict[str, Any]],
+    sec_rec: Optional[Dict[str, Any]] = None,
+    cur_price: Optional[float] = None,
+    quotes_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    data_dir: Optional[Path] = None,
+    is_financial_industry: bool = False,
+) -> NormalizedCompanyFacts:
+    """将原始 SEC/东证档案统一归口为单一标准币种与拆股后财务事实对象."""
+    clean_tk = ticker.strip().upper()
+    mkt = market.upper()
+    ccy = display_currency.upper()
+    sym = "¥" if ccy == "JPY" else "$"
+    tbl: Dict[str, Any] = dict(raw_table or {})
+    ov = (dossier or {}).get("overview") or {}
+    facts_blk = (dossier or {}).get("facts") or {}
+
+    if not tbl and isinstance(sec_rec, dict):
+        if sec_rec.get("revenue") is not None:
+            tbl.setdefault("revenue", sec_rec.get("revenue"))
+        if sec_rec.get("total_assets") is not None:
+            tbl.setdefault("total_assets", sec_rec.get("total_assets"))
+
+    source_filing = str(
+        _first_present(tbl, "source", "source_filing")
+        or ov.get("source_filing")
+        or (dossier or {}).get("source_filing")
+        or (sec_rec or {}).get("source_filing")
+        or ((dossier or {}).get("file_name") if raw_table else "")
+        or ""
+    ).strip()
+    period_end = str(
+        _first_present(tbl, "period", "period_end")
+        or ov.get("fiscal_period")
+        or (dossier or {}).get("period")
+        or (sec_rec or {}).get("fiscal_year_end")
+        or ""
+    ).strip()
+    if raw_table and dossier and not period_end:
+        import re as _re
+        rev_mix_txt = str(ov.get("revenue_mix") or "")
+        m_fy = _re.search(r"FY\s*20\d{2}", rev_mix_txt)
+        period_end = m_fy.group(0).replace(" ", "") if m_fy else "FY_BATCH"
+    has_stmt = bool((raw_table or sec_rec) and source_filing and period_end)
+
+    diagnostics: List[str] = []
+    fx_mult = 1.0
+    shares_ratio = 1.0
+    adr_blocked: Optional[str] = None
+    adr_diag: Optional[str] = None
+
+    if has_stmt and data_dir is not None:
+        mismatch_ccy = detect_foreign_reporting_currency(
+            data_dir=data_dir,
+            clean_ticker=clean_tk,
+            expected_currency=ccy,
+            source_filing=source_filing,
+            dossier=dossier,
+            raw_table=tbl,
+        )
+        if mismatch_ccy:
+            details = (
+                compute_adr_normalization_details(
+                    ticker=clean_tk,
+                    reporting_ccy=mismatch_ccy,
+                    market_ccy=ccy,
+                    raw_table=tbl,
+                    cur_price=float(cur_price),
+                    quotes_map=quotes_map or {},
+                    data_dir=data_dir,
+                )
+                if (cur_price is not None and cur_price > 0)
+                else None
+            )
+            if details is not None:
+                tbl = details["normalized_table"]
+                adr_diag = details["diagnostic"]
+                fx_mult = float(details["fx_multiplier"])
+                shares_ratio = float(details["shares_ratio"])
+                diagnostics.append(adr_diag)
+            else:
+                adr_blocked = mismatch_ccy
+
+    tbl, jp_diag, debt_unverified = enrich_jp_dossier_table(
+        market=mkt,
+        raw_table=tbl,
+        dossier=dossier,
+        is_financial_industry=is_financial_industry,
+    )
+    if jp_diag:
+        diagnostics.append(jp_diag)
+
+    cash = _parse_field(tbl, "cash_and_equivalents", "cash")
+    if cash is not None and tbl.get("cash_and_equivalents") is None:
+        tbl["cash_and_equivalents"] = cash
+
+    shares = _parse_field(tbl, "shares", "shares_outstanding", "diluted_shares")
+    if shares is None and facts_blk.get("shares_outstanding") is not None:
+        shares = OfficialFilingMapper.parse_optional_financial_number(facts_blk.get("shares_outstanding"), "shares")
+
+    jp_split_diag: Optional[str] = None
+    if shares is not None and shares > 0 and clean_tk in VERIFIED_CORPORATE_SPLITS:
+        sp_mult, sh_thresh, sp_label = VERIFIED_CORPORATE_SPLITS[clean_tk]
+        if shares < sh_thresh:
+            shares = round(shares * sp_mult, 0)
+            tbl["shares"] = shares
+            if tbl.get("shares_outstanding") is not None:
+                tbl["shares_outstanding"] = shares
+            if tbl.get("diluted_shares") is not None:
+                tbl["diluted_shares"] = shares
+            jp_split_diag = f"已按 {sp_label} 比例校准稀释股本至拆股后口径 ({shares / 1e9:.2f}B 股)"
+            diagnostics.append(jp_split_diag)
+
+    rev = _parse_field(tbl, "revenue", "operating_revenue")
+    cogs = _parse_field(tbl, "cost_of_revenue")
+    gp = _parse_field(tbl, "gross_profit")
+    op_inc = _parse_field(tbl, "operating_income")
+    net_inc = _parse_field(tbl, "net_income")
+    ocf = _parse_field(tbl, "operating_cash_flow")
+    capex = _parse_field(tbl, "capex")
+    fcf = _parse_field(tbl, "free_cash_flow")
+    if fcf is None and ocf is not None and capex is not None:
+        fcf = ocf - abs(capex)
+
+    assets = _parse_field(tbl, "total_assets")
+    liab = _parse_field(tbl, "total_liabilities")
+    eq = _parse_field(tbl, "stockholders_equity", "equity", "total_equity")
+    debt = _parse_field(tbl, "total_debt")
+    net_debt = (debt - cash) if (debt is not None and cash is not None) else None
+
+    is_bal: Optional[bool] = None
+    b_diff: Optional[float] = None
+    b_rel: Optional[float] = None
+    if assets is not None and liab is not None and eq is not None and assets > 0:
+        is_bal, b_diff, b_rel = OfficialFilingMapper.verify_balance_sheet_identity(
+            total_assets=assets,
+            total_liabilities=liab,
+            stockholders_equity=eq,
+        )
+    elif sec_rec and sec_rec.get("is_balanced") is not None:
+        is_bal = bool(sec_rec.get("is_balanced"))
+        b_diff = float(sec_rec.get("balance_sheet_diff") or 0.0)
+
+    extra: Dict[str, Optional[float]] = {}
+    for k in _PRIOR_MONETARY_KEYS:
+        v = _parse_field(tbl, k)
+        if v is not None and fx_mult != 1.0:
+            v = round(v * fx_mult, 2)
+        extra[k] = v
+    if extra.get("working_capital") is None and extra.get("current_assets") is not None and extra.get("current_liabilities") is not None:
+        extra["working_capital"] = float(extra["current_assets"]) - float(extra["current_liabilities"])
+
+    inv = _parse_field(tbl, "inventory")
+    if inv is None and facts_blk.get("finished_goods") is not None:
+        inv = OfficialFilingMapper.parse_optional_financial_number(facts_blk.get("finished_goods"), "inventory")
+        if inv is not None and fx_mult != 1.0:
+            inv = round(inv * fx_mult, 2)
+    elif inv is not None and fx_mult != 1.0 and "inventory" not in (
+        # ADR normalizer preserves inventory if already scaled vs raw; scale safely if omitted from _MONETARY_KEYS
+        tbl.get("_scaled_keys") or ()
+    ):
+        # _MONETARY_KEYS did not include inventory yet; scale once when fx_mult != 1.0
+        inv = round(inv * fx_mult, 2)
+
+    tbl.update({
+        "cash_and_equivalents": cash,
+        "source_filing": source_filing,
+        "period": period_end,
+        "total_debt": debt,
+    })
+    if fcf is not None:
+        tbl["free_cash_flow"] = fcf
+    if shares is not None:
+        tbl["shares"] = shares
+
+    return NormalizedCompanyFacts(
+        ticker=clean_tk,
+        market=mkt,
+        display_currency=ccy,
+        currency_symbol=sym,
+        source_filing=source_filing,
+        period_end=period_end,
+        has_audited_statement=has_stmt,
+        revenue=rev,
+        cost_of_revenue=cogs,
+        gross_profit=gp,
+        operating_income=op_inc,
+        net_income=net_inc,
+        operating_cash_flow=ocf,
+        capex=capex,
+        free_cash_flow=fcf,
+        total_assets=assets,
+        total_liabilities=liab,
+        stockholders_equity=eq,
+        cash=cash,
+        total_debt=debt,
+        net_debt=net_debt,
+        diluted_shares=shares,
+        short_term_debt=_parse_field(tbl, "short_term_debt"),
+        long_term_debt=_parse_field(tbl, "long_term_debt"),
+        inventory=inv,
+        depreciation=_parse_field(tbl, "depreciation"),
+        intangible_capex=_parse_field(tbl, "intangible_capex"),
+        stock_based_compensation=_parse_field(tbl, "stock_based_compensation"),
+        effective_tax_rate=_parse_field(tbl, "effective_tax_rate"),
+        interest_expense=_parse_field(tbl, "interest_expense"),
+        revenue_cagr_3y=_parse_field(tbl, "revenue_cagr_3y"),
+        fcf_cagr_3y=_parse_field(tbl, "fcf_cagr_3y"),
+        extra_fields=extra,
+        is_balanced=is_bal,
+        balance_diff=round(b_diff, 2) if b_diff is not None else None,
+        balance_rel_ratio=b_rel,
+        fx_multiplier=fx_mult,
+        shares_ratio=shares_ratio,
+        adr_currency_blocked=adr_blocked,
+        debt_unverified_equity_only=debt_unverified,
+        adr_fx_diag=adr_diag,
+        jp_enrich_diag=jp_diag,
+        jp_split_diag=jp_split_diag,
+        normalized_table=tbl,
+        diagnostics=diagnostics,
+    )
+
+
+def scale_sec_history_and_quarter_for_adr(
+    history: List[Dict[str, Any]],
+    q_pulse: Optional[Dict[str, Any]],
+    fx_multiplier: float,
+    shares_ratio: float,
+    display_currency: str,
+) -> Tuple[List[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    """将 20-F/40-F ADR 的多年历史与单季脉搏按相同实盘汇率及股本比例对齐至交易币种."""
+    if abs(fx_multiplier - 1.0) < 1e-9 and abs(shares_ratio - 1.0) < 1e-9:
+        return history, q_pulse
+    scaled_hist: List[Dict[str, Any]] = []
+    for row in history:
+        nr = dict(row)
+        for mk in ("revenue", "net_income", "free_cash_flow", "intangible_capex", "cash", "total_debt"):
+            v = nr.get(mk)
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
+                nr[mk] = round(float(v) * fx_multiplier, 2)
+        if shares_ratio > 0 and isinstance(nr.get("diluted_shares"), (int, float)):
+            nr["diluted_shares"] = round(float(nr["diluted_shares"]) / shares_ratio, 0)
+        nr["currency"] = display_currency
+        scaled_hist.append(nr)
+
+    scaled_q: Optional[Dict[str, Any]] = None
+    if isinstance(q_pulse, dict):
+        scaled_q = dict(q_pulse)
+        for mk in ("revenue", "operating_income", "net_income"):
+            v = scaled_q.get(mk)
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
+                scaled_q[mk] = round(float(v) * fx_multiplier, 2)
+        scaled_q["currency"] = display_currency
+    return scaled_hist, scaled_q
+
+
+def build_statement_metrics_dict(norm: NormalizedCompanyFacts) -> Dict[str, Any]:
+    """构建标准统一的三表探针输出指标（杜绝混合币种与未换算附表科目）."""
+    rev = norm.revenue
+    gp = norm.gross_profit
+    ebit = norm.operating_income
+    ni = norm.net_income
+    fcf = norm.free_cash_flow
+    eq = norm.stockholders_equity
+    debt = norm.total_debt
+    cash = norm.cash
+    return {
+        "currency": norm.display_currency,
+        "revenue": rev,
+        "gross_profit": gp,
+        "operating_income": ebit,
+        "net_income": ni,
+        "operating_cash_flow": norm.operating_cash_flow,
+        "capex": norm.capex,
+        "free_cash_flow": fcf,
+        "total_assets": norm.total_assets,
+        "total_liabilities": norm.total_liabilities,
+        "stockholders_equity": eq,
+        "total_debt": debt,
+        "cash": cash,
+        "shares": norm.diluted_shares,
+        "net_cash": (cash - debt) if (cash is not None and debt is not None) else None,
+        "gross_margin_pct": round((gp / rev) * 100.0, 2) if (gp is not None and rev and rev > 0) else None,
+        "operating_margin_pct": round((ebit / rev) * 100.0, 2) if (ebit is not None and rev and rev > 0) else None,
+        "fcf_conversion_pct": round((fcf / ni) * 100.0, 2) if (fcf is not None and ni and ni != 0) else None,
+        "roe_pct": round((ni / eq) * 100.0, 2) if (ni is not None and eq and eq > 0) else None,
+        "debt_to_equity_pct": round((debt / eq) * 100.0, 2) if (debt is not None and eq and eq > 0) else None,
+        "raw_table": norm.normalized_table,
+    }

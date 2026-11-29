@@ -1467,7 +1467,7 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
         slots = dict(catchup_daily_slots(datetime(2026, 11, 29, 10, 0, tzinfo=TOKYO)))
         self.assertIn("STOCK_SCREENING", slots)
 
-        # 验证 25 项模型套件对齐：VTRS 收盘回退有报价、ALL 不被当占位符、SONY 拦截 20-F 日元混算、ALL 不误匹配小写 all-female
+        # 验证 25 项模型套件对齐：VTRS 收盘回退、ALL 非占位符、SONY 实盘汇率归一、KOF 无本地汇率拦截、ALL 不误匹配 all-female
         c_mv, d_mv = self._http_json("/api/finance/models?ticker=VTRS")
         self.assertEqual(c_mv, 200)
         self.assertEqual(d_mv["data"].get("suite_status"), "CALCULATED_VERIFIED")
@@ -1481,8 +1481,13 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
         c_ms, d_ms = self._http_json("/api/finance/models?ticker=SONY")
         self.assertEqual(c_ms, 200)
         sony_dcf = next(m for m in d_ms["data"].get("models", []) if m.get("model_id") == "multistage_dcf")
-        self.assertEqual(sony_dcf.get("status"), "REQUIRES_FILING_DATA")
-        self.assertTrue(any("原币种 [JPY]" in str(r) for r in (sony_dcf.get("details") or {}).get("missing_reasons", [])))
+        self.assertEqual(sony_dcf.get("status"), "CALCULATED_VERIFIED")
+
+        c_mk, d_mk = self._http_json("/api/finance/models?ticker=KOF")
+        self.assertEqual(c_mk, 200)
+        kof_dcf = next(m for m in d_mk["data"].get("models", []) if m.get("model_id") == "multistage_dcf")
+        self.assertEqual(kof_dcf.get("status"), "REQUIRES_FILING_DATA")
+        self.assertTrue(any("原币种 [MXN]" in str(r) for r in (kof_dcf.get("details") or {}).get("missing_reasons", [])))
 
         ev_all = self.service.get_company_events("ALL", "ALLSTATE CORP")
         for ev in ev_all.get("recent_events", []):

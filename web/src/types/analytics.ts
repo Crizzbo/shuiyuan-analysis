@@ -567,16 +567,38 @@ export interface SotpImpactData {
 }
 
 
+export interface ValuationForecastRow {
+  year: number
+  cash_flow?: number
+  opening_book?: number
+  net_income?: number
+  residual_income?: number
+  closing_book?: number
+  present_value: number
+}
+
 export interface ValuationScenarioItem {
   value_per_share: number
   equity_value?: number
-  enterprise_value?: number
+  enterprise_value?: number | null
   discount_rate_pct: number
   terminal_growth_pct: number
   growth_rates_pct: number[]
-  forecast?: Array<{ year: number; cash_flow: number; present_value: number }>
+  forecast?: ValuationForecastRow[]
   label: string
+  scenario_status?: string
+  scenario_tag?: string
   description: string
+}
+
+export interface ValuationCorridor {
+  conservative_floor: ValuationScenarioItem
+  base_fair_value: ValuationScenarioItem
+  optimistic_target: ValuationScenarioItem
+  current_price: number
+  margin_of_safety_pct: number
+  verdict_grade: string
+  valuation_verdict: string
 }
 
 export interface AutomatedValuationData {
@@ -604,9 +626,9 @@ export interface AutomatedValuationData {
     shares_formatted: string
     cash: number
     cash_formatted: string
-    total_debt: number
+    total_debt: number | null
     debt_formatted: string
-    net_debt: number
+    net_debt: number | null
     net_cash_status: string
     total_assets: number
     total_liabilities: number
@@ -673,9 +695,9 @@ export interface AutomatedValuationData {
   }
   valuation_diagnostics?: string[]
   calculation_provenance: {
-    method_version: string
-    input_sha256: string
-    implementation_path: string
+    method_version: string | null
+    input_sha256: string | null
+    implementation_path: string | null
   }
 }
 

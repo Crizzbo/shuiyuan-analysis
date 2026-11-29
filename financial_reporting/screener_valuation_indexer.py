@@ -6,16 +6,19 @@ from datetime import datetime, timezone
 import json
 import math
 from pathlib import Path
+import threading
 from typing import Any, Dict, List, Optional, Tuple
 
 from financial_core.engines.industry_taxonomy_bridge import IndustryTaxonomyBridge
+from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 from financial_reporting.ai_research_agent import AIEngineAdapter
-from financial_reporting.terminal_mixins._common import load_sec_history_and_quarter
+from financial_reporting.data_collection_gateway import load_sec_history_and_quarter
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 INDEX_REL_PATH = Path("pipeline_state") / "screener_valuation_index.json"
+_INDEX_CACHE_LOCK = threading.Lock()
 _MEM_CACHE: Dict[str, Any] = {"mtime": -1.0, "path": "", "records": {}}
 
 
@@ -32,15 +35,16 @@ def load_screener_valuation_index(data_dir: Path) -> Dict[str, Dict[str, Any]]:
         st_mtime = path.stat().st_mtime
     except OSError:
         return {}
-    if _MEM_CACHE["path"] == str(path) and _MEM_CACHE["mtime"] == st_mtime:
-        return _MEM_CACHE["records"]
+    path_str = str(path)
+    with _INDEX_CACHE_LOCK:
+        if _MEM_CACHE["path"] == path_str and _MEM_CACHE["mtime"] == st_mtime:
+            return _MEM_CACHE["records"]
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
         recs = payload.get("records") if isinstance(payload, dict) else {}
         if isinstance(recs, dict):
-            _MEM_CACHE["path"] = str(path)
-            _MEM_CACHE["mtime"] = st_mtime
-            _MEM_CACHE["records"] = recs
+            with _INDEX_CACHE_LOCK:
+                _MEM_CACHE.update({"path": path_str, "mtime": st_mtime, "records": recs})
             return recs
     except Exception:
         pass
@@ -72,7 +76,6 @@ def _extract_index_record(
         tk,
         quotes_map=quotes_map,
         as_of_iso=as_of_iso,
-        skip_ledger_verify=True,
     )
     if status_code == 200 and val_resp.get("ok"):
         vd = val_resp["data"]
@@ -182,20 +185,15 @@ def build_screener_valuation_index(
     t_set = {t.strip().upper() for t in target_tickers if t and t.strip()} if target_tickers else None
 
     targets: List[Dict[str, Any]] = []
+    as_of = datetime.now(timezone.utc)
+    session_days = {market: ExchangeCalendarEngine.resolve_target_trading_day(market, as_of).isoformat() for market in ("US", "JP")}
     for it in all_items:
         tk = str(it.get("ticker") or "").upper()
-        if not tk:
-            continue
-        if t_set is not None:
-            if tk in t_set:
-                targets.append(it)
-        elif (
-            it.get("has_sec_filing")
-            and (
-                it.get("sepa_stage") in ("PIVOT_READY", "WATCHLIST")
-                or int(it.get("priority", 50)) < 50
-                or (it.get("market") == "JP" and it.get("has_quote"))
-            )
+        mkt = it.get("market")
+        if (
+            tk and (t_set is None or tk in t_set) and it.get("sepa_stage") == "PIVOT_READY"
+            and it.get("has_sec_filing") and it.get("sepa_screening_run_id")
+            and mkt in session_days and it.get("sepa_input_last_date") == session_days[mkt]
         ):
             targets.append(it)
 

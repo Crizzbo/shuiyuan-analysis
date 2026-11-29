@@ -211,7 +211,7 @@ class Test567UniverseBatchPipeline(unittest.TestCase):
         self.assertTrue(runner.state_mgr.is_ticker_completed("NVDA"))
 
         # 验证 Monte Carlo 数据写入状态机
-        nvda_record = runner.state_mgr.data["tickers"]["NVDA"]
+        nvda_record = runner.state_mgr.get_ticker_info("NVDA", market="US")
         self.assertIn("monte_carlo", nvda_record)
         self.assertGreater(nvda_record["monte_carlo"]["median_fair_value"], 0.0)
         self.assertGreater(nvda_record["monte_carlo"]["cvar_10_floor"], 0.0)
@@ -285,7 +285,7 @@ class Test567UniverseBatchPipeline(unittest.TestCase):
             res = runner.run_pipeline(batch_id=1, limit=1, resume=False)
         self.assertEqual(res["processed_count"], 1)
         self.assertEqual(res["failed_count"], 0)
-        aapl_rec = runner.state_mgr.data["tickers"]["AAPL"]
+        aapl_rec = runner.state_mgr.get_ticker_info("AAPL", market="US")
         self.assertEqual(aapl_rec["status"], "COMPLETED")
         excel_file = self.temp_dir / aapl_rec["excel_path"]
         self.assertTrue(excel_file.is_file())

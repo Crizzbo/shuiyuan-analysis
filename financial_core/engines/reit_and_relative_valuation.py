@@ -16,7 +16,7 @@ def analyze_roic_and_multiples(
     op_inc: Optional[float],
     tax_rate: float,
     equity: float,
-    net_debt: float,
+    net_debt: Optional[float],
     assets: float,
     rev: float,
     fcf: Optional[float],
@@ -29,14 +29,24 @@ def analyze_roic_and_multiples(
     implied_cap_rate_pct: Optional[float] = None,
 ) -> Dict[str, Any]:
     """统一核算 EV 倍数、ROIC、NOPAT/总资产对照率与大额回购股本扭曲警示."""
-    ev = max(0.0, float(market_equity) + float(net_debt))
-    ev_to_ebit = round(ev / op_inc, 2) if (op_inc is not None and op_inc > 0) else None
-    ev_to_sales = round(ev / rev, 2) if (rev is not None and rev > 0) else None
-    ev_to_fcf = round(ev / fcf, 2) if (fcf is not None and fcf > 0) else None
+    if net_debt is not None:
+        raw_ev = float(market_equity) + float(net_debt)
+        ev_rounded: Optional[float] = round(raw_ev, 2)
+        ev_valid = raw_ev > 0
+        ev_to_ebit = round(raw_ev / op_inc, 2) if (ev_valid and op_inc is not None and op_inc > 0) else None
+        ev_to_sales = round(raw_ev / rev, 2) if (ev_valid and rev is not None and rev > 0) else None
+        ev_to_fcf = round(raw_ev / fcf, 2) if (ev_valid and fcf is not None and fcf > 0) else None
+        net_debt_to_ebit = round(float(net_debt) / op_inc, 2) if (op_inc is not None and op_inc > 0) else None
+    else:
+        ev_rounded = None
+        ev_to_ebit = None
+        ev_to_sales = None
+        ev_to_fcf = None
+        net_debt_to_ebit = None
+
     fcf_yield_pct = round((fcf / market_equity) * 100.0, 2) if (fcf is not None and market_equity > 0) else None
     p_to_sales = round(market_equity / rev, 2) if (market_equity > 0 and rev is not None and rev > 0) else None
     p_to_fcf = round(market_equity / fcf, 2) if (market_equity > 0 and fcf is not None and fcf > 0) else None
-    net_debt_to_ebit = round(net_debt / op_inc, 2) if (op_inc is not None and op_inc > 0) else None
 
     nopat = (op_inc * (1.0 - tax_rate)) if op_inc is not None else None
     nopat_to_assets_pct = (
@@ -45,14 +55,15 @@ def analyze_roic_and_multiples(
         else None
     )
 
-    invested_capital = equity + net_debt
     roic_pct: Optional[float] = None
     roic_minus_wacc_pct: Optional[float] = None
-    if nopat is not None and invested_capital > 1_000_000.0 and math.isfinite(nopat):
-        roic_raw = nopat / invested_capital
-        roic_pct = round(roic_raw * 100.0, 2)
-        if wacc_value is not None and math.isfinite(wacc_value):
-            roic_minus_wacc_pct = round((roic_raw - wacc_value) * 100.0, 2)
+    if net_debt is not None:
+        invested_capital = equity + float(net_debt)
+        if nopat is not None and invested_capital > 1_000_000.0 and math.isfinite(nopat):
+            roic_raw = nopat / invested_capital
+            roic_pct = round(roic_raw * 100.0, 2)
+            if wacc_value is not None and math.isfinite(wacc_value):
+                roic_minus_wacc_pct = round((roic_raw - wacc_value) * 100.0, 2)
 
     # 连续大额回购导致库藏股冲减净资产 (如 CAH, A, IHG)，分母缩水引发 ROIC 虚高 (>80% 或负股东权益)
     roic_distorted_by_buyback = bool(
@@ -61,7 +72,7 @@ def analyze_roic_and_multiples(
     )
 
     payload: Dict[str, Any] = {
-        "enterprise_value": round(ev, 2),
+        "enterprise_value": ev_rounded,
         "ev_to_ebit": ev_to_ebit,
         "ev_to_sales": ev_to_sales,
         "ev_to_fcf": ev_to_fcf,
@@ -97,6 +108,8 @@ def compute_reit_ffo_valuation(
     market_equity: float,
     raw_rev_cagr: Optional[float],
     currency_symbol: str,
+    custom_discount_rate: Optional[float] = None,
+    custom_terminal_growth: Optional[float] = None,
 ) -> Optional[Dict[str, Any]]:
     """计算权益型 REIT (equity_reit) P/FFO 与隐含资本化率 (Cap Rate) 三态估值走廊."""
     if shares <= 0 or cur_price <= 0:
@@ -105,9 +118,11 @@ def compute_reit_ffo_valuation(
     if depreciation is not None and depreciation > 0:
         ffo = float(net_income) + float(depreciation)
         ffo_basis = "NET_INCOME_PLUS_DA"
+        ffo_basis_zh = "净利润 + 折旧摊销"
     elif operating_cash_flow is not None and operating_cash_flow > 0:
         ffo = float(operating_cash_flow) * 0.85
         ffo_basis = "OCF_ADJUSTED_PROXY"
+        ffo_basis_zh = "经营现金流 85% 代理口径"
     else:
         return None
 
@@ -115,15 +130,23 @@ def compute_reit_ffo_valuation(
         return None
 
     ffo_per_share = ffo / shares
-    affo_g = (
-        max(0.012, min(0.045, float(raw_rev_cagr) * 0.55))
-        if raw_rev_cagr is not None and math.isfinite(raw_rev_cagr)
-        else 0.025
-    )
+    if custom_terminal_growth is not None and math.isfinite(custom_terminal_growth):
+        affo_g = max(0.005, min(0.060, float(custom_terminal_growth)))
+    else:
+        affo_g = (
+            max(0.012, min(0.045, float(raw_rev_cagr) * 0.55))
+            if raw_rev_cagr is not None and math.isfinite(raw_rev_cagr)
+            else 0.025
+        )
 
-    cons_cap = max(0.055, risk_free_rate + 0.042 - affo_g * 0.5)
-    base_cap = max(0.045, risk_free_rate + 0.028 - affo_g)
-    opt_cap = max(0.040, risk_free_rate + 0.018 - min(0.050, affo_g * 1.25))
+    if custom_discount_rate is not None and math.isfinite(custom_discount_rate):
+        base_cap = max(0.035, min(0.18, float(custom_discount_rate)))
+        cons_cap = max(0.045, base_cap + 0.014)
+        opt_cap = max(0.030, base_cap - 0.010)
+    else:
+        cons_cap = max(0.055, risk_free_rate + 0.042 - affo_g * 0.5)
+        base_cap = max(0.045, risk_free_rate + 0.028 - affo_g)
+        opt_cap = max(0.040, risk_free_rate + 0.018 - min(0.050, affo_g * 1.25))
 
     cons_mult = round(min(22.0, max(6.5, 1.0 / cons_cap)), 2)
     base_mult = round(min(28.0, max(8.0, 1.0 / base_cap)), 2)
@@ -210,7 +233,7 @@ def compute_reit_ffo_valuation(
                 "label": "中性公允价",
                 "scenario_status": "FAIR_VALUE_ANCHOR",
                 "scenario_tag": f"P/FFO {base_mult:.1f}x",
-                "description": f"基于 Net Income + D&A 实算 FFO ({p_to_ffo:.1f}x 当前) 与 {base_cap * 100:.1f}% Cap Rate 基准锚",
+                "description": f"基于 {ffo_basis_zh} 实算 FFO ({p_to_ffo:.1f}x 当前) 与 {base_cap * 100:.1f}% Cap Rate 基准锚",
             },
             "optimistic_target": {
                 "value_per_share": target_val,
@@ -230,8 +253,8 @@ def compute_reit_ffo_valuation(
             "valuation_verdict": verdict_zh,
         },
         "diagnostic": (
-            f"REIT 专属 P/FFO 定价切换：已按净利润 + 折旧摊销实算 FFO "
-            f"(${ffo / 1e6:.1f}M, ${ffo_per_share:.2f}/股)，避开重资产折旧对传统 FCFF 现金流的系统性低估。"
+            f"REIT 专属 P/FFO 定价切换：已按{ffo_basis_zh}实算 FFO "
+            f"({currency_symbol}{ffo / 1e6:.1f}M, {currency_symbol}{ffo_per_share:.2f}/股)，避开重资产折旧对传统 FCFF 现金流的系统性低估。"
         ),
     }
 
@@ -346,10 +369,8 @@ def enrich_jp_dossier_table(
             tbl["total_debt"] = 0.0
             notes.append("档案披露无有息负债 (Debt=¥0)")
         else:
-            # 仅为通过三表输入校验，严禁将 debt=0.0 用于工业 EV/DCF 计算
-            tbl["total_debt"] = 0.0
-            if not is_financial_industry:
-                debt_unverified_equity_only = True
+            tbl["total_debt"] = None
+            debt_unverified_equity_only = True
 
     diag = f"东证三表标准化对齐：{'；'.join(notes)}" if notes else None
     return tbl, diag, debt_unverified_equity_only

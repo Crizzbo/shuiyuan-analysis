@@ -77,7 +77,12 @@ def run_dynamic_point_in_time_backtest(
     commission_bps: float = 10.0,
     slippage_bps: float = 10.0,
     stop_loss_pct: float = -0.07,
-    trailing_stop_pct: float = 0.15,
+    trailing_stop_pct: float = 0.20,
+    screener: Optional[DynamicUniverseScreener] = None,
+    use_adaptive_atr_stop: bool = True,
+    enable_regime_gate: bool = True,
+    require_stage2_entry: bool = True,
+    verbose: bool = True,
 ) -> Tuple[BacktestMetrics, List[DailySnapshot], List[TradeRecord], List[Dict[str, Any]]]:
     """执行 10 年全周期点时动态选股投资组合交易回测."""
     universe_bars, bench_bars, divs_map, splits_map, config_data = load_dynamic_universe()
@@ -104,7 +109,7 @@ def run_dynamic_point_in_time_backtest(
     pending_orders: List[Dict[str, Any]] = []  # T日决策，T+1日开盘执行
 
     screening_history: List[Dict[str, Any]] = []
-    screener = DynamicUniverseScreener(min_lookback_bars=200)
+    screener = screener or DynamicUniverseScreener(min_lookback_bars=200)
 
     trade_counter = 1
     peak_equity = initial_capital
@@ -114,8 +119,11 @@ def run_dynamic_point_in_time_backtest(
     current_mdd_peak_date = trading_dates[0]
 
     last_screen_month = ""
+    bench_closes_so_far: List[float] = []
+    bench_peak_so_far = 0.0
 
-    print(f"\n启动动态点时选股交易回测 (总交易日: {len(trading_dates)} 天 | 初始本金: ${initial_capital:,.2f})...")
+    if verbose:
+        print(f"\n启动动态点时选股交易回测 (总交易日: {len(trading_dates)} 天 | 初始本金: ${initial_capital:,.2f})...")
 
     # 3. 逐日回放与交易循环
     for day_idx, today in enumerate(trading_dates):
@@ -195,11 +203,25 @@ def run_dynamic_point_in_time_backtest(
                                 "avg_entry_price": exec_px,
                                 "peak_price": exec_px,
                                 "entry_date": today,
-                                "holding_bars": 0
+                                "holding_bars": 0,
+                                "atr_pct": float(order.get("atr_pct") or 0.03),
                             }
                             trade_counter += 1
 
             pending_orders = []
+
+        # 跟踪截至当日的基准趋势与回撤（严格无前视）
+        b_today = bench_date_map.get(today)
+        regime_healthy = True
+        if b_today:
+            b_close_t = float(b_today["close"])
+            bench_closes_so_far.append(b_close_t)
+            if b_close_t > bench_peak_so_far:
+                bench_peak_so_far = b_close_t
+            if enable_regime_gate and len(bench_closes_so_far) >= 200 and bench_peak_so_far > 0:
+                b_ema200 = DynamicUniverseScreener._calc_ema(bench_closes_so_far[-250:], span=200)
+                b_dd = (b_close_t - bench_peak_so_far) / bench_peak_so_far
+                regime_healthy = (b_close_t >= b_ema200) and (b_dd > -0.10)
 
         # B. 处理今日公司行动 (拆股复权与分红派发)
         for sym, pos in list(holdings.items()):
@@ -238,14 +260,19 @@ def run_dynamic_point_in_time_backtest(
             return_from_entry = (c - entry_px) / entry_px
             drawdown_from_peak = (c - peak_px) / peak_px if peak_px > 0 else 0.0
 
-            # 1. 刚性硬止损 (-7%)
-            if return_from_entry <= stop_loss_pct:
+            # 1. 波动率自适应或固定硬止损 (2.5 * ATR20% 限幅 [-12%, stop_loss_pct])
+            eff_stop = (
+                max(-0.12, min(stop_loss_pct, -2.5 * float(pos.get("atr_pct") or 0.03)))
+                if (use_adaptive_atr_stop and stop_loss_pct > -0.50)
+                else stop_loss_pct
+            )
+            if return_from_entry <= eff_stop:
                 pending_orders.append({
                     "symbol": sym,
                     "action": "SELL",
                     "reason": f"HARD_STOP_LOSS ({return_from_entry*100:.1f}%)"
                 })
-            # 2. 移动跟踪止盈 (回撤 15%)
+            # 2. 移动跟踪止盈 (回撤 20%)
             elif return_from_entry >= 0.15 and drawdown_from_peak <= -trailing_stop_pct:
                 pending_orders.append({
                     "symbol": sym,
@@ -264,6 +291,7 @@ def run_dynamic_point_in_time_backtest(
                 historical_benchmark_bars=bench_bars,
                 top_k=max(top_k * 3, 40)
             )
+            score_map = {s.symbol: s for s in scores}
 
             # 滞后缓冲过滤 (Top10买入，Top40内持仓继续持有，跌破Top40或破位MA50才淘汰)
             to_buy, to_keep = screener.filter_with_hysteresis(
@@ -274,6 +302,10 @@ def run_dynamic_point_in_time_backtest(
                 holding_bars_map=universe_bars,
                 as_of_date=today
             )
+            if enable_regime_gate and not regime_healthy:
+                to_buy = []
+            if require_stage2_entry:
+                to_buy = [s for s in to_buy if s in score_map and score_map[s].is_stage2]
             target_symbols = to_keep + to_buy
 
             screening_history.append({
@@ -300,11 +332,18 @@ def run_dynamic_point_in_time_backtest(
             # (2) 对新建议买入的 to_buy 标的，生成买入建仓单
             for candidate_sym in to_buy:
                 if candidate_sym not in holdings and not any(po["symbol"] == candidate_sym for po in pending_orders):
+                    sc_obj = score_map.get(candidate_sym)
+                    atr_pct = (
+                        (sc_obj.atr20 / sc_obj.current_price)
+                        if (sc_obj and sc_obj.current_price > 0 and sc_obj.atr20 > 0)
+                        else 0.03
+                    )
                     pending_orders.append({
                         "symbol": candidate_sym,
                         "action": "BUY",
                         "reason": "TOP_STRIKE_ZONE_SELECTION",
-                        "target_alloc": max_position_pct
+                        "target_alloc": max_position_pct,
+                        "atr_pct": atr_pct,
                     })
 
         # E. 计算今日收盘总权益与风控指标快照

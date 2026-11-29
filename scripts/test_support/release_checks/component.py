@@ -252,7 +252,7 @@ def batch_workers_keep_both_results(work):
         worker_a.record_ticker_completed("batch_001", "AUDIT-A", {"market": "US"})
         worker_b.record_ticker_completed("batch_002", "AUDIT-B", {"market": "US"})
     persisted = UniversePipelineStateManager(path).data["tickers"]
-    return require(set(persisted) == {"AUDIT-A", "AUDIT-B"}, f"两次提交后进度仅保留 {sorted(persisted)}")
+    return require(set(persisted) == {"US:AUDIT-A", "US:AUDIT-B"}, f"两次提交后进度仅保留 {sorted(persisted)}")
 
 
 
@@ -264,7 +264,7 @@ def real_atomic_checkpoint(work):
     state.record_ticker_completed("batch_001", "AUDIT-A", {"market": "US"})
     state.record_ticker_completed("batch_002", "AUDIT-B", {"market": "US"})
     reloaded = UniversePipelineStateManager(path)
-    return require(set(reloaded.data["tickers"]) == {"AUDIT-A", "AUDIT-B"}, "原子保存后记录未完整恢复",
+    return require(set(reloaded.data["tickers"]) == {"US:AUDIT-A", "US:AUDIT-B"}, "原子保存后记录未完整恢复",
                    "两次真实原子保存均可恢复")
 
 

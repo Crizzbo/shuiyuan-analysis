@@ -6,6 +6,32 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 
+def _resolve_primary_filing_currency(facts: Dict[str, Any]) -> Optional[str]:
+    """探测财报主体资产负债表主计价币种，防止多币种双报科目混算."""
+    for ns_name in ("ifrs-full", "us-gaap"):
+        ns = facts.get(ns_name) or {}
+        for tag in ("Assets", "TotalAssets", "Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax"):
+            units = (ns.get(tag) or {}).get("units") or {}
+            best_score: Optional[Tuple[str, int, int]] = None
+            best_ccy: Optional[str] = None
+            for u, items in units.items():
+                cu = str(u).upper()
+                if len(cu) != 3 or not cu.isalpha() or cu in ("PURE", "SHARES"):
+                    continue
+                for it in items:
+                    form_s = str(it.get("form") or "")
+                    if form_s in ("10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A"):
+                        is_foreign_form = form_s.startswith(("20-", "40-"))
+                        pref_rank = 1 if ((is_foreign_form and cu != "USD") or (not is_foreign_form and cu == "USD")) else 0
+                        score = (str(it.get("end") or ""), pref_rank, len(items))
+                        if best_score is None or score > best_score:
+                            best_score = score
+                            best_ccy = cu
+            if best_ccy:
+                return best_ccy
+    return None
+
+
 def extract_multi_year_history(
     collector_cls: Any,
     companyfacts: Dict[str, Any],
@@ -15,23 +41,30 @@ def extract_multi_year_history(
     facts = companyfacts.get("facts", {})
     namespaces = [facts.get("us-gaap", {}), facts.get("ifrs-full", {})]
     dei = facts.get("dei", {})
-    rev_s = collector_cls._collect_annual_series(collector_cls.REVENUE_TAGS, namespaces)
+    primary_ccy = _resolve_primary_filing_currency(facts)
+
+    def _ann(tags: Tuple[str, ...], ns_list: Optional[List[Dict[str, Any]]] = None, use_ccy: bool = True):
+        return collector_cls._collect_annual_series(
+            tags, ns_list if ns_list is not None else namespaces, prefer_currency=(primary_ccy if use_ccy else None)
+        )
+
+    rev_s = _ann(collector_cls.REVENUE_TAGS)
     if not rev_s:
         return []
-    cogs_s = collector_cls._collect_annual_series(collector_cls.COGS_TAGS, namespaces)
-    op_s = collector_cls._collect_annual_series(collector_cls.OP_INCOME_TAGS, namespaces)
-    ni_s = collector_cls._collect_annual_series(collector_cls.NET_INCOME_TAGS, namespaces)
-    cfo_s = collector_cls._collect_annual_series(collector_cls.CFO_TAGS, namespaces)
-    cap_s = collector_cls._collect_annual_series(collector_cls.CAPEX_TAGS, namespaces)
-    intang_s = collector_cls._collect_annual_series(collector_cls.INTANGIBLE_CAPEX_TAGS, namespaces)
-    cash_s = collector_cls._collect_annual_series(collector_cls.CASH_TAGS, namespaces)
-    debt_s = collector_cls._collect_annual_series(collector_cls.TOTAL_DEBT_TAGS, namespaces)
-    st_debt_s = collector_cls._collect_annual_series(collector_cls.SHORT_TERM_DEBT_TAGS, namespaces)
-    lt_debt_s = collector_cls._collect_annual_series(collector_cls.LONG_TERM_DEBT_TAGS, namespaces)
-    eq_s = collector_cls._collect_annual_series(("StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", "Equity"), namespaces)
-    tax_s = collector_cls._collect_annual_series(collector_cls.TAX_EXPENSE_TAGS, namespaces)
-    pre_s = collector_cls._collect_annual_series(collector_cls.PRETAX_INCOME_TAGS, namespaces)
-    sh_s = {**collector_cls._collect_annual_series(collector_cls.SHARES_TAGS, [dei]), **collector_cls._collect_annual_series(collector_cls.SHARES_TAGS, namespaces)}
+    cogs_s = _ann(collector_cls.COGS_TAGS)
+    op_s = _ann(collector_cls.OP_INCOME_TAGS)
+    ni_s = _ann(collector_cls.NET_INCOME_TAGS)
+    cfo_s = _ann(collector_cls.CFO_TAGS)
+    cap_s = _ann(collector_cls.CAPEX_TAGS)
+    intang_s = _ann(collector_cls.INTANGIBLE_CAPEX_TAGS)
+    cash_s = _ann(collector_cls.CASH_TAGS)
+    debt_s = _ann(collector_cls.TOTAL_DEBT_TAGS)
+    st_debt_s = _ann(collector_cls.SHORT_TERM_DEBT_TAGS)
+    lt_debt_s = _ann(collector_cls.LONG_TERM_DEBT_TAGS)
+    eq_s = _ann(("StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", "Equity"))
+    tax_s = _ann(collector_cls.TAX_EXPENSE_TAGS)
+    pre_s = _ann(collector_cls.PRETAX_INCOME_TAGS)
+    sh_s = {**_ann(collector_cls.SHARES_TAGS, [dei], False), **_ann(collector_cls.SHARES_TAGS, namespaces, False)}
 
     by_year: Dict[int, str] = {}
     for end_dt, (_, meta) in rev_s.items():
@@ -72,6 +105,7 @@ def extract_multi_year_history(
             "fiscal_year": yr,
             "period_end": end_dt,
             "form": str(meta.get("form") or "10-K"),
+            "currency": str(meta.get("_unit") or primary_ccy or "USD").upper(),
             "revenue": rev,
             "gross_margin_pct": round((gp / rev) * 100.0, 2) if (gp is not None and rev > 0) else None,
             "operating_margin_pct": round((ebit / rev) * 100.0, 2) if (ebit is not None and rev > 0) else None,
@@ -101,17 +135,20 @@ def extract_multi_year_history(
 
 
 def extract_latest_quarterly_pulse(collector_cls: Any, companyfacts: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """从 CompanyFacts 提取最新单季 10-Q/10-K 营收与同比增速 (严格隔离 55~118 天独立单季口径)."""
+    """从 CompanyFacts 提取最新单季 10-Q/10-K 营收与同比增速 (隔离 55~118 天单季并严格保持单币种)."""
     facts = companyfacts.get("facts", {})
     namespaces = [facts.get("us-gaap", {}), facts.get("ifrs-full", {})]
+    primary_ccy = _resolve_primary_filing_currency(facts)
 
-    def _collect_quarters(tag_list: Tuple[str, ...]) -> Dict[str, Tuple[float, Dict[str, Any]]]:
-        qmap: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+    def _collect_quarters_by_ccy(tag_list: Tuple[str, ...]) -> Dict[str, Dict[str, Tuple[float, Dict[str, Any]]]]:
+        by_ccy: Dict[str, Dict[str, Tuple[float, Dict[str, Any]]]] = {}
         for ns in namespaces:
             for tag in tag_list:
                 for u, items in (ns.get(tag) or {}).get("units", {}).items():
-                    if str(u).upper() not in ("USD", "EUR", "JPY", "CAD", "GBP"):
+                    ccy_u = str(u).upper()
+                    if len(ccy_u) != 3 or not ccy_u.isalpha() or ccy_u in ("PURE", "SHARES"):
                         continue
+                    qmap = by_ccy.setdefault(ccy_u, {})
                     for it in items:
                         fr = str(it.get("frame") or "")
                         if not (len(fr) == 8 and fr.startswith("CY") and fr[2:6].isdigit() and fr[6] == "Q" and fr[7] in "1234"):
@@ -129,11 +166,16 @@ def extract_latest_quarterly_pulse(collector_cls: Any, companyfacts: Dict[str, A
                         prev = qmap.get(fr)
                         if prev is None or str(it.get("filed", "")) > str(prev[1].get("filed", "")):
                             qmap[fr] = (float(val), it)
-        return qmap
+        return by_ccy
 
-    rev_q = _collect_quarters(collector_cls.REVENUE_TAGS)
-    if not rev_q:
+    rev_by_ccy = _collect_quarters_by_ccy(collector_cls.REVENUE_TAGS)
+    if not rev_by_ccy:
         return None
+    if primary_ccy and rev_by_ccy.get(primary_ccy):
+        chosen_ccy = primary_ccy
+    else:
+        chosen_ccy = max(rev_by_ccy.keys(), key=lambda c: (sorted(rev_by_ccy[c].keys())[-1], len(rev_by_ccy[c])))
+    rev_q = rev_by_ccy[chosen_ccy]
     latest_fr = sorted(rev_q.keys())[-1]
     rev_cur, meta_cur = rev_q[latest_fr]
     yr_cur = int(latest_fr[2:6])
@@ -142,14 +184,15 @@ def extract_latest_quarterly_pulse(collector_cls: Any, companyfacts: Dict[str, A
     if prior_fr in rev_q and rev_q[prior_fr][0] > 0:
         rev_yoy = round(((rev_cur - rev_q[prior_fr][0]) / rev_q[prior_fr][0]) * 100.0, 2)
 
-    op_q = _collect_quarters(collector_cls.OP_INCOME_TAGS)
-    ni_q = _collect_quarters(collector_cls.NET_INCOME_TAGS)
+    op_q = _collect_quarters_by_ccy(collector_cls.OP_INCOME_TAGS).get(chosen_ccy, {})
+    ni_q = _collect_quarters_by_ccy(collector_cls.NET_INCOME_TAGS).get(chosen_ccy, {})
     ebit_cur = op_q[latest_fr][0] if latest_fr in op_q else None
     ni_cur = ni_q[latest_fr][0] if latest_fr in ni_q else None
     return {
         "frame": latest_fr,
         "period_end": str(meta_cur.get("end") or ""),
         "form": str(meta_cur.get("form") or "10-Q"),
+        "currency": chosen_ccy,
         "revenue": rev_cur,
         "revenue_yoy_pct": rev_yoy,
         "operating_income": ebit_cur,

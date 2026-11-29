@@ -32,16 +32,16 @@ from finance_tools.governance_and_pipeline.data_lifecycle_manager import DataLif
 
 def _git_lines(args: List[str]) -> List[str]:
     res = subprocess.run(
-        ["git", *args],
+        ["git", *args, "-z"],
         cwd=str(PROJECT_ROOT),
         capture_output=True,
         text=True,
         encoding="utf-8",
-        errors="replace",
+        errors="strict",
     )
     if res.returncode != 0:
-        return []
-    return [line.strip() for line in res.stdout.splitlines() if line.strip()]
+        raise RuntimeError(f"Git 路径扫描失败 (退出码 {res.returncode})")
+    return [path for path in res.stdout.split("\0") if path]
 
 
 def run_leak_guard(staged_only: bool = False) -> int:

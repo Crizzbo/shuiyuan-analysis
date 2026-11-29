@@ -670,7 +670,7 @@ class _PipelineAuditMixin:
             suffix = target_file.suffix.lower()
             if suffix in (".pdf", ".zip"):
                 from data_ingestion.core import Archive
-                from scripts.import_browser_source import import_document
+                from data_ingestion.browser_source import import_document
                 receipt = {
                     "id": f"MANUAL-{ticker}-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}",
                     "entity_id": ticker,

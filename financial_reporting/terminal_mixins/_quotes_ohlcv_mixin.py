@@ -2,6 +2,7 @@
 """市场行情时序读取、多源校验与批量采集领域 Mixin."""
 from __future__ import annotations
 
+from collections import OrderedDict
 from datetime import date, datetime, timezone
 import json
 import math
@@ -60,6 +61,24 @@ def _norm_hist_bars(records: Any) -> List[Dict[str, Any]]:
 
 _SHARED_OHLCV_ARCHIVE_CACHE: Dict[str, Any] = {}
 _SHARED_OHLCV_LOCK = threading.RLock()
+_LEGACY_EXCLUDED_BATCH_PREFIXES = ("20261113T060000",)
+
+
+def _db_file_stat_sig(db_path: Path) -> Optional[Tuple[Any, ...]]:
+    """Capture .sqlite3 alongside -wal and -shm stats so WAL writes invalidate caches immediately."""
+    try:
+        st_main = db_path.stat()
+    except OSError:
+        return None
+    parts: List[Any] = [st_main.st_mtime_ns, st_main.st_size]
+    for suffix in ("-wal", "-shm"):
+        side = db_path.with_name(db_path.name + suffix)
+        try:
+            st_s = side.stat()
+            parts.extend((st_s.st_mtime_ns, st_s.st_size))
+        except OSError:
+            parts.extend((0, 0))
+    return tuple(parts)
 
 
 class _QuotesOhlcvMixin:
@@ -68,13 +87,14 @@ class _QuotesOhlcvMixin:
     def _load_ohlcv_archive_index(self) -> Dict[str, Tuple[str, List[Dict[str, Any]]]]:
         """加载本地日线 OHLCV 归档索引，按标的返回 (source_tier, sorted_bars)."""
         now_epoch = time.time()
-        archive_sig: Tuple[str, int, int] = ("", 0, 0)
+        archive_sig: Tuple[Any, ...] = ("", None, 0, 0)
         for rel_db in (
             ".cache/terminal/queue.sqlite3",
             ".cache/terminal/terminal_scheduler.sqlite3",
         ):
             p = self.root / rel_db
-            if not p.exists():
+            f_sig = _db_file_stat_sig(p)
+            if f_sig is None:
                 continue
             try:
                 with sqlite3.connect(str(p), timeout=2.0) as conn:
@@ -82,7 +102,7 @@ class _QuotesOhlcvMixin:
                         "SELECT COUNT(*), COALESCE(MAX(rowid), 0) FROM market_archive"
                     ).fetchone()
                     if row_sig:
-                        archive_sig = (rel_db, int(row_sig[0] or 0), int(row_sig[1] or 0))
+                        archive_sig = (rel_db, f_sig, int(row_sig[0] or 0), int(row_sig[1] or 0))
                 break
             except Exception:
                 continue
@@ -136,7 +156,10 @@ class _QuotesOhlcvMixin:
                         rp = item.get("result_path")
                         if not rp:
                             continue
-                        res_file = self.root / rp
+                        root_res = self.root.resolve()
+                        res_file = (self.root / rp).resolve()
+                        if not res_file.is_relative_to(root_res):
+                            continue
                         try:
                             payload = json.loads(res_file.read_bytes())
                         except (OSError, ValueError):
@@ -192,17 +215,19 @@ class _QuotesOhlcvMixin:
         return index
 
     _SINGLE_OHLCV_LOCK = threading.Lock()
-    _SINGLE_OHLCV_CACHE: Dict[Tuple[str, str], Tuple[float, Tuple[Any, ...], Optional[Tuple[str, List[Dict[str, Any]]]]]] = {}
-    _ARCHIVE_PATH_INDEX_CACHE: Dict[str, Tuple[Tuple[int, int], Dict[str, List[str]]]] = {}
+    _SINGLE_OHLCV_CACHE: "OrderedDict[Tuple[str, str], Tuple[float, Tuple[Any, ...], Optional[Tuple[str, List[Dict[str, Any]]]]]]" = OrderedDict()
+    _ARCHIVE_PATH_INDEX_CACHE: "OrderedDict[str, Tuple[float, Tuple[Any, ...], Dict[str, List[str]]]]" = OrderedDict()
 
     @classmethod
-    def _load_db_archive_path_map(cls, db_path: Path, sig: Tuple[int, int]) -> Dict[str, List[str]]:
-        """按文件 mtime/size 缓存 market_archive 的 symbol -> result_path 映射，避免 O(N) 全表扫描."""
+    def _load_db_archive_path_map(cls, db_path: Path, sig: Tuple[Any, ...]) -> Dict[str, List[str]]:
+        """按文件 mtime/size/-wal 与 TTL 缓存 market_archive 路径映射."""
         key = str(db_path)
+        now_m = time.monotonic()
         with cls._SINGLE_OHLCV_LOCK:
             cached = cls._ARCHIVE_PATH_INDEX_CACHE.get(key)
-            if cached and cached[0] == sig:
-                return cached[1]
+            if cached and cached[1] == sig and (now_m - cached[0]) < 120.0:
+                cls._ARCHIVE_PATH_INDEX_CACHE.move_to_end(key)
+                return cached[2]
         mapping: Dict[str, List[str]] = {}
         with sqlite3.connect(key, timeout=5.0) as conn:
             has_tbl = conn.execute(
@@ -210,7 +235,7 @@ class _QuotesOhlcvMixin:
             ).fetchone()
             if not has_tbl:
                 with cls._SINGLE_OHLCV_LOCK:
-                    cls._ARCHIVE_PATH_INDEX_CACHE[key] = (sig, mapping)
+                    cls._ARCHIVE_PATH_INDEX_CACHE[key] = (now_m, sig, mapping)
                 return mapping
             for sym, res_raw in conn.execute("SELECT symbol, result FROM market_archive").fetchall():
                 try:
@@ -220,9 +245,10 @@ class _QuotesOhlcvMixin:
                 if rp:
                     mapping.setdefault(str(sym or "").strip().upper(), []).append(str(rp))
         with cls._SINGLE_OHLCV_LOCK:
-            if len(cls._ARCHIVE_PATH_INDEX_CACHE) > 8:
-                cls._ARCHIVE_PATH_INDEX_CACHE.clear()
-            cls._ARCHIVE_PATH_INDEX_CACHE[key] = (sig, mapping)
+            cls._ARCHIVE_PATH_INDEX_CACHE[key] = (now_m, sig, mapping)
+            cls._ARCHIVE_PATH_INDEX_CACHE.move_to_end(key)
+            while len(cls._ARCHIVE_PATH_INDEX_CACHE) > 8:
+                cls._ARCHIVE_PATH_INDEX_CACHE.popitem(last=False)
         return mapping
 
     def _load_single_ticker_ohlcv(self, ticker: str) -> Optional[Tuple[str, List[Dict[str, Any]]]]:
@@ -230,21 +256,17 @@ class _QuotesOhlcvMixin:
         clean = str(ticker or "").strip().upper().removesuffix(".T").removesuffix("_T")
         cand_syms = tuple({ticker.strip().upper(), clean, f"{clean}.T"})
         db_paths = [self.root / rel for rel in (".cache/terminal/queue.sqlite3", ".cache/terminal/terminal_scheduler.sqlite3")]
-        db_sigs: List[Tuple[Path, Optional[Tuple[int, int]]]] = []
-        for p in db_paths:
-            try:
-                st = p.stat()
-                db_sigs.append((p, (st.st_mtime_ns, st.st_size)))
-            except OSError:
-                db_sigs.append((p, None))
+        db_sigs: List[Tuple[Path, Optional[Tuple[Any, ...]]]] = [(p, _db_file_stat_sig(p)) for p in db_paths]
         sig_key = tuple(s for _, s in db_sigs)
         cache_key = (str(self.root), clean)
         now = time.monotonic()
         with self._SINGLE_OHLCV_LOCK:
             hit = self._SINGLE_OHLCV_CACHE.get(cache_key)
             if hit and hit[1] == sig_key and (now - hit[0]) < 120.0:
+                self._SINGLE_OHLCV_CACHE.move_to_end(cache_key)
                 return hit[2]
 
+        root_res = self.root.resolve()
         result_entry: Optional[Tuple[str, List[Dict[str, Any]]]] = None
         for db_path, sig in db_sigs:
             if sig is None:
@@ -254,8 +276,8 @@ class _QuotesOhlcvMixin:
                 best_bars: Optional[List[Dict[str, Any]]] = None
                 for sym in cand_syms:
                     for rp in path_map.get(sym, ()):
-                        res_file = self.root / rp
-                        if not res_file.exists():
+                        res_file = (self.root / rp).resolve()
+                        if not res_file.is_relative_to(root_res) or not res_file.exists():
                             continue
                         payload = json.loads(res_file.read_bytes())
                         bars = _norm_hist_bars(payload.get("records") if isinstance(payload, dict) else [])
@@ -272,9 +294,10 @@ class _QuotesOhlcvMixin:
             result_entry = arch.get(ticker.strip().upper()) or arch.get(clean)
 
         with self._SINGLE_OHLCV_LOCK:
-            if len(self._SINGLE_OHLCV_CACHE) > 1024:
-                self._SINGLE_OHLCV_CACHE.clear()
             self._SINGLE_OHLCV_CACHE[cache_key] = (now, sig_key, result_entry)
+            self._SINGLE_OHLCV_CACHE.move_to_end(cache_key)
+            while len(self._SINGLE_OHLCV_CACHE) > 1024:
+                self._SINGLE_OHLCV_CACHE.popitem(last=False)
         return result_entry
 
     def _build_price_sparkline(
@@ -409,7 +432,7 @@ class _QuotesOhlcvMixin:
                 if not m:
                     continue
                 ts_prefix, tk_hint = m.group(1), m.group(2)
-                if ts_prefix == "20261113T060000":
+                if ts_prefix in _LEGACY_EXCLUDED_BATCH_PREFIXES:
                     p = Path(entry.path)
                     try:
                         payload_check = json.loads(p.read_bytes())
@@ -460,11 +483,10 @@ class _QuotesOhlcvMixin:
             currency = obj.get("currency", "JPY" if market == "JP" else "USD")
             timestamp = str(obj.get("timestamp_iso") or "")
             price = obj.get("current_price")
-            is_weekend = now_utc.weekday() in (5, 6)
             staleness_limit = 96.0 if is_weekend else None
 
             verified = {}
-            if isinstance(price, (int, float)) and math.isfinite(price) and timestamp:
+            if type(price) in (int, float) and math.isfinite(price) and price > 0 and timestamp:
                 verified = UnifiedDataCollectionGateway.verify_and_prepare_quote(
                     ticker, market, price, timestamp, currency,
                     max_staleness_hours=staleness_limit,
@@ -658,10 +680,7 @@ class _QuotesOhlcvMixin:
             is_non_corp = AssetClassClassifier.is_non_corporate_instrument(tk, c_name)
 
             cur_px = q.get("price") if (q.get("is_valid") and isinstance(q.get("price"), (int, float)) and q["price"] > 0) else None
-            if cur_px is None and bars:
-                cur_px = bars[-1]["close"]
-            elif cur_px is None and isinstance(sepa_meta.get("latest_price"), (int, float)) and sepa_meta["latest_price"] > 0:
-                cur_px = float(sepa_meta["latest_price"])
+            can_alert = cur_px is not None and q.get("data_status") in ("FRESH", "PREVIOUS_CLOSE")
 
             prev_c = q.get("previous_close")
             if (prev_c is None or prev_c <= 0) and len(bars) >= 2:
@@ -721,11 +740,11 @@ class _QuotesOhlcvMixin:
 
             alert_tag = "MULTI_ASSET_WATCH" if is_non_corp else "WATCH"
             alert_zh = "多资产跟踪" if is_non_corp else "跟踪观察"
-            if cur_px is not None and a_above_val is not None and float(cur_px) >= a_above_val:
+            if can_alert and a_above_val is not None and float(cur_px) >= a_above_val:
                 alert_tag = "PRICE_ALERT_ABOVE"
                 alert_zh = f"突破预警 ≥{sym_c}{a_above_val:g}"
                 alert_triggered = True
-            elif cur_px is not None and a_below_val is not None and float(cur_px) <= a_below_val:
+            elif can_alert and a_below_val is not None and float(cur_px) <= a_below_val:
                 alert_tag = "PRICE_ALERT_BELOW"
                 alert_zh = f"跌破预警 ≤{sym_c}{a_below_val:g}"
                 alert_triggered = True
@@ -753,7 +772,7 @@ class _QuotesOhlcvMixin:
                 alert_tag = "BELOW_MA50_WARN"
                 alert_zh = "破50日线警戒"
 
-            if not alert_triggered and val_buy_zone and alert_tag in ("PIVOT_BUY_ZONE", "APPROACHING_PIVOT"):
+            if can_alert and not alert_triggered and val_buy_zone and alert_tag in ("PIVOT_BUY_ZONE", "APPROACHING_PIVOT"):
                 alert_tag = "DUAL_RESONANCE_TRIGGER"
                 alert_zh = f"价值×突破双共振 (MoS +{mos_pct:.0f}%)"
                 alert_triggered = True
@@ -766,6 +785,7 @@ class _QuotesOhlcvMixin:
                 "asset_category": asset_cat.value,
                 "is_non_corporate": is_non_corp,
                 "price": round(float(cur_px), 2) if cur_px is not None else None,
+                "quote_timestamp": q.get("timestamp_iso") if cur_px is not None else None,
                 "change_percent": round(float(chg_pct), 2) if chg_pct is not None else None,
                 "data_status": q.get("data_status") or ("ARCHIVED_DAILY" if bars else "NO_QUOTE"),
                 "session_type": q.get("session_type") or "previous_close_baseline",
@@ -795,6 +815,6 @@ class _QuotesOhlcvMixin:
             {"items": rows, "total": len(rows)},
             as_of=as_of_iso,
             source="quotes_raw + daily_market_archive + real_2stage_ohlcv_sepa",
-            status="FRESH",
+            status="MIXED" if any(row["data_status"] != "FRESH" for row in rows) else "FRESH",
         )
 

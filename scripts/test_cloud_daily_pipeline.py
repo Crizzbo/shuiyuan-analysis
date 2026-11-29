@@ -23,6 +23,7 @@ from scripts.cloud_daily_pipeline import (
 from financial_reporting.quote_freshness_gateway import QuoteFreshnessGateway
 from financial_core.engines.prediction_ledger import PredictionLedger
 from scripts.test_support.fixtures import project_temp
+from scripts.test_support.release_checks.common import add_briefing_quote
 
 
 class CloudDailyPipelineTests(unittest.TestCase):
@@ -147,10 +148,14 @@ class CloudDailyPipelineTests(unittest.TestCase):
         report_dir = self.temp_dir / "reports"
         ledger = PredictionLedger(self.temp_dir / "prediction.sqlite3")
         fixture = deepcopy(self.sample_data)
+        card = fixture["recommended_stocks"][0]
+        card["current_price"] = "$132.80 [2026-10-16 16:00 EDT]"
+        add_briefing_quote(self.temp_dir, card, 132.80, "2026-10-16T20:00:00Z")
+        (self.temp_dir / "US_briefing_input.json").write_text(json.dumps(fixture), encoding="utf-8")
         with patch("scripts.cloud_daily_pipeline.PredictionLedger", return_value=ledger), \
-             patch("scripts.cloud_daily_pipeline.get_gdrive_executable", return_value=None), \
-             patch("scripts.run_daily_briefing_and_deep_dossiers_pipeline.BRIEFING_DATA_US", fixture):
-            receipt = run_pipeline(market="US", as_of_date="2026-10-16", render_pdf=False, output_dir=report_dir)
+             patch("scripts.cloud_daily_pipeline.get_gdrive_executable", return_value=None):
+            receipt = run_pipeline(market="US", as_of_date="2026-10-16", render_pdf=False, output_dir=report_dir,
+                                   input_dir=self.temp_dir, current_time_iso="2026-10-16T20:00:00Z")
 
         self.assertEqual(receipt["status"], "SUCCESS")
         self.assertIn("US", receipt["markets"])
@@ -160,7 +165,10 @@ class CloudDailyPipelineTests(unittest.TestCase):
         generated_html, = report_dir.glob("*.html")
         generated_json, = report_dir.glob("*_US_*.json")
         self.assertIn("NVDA", generated_html.read_text(encoding="utf-8"))
-        self.assertEqual(json.loads(generated_json.read_text(encoding="utf-8")), self.sample_data)
+        card["current_price"] = QuoteFreshnessGateway.verify_quote(
+            132.80, "$", "2026-10-16T20:00:00Z", "US", "2026-10-16T20:00:00Z",
+        ).formatted_label
+        self.assertEqual(json.loads(generated_json.read_text(encoding="utf-8")), fixture)
         self.assertEqual(receipt["artifacts_generated"][0]["cloud_delivery_status"], "LOCAL_ARCHIVED_PENDING_REMOTE_SYNC")
 
         # 验证密码学账本验签通过

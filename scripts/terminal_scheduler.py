@@ -212,17 +212,26 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
     def submit(self, task, slot=None):
         return self.submit_with_status(task, slot)[0]
 
-    def submit_with_status(self, task, slot=None):
+    def submit_with_status(self, task, slot=None, *, target_ticker=None):
         if task not in TASKS:
             raise ValueError("未知任务")
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            run_id, status = self._enqueue(conn, task, slot)
+            run_id, status = self._enqueue(conn, task, slot, target_ticker=target_ticker)
         self.wake.set()
         return run_id, status
 
-    def _enqueue(self, conn, task, slot=None, batch_id=None):
-        if slot:
+    def _enqueue(self, conn, task, slot=None, batch_id=None, *, target_ticker=None):
+        if target_ticker:
+            prefix = f"manual:{target_ticker}:"
+            active = conn.execute(
+                "SELECT run_id,status FROM runs WHERE task=? AND status IN ('QUEUED','RUNNING') "
+                "AND (slot=? OR substr(slot,1,?)=?) ORDER BY rowid LIMIT 1",
+                (task, target_ticker, len(prefix), prefix),
+            ).fetchone()
+            if active:
+                return active["run_id"], active["status"]
+        elif slot:
             enabled = conn.execute("SELECT min(enabled) FROM settings WHERE task IN (?, '__automatic__')", (task,)).fetchone()[0]
             existing = conn.execute("SELECT 1 FROM runs WHERE task=? AND slot=?", (task, slot)).fetchone()
             if existing or not enabled:
@@ -233,11 +242,14 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
             if active:
                 return active["run_id"], active["status"]
         run_id = uuid.uuid4().hex
+        trigger = "scheduled" if slot else "manual"
+        if target_ticker:
+            slot = f"{prefix}{run_id}"
         conn.execute("INSERT INTO runs VALUES (?,?,?,?,?,?,NULL,NULL,NULL)", (
-            run_id, task, slot, "scheduled" if slot else "manual", "QUEUED", utc_now(),
+            run_id, task, slot, trigger, "QUEUED", utc_now(),
         ))
         suffix = f" · 总启动 {batch_id}" if batch_id else ""
-        self._log(conn, task, "QUEUED", f"{TASKS[task][0]}：{'定时' if slot else '手动'}排队{suffix}", run_id)
+        self._log(conn, task, "QUEUED", f"{TASKS[task][0]}：{'定时' if trigger == 'scheduled' else '手动'}排队{suffix}", run_id)
         return run_id, "QUEUED"
 
     def start_batch(self):
@@ -533,5 +545,15 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
             return self._execute_stock_dossier_collect(run)
         if task == "INCREMENTAL_COLLECT":
             return self._execute_incremental_collect(run)
+        if task in ("US_BRIEFING", "JP_BRIEFING"):
+            from scripts.cloud_daily_pipeline import run_pipeline
+
+            market = task[:2]
+            day = run["slot"] or ExchangeCalendarEngine.resolve_target_trading_day(market).isoformat()
+            try:
+                receipt = run_pipeline(market, day)
+            except (OSError, ValueError) as error:
+                return "BLOCKED", {"message": str(error), "report_date": day}
+            return receipt["status"], receipt
         return self._execute_market_daily(run)
 

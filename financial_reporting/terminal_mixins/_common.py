@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timezone
 import email.utils
 import json
 import math
@@ -272,11 +272,22 @@ def resolve_verified_archive_quote_fallback(
     bar_date = str(last_bar.get("date") or "")[:10]
     if bar_close <= 0 or not bar_date:
         return None
+    from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
     from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 
-    close_iso = f"{bar_date}T21:00:00+00:00" if market == "US" else f"{bar_date}T06:00:00+00:00"
+    try:
+        session_day = date.fromisoformat(bar_date)
+    except ValueError:
+        return None
+    if session_day != ExchangeCalendarEngine.resolve_target_trading_day(market):
+        return None
+    close_clock = ExchangeCalendarEngine.regular_close_clock(market, session_day)
+    close_iso = datetime.combine(
+        session_day, time(close_clock // 100, close_clock % 100),
+        ExchangeCalendarEngine.get_market_tz(market),
+    ).isoformat()
     verified = UnifiedDataCollectionGateway.verify_and_prepare_quote(
-        clean_ticker, market, bar_close, close_iso, currency=currency, max_staleness_hours=96.0
+        clean_ticker, market, bar_close, close_iso, currency=currency
     )
     if not (verified.get("is_valid") and verified.get("price")):
         return None
@@ -296,37 +307,17 @@ def detect_sec_foreign_filing_currency_mismatch(
     dossier: Optional[Dict[str, Any]] = None,
     raw_table: Optional[Dict[str, Any]] = None,
 ) -> Optional[str]:
-    """检测海外 20-F/40-F 年报披露币种是否与交易币种冲突（如 SONY 以 JPY 报备却以 USD 交易）."""
-    if not any(tag in str(source_filing or "") for tag in ("20-F", "40-F")):
-        return None
-    rt = raw_table or {}
-    filing_ccy = rt.get("reporting_currency")
-    if not filing_ccy:
-        cik_raw = str(((dossier or {}).get("overview") or {}).get("cik") or "").strip()
-        if not cik_raw:
-            sec_prog = _safe_read_json(data_dir / "pipeline_state" / "sec_collection_progress.json", {})
-            cik_raw = str(((sec_prog.get("records") or {}).get(clean_ticker) or {}).get("cik") or "").strip()
-        if cik_raw:
-            cik_path = data_dir / "official_filings" / "sec" / f"CIK{cik_raw.zfill(10)}.json"
-            if cik_path.is_file():
-                try:
-                    cd = json.loads(cik_path.read_text(encoding="utf-8"))
-                    for tax in ("ifrs-full", "us-gaap"):
-                        for tag, obj in (cd.get("facts", {}).get(tax, {}) or {}).items():
-                            if "Revenue" in tag or "Assets" in tag or "CashAndCashEquivalents" in tag:
-                                for u in (obj.get("units") or {}).keys():
-                                    if u not in ("shares", "pure") and len(u) == 3 and u.isalpha():
-                                        filing_ccy = u
-                                        break
-                            if filing_ccy:
-                                break
-                        if filing_ccy:
-                            break
-                except Exception:
-                    pass
-    if filing_ccy and str(filing_ccy).upper() != str(expected_currency).upper():
-        return str(filing_ccy).upper()
-    return None
+    """检测海外 20-F/40-F 年报披露币种是否与交易币种冲突（代理至 core SSOT 检测器）."""
+    from financial_core.engines.company_facts_normalizer import detect_foreign_reporting_currency
+
+    return detect_foreign_reporting_currency(
+        data_dir=data_dir,
+        clean_ticker=clean_ticker,
+        expected_currency=expected_currency,
+        source_filing=source_filing,
+        dossier=dossier,
+        raw_table=raw_table,
+    )
 
 
 def build_industry_peers_and_benchmark(
@@ -437,35 +428,9 @@ def load_sec_history_and_quarter(
     max_years: int = 4,
 ) -> Tuple[List[Dict[str, Any]], Optional[Dict[str, Any]]]:
     """一次读取本地 SEC CIK 归档，同步提取近 3-4 年连续年报走势与最新单季 (10-Q) 同比动量."""
-    from financial_core.engines.sec_edgar_collector import OfficialSecEdgarCollector
-    from financial_core.engines.tiered_universe_manager import TieredUniverseManager
+    from financial_reporting.data_collection_gateway import load_sec_history_and_quarter as _impl
 
-    clean_t = ticker.strip().upper()
-    univ = TieredUniverseManager.get_instance()
-    univ.load_universe()
-    rec = univ.lookup(clean_t, "US")
-    cik = str(rec.cik).zfill(10) if (rec and rec.cik) else None
-    if not cik:
-        prog_path = data_dir / "pipeline_state" / "sec_collection_progress.json"
-        if prog_path.is_file():
-            try:
-                p_rec = json.loads(prog_path.read_text(encoding="utf-8")).get("records", {}).get(clean_t) or {}
-                if p_rec.get("cik"):
-                    cik = str(p_rec["cik"]).zfill(10)
-            except Exception:
-                pass
-    if not cik:
-        return [], None
-    sec_path = data_dir / "official_filings" / "sec" / f"CIK{cik}.json"
-    if not sec_path.is_file():
-        return [], None
-    try:
-        companyfacts = json.loads(sec_path.read_text(encoding="utf-8"))
-        hist = OfficialSecEdgarCollector.extract_multi_year_history(companyfacts, max_years=max_years)
-        q_pulse = OfficialSecEdgarCollector.extract_latest_quarterly_pulse(companyfacts)
-        return hist, q_pulse
-    except Exception:
-        return [], None
+    return _impl(data_dir, ticker, max_years=max_years)
 
 
 def load_sec_multi_year_history(

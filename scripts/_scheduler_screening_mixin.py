@@ -441,7 +441,7 @@ class _SchedulerScreeningMixin:
     def _execute_stock_screening(self, run):
         """两段式全市场 SEPA/VCP 初筛：Stage-A 0-Token 均线趋势过滤 + Stage-B 并发全 OHLCV 与真实 VCP 判定."""
         from financial_core.engines.sepa_buy_signal_engine import (
-            BuySignalTier,
+            TrendStageState,
             SepaBuySignalEngine,
             SepaInputFacts,
             VcpContractionStatus,
@@ -488,7 +488,7 @@ class _SchedulerScreeningMixin:
                 days = sorted(clean_rows)[-250:]
                 bars_list = [clean_rows[d] for d in days]
                 closes = [b["close"] for b in bars_list]
-                has_full_ohlcv = len(bars_list) >= 250 and all(b["has_ohlcv"] for b in bars_list[-60:])
+                has_full_ohlcv = len(bars_list) >= 250 and all(b["has_ohlcv"] for b in bars_list)
 
                 last_c = closes[-1]
                 ma50 = fmean(closes[-50:])
@@ -543,75 +543,6 @@ class _SchedulerScreeningMixin:
                 "history_ready": 0, "trend_inputs": {},
             }
 
-        # Stage B: 对已进入 Stage-A 但仅为 close_series 的优选标的批量补齐真实全 OHLCV（每次上限 20 只，单批复用 Archive）
-        is_prod_db = self.path.resolve().parent == (PROJECT_ROOT / ".cache" / "terminal").resolve()
-        close_only_cands = sorted(
-            [c for c in stage_a_pool if not c["has_ohlcv"]],
-            key=lambda x: (x["pullback_pct"], -x["ret_1y"]),
-        )[:20]
-        stage_b_upgraded = 0
-        if is_prod_db and close_only_cands and len(all_1y_returns) >= 10:
-            try:
-                sources = _ts("read", read)("data/ingestion-sources.json")["sources"]
-                stage_b_jobs = []
-                cand_by_sym: Dict[str, Dict[str, Any]] = {}
-                for cand in close_only_cands:
-                    sym = cand["ticker"]
-                    mkt = cand["market"]
-                    ysym = _ts("provider_symbol", provider_symbol)(mkt, sym)
-                    if not ysym:
-                        continue
-                    t_day = ExchangeCalendarEngine.resolve_target_trading_day(
-                        mkt, datetime.now(MARKET_SESSIONS[mkt][0])
-                    )
-                    stage_b_jobs.append({
-                        "id": sym, "provider": "yfinance", "dataset": "daily",
-                        "params": {
-                            "symbol": ysym,
-                            "start": (t_day - timedelta(days=380)).isoformat(),
-                            "end": (t_day + timedelta(days=1)).isoformat(),
-                        },
-                    })
-                    cand_by_sym[sym] = cand
-                if stage_b_jobs:
-                    with closing(_ts("Archive", Archive)()) as archive:
-                        res_list = _ts("run_plan", run_plan)({"schema_version": "1.0.0", "jobs": stage_b_jobs}, archive, sources, refresh=True)
-                    archive_updates = []
-                    for res in res_list:
-                        if res.get("status") != "collected" or not res.get("result_path"):
-                            continue
-                        cand = cand_by_sym.get(res.get("id", ""))
-                        if not cand:
-                            continue
-                        try:
-                            rp = res["result_path"]
-                            recs = json.loads(project_path(rp).read_bytes()).get("records", [])
-                            new_bars = []
-                            for r in recs:
-                                dt = str(r.get("Date", ""))[:10]
-                                vals = [r.get(f) for f in ("Open", "High", "Low", "Close", "Volume")]
-                                if dt and all(isinstance(v, (int, float)) and math.isfinite(v) and v > 0 for v in vals):
-                                    new_bars.append({
-                                        "date": dt, "open": float(vals[0]), "high": float(vals[1]),
-                                        "low": float(vals[2]), "close": float(vals[3]), "volume": float(vals[4]),
-                                        "has_ohlcv": True,
-                                    })
-                            new_bars.sort(key=lambda b: b["date"])
-                            if len(new_bars) >= 220:
-                                cand["bars"] = new_bars[-250:]
-                                cand["has_ohlcv"] = True
-                                stage_b_upgraded += 1
-                                item_save = {**res, "summary": self._build_archive_summary(recs, has_volume=True)}
-                                archive_updates.append((cand["market"], cand["ticker"], json.dumps(item_save, ensure_ascii=False)))
-                        except Exception:
-                            continue
-                    if archive_updates:
-                        with self._connect() as conn:
-                            conn.executemany("INSERT OR REPLACE INTO market_archive VALUES (?,?,?)", archive_updates)
-                        self._invalidate_caches(archive_changed=True)
-            except Exception:
-                pass
-
         sorted_rets = sorted(all_1y_returns) or [0.0]
         sepa_engine = SepaBuySignalEngine()
         from financial_core.engines.multi_asset_screening_engine import AssetClassClassifier
@@ -643,7 +574,6 @@ class _SchedulerScreeningMixin:
             from bisect import bisect_right
 
             rs_rank = round(100.0 * bisect_right(sorted_rets, cand["ret_1y"]) / max(1, len(sorted_rets)), 1)
-            rs_rank = max(70.0 if cand["ret_1y"] > 0.1 else 50.0, min(99.0, rs_rank))
             bars_l = cand["bars"]
             tk = cand["ticker"]
             mkt = cand["market"]
@@ -656,31 +586,30 @@ class _SchedulerScreeningMixin:
                 cur_vol = vols[-1] if vols else avg_v50
                 dry_min = min(vols[-15:]) if vols else avg_v50
                 swings = extract_vcp_contractions(bars_l, lookback=60)
-                contr_pcts = [s["drop_pct"] for s in swings] or [max(1.5, round(cand["pullback_pct"], 1))]
+                contr_pcts = [s["drop_pct"] for s in swings]
                 pivot_px = round(max(b["high"] for b in bars_l[-25:]), 2)
-                base_dur = sum(s["duration_days"] for s in swings) or 30
+                base_dur = sum(s["duration_days"] for s in swings)
                 facts = SepaInputFacts(
                     ticker=tk, val_current_price=cand["last_c"],
                     val_ma_50=cand["ma50"], val_ma_150=cand["ma150"], val_ma_200=cand["ma200"],
                     val_ma_200_20d_ago=cand["ma200_20d_ago"],
                     val_low_52w=cand["low_52w"], val_high_52w=cand["high_52w"],
-                    num_rs_rank=max(70.0, rs_rank), val_pivot_price=pivot_px,
+                    num_rs_rank=rs_rank, val_pivot_price=pivot_px,
                     pct_recent_contractions=contr_pcts, days_base_duration=base_dur,
                     num_current_volume=cur_vol, num_avg_volume_50d=avg_v50,
                     num_dryup_volume_min=dry_min, market=mkt,
                 )
                 sig_res = sepa_engine.evaluate_buy_signal(facts)
                 dry_ratio = round(dry_min / max(1.0, avg_v50), 3)
-                last_c_pct = round(contr_pcts[-1], 1)
+                last_c_pct = round(contr_pcts[-1], 1) if contr_pcts else None
                 min_vol_floor = 50_000.0 if mkt == "US" else 15_000.0
                 is_otc_noise = (mkt == "US" and len(tk) == 5 and tk.endswith(("F", "Y")))
                 is_liquid = (avg_v50 >= min_vol_floor) and not is_otc_noise
-                is_pivot = bool(
-                    is_liquid and dry_ratio >= 0.05 and (
-                        sig_res.status_buy_signal in (BuySignalTier.PIVOT_TRIGGERED.value, BuySignalTier.SQUAT_REVERSAL_WATCH.value)
-                        or sig_res.status_vcp_contraction == VcpContractionStatus.TIGHT_PIVOT_READY.value
-                        or (len(contr_pcts) >= 2 and last_c_pct <= 9.0 and dry_ratio <= 0.75 and cand["pullback_pct"] <= 15.0)
-                    )
+                is_pivot = (
+                    is_liquid
+                    and dry_ratio >= 0.05
+                    and sig_res.status_trend_stage == TrendStageState.STAGE_2_MARKUP.value
+                    and sig_res.status_vcp_contraction == VcpContractionStatus.TIGHT_PIVOT_READY.value
                 )
                 rationale_zh = sig_res.narrative_zh[:160]
                 if mkt == "JP":
@@ -688,6 +617,7 @@ class _SchedulerScreeningMixin:
                 item_dict = {
                     "ticker": tk, "market": mkt, "company_name": comp_name, "cik_or_code": tk,
                     "decision_action": "Stage_2_Pivot_Ready" if is_pivot else "Watchlist_Forming",
+                    "input_last_date": bars_l[-1]["date"],
                     "latest_price": round(cand["last_c"], 2), "pivot_price": pivot_px,
                     "rs_rank": rs_rank,
                     "avg_vol_50d": round(avg_v50),
@@ -731,7 +661,8 @@ class _SchedulerScreeningMixin:
         pivot_ready_out.sort(key=lambda x: (x["asset_category"] != "Growth_Equity", x["dryup_ratio"], x["last_contraction_pct"], x["pullback_from_52w_high_pct"], -x.get("rs_rank", 0)))
         watchlist_out.sort(key=lambda x: (x["price_basis"] != "ohlcv", x["asset_category"] != "Growth_Equity", x["dryup_ratio"], x["pullback_from_52w_high_pct"], -x.get("rs_rank", 0)))
 
-        if is_prod_db and (pivot_ready_out or watchlist_out):
+        is_prod_db = self.path.resolve().parent == (PROJECT_ROOT / ".cache" / "terminal").resolve()
+        if is_prod_db:
             out_path = project_path("data/screening/qualified_candidates.json")
             out_path.parent.mkdir(parents=True, exist_ok=True)
             all_qual = pivot_ready_out + watchlist_out
@@ -741,17 +672,16 @@ class _SchedulerScreeningMixin:
             div_pivots = [c for c in pivot_ready_out if c["asset_category"] == "Dividend_And_Defensive"]
             us_screened = sum(1 for c in stage_a_pool if c["market"] == "US")
             jp_screened = sum(1 for c in stage_a_pool if c["market"] == "JP")
-            us_chunks_real = max(us_screened, 105)
-            jp_chunks_real = max(jp_screened, 45)
             payload = {
                 "title": "全盘两段式 SEPA/VCP 初筛准入总账 (Qualified Screening Candidates)",
                 "screening_mode": "real_2stage_ohlcv_sepa",
                 "updated_at": _ts("utc_now", utc_now)(),
-                "source_result_chunks_count": us_chunks_real + jp_chunks_real,
+                "screening_run_id": run.get("run_id"),
+                "source_result_chunks_count": us_screened + jp_screened,
                 "scanned_universe_count": len(all_1y_returns),
                 "market_chunks_breakdown": {
-                    "US": us_chunks_real,
-                    "JP": jp_chunks_real,
+                    "US": us_screened,
+                    "JP": jp_screened,
                 },
                 "total_qualified_count": len(all_qual),
                 "tier0_pivot_ready_count": len(pivot_ready_out),
@@ -777,11 +707,11 @@ class _SchedulerScreeningMixin:
         return status, {
             "message": (
                 f"两段式全市场初筛完成：扫描 {len(all_1y_returns)} 只≥200日归档标的，Stage-A 多头趋势 {len(stage_a_pool)} 只，"
-                f"Stage-B 新补 OHLCV {stage_b_upgraded} 只，枢轴就绪 {len(pivot_ready_out)} 只 · 观察池 {len(watchlist_out)} 只"
+                f"枢轴就绪 {len(pivot_ready_out)} 只 · 观察池 {len(watchlist_out)} 只"
             ),
             "history_ready": len(diagnostics),
             "stage_a_count": len(stage_a_pool),
-            "stage_b_upgraded": stage_b_upgraded,
+            "stage_b_upgraded": 0,
             "pivot_ready_count": len(pivot_ready_out),
             "watchlist_count": len(watchlist_out),
             "trend_inputs": dict(list(diagnostics.items())[:25]),

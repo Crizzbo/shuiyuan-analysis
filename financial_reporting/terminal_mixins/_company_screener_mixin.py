@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import math
+from pathlib import Path
 from statistics import fmean
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from financial_core.engines.filing_mapper import OfficialFilingMapper
@@ -30,10 +32,34 @@ def _extract_real_contractions(bars: List[Dict[str, Any]]) -> List[Dict[str, Any
 class _CompanyScreenerMixin:
     """全资产池候选索引、相关事件流与多资产 ETF/商品穿透画像 Mixin."""
 
+    def _compute_universe_cache_sig(self) -> Tuple[Any, ...]:
+        raw_dir = self.data_dir / "google-finance" / "raw"
+        sec_p = self.data_dir / "pipeline_state" / "sec_collection_progress.json"
+        qual_p = self.data_dir / "screening" / "qualified_candidates.json"
+        q_db = self.root / ".cache" / "terminal" / "queue.sqlite3"
+        q_wal = self.root / ".cache" / "terminal" / "queue.sqlite3-wal"
+
+        def _mt(p: Path) -> int:
+            try:
+                return p.stat().st_mtime_ns
+            except OSError:
+                return 0
+
+        return (_mt(raw_dir), _mt(sec_p), _mt(qual_p), _mt(q_db), _mt(q_wal))
+
     def _get_full_universe_index(self) -> List[Dict[str, Any]]:
+        sig_now = self._compute_universe_cache_sig()
+        now_m = time.monotonic()
         with self._lock:
-            if getattr(self, "_universe_cache", None) is not None:
-                return self._universe_cache
+            cached = getattr(self, "_universe_cache", None)
+            cached_meta = getattr(self, "_universe_cache_meta", None)
+            if (
+                cached is not None
+                and cached_meta is not None
+                and cached_meta[0] == sig_now
+                and (now_m - cached_meta[1]) < 60.0
+            ):
+                return cached
 
         def _resolve_usdjpy_fx(qmap: Dict[str, Any]) -> float:
             q_fx = qmap.get("USDJPY") or {}
@@ -48,18 +74,18 @@ class _CompanyScreenerMixin:
         sec_prog = _safe_read_json(self.data_dir / "pipeline_state" / "sec_collection_progress.json", {})
         sec_records = sec_prog.get("records", {}) if isinstance(sec_prog, dict) else {}
         qualified_snap = _safe_read_json(self.data_dir / "screening" / "qualified_candidates.json", {})
-        sepa_meta_map: Dict[str, Dict[str, Any]] = {}
+        sepa_meta_map: Dict[Tuple[str, str], Dict[str, Any]] = {}
         for row in qualified_snap.get("watchlist_candidates", []) or []:
             rtk = str(row.get("ticker") or "").strip().upper()
             if rtk:
-                sepa_meta_map[rtk] = {**row, "_stage": "WATCHLIST"}
+                sepa_meta_map[(row.get("market") or ("JP" if rtk.isdigit() else "US"), rtk)] = {**row, "_stage": "WATCHLIST"}
         for row in qualified_snap.get("pivot_ready_candidates", []) or []:
             rtk = str(row.get("ticker") or "").strip().upper()
             if rtk:
-                sepa_meta_map[rtk] = {**row, "_stage": "PIVOT_READY"}
+                sepa_meta_map[(row.get("market") or ("JP" if rtk.isdigit() else "US"), rtk)] = {**row, "_stage": "PIVOT_READY"}
 
         def _enrich_candidate_sepa(tk_key: str, mkt: str, q_obj: Optional[Dict[str, Any]], has_f: bool) -> Dict[str, Any]:
-            meta = sepa_meta_map.get(tk_key) or {}
+            meta = sepa_meta_map.get((mkt, tk_key)) or {}
             px = q_obj["price"] if (q_obj and q_obj.get("is_valid") and q_obj.get("price")) else None
             scr_px = meta.get("latest_price")
             has_q = q_obj is not None and bool(q_obj.get("is_valid"))
@@ -105,6 +131,8 @@ class _CompanyScreenerMixin:
                 "data_status": q_obj["data_status"] if q_obj else ("ARCHIVED_DAILY" if (meta or archived_fallback) else "NO_QUOTE"),
                 "has_quote": has_q or bool(px),
                 "sepa_stage": meta.get("_stage", "NONE"),
+                "sepa_input_last_date": meta.get("input_last_date"),
+                "sepa_screening_run_id": qualified_snap.get("screening_run_id"),
                 "vcp_code": meta.get("vcp_code"),
                 "rs_rank": meta.get("rs_rank"),
                 "pivot_price": round(float(piv), 2) if isinstance(piv, (int, float)) and piv > 0 else None,
@@ -214,6 +242,7 @@ class _CompanyScreenerMixin:
         items.sort(key=lambda x: (x["priority"], x["ticker"]))
         with self._lock:
             self._universe_cache = items
+            self._universe_cache_meta = (sig_now, time.monotonic())
             self._universe_by_ticker = {it["ticker"]: it for it in items}
             self._universe_fx_usdjpy = fx_usdjpy
         return items
@@ -603,145 +632,14 @@ class _CompanyScreenerMixin:
 
         cat_val = asset_cat.value if hasattr(asset_cat, "value") else str(asset_cat)
         qmap = quotes_map or {}
+        static_cfg = _safe_read_json(
+            Path(__file__).resolve().parents[2] / "config" / "multi_asset_static_profiles.json",
+            {},
+        )
+        static_cfg = static_cfg if isinstance(static_cfg, dict) else {}
 
-        # 1. ETF 穿透档案 (Broad_Or_Sector_ETF)
         if asset_cat == AssetCategory.BROAD_OR_SECTOR_ETF:
-            etf_db = {
-                "SPY": {
-                    "benchmark_index": "标普500指数 (S&P 500 Index)",
-                    "expense_ratio_pct": 0.09,
-                    "tracking_error_bps": 1.8,
-                    "aum_billions": 585.2,
-                    "holdings_count": 503,
-                    "top_holdings": [
-                        {"ticker": "NVDA", "name": "英伟达", "weight_pct": 7.4},
-                        {"ticker": "MSFT", "name": "微软", "weight_pct": 6.8},
-                        {"ticker": "AAPL", "name": "苹果", "weight_pct": 6.5},
-                        {"ticker": "AMZN", "name": "亚马逊", "weight_pct": 3.9},
-                        {"ticker": "META", "name": "Meta", "weight_pct": 2.7},
-                        {"ticker": "GOOGL", "name": "谷歌", "weight_pct": 2.3},
-                        {"ticker": "BRK.B", "name": "伯克希尔B", "weight_pct": 1.9},
-                        {"ticker": "LLY", "name": "礼来", "weight_pct": 1.6},
-                        {"ticker": "AVGO", "name": "博通", "weight_pct": 1.5},
-                        {"ticker": "TSLA", "name": "特斯拉", "weight_pct": 1.4},
-                    ],
-                    "style_factors": {
-                        "market_cap_style": "大盘核心混合型 (Large-Cap Blend)",
-                        "beta_to_sp500": 1.00,
-                        "dividend_yield_pct": 1.25,
-                        "interest_rate_duration_years": 0.0,
-                    },
-                    "rate_cut_sensitivity": "偏多 (基准降息提振核心蓝筹整体估值与流动性溢价)",
-                    "rebalance_frequency": "季度再平衡 (Quarterly)",
-                    "data_basis": "CURATED_PROSPECTUS_BASELINE",
-                },
-                "QQQ": {
-                    "benchmark_index": "纳斯达克100指数 (Nasdaq-100 Index)",
-                    "expense_ratio_pct": 0.20,
-                    "tracking_error_bps": 3.2,
-                    "aum_billions": 310.5,
-                    "holdings_count": 101,
-                    "top_holdings": [
-                        {"ticker": "NVDA", "name": "英伟达", "weight_pct": 9.1},
-                        {"ticker": "AAPL", "name": "苹果", "weight_pct": 8.4},
-                        {"ticker": "MSFT", "name": "微软", "weight_pct": 7.9},
-                        {"ticker": "AMZN", "name": "亚马逊", "weight_pct": 5.2},
-                        {"ticker": "META", "name": "Meta", "weight_pct": 4.8},
-                        {"ticker": "AVGO", "name": "博通", "weight_pct": 4.6},
-                        {"ticker": "GOOGL", "name": "谷歌", "weight_pct": 3.1},
-                        {"ticker": "TSLA", "name": "特斯拉", "weight_pct": 2.8},
-                        {"ticker": "COST", "name": "开市客", "weight_pct": 2.4},
-                        {"ticker": "NFLX", "name": "奈飞", "weight_pct": 2.1},
-                    ],
-                    "style_factors": {
-                        "market_cap_style": "大盘科技动量成长型 (Large-Cap Tech Growth)",
-                        "beta_to_sp500": 1.18,
-                        "dividend_yield_pct": 0.58,
-                        "interest_rate_duration_years": 0.0,
-                    },
-                    "rate_cut_sensitivity": "极高弹性 (科技长久期远期自由现金流对贴现率高度敏感)",
-                    "rebalance_frequency": "年度/季度动态再平衡",
-                    "data_basis": "CURATED_PROSPECTUS_BASELINE",
-                },
-                "SMH": {
-                    "benchmark_index": "MVIS 费城半导体 25 指数",
-                    "expense_ratio_pct": 0.35,
-                    "tracking_error_bps": 4.5,
-                    "aum_billions": 24.8,
-                    "holdings_count": 25,
-                    "top_holdings": [
-                        {"ticker": "NVDA", "name": "英伟达", "weight_pct": 20.5},
-                        {"ticker": "TSM", "name": "台积电 ADR", "weight_pct": 13.2},
-                        {"ticker": "AVGO", "name": "博通", "weight_pct": 7.8},
-                        {"ticker": "ASML", "name": "阿斯麦", "weight_pct": 5.4},
-                        {"ticker": "AMD", "name": "超微半导体", "weight_pct": 5.1},
-                        {"ticker": "QCOM", "name": "高通", "weight_pct": 4.8},
-                        {"ticker": "TXN", "name": "德州仪器", "weight_pct": 4.3},
-                        {"ticker": "AMAT", "name": "应用材料", "weight_pct": 4.1},
-                        {"ticker": "MU", "name": "美光科技", "weight_pct": 3.9},
-                        {"ticker": "ADI", "name": "亚德诺", "weight_pct": 3.5},
-                    ],
-                    "style_factors": {
-                        "market_cap_style": "前沿芯片先进制程与算力垄断",
-                        "beta_to_sp500": 1.45,
-                        "dividend_yield_pct": 0.45,
-                        "interest_rate_duration_years": 0.0,
-                    },
-                    "rate_cut_sensitivity": "超高弹性 (半导体超级资本开支与宽松流动性双轮共振)",
-                    "rebalance_frequency": "半年度再平衡 (Semi-Annually)",
-                    "data_basis": "CURATED_PROSPECTUS_BASELINE",
-                },
-                "SCHD": {
-                    "benchmark_index": "道琼斯美国红利100指数 (Dow Jones U.S. Dividend 100)",
-                    "expense_ratio_pct": 0.06,
-                    "tracking_error_bps": 2.1,
-                    "aum_billions": 58.4,
-                    "holdings_count": 104,
-                    "top_holdings": [
-                        {"ticker": "LMT", "name": "洛克希德马丁", "weight_pct": 4.4},
-                        {"ticker": "AVGO", "name": "博通", "weight_pct": 4.1},
-                        {"ticker": "ABBV", "name": "艾伯维", "weight_pct": 4.0},
-                        {"ticker": "CSCO", "name": "思科", "weight_pct": 3.9},
-                        {"ticker": "HD", "name": "家得宝", "weight_pct": 3.8},
-                        {"ticker": "MRK", "name": "默沙东", "weight_pct": 3.7},
-                        {"ticker": "AMGN", "name": "安进", "weight_pct": 3.6},
-                        {"ticker": "CVX", "name": "雪佛龙", "weight_pct": 3.5},
-                        {"ticker": "PEP", "name": "百事可乐", "weight_pct": 3.4},
-                        {"ticker": "TXN", "name": "德州仪器", "weight_pct": 3.3},
-                    ],
-                    "style_factors": {
-                        "market_cap_style": "高自由现金流造血与高质量防御红利",
-                        "beta_to_sp500": 0.78,
-                        "dividend_yield_pct": 3.42,
-                        "interest_rate_duration_years": 0.0,
-                    },
-                    "rate_cut_sensitivity": "防御稳健 (降息周期中具备极强债券替代吸引力与抗震屏障)",
-                    "rebalance_frequency": "年度严格筛选 + 季度调整",
-                    "data_basis": "CURATED_PROSPECTUS_BASELINE",
-                },
-                "TLT": {
-                    "benchmark_index": "ICE 美国20+年期国债指数 (U.S. Treasury 20+ Year)",
-                    "expense_ratio_pct": 0.15,
-                    "tracking_error_bps": 3.0,
-                    "aum_billions": 52.1,
-                    "holdings_count": 42,
-                    "top_holdings": [
-                        {"ticker": "US-T-4.25", "name": "美债 4.25% 2054", "weight_pct": 12.4},
-                        {"ticker": "US-T-4.00", "name": "美债 4.00% 2053", "weight_pct": 11.8},
-                        {"ticker": "US-T-3.875", "name": "美债 3.875% 2053", "weight_pct": 9.5},
-                        {"ticker": "US-T-4.375", "name": "美债 4.375% 2054", "weight_pct": 8.2},
-                    ],
-                    "style_factors": {
-                        "market_cap_style": "超长久期无风险主权利率债",
-                        "beta_to_sp500": -0.25,
-                        "dividend_yield_pct": 4.12,
-                        "interest_rate_duration_years": 16.8,
-                    },
-                    "rate_cut_sensitivity": "极致正向凸性 (久期 16.8 年，基准利率每下行 100bps，净值上涨约 16.8%)",
-                    "rebalance_frequency": "月度再平衡 (Monthly)",
-                    "data_basis": "CURATED_PROSPECTUS_BASELINE",
-                },
-            }
+            etf_db = static_cfg.get("etf_db") or {}
             verified_etfs_doc = _safe_read_json(self.data_dir / "multi_asset" / "etf_profiles_verified.json", {})
             verified_etf_prof = (
                 (verified_etfs_doc.get("profiles") or {}).get(clean_ticker)
@@ -776,7 +674,6 @@ class _CompanyScreenerMixin:
                 "dividend_profile": None,
             }
 
-        # 2. 黄金与贵金属大宗商品 (Gold_And_Commodity)
         if asset_cat == AssetCategory.GOLD_AND_COMMODITY:
             tnx_q = qmap.get("^TNX") or {}
             live_tnx = tnx_q.get("price") if (tnx_q.get("is_valid") and isinstance(tnx_q.get("price"), (int, float)) and tnx_q["price"] > 0) else None
@@ -784,145 +681,44 @@ class _CompanyScreenerMixin:
             slv_q = qmap.get("SLV") or {}
             gld_px = gld_q.get("price") if (gld_q.get("is_valid") and isinstance(gld_q.get("price"), (int, float)) and gld_q["price"] > 0) else None
             slv_px = slv_q.get("price") if (slv_q.get("is_valid") and isinstance(slv_q.get("price"), (int, float)) and slv_q["price"] > 0) else None
-            # GLD ≈ 0.093 oz 黄金, SLV ≈ 0.91 oz 白银 -> 估算现货金银比 ≈ (GLD / 0.093) / (SLV / 0.91)
             live_gs_ratio = (
                 round((float(gld_px) / 0.093) / (float(slv_px) / 0.91), 1)
                 if (gld_px and slv_px and slv_px > 0)
                 else None
             )
-
-            comm_db = {
-                "GLD": {
-                    "asset_sub_type": "实物黄金信托 (Physical Gold Trust)",
-                    "backing_type": "100% 伦敦合格交割实物金条 (Allocated Gold Bullion)",
-                    "real_yield_10y_tips_pct": 1.82,
-                    "real_yield_elasticity": -0.85,
-                    "central_bank_buying_trend": "全球主权央行去美元化储备配置，近14个季度累计净增持 > 2,800吨（静态公开统计）",
-                    "physical_premium_pct": 1.25,
-                    "gold_silver_ratio": live_gs_ratio,
-                    "live_10y_nominal_yield_pct": round(float(live_tnx), 2) if live_tnx else None,
-                    "aisc_cost_per_oz": None,
-                    "vault_location": "汇丰银行伦敦地下金库 (HSBC Bank plc, London)",
-                    "inflation_hedge_rating": "Tier-0 主权货币对冲资产与抗通胀锚",
-                    "data_basis": "LIVE_MACRO_LINKED" if (live_gs_ratio or live_tnx) else "CURATED_MACRO_BASELINE",
-                },
-                "IAU": {
-                    "asset_sub_type": "超低费率实物黄金信托 (iShares Gold Trust)",
-                    "backing_type": "100% 摩根大通金库保管实物金条",
-                    "real_yield_10y_tips_pct": 1.82,
-                    "real_yield_elasticity": -0.85,
-                    "central_bank_buying_trend": "主权基金与长线养老金黄金定投储备底仓（公开托管披露）",
-                    "physical_premium_pct": 1.18,
-                    "gold_silver_ratio": live_gs_ratio,
-                    "live_10y_nominal_yield_pct": round(float(live_tnx), 2) if live_tnx else None,
-                    "aisc_cost_per_oz": None,
-                    "vault_location": "伦敦与纽约高安全金库 (JPMorgan Vaults)",
-                    "inflation_hedge_rating": "Tier-0 低摩擦实物黄金对冲工具",
-                    "data_basis": "LIVE_MACRO_LINKED" if (live_gs_ratio or live_tnx) else "CURATED_MACRO_BASELINE",
-                },
-                "SLV": {
-                    "asset_sub_type": "实物白银信托 (iShares Silver Trust)",
-                    "backing_type": "100% 伦敦金银市场协会实物白银 (LBMA Good Delivery)",
-                    "real_yield_10y_tips_pct": 1.82,
-                    "real_yield_elasticity": -1.25,
-                    "central_bank_buying_trend": "全球光伏银浆硬需求与电气化工业刚需拉动",
-                    "physical_premium_pct": 2.10,
-                    "gold_silver_ratio": live_gs_ratio,
-                    "live_10y_nominal_yield_pct": round(float(live_tnx), 2) if live_tnx else None,
-                    "aisc_cost_per_oz": None,
-                    "vault_location": "摩根大通伦敦金库",
-                    "inflation_hedge_rating": "货币对冲与工业硬刚需双重弹性放大器",
-                    "data_basis": "LIVE_MACRO_LINKED" if (live_gs_ratio or live_tnx) else "CURATED_MACRO_BASELINE",
-                },
-                "NEM": {
-                    "asset_sub_type": "全球特级金矿运营商 (Newmont Corporation)",
-                    "backing_type": "内华达黄金、Boddington、Cadia 等全球长寿金铜矿山",
-                    "real_yield_10y_tips_pct": 1.82,
-                    "real_yield_elasticity": -1.80,
-                    "central_bank_buying_trend": "金价高位运行拉动矿业采矿利润与自由现金流弹性",
+            comm_db = static_cfg.get("comm_db") or {}
+            raw_comm = comm_db.get(clean_ticker)
+            comm_basis = "LIVE_MACRO_LINKED" if (live_gs_ratio or live_tnx) else (
+                "CURATED_MACRO_BASELINE" if raw_comm else "UNVERIFIED_UNFETCHED"
+            )
+            comm_prof = {
+                **(raw_comm or {
+                    "asset_sub_type": f"{company_name} 贵金属与资源关联资产",
+                    "backing_type": "待补采托管报告或矿山储量年报",
+                    "real_yield_10y_tips_pct": None,
+                    "real_yield_elasticity": None,
+                    "central_bank_buying_trend": "需结合最新央行购金月度公报与美债实际利率轨迹跟踪",
                     "physical_premium_pct": None,
-                    "gold_silver_ratio": live_gs_ratio,
-                    "live_10y_nominal_yield_pct": round(float(live_tnx), 2) if live_tnx else None,
-                    "aisc_cost_per_oz": 1380.0,
-                    "vault_location": "全球已探明与在产黄金储量公开年报披露",
-                    "inflation_hedge_rating": "高经营杠杆金矿股权资产",
-                    "data_basis": "LIVE_MACRO_LINKED" if (live_gs_ratio or live_tnx) else "CURATED_MACRO_BASELINE",
-                },
-            }
-            comm_prof = comm_db.get(clean_ticker) or {
-                "asset_sub_type": f"{company_name} 贵金属与资源关联资产",
-                "backing_type": "待补采托管报告或矿山储量年报",
-                "real_yield_10y_tips_pct": None,
-                "real_yield_elasticity": None,
-                "central_bank_buying_trend": "需结合最新央行购金月度公报与美债实际利率轨迹跟踪",
-                "physical_premium_pct": None,
+                    "aisc_cost_per_oz": None,
+                    "vault_location": "待核验托管行披露",
+                    "inflation_hedge_rating": "贵金属通胀对冲资产（细分参数待归档）",
+                }),
                 "gold_silver_ratio": live_gs_ratio,
                 "live_10y_nominal_yield_pct": round(float(live_tnx), 2) if live_tnx else None,
-                "aisc_cost_per_oz": None,
-                "vault_location": "待核验托管行披露",
-                "inflation_hedge_rating": "贵金属通胀对冲资产（细分参数待归档）",
-                "data_basis": "LIVE_MACRO_LINKED" if (live_gs_ratio or live_tnx) else "UNVERIFIED_UNFETCHED",
+                "data_basis": comm_basis,
             }
-            basis = comm_prof.get("data_basis")
             return {
                 "asset_category": cat_val,
                 "category_name_zh": "黄金与特级贵金属资产体系",
-                "data_basis": basis,
-                "data_basis_zh": "实时 ^TNX/金银比价联动 + 公开托管基准" if basis == "LIVE_MACRO_LINKED" else "公开托管基准 / 细分参数待补采",
+                "data_basis": comm_basis,
+                "data_basis_zh": "实时 ^TNX/金银比价联动 + 公开托管基准" if comm_basis == "LIVE_MACRO_LINKED" else "公开托管基准 / 细分参数待补采",
                 "etf_profile": None,
                 "commodity_profile": comm_prof,
                 "dividend_profile": None,
             }
 
-        # 3. 高股息防御与公用事业 (Dividend_And_Defensive)
         if asset_cat == AssetCategory.DIVIDEND_AND_DEFENSIVE:
-            div_db = {
-                "SCHD": {
-                    "dividend_yield_pct": 3.42,
-                    "payout_ratio_pct": 41.5,
-                    "consecutive_dividend_growth_years": 12,
-                    "free_cash_flow_coverage_ratio": 2.8,
-                    "downside_volatility_pct": 8.5,
-                    "defensive_moat_type": "严选连续10年增息、高ROE及强自由现金流造血的100只美股核心蓝筹",
-                    "data_basis": "CURATED_PROSPECTUS_BASELINE",
-                },
-                "VIG": {
-                    "dividend_yield_pct": 1.78,
-                    "payout_ratio_pct": 38.0,
-                    "consecutive_dividend_growth_years": 18,
-                    "free_cash_flow_coverage_ratio": 3.2,
-                    "downside_volatility_pct": 9.1,
-                    "defensive_moat_type": "聚焦持续提息的高质量成长型蓝筹 (如微软、苹果、Visa、强生)",
-                    "data_basis": "CURATED_PROSPECTUS_BASELINE",
-                },
-                "7203": {
-                    "dividend_yield_pct": 3.10,
-                    "payout_ratio_pct": 28.5,
-                    "consecutive_dividend_growth_years": 10,
-                    "free_cash_flow_coverage_ratio": 3.5,
-                    "downside_volatility_pct": 12.1,
-                    "defensive_moat_type": "精益生产与全球混动 HEV 垄断级造血，在手净现金充足，回购与分红双轮驱动",
-                    "data_basis": "CURATED_PROSPECTUS_BASELINE",
-                },
-                "6501": {
-                    "dividend_yield_pct": 2.40,
-                    "payout_ratio_pct": 32.0,
-                    "consecutive_dividend_growth_years": 8,
-                    "free_cash_flow_coverage_ratio": 2.6,
-                    "downside_volatility_pct": 14.5,
-                    "defensive_moat_type": "变压器电网与数据中心电力设备进入超级景气周期，现金牛业务护城河坚实",
-                    "data_basis": "CURATED_PROSPECTUS_BASELINE",
-                },
-                "LLY": {
-                    "dividend_yield_pct": 0.65,
-                    "payout_ratio_pct": 65.0,
-                    "consecutive_dividend_growth_years": 11,
-                    "free_cash_flow_coverage_ratio": 2.1,
-                    "downside_volatility_pct": 15.2,
-                    "defensive_moat_type": "GLP-1 替尔泊肽代谢减重与多奈单抗专利壁垒，长期自由现金流造血确定性极高",
-                    "data_basis": "CURATED_PROSPECTUS_BASELINE",
-                },
-            }
+            div_db = static_cfg.get("div_db") or {}
             div_prof = div_db.get(clean_ticker) or {
                 "dividend_yield_pct": None,
                 "payout_ratio_pct": None,

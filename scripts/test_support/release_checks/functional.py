@@ -223,11 +223,19 @@ def workflow_interpolation(_):
 
 
 
-@check("C02", "cloud", "P1", ".github/workflows/daily_market_pipeline.yml", 'FT-11')
+@check("C02", "cloud", "P1", "scripts/_scheduler_config.py", 'FT-11')
 def workflow_schedule(_):
-    workflow = (ROOT / ".github/workflows/daily_market_pipeline.yml").read_text(encoding="utf-8")
-    entries = set(re.findall(r"cron:\s*['\"]([^'\"]+)['\"]", workflow))
-    hours = {entry.split()[1] for entry in entries}
-    minutes = {entry.split()[0] for entry in entries}
-    return require({"22", "7"} <= hours and minutes == {"0"} and "github.event.schedule" in workflow,
-                   f"定时触发 {sorted(entries)}，按触发区分市场={('github.event.schedule' in workflow)}，要求 JST 07:00 / 16:00")
+    from datetime import datetime
+    from scripts._scheduler_config import briefing_slots
+
+    def slots(clock):
+        return dict(briefing_slots(datetime.fromisoformat(clock)))
+
+    return require(
+        slots("2026-10-16T06:59:00+09:00") == {}
+        and slots("2026-10-16T07:00:00+09:00") == {"US_BRIEFING": "2026-10-15"}
+        and slots("2026-10-16T16:00:00+09:00") == {"US_BRIEFING": "2026-10-15", "JP_BRIEFING": "2026-10-16"}
+        and "US_BRIEFING" not in slots("2026-11-27T09:00:00+09:00")
+        and "JP_BRIEFING" not in slots("2026-11-23T16:00:00+09:00"),
+        "本地美日收盘日报时段或休市判定不正确",
+    )

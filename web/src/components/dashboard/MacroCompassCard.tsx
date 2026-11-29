@@ -1,4 +1,4 @@
-import type { MarketQuoteItem } from '../../types/api'
+import type { HolisticMarketSynthesis, MarketQuoteItem, MarketRegimeData, MarketStatisticsData } from '../../types/api'
 import {
   CompassIcon,
   InfoTooltip,
@@ -47,12 +47,13 @@ interface MacroGaugeItem {
 interface MacroCompassCardProps {
   benchmarkDate?: string
   benchmarkNote?: string
-  marketRegime?: any
+  marketRegime?: MarketRegimeData
+  holisticSynthesis?: HolisticMarketSynthesis
   benchmarkIndices: BenchmarkIndexItem[]
   macroGauges: MacroGaugeItem[]
-  usAD: any
-  jpAD: any
-  ma: any
+  usAD: MarketStatisticsData['advance_decline']['us']
+  jpAD: MarketStatisticsData['advance_decline']['jp']
+  ma: MarketStatisticsData['ma_penetration']
   onNavigateTab: (tabId: string) => void
   onSelectTicker?: (ticker: string) => void
 }
@@ -78,6 +79,7 @@ export function MacroCompassCard({
   benchmarkDate,
   benchmarkNote,
   marketRegime,
+  holisticSynthesis,
   benchmarkIndices,
   macroGauges,
   usAD,
@@ -143,6 +145,55 @@ export function MacroCompassCard({
           <span>日股涨跌比 (ADR): {marketRegime?.adr_jp || `${jpAD.ad_ratio} (中位数 ${jpAD.median_return_pct})`}</span>
           <span>52周净新高: {marketRegime?.net_highs_52w || `+${ma.high_low.net_expansion} 席`}</span>
         </div>
+
+        {holisticSynthesis && (
+          <div className="pt-2.5 mt-1 border-t border-[var(--border-color)]/50 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold text-[var(--text-primary)]">
+                  全盘六维协同研判：{holisticSynthesis.overall_stance_zh}
+                </span>
+                <span className="text-[10px] px-2 py-0.5 rounded font-mono font-semibold bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                  路由模型 {holisticSynthesis.recommended_strategy_model}
+                </span>
+                <span className="text-[10px] px-2 py-0.5 rounded font-mono font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                  建议权益上限 {holisticSynthesis.suggested_equity_exposure_pct}%
+                </span>
+              </div>
+              <span className="text-[11px] font-mono text-[var(--text-muted)]">
+                置信分 {holisticSynthesis.composite_score >= 0 ? '+' : ''}{holisticSynthesis.composite_score.toFixed(2)} · {holisticSynthesis.stop_loss_policy_zh}
+              </span>
+            </div>
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              {holisticSynthesis.executive_thesis_zh}
+            </p>
+            {holisticSynthesis.divergences.length > 0 && (
+              <div className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-800/60 rounded-lg px-2.5 py-1.5 space-y-0.5">
+                {holisticSynthesis.divergences.map((d, idx) => (
+                  <div key={idx}>⚠ {d}</div>
+                ))}
+              </div>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {holisticSynthesis.pillars.map((p) => (
+                <div
+                  key={p.id}
+                  title={p.responsibility_zh}
+                  className="rounded-lg border border-[var(--border-color)]/60 bg-[var(--surface-color)]/70 p-2 space-y-0.5"
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[11px] font-bold text-[var(--text-primary)] truncate">{p.name_zh}</span>
+                    <span className="text-[10px] font-mono text-[var(--text-muted)] shrink-0">
+                      {p.score >= 0 ? '+' : ''}{p.score.toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-[var(--text-muted)] leading-snug">{p.responsibility_zh}</div>
+                  <div className="text-[11px] text-[var(--text-secondary)] leading-snug">{p.summary_zh}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 双市场核心基准卡片阵列 */}
@@ -184,8 +235,8 @@ export function MacroCompassCard({
                       {idx.ticker}
                     </span>
 
-                    <div className="flex items-center gap-1.5">
-                      <span className={`text-[9px] px-1.5 py-0.2 rounded border font-medium ${badge.cls}`}>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className={`text-[9px] px-1.5 py-0.2 rounded border font-medium whitespace-nowrap ${badge.cls}`}>
                         {idx.data_status_zh || badge.text}
                       </span>
 

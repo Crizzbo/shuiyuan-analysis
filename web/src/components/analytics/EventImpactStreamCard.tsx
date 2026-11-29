@@ -46,7 +46,7 @@ export function EventImpactStreamCard({
             <span>SOTP 业务分部因果冲击测算 (SOTP Business Segment Sensitivity)</span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {eventsAnalysis.sotp_impact.segment_impacts.map((seg: any, sIdx: number) => (
+            {eventsAnalysis.sotp_impact.segment_impacts.map((seg, sIdx: number) => (
               <div key={sIdx} className="ice-block rounded-xl p-3.5 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-xs text-[var(--text-primary)]">{seg.segment_name}</span>

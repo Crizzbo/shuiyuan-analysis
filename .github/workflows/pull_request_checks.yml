@@ -30,11 +30,26 @@ jobs:
           cache-dependency-path: requirements-ci.lock.txt
       - name: Install isolated verification dependencies
         run: python scripts/bootstrap_ci.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install locked frontend dependencies
+        run: npm ci --prefix web
+      - name: Check Git data isolation
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            .venv-ci/Scripts/python.exe -X utf8 scripts/verify_no_data_leak_guard.py
+          else
+            .venv-ci/bin/python -X utf8 scripts/verify_no_data_leak_guard.py
+          fi
       - name: Run portable contracts
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
-            .venv-ci/Scripts/python.exe -X utf8 scripts/run_ci.py
+            .venv-ci/Scripts/python.exe -X utf8 scripts/run_ci.py --all
           else
-            .venv-ci/bin/python -X utf8 scripts/run_ci.py
+            .venv-ci/bin/python -X utf8 scripts/run_ci.py --all
           fi

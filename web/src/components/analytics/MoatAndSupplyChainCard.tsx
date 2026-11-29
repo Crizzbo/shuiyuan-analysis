@@ -1,7 +1,7 @@
-import type { CompanyKnowledgeContext } from '../../types/api'
+import type { CompanyAnalysisData, CompanyKnowledgeContext } from '../../types/api'
 
 interface MoatAndSupplyChainCardProps {
-  aiQual: any
+  aiQual: CompanyAnalysisData['ai_qualitative_analysis'] | null | undefined
   knowledgeContext?: CompanyKnowledgeContext | null
   onOpenKnowledge?: (target?: { query?: string; category?: string; docPath?: string }) => void
 }

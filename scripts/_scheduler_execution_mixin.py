@@ -880,7 +880,10 @@ class _SchedulerExecutionMixin:
 
     def _execute_stock_dossier_collect(self, run):
         """精准执行单票全维度数据收集与自动估值（行情、OHLCV日线、三表平账、DCF走廊、事件穿透）."""
-        clean_ticker = (run.get("slot") or "NVDA").strip().upper()
+        slot = run.get("slot") or ""
+        clean_ticker = (slot.split(":")[1] if slot.startswith("manual:") else slot).strip().upper()
+        if not clean_ticker:
+            return "BLOCKED", {"message": "任务缺少目标股票代码"}
         try:
             self.sync_symbol_ohlcv(clean_ticker, refresh=True)
         except Exception:

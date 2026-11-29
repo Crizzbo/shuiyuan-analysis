@@ -20,6 +20,21 @@ from scripts.terminal_scheduler import (
 
 
 class TerminalSchedulerTest(unittest.TestCase):
+    def test_targeted_manual_retry_while_automatic_disabled(self):
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
+            scheduler = TerminalScheduler(directory, None, False)
+            scheduler.set_enabled("__automatic__", False)
+            first, status = scheduler.submit_with_status("STOCK_DOSSIER_COLLECT", target_ticker="FIX.T")
+            self.assertEqual(status, "QUEUED")
+            self.assertEqual(scheduler.submit_with_status("STOCK_DOSSIER_COLLECT", target_ticker="FIX.T"), (first, "QUEUED"))
+            with scheduler._connect() as conn:
+                row = conn.execute("SELECT * FROM runs WHERE run_id=?", (first,)).fetchone()
+                self.assertEqual(row["trigger"], "manual")
+                conn.execute("UPDATE runs SET status='FAILED' WHERE run_id=?", (first,))
+            retry, status = scheduler.submit_with_status("STOCK_DOSSIER_COLLECT", target_ticker="FIX.T")
+            self.assertNotEqual(first, retry)
+            self.assertEqual(status, "QUEUED")
+
     def test_schedule_slots_cross_tokyo_midnight(self):
         self.assertEqual(dict(due_slots(datetime(2026, 11, 16, 7, 30, tzinfo=TOKYO)))["JP_DAILY"], "2026-11-16")
         for month, day, tokyo_hour in ((7, 13, 21), (11, 16, 22)):

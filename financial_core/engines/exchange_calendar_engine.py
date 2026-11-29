@@ -248,6 +248,16 @@ class ExchangeCalendarEngine:
         return d
 
     @classmethod
+    def regular_close_clock(cls, market: str, day: date) -> int:
+        """返回常规收盘时刻，纳入已知的美股按年重复提前收盘日。"""
+        if market.upper() != "US":
+            return 1530
+        thanksgiving_friday = _nth_weekday(day.year, 11, 3, 4) + timedelta(days=1)
+        if (day == thanksgiving_friday or (day.month, day.day) in ((7, 3), (12, 24))) and cls.is_trading_day(market, day):
+            return 1300
+        return 1600
+
+    @classmethod
     def resolve_target_trading_day(
         cls,
         market: str,
@@ -275,7 +285,7 @@ class ExchangeCalendarEngine:
         # 美股时段划分：09:30 开盘，16:00 收盘
         # 日股时段划分：09:00 开盘，15:30 收盘 (东证新规 2024年11月起)
         open_clock = 930 if market_upper == "US" else 900
-        close_clock = 1600 if market_upper == "US" else 1530
+        close_clock = cls.regular_close_clock(market_upper, today)
 
         today_is_trading = cls.is_trading_day(market_upper, today)
 
@@ -315,7 +325,7 @@ class ExchangeCalendarEngine:
         today_is_trading = cls.is_trading_day(market_upper, today)
 
         open_clock = 930 if market_upper == "US" else 900
-        close_clock = 1600 if market_upper == "US" else 1530
+        close_clock = cls.regular_close_clock(market_upper, today)
         pre_clock = 800 if market_upper == "US" else 730
         after_clock = 2000 if market_upper == "US" else 1700
 
@@ -337,6 +347,10 @@ class ExchangeCalendarEngine:
             elif clock < open_clock:
                 phase = "PRE_MARKET"
                 label_zh = "盘前采集时段"
+                is_open = False
+            elif market_upper == "JP" and 1130 < clock < 1230:
+                phase = "LUNCH_BREAK"
+                label_zh = "午间休市"
                 is_open = False
             elif clock <= close_clock:
                 phase = "REGULAR_TRADING"

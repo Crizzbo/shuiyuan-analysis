@@ -1,4 +1,5 @@
 import type { AutomatedValuationData, CompanyAnalysisData } from '../../types/api'
+import { currencyCodeToSymbol } from './statementUtils'
 
 function fmtMoneyCompact(val: number | null | undefined, sym: string): string {
   if (val == null || !Number.isFinite(val)) return '—'
@@ -23,6 +24,8 @@ interface Props {
 export function FinancialHistoryAndMultiplesSection({ analysis, activeValuation, sym }: Props) {
   const history = analysis?.quantitative_probes?.financial_audit?.historical_series || []
   const latestQ = analysis?.quantitative_probes?.financial_audit?.latest_quarter
+  const qSym = currencyCodeToSymbol((latestQ as { currency?: string } | null | undefined)?.currency, sym)
+  const histSym = currencyCodeToSymbol((history[0] as { currency?: string } | undefined)?.currency, sym)
   const mults = activeValuation?.valuation_multiples
   const diags = activeValuation?.valuation_diagnostics || []
 
@@ -41,7 +44,7 @@ export function FinancialHistoryAndMultiplesSection({ analysis, activeValuation,
           </div>
           <div className="flex flex-wrap items-center gap-3 font-mono">
             <span>
-              单季营收 <strong className="text-[var(--text-primary)]">{fmtMoneyCompact(latestQ.revenue, sym)}</strong>
+              单季营收 <strong className="text-[var(--text-primary)]">{fmtMoneyCompact(latestQ.revenue, qSym)}</strong>
               {latestQ.revenue_yoy_pct != null && (
                 <span className={`ml-1.5 font-bold ${latestQ.revenue_yoy_pct >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
                   YoY {fmtSignedPct(latestQ.revenue_yoy_pct)}
@@ -55,7 +58,7 @@ export function FinancialHistoryAndMultiplesSection({ analysis, activeValuation,
             )}
             {latestQ.net_income != null && (
               <span className={latestQ.net_income >= 0 ? 'text-[var(--text-secondary)]' : 'text-rose-600 dark:text-rose-400'}>
-                单季净利 <strong>{fmtMoneyCompact(latestQ.net_income, sym)}</strong>
+                单季净利 <strong>{fmtMoneyCompact(latestQ.net_income, qSym)}</strong>
               </span>
             )}
           </div>
@@ -198,7 +201,7 @@ export function FinancialHistoryAndMultiplesSection({ analysis, activeValuation,
                       <span className="text-[10px] font-normal text-[var(--text-muted)]">({row.period_end})</span>
                     </td>
                     <td className="py-1.5 px-2.5">
-                      <span>{fmtMoneyCompact(row.revenue, sym)}</span>
+                      <span>{fmtMoneyCompact(row.revenue, histSym)}</span>
                       {row.revenue_yoy_pct != null && (
                         <span
                           className={`ml-1.5 text-[10px] ${
@@ -220,7 +223,7 @@ export function FinancialHistoryAndMultiplesSection({ analysis, activeValuation,
                       {row.operating_margin_pct != null ? `${row.operating_margin_pct.toFixed(1)}%` : '—'}
                     </td>
                     <td className="py-1.5 px-2.5">
-                      <span>{fmtMoneyCompact(row.free_cash_flow, sym)}</span>
+                      <span>{fmtMoneyCompact(row.free_cash_flow, histSym)}</span>
                       {row.fcf_margin_pct != null && (
                         <span className="ml-1 text-[10px] text-[var(--text-muted)]">({row.fcf_margin_pct.toFixed(1)}%)</span>
                       )}
