@@ -3,6 +3,7 @@ import type { AutomatedValuationData, CompanyAnalysisData } from '../../types/ap
 import { api } from '../../services/api'
 import { showToast, getErrorMessage } from '../../utils/toast'
 import { InfoCircleIcon, InfoTooltip, LightBulbIcon } from '../common'
+import { FinancialHistoryAndMultiplesSection } from './FinancialHistoryAndMultiplesSection'
 
 interface DcfValuationCorridorCardProps {
   activeValuation: AutomatedValuationData | null | undefined
@@ -41,10 +42,12 @@ function fmtStatementValue(val: unknown, sym: string, isPercent = false): string
 function FinancialStatementsSection({
   analysis,
   facts,
+  activeValuation,
   sym,
 }: {
   analysis: CompanyAnalysisData
   facts?: AutomatedValuationData['underlying_facts']
+  activeValuation?: AutomatedValuationData | null
   sym: string
 }) {
   const audit = analysis?.quantitative_probes?.financial_audit
@@ -120,6 +123,7 @@ function FinancialStatementsSection({
           </div>
         </div>
       )}
+      <FinancialHistoryAndMultiplesSection analysis={analysis} activeValuation={activeValuation} sym={sym} />
     </div>
   )
 }
@@ -943,7 +947,7 @@ export function DcfValuationCorridorCard({
       </div>
 
       {/* 官方完整三表结构化底稿卡片 (Always resolvable #sec-financials anchor) */}
-      <FinancialStatementsSection analysis={analysis} facts={facts} sym={sym} />
+      <FinancialStatementsSection analysis={analysis} facts={facts} activeValuation={activeValuation} sym={sym} />
     </div>
   )
 }

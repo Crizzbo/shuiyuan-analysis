@@ -21,8 +21,29 @@ export interface CandidateItem {
   pivot_price?: number | null
   dist_to_pivot_pct?: number | null
   dryup_ratio?: number | null
+  avg_vol_50d?: number | null
+  unit_lot_shares?: number
+  effective_lot_shares?: number
+  min_entry_cost_jpy?: number | null
+  affordable_shares?: number | null
   asset_category?: string
   multi_asset_action?: string
+  valuation_status?: string | null
+  industry_id?: string | null
+  industry_name_zh?: string | null
+  sec_sic?: string | null
+  fair_value?: number | null
+  margin_of_safety_pct?: number | null
+  valuation_model?: string | null
+  ev_to_ebit?: number | null
+  ev_to_fcf?: number | null
+  fcf_yield_pct?: number | null
+  roic_pct?: number | null
+  roic_minus_wacc_pct?: number | null
+  gross_margin_pct?: number | null
+  operating_margin_pct?: number | null
+  fundamental_rating?: string | null
+  fundamental_stance?: string | null
 }
 
 export interface CandidatesData {
@@ -31,15 +52,21 @@ export interface CandidatesData {
   page?: number
   page_size?: number
   total_pages?: number
+  fx_usdjpy?: number
+  max_budget_jpy?: number | null
+  include_odd_lot?: boolean
   total_qualified_count: number
   tier0_pivot_ready_count: number
   tier1_watchlist_count: number
   sepa_pivot_count?: number
   sepa_watchlist_count?: number
   filings_ready_count?: number
+  value_quality_count?: number
+  value_index_size?: number
   market: string
   asset_category?: string
   sepa_stage?: string
+  value_only?: boolean
   asset_category_breakdown?: Record<string, number>
   candidates: CandidateItem[]
 }
@@ -97,6 +124,19 @@ export interface MultiAssetProfile {
   dividend_profile?: DividendProfile | null
 }
 
+export interface IndustryPeerItem {
+  ticker: string
+  company_name: string
+  market: string
+  currency: string
+  latest_price?: number | null
+  change_percent?: number | null
+  rs_rank?: number | null
+  sepa_stage?: string | null
+  dist_to_pivot_pct?: number | null
+  has_sec_filing?: boolean
+}
+
 export interface CompanyAnalysisData {
   ticker: string
   market: 'US' | 'JP' | string
@@ -111,12 +151,14 @@ export interface CompanyAnalysisData {
     industry_id: string
     industry_name_zh: string
     sector_name_zh: string
+    macro_sector_id?: string
     macro_sector_name_zh: string
     description: string
     key_drivers: string[]
     accounting_focus: string[]
     moat_types: string[]
     risk_factors: string[]
+    representative_tickers?: string[]
     causal_sensitivities?: {
       industry_catalysts: string[]
       industry_risks: string[]
@@ -124,7 +166,44 @@ export interface CompanyAnalysisData {
       leading_pessimistic_trigger: string
       valuation_route: string
     }
+    economic_structure?: {
+      typical_cogs_ratio: number
+      typical_markup_ratio: number
+      capex_intensity: string
+      operating_leverage_exposure: string
+      typical_gross_margin_range_pct: number[]
+    } | null
+    supply_chain_dynamics?: {
+      upstream_bottlenecks: string[]
+      downstream_profile: string
+      pricing_power_verdict: string
+    } | null
+    financial_guardrails?: {
+      dio_healthy_days: number
+      dio_warning_days: number
+      rd_capitalization_max_allowed_pct: number
+      top_customer_concentration_redline_pct: number
+      debt_covenant_buffer_minimum_pct: number
+    } | null
+    forensic_audit_rules?: {
+      red_flag_rules: string[]
+      channel_and_revenue_checks: string[]
+    } | null
+    causal_scenarios?: {
+      leading_bull_triggers: string[]
+      leading_bear_defenses: string[]
+      core_catalyst_dimensions: string[]
+    } | null
+    sec_sic?: string | null
+    sec_sic_desc?: string | null
+    company_vs_industry?: {
+      actual_gross_margin_pct?: number | null
+      gross_margin_verdict?: string | null
+      actual_dio_days?: number | null
+      dio_verdict?: string | null
+    } | null
   }
+  industry_peers?: IndustryPeerItem[]
   ai_qualitative_analysis: {
     business_model: string
     revenue_mix: string
@@ -208,6 +287,32 @@ export interface CompanyAnalysisData {
       balance_sheet_abs_diff?: number
       balance_sheet_rel_pct?: number
       scheduled_calculation?: { roa: number; period: string; source_filing: string; source_path: string; input_sha256: string } | null
+      latest_quarter?: {
+        frame: string
+        period_end: string
+        form: string
+        revenue: number
+        revenue_yoy_pct?: number | null
+        operating_income?: number | null
+        operating_margin_pct?: number | null
+        net_income?: number | null
+      } | null
+      historical_series?: Array<{
+        fiscal_year: number
+        period_end: string
+        form: string
+        revenue: number
+        gross_margin_pct?: number | null
+        operating_margin_pct?: number | null
+        net_income?: number | null
+        free_cash_flow?: number | null
+        fcf_margin_pct?: number | null
+        diluted_shares?: number | null
+        roic_pct?: number | null
+        revenue_yoy_pct?: number | null
+        fcf_yoy_pct?: number | null
+        shares_yoy_pct?: number | null
+      }>
     }
     credit_kmv_probe: {
       status: string
@@ -523,6 +628,19 @@ export interface AutomatedValuationData {
     operating_margin_pct?: number
     fcf_conversion_pct?: number
   }
+  valuation_multiples?: {
+    enterprise_value?: number
+    ev_to_ebit?: number | null
+    ev_to_fcf?: number | null
+    fcf_yield_pct?: number | null
+    roic_pct?: number | null
+    roic_minus_wacc_pct?: number | null
+    net_debt_to_ebit?: number | null
+    intangible_capex_adjusted?: boolean
+    sbc_adjusted?: boolean
+    stock_based_compensation?: number | null
+  }
+  valuation_diagnostics?: string[]
   calculation_provenance: {
     method_version: string
     input_sha256: string

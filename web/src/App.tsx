@@ -5,6 +5,7 @@ import { api } from './services/api'
 import type { HealthData, LogItem, PipelineStatusData } from './types/api'
 import { useSSE } from './hooks/useSSE'
 import { useWatchlist } from './utils/watchlist'
+import { showToast } from './utils/toast'
 import { Header } from './components/Header'
 import { ErrorBoundary } from './components/common/ErrorBoundary'
 import { ToastContainer } from './components/Toast'
@@ -61,7 +62,9 @@ export interface AnalyticsFilterPreset {
   assetCategory?: string
   sepaStage?: 'ALL' | 'PIVOT_READY' | 'WATCHLIST' | 'STAGE2'
   filingsOnly?: boolean
+  valueOnly?: boolean
   watchlistOnly?: boolean
+  sortBy?: string
   version: number
 }
 
@@ -177,6 +180,23 @@ export default function App() {
       .catch(() => {
         // 网络暂不可用或请求取消时静默跳过
       })
+
+    // 终端首屏加载默认核验当日闭市全市场分析是否就绪；若未覆盖最新交易日，自动触发后台全盘分析
+    void api
+      .ensureDailyAnalysis(false)
+      .then((res) => {
+        if (!controller.signal.aborted && res.ok && res.data.triggered) {
+          showToast({
+            type: 'info',
+            title: '已自动启动当日全市场分析',
+            message: res.data.message,
+          })
+        }
+      })
+      .catch(() => {
+        // 后台非阻塞校验失败不影响前端渲染
+      })
+
     return () => controller.abort()
   }, [applyHealthSnapshot])
 

@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import { api } from '../../services/api'
+import { getErrorMessage, showToast } from '../../utils/toast'
 import { TaskDispatcherPanel } from '../TaskDispatcherPanel'
 import type { TradingSessionsData } from '../../types/api'
 
@@ -34,9 +37,39 @@ export function TradingSessionBar({
   onTaskCompleted,
   onSelectTicker,
 }: TradingSessionBarProps) {
+  const [rescanning, setRescanning] = useState(false)
   const usSess = tradingSessions?.us
   const jpSess = tradingSessions?.jp
   const anyOpen = Boolean(usSess?.is_open || jpSess?.is_open)
+
+  const handleForceDailyRescan = async () => {
+    if (rescanning) return
+    setRescanning(true)
+    try {
+      const res = await api.ensureDailyAnalysis(true)
+      if (res.ok) {
+        showToast({
+          type: 'success',
+          title: '全市场实时强制重扫已入队',
+          message: res.data.message,
+        })
+      } else {
+        showToast({
+          type: 'error',
+          title: '触发全市场扫描失败',
+          message: res.error?.message || '未知错误',
+        })
+      }
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: '请求异常',
+        message: getErrorMessage(err),
+      })
+    } finally {
+      setRescanning(false)
+    }
+  }
 
   return (
     <>
@@ -65,6 +98,15 @@ export function TradingSessionBar({
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={rescanning}
+            onClick={() => void handleForceDailyRescan()}
+            className="px-2.5 py-1 rounded-lg bg-sky-50/90 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900/70 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-800/70 font-semibold cursor-pointer transition-all disabled:opacity-50"
+            title="立即向后端调度器下发美/日闭市日线同步与全市场 SEPA/VCP 初筛"
+          >
+            {rescanning ? '扫描入队中...' : '强制重扫当日全市场'}
+          </button>
           <button
             type="button"
             onClick={onToggleDispatcher}

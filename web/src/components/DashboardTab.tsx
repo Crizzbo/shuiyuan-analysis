@@ -8,6 +8,7 @@ import { WatchlistMonitorCard } from './dashboard/WatchlistMonitorCard'
 import { MacroCompassCard } from './dashboard/MacroCompassCard'
 import { MarketBreadthAndSectorsCard } from './dashboard/MarketBreadthAndSectorsCard'
 import { SepaFunnelAndSentimentCard } from './dashboard/SepaFunnelAndSentimentCard'
+import { SepaValueBreakoutBoard } from './dashboard/SepaValueBreakoutBoard'
 
 interface DashboardTabProps {
   onNavigateTab: (tabId: string) => void
@@ -273,6 +274,13 @@ export function DashboardTab({
         refreshKey={refreshKey}
         onSelectTicker={onSelectTicker}
         onToggleWatchlist={onToggleWatchlist}
+      />
+
+      {/* 全市场 SEPA 突破与基本面低估共振优选榜 */}
+      <SepaValueBreakoutBoard
+        refreshKey={refreshKey}
+        onSelectTicker={onSelectTicker}
+        onNavigateAnalyticsPreset={onNavigateAnalyticsPreset}
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">

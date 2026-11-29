@@ -13,6 +13,7 @@ import type { AnalyticsFilterPreset } from '../App'
 import { BarChartIcon, CoinsIcon, ShieldCheckIcon, RocketIcon, ErrorBoundary } from './common'
 import { CandidateListSidebar } from './analytics/CandidateListSidebar'
 import { CompanyHeaderCard } from './analytics/CompanyHeaderCard'
+import { IndustrySupplyChainCard } from './analytics/IndustrySupplyChainCard'
 import { TradingKlineChartCard } from './analytics/TradingKlineChartCard'
 import { TradeExecutionPlannerCard } from './analytics/TradeExecutionPlannerCard'
 import { MultiAssetPenetrationCard } from './analytics/MultiAssetPenetrationCard'
@@ -52,8 +53,11 @@ export function AnalyticsTab({
   const [assetCategoryFilter, setAssetCategoryFilter] = useState<string>('ALL')
   const [sepaStageFilter, setSepaStageFilter] = useState<'ALL' | 'PIVOT_READY' | 'WATCHLIST' | 'STAGE2'>('ALL')
   const [filingsOnly, setFilingsOnly] = useState(false)
+  const [valueOnly, setValueOnly] = useState(false)
   const [watchlistOnly, setWatchlistOnly] = useState(false)
-  const [sortBy, setSortBy] = useState<string>('default')
+  const [maxBudgetJpy, setMaxBudgetJpy] = useState<number | null>(null)
+  const [includeOddLot, setIncludeOddLot] = useState(false)
+  const [sortBy, setSortBy] = useState<string>('sepa_pivot_near')
   const [selectedTicker, setSelectedTicker] = useState<string>(() => initialTicker || 'NVDA')
   const [searchQuery, setSearchQuery] = useState('')
   const [activeQuery, setActiveQuery] = useState('')
@@ -104,7 +108,9 @@ export function AnalyticsTab({
     if (filterPreset.assetCategory) setAssetCategoryFilter(filterPreset.assetCategory)
     if (filterPreset.sepaStage) setSepaStageFilter(filterPreset.sepaStage)
     if (typeof filterPreset.filingsOnly === 'boolean') setFilingsOnly(filterPreset.filingsOnly)
+    if (typeof filterPreset.valueOnly === 'boolean') setValueOnly(filterPreset.valueOnly)
     if (typeof filterPreset.watchlistOnly === 'boolean') setWatchlistOnly(filterPreset.watchlistOnly)
+    if (filterPreset.sortBy) setSortBy(filterPreset.sortBy)
     setCurrentPage(1)
   }
 
@@ -118,7 +124,10 @@ export function AnalyticsTab({
   const [prevLoadingTicker, setPrevLoadingTicker] = useState(selectedTicker)
   if (selectedTicker !== prevLoadingTicker) {
     setPrevLoadingTicker(selectedTicker)
+    setAnalysis(null)
+    setSuite24Data(null)
     setLoadingAnalysis(true)
+    setLoadingSuite24(true)
     setAnalysisError(null)
   }
 
@@ -188,8 +197,11 @@ export function AnalyticsTab({
         const res = await api.getAnalyticsCandidates(market, 20, page, query, category, signal, {
           sepaStage: sepaStageFilter,
           filingsOnly,
+          valueOnly,
           tickers: watchlistOnly ? watchlist : undefined,
           sortBy,
+          maxBudgetJpy,
+          includeOddLot,
         })
         if (!signal?.aborted) applyCandidatesResponse(res, page)
       } catch (err) {
@@ -200,7 +212,7 @@ export function AnalyticsTab({
         if (!signal?.aborted) setLoadingCandidates(false)
       }
     },
-    [applyCandidatesResponse, sepaStageFilter, filingsOnly, watchlistOnly, watchlist, sortBy]
+    [applyCandidatesResponse, sepaStageFilter, filingsOnly, valueOnly, watchlistOnly, watchlist, sortBy, maxBudgetJpy, includeOddLot]
   )
 
   const applyAnalysisResponse = useCallback((res: Awaited<ReturnType<typeof api.getCompanyAnalysis>>) => {
@@ -451,8 +463,11 @@ export function AnalyticsTab({
       .getAnalyticsCandidates(marketFilter, 20, currentPage, activeQuery, assetCategoryFilter, controller.signal, {
         sepaStage: sepaStageFilter,
         filingsOnly,
+        valueOnly,
         tickers: watchlistOnly ? watchlist : undefined,
         sortBy,
+        maxBudgetJpy,
+        includeOddLot,
       })
       .then((res) => {
         if (!controller.signal.aborted) applyCandidatesResponse(res, currentPage)
@@ -466,34 +481,43 @@ export function AnalyticsTab({
         if (!controller.signal.aborted) setLoadingCandidates(false)
       })
     return () => controller.abort()
-  }, [applyCandidatesResponse, currentPage, marketFilter, activeQuery, assetCategoryFilter, sepaStageFilter, filingsOnly, watchlistOnly, watchlist, sortBy, searchTrigger, refreshKey])
+  }, [applyCandidatesResponse, currentPage, marketFilter, activeQuery, assetCategoryFilter, sepaStageFilter, filingsOnly, valueOnly, watchlistOnly, watchlist, sortBy, maxBudgetJpy, includeOddLot, searchTrigger, refreshKey])
 
   useEffect(() => {
     if (!selectedTicker) return
     const controller = new AbortController()
+    const isInitialLoad = !analysis || analysis.ticker !== selectedTicker
+    if (isInitialLoad) {
+      setLoadingAnalysis(true)
+      setLoadingSuite24(true)
+    }
     void api
       .getCompanyAnalysis(selectedTicker, controller.signal)
       .then((res) => {
-        if (!controller.signal.aborted) applyAnalysisResponse(res)
+        if (!controller.signal.aborted) {
+          applyAnalysisResponse(res)
+          setLoadingAnalysis(false)
+        }
       })
       .catch((err) => {
-        if (!controller.signal.aborted) setAnalysisError(getErrorMessage(err))
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoadingAnalysis(false)
+        if (!controller.signal.aborted) {
+          setAnalysisError(getErrorMessage(err))
+          setLoadingAnalysis(false)
+        }
       })
     void api
       .getFinanceModels(selectedTicker, controller.signal)
       .then((res) => {
-        if (!controller.signal.aborted && res.ok) setSuite24Data(res.data)
+        if (!controller.signal.aborted) {
+          if (res.ok) setSuite24Data(res.data)
+          setLoadingSuite24(false)
+        }
       })
       .catch(() => {
-        // 取消或降级时不干扰主研报
-      })
-      .finally(() => {
         if (!controller.signal.aborted) setLoadingSuite24(false)
       })
     return () => controller.abort()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedTicker, refreshKey, applyAnalysisResponse])
 
   // 当前有效估值模型与指标派生
@@ -586,7 +610,10 @@ export function AnalyticsTab({
             assetCategoryFilter={assetCategoryFilter}
             sepaStageFilter={sepaStageFilter}
             filingsOnly={filingsOnly}
+            valueOnly={valueOnly}
             watchlistOnly={watchlistOnly}
+            maxBudgetJpy={maxBudgetJpy}
+            includeOddLot={includeOddLot}
             sortBy={sortBy}
             watchlist={watchlist}
             selectedTicker={selectedTicker}
@@ -604,8 +631,21 @@ export function AnalyticsTab({
               setFilingsOnly((p) => !p)
               setCurrentPage(1)
             }}
+            onToggleValueOnly={() => {
+              setValueOnly((p) => !p)
+              setCurrentPage(1)
+            }}
             onToggleWatchlistOnly={() => {
               setWatchlistOnly((p) => !p)
+              setCurrentPage(1)
+            }}
+            onMaxBudgetChange={(budget) => {
+              setMaxBudgetJpy(budget)
+              if (budget && (sortBy === 'default' || sortBy === 'sepa_pivot_near')) setSortBy('affordable_vcp')
+              setCurrentPage(1)
+            }}
+            onToggleOddLot={() => {
+              setIncludeOddLot((p) => !p)
               setCurrentPage(1)
             }}
             onSortByChange={(sb) => {
@@ -640,17 +680,17 @@ export function AnalyticsTab({
               </button>
               <button
                 type="button"
-                onClick={() => scrollToSection('sec-kline')}
-                className="px-2.5 py-1 rounded-lg text-xs font-bold bg-sky-50/90 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-slate-800 text-sky-800 dark:text-sky-200 border border-sky-200/80 dark:border-sky-800 cursor-pointer transition-all flex items-center"
+                onClick={() => scrollToSection('sec-industry')}
+                className="px-2.5 py-1 rounded-lg text-xs font-bold bg-indigo-50/90 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-slate-800 text-indigo-800 dark:text-indigo-200 border border-indigo-200/80 dark:border-indigo-800 cursor-pointer transition-all flex items-center"
               >
-                <span>K线看盘</span>
+                <span>产业链与同业</span>
               </button>
               <button
                 type="button"
-                onClick={() => scrollToSection('sec-trade-plan')}
-                className="px-2.5 py-1 rounded-lg text-xs font-bold bg-rose-50/90 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800 cursor-pointer transition-all flex items-center"
+                onClick={() => scrollToSection('sec-moat')}
+                className="px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-50/90 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-slate-800 text-emerald-800 dark:text-emerald-200 border border-emerald-200/80 dark:border-emerald-800 cursor-pointer transition-all flex items-center"
               >
-                <span>交易风控</span>
+                <span>商业与护城河</span>
               </button>
               {analysis?.multi_asset_profile && (
                 <button
@@ -687,6 +727,20 @@ export function AnalyticsTab({
               </button>
               <button
                 type="button"
+                onClick={() => scrollToSection('sec-kline')}
+                className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--bg-card)]/90 hover:bg-sky-50 dark:hover:bg-slate-800 text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300 border border-sky-200/70 dark:border-sky-800/60 cursor-pointer transition-all flex items-center"
+              >
+                <span>K线看盘</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('sec-trade-plan')}
+                className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--bg-card)]/90 hover:bg-rose-50 dark:hover:bg-slate-800 text-[var(--text-secondary)] hover:text-rose-700 dark:hover:text-rose-300 border border-rose-200/70 dark:border-rose-800/60 cursor-pointer transition-all flex items-center"
+              >
+                <span>交易风控</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => scrollToSection('sec-models-25')}
                 className="px-2.5 py-1 rounded-lg text-xs font-bold bg-sky-50/90 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900/70 text-sky-900 dark:text-sky-200 border border-sky-200 dark:border-sky-800 cursor-pointer transition-all flex items-center gap-1.5 shadow-2xs"
               >
@@ -694,20 +748,6 @@ export function AnalyticsTab({
                 <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-gradient-to-r from-sky-600 to-blue-600 text-white font-mono">
                   {suite24Data?.total_models ? `${suite24Data.total_models}项` : '25项'}
                 </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => scrollToSection('sec-financials')}
-                className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--bg-card)]/90 hover:bg-sky-50 dark:hover:bg-slate-800 text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300 border border-sky-200/70 dark:border-sky-800/60 cursor-pointer transition-all flex items-center"
-              >
-                <span>官方三表底稿</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => scrollToSection('sec-moat')}
-                className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--bg-card)]/90 hover:bg-sky-50 dark:hover:bg-slate-800 text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300 border border-sky-200/70 dark:border-sky-800/60 cursor-pointer transition-all flex items-center"
-              >
-                <span>护城河与供应链</span>
               </button>
               <button
                 type="button"
@@ -821,28 +861,25 @@ export function AnalyticsTab({
                 onOpenKnowledge={onOpenKnowledge}
               />
 
-              {/* 1.2 交互日线 K 线看盘主图 + 选股交易执行风控台 (ErrorBoundary 隔离) */}
-              <ErrorBoundary name="看盘主图与交易风控台">
-                <TradingKlineChartCard
-                  ticker={analysis.ticker}
-                  market={analysis.market}
-                  sym={sym}
-                  ohlcvProbe={probes?.timing_and_ohlcv_probe}
-                  executionPlan={analysis.trading_execution_plan}
-                  traderContext={analysis.trader_position_context}
-                />
+              {/* 1.1 产业链结构、行业经济基准与同赛道竞对全景 (基本面研究首位) */}
+              <IndustrySupplyChainCard
+                ticker={analysis.ticker}
+                indProf={indProf}
+                peers={analysis.industry_peers}
+                knowledgeContext={analysis.knowledge_context}
+                isNonCorporate={analysis.asset_category === 'Broad_Or_Sector_ETF' || analysis.asset_category === 'Gold_And_Commodity'}
+                onSelectTicker={(tk) => selectTickerAndNotify(tk)}
+                onOpenKnowledge={onOpenKnowledge}
+              />
 
-                {/* 1.4 选股交易执行计划 · 8项趋势门禁与美/日实盘仓位风控台 */}
-                <TradeExecutionPlannerCard
-                  ticker={analysis.ticker}
-                  market={analysis.market}
-                  sym={sym}
-                  plan={analysis.trading_execution_plan}
-                  onPositionRecorded={() => setSearchTrigger((n) => n + 1)}
-                />
-              </ErrorBoundary>
+              {/* 1.2 公司商业模式、营收结构、五大护城河与上下游穿透 */}
+              <MoatAndSupplyChainCard
+                aiQual={analysis.ai_qualitative_analysis}
+                knowledgeContext={analysis.knowledge_context}
+                onOpenKnowledge={onOpenKnowledge}
+              />
 
-              {/* 1.5 买方多资产差异化穿透深度分析卡片 */}
+              {/* 1.3 买方多资产差异化穿透深度分析卡片 (ETF/黄金) */}
               <MultiAssetPenetrationCard
                 profile={analysis.multi_asset_profile}
                 ticker={selectedTicker}
@@ -851,7 +888,7 @@ export function AnalyticsTab({
                 onSelectTicker={(tk) => selectTickerAndNotify(tk)}
               />
 
-              {/* 2. 自动带入数据多阶段 DCF 内在价值走廊 */}
+              {/* 2. 自动带入数据多阶段 DCF / 剩余收益内在价值走廊 */}
               <DcfValuationCorridorCard
                 activeValuation={activeValuation}
                 analysis={analysis}
@@ -874,20 +911,33 @@ export function AnalyticsTab({
                 onResetSensitivity={handleResetSensitivity}
               />
 
-              {/* 3. 核心金融量化指标体系 */}
+              {/* 3. 技术走势与 SEPA 买点风控台 (ErrorBoundary 隔离) */}
+              <ErrorBoundary name="看盘主图与交易风控台">
+                <TradingKlineChartCard
+                  ticker={analysis.ticker}
+                  market={analysis.market}
+                  sym={sym}
+                  ohlcvProbe={probes?.timing_and_ohlcv_probe}
+                  executionPlan={analysis.trading_execution_plan}
+                  traderContext={analysis.trader_position_context}
+                />
+
+                <TradeExecutionPlannerCard
+                  ticker={analysis.ticker}
+                  market={analysis.market}
+                  sym={sym}
+                  plan={analysis.trading_execution_plan}
+                  onPositionRecorded={() => setSearchTrigger((n) => n + 1)}
+                />
+              </ErrorBoundary>
+
+              {/* 4. 核心金融量化指标体系 */}
               <QuantMetricsSuiteCard
                 suite24Data={suite24Data}
                 analysis={analysis}
                 loadingSuite24={loadingSuite24}
                 selectedTicker={selectedTicker}
                 onReloadSuite24={loadSuite24}
-                onOpenKnowledge={onOpenKnowledge}
-              />
-
-              {/* 4. 商业模式壁垒与护城河解构 */}
-              <MoatAndSupplyChainCard
-                aiQual={analysis.ai_qualitative_analysis}
-                knowledgeContext={analysis.knowledge_context}
                 onOpenKnowledge={onOpenKnowledge}
               />
 
