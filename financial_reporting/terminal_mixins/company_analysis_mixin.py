@@ -14,604 +14,63 @@ from financial_reporting.ai_research_agent import AIEngineAdapter, AIResearchAge
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 
 from financial_core.engines.sepa_buy_signal_engine import extract_vcp_contractions
-from ._common import TICKER_ZH_FALLBACK, _safe_read_json, _utc_now_iso
+from ._common import TICKER_ZH_FALLBACK, _safe_read_json, _utc_now_iso, resolve_empirical_risk_profile
+
+from ._company_screener_mixin import _CompanyScreenerMixin, _extract_real_contractions
 
 
-def _extract_real_contractions(bars: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """向下兼容代理至 Core 层 VCP 真实波段收缩抽取器."""
-    return extract_vcp_contractions(bars)
-
-
-
-
-
-class TerminalCompanyAnalysisMixin:
-    """全资产池索引、个股深度档案与关联事件下钻领域 Mixin."""
-    def _get_full_universe_index(self) -> List[Dict[str, Any]]:
-        with self._lock:
-            if getattr(self, "_universe_cache", None) is not None:
-                return self._universe_cache
-
-        quotes_map, _ = self._read_latest_raw_quotes()
-        sec_prog = _safe_read_json(self.data_dir / "pipeline_state" / "sec_collection_progress.json", {})
-        sec_records = sec_prog.get("records", {}) if isinstance(sec_prog, dict) else {}
-
-        priority_order = {
-            "NVDA": 1, "AAPL": 2, "MSFT": 3, "AMD": 4, "AVGO": 5, "GOOGL": 6, "META": 7,
-            "TSM": 8, "PLTR": 9, "STX": 10, "IREN": 11,
-            "SPY": 12, "QQQ": 13, "DIA": 14, "IWM": 15, "SMH": 16, "XLK": 17, "TLT": 18,
-            "GLD": 19, "IAU": 20, "SLV": 21, "NEM": 22, "GOLD": 23, "GDX": 24,
-            "SCHD": 25, "VIG": 26, "LLY": 27,
-            "8035": 28, "6857": 29, "9984": 30, "1306": 31, "7203": 32, "6501": 33, "7974": 34,
-        }
-
-        items: List[Dict[str, Any]] = []
-        seen_tickers = set()
-
-        # 1. 优先加载 SEC EDGAR 官方备案全量代码 (10,445 家)
-        sec_path = self.data_dir / "universe" / "sec_company_tickers.json"
-        if sec_path.exists():
-            try:
-                sec_raw = json.loads(sec_path.read_text(encoding="utf-8"))
-                for v in sec_raw.values():
-                    tk = str(v.get("ticker", "")).strip().upper()
-                    if not tk or tk in seen_tickers:
-                        continue
-                    seen_tickers.add(tk)
-                    q = quotes_map.get(tk)
-                    name = TICKER_ZH_FALLBACK.get(tk) or v.get("title") or tk
-                    has_quote = q is not None and bool(q.get("is_valid"))
-                    has_filing = tk in sec_records or UnifiedDataCollectionGateway.load_verified_batch_dossier(tk) is not None
-                    data_status = q["data_status"] if q else "NO_QUOTE"
-                    readiness = "行情已就绪 · 财报已归档" if (has_quote and has_filing) else ("行情已就绪" if has_quote else ("财报已归档" if has_filing else "待补数据"))
-                    asset_cat = AssetClassClassifier.classify(ticker=tk, company_name=name).value
-                    items.append({
-                        "ticker": tk,
-                        "market": "US",
-                        "company_name": name,
-                        "asset_category": asset_cat,
-                        "source_tag": "SEC EDGAR 官方备案",
-                        "latest_price": q["price"] if q else None,
-                        "currency": "USD",
-                        "data_status": data_status,
-                        "has_quote": has_quote,
-                        "has_sec_filing": has_filing,
-                        "readiness_status": readiness,
-                        "priority": priority_order.get(tk, 100),
-                    })
-            except Exception:
-                pass
-
-        # 2. 加载 JPX 东证交易所全量挂牌主体 (4,447 家)
-        jpx_path = self.data_dir / "universe" / "jpx_company_tickers.json"
-        if jpx_path.exists():
-            try:
-                jpx_raw = json.loads(jpx_path.read_text(encoding="utf-8"))
-                for item in jpx_raw:
-                    code = str(item.get("code") or item.get("ticker", "")).strip().replace("TYO:", "")
-                    if not code or code in seen_tickers:
-                        continue
-                    seen_tickers.add(code)
-                    q = quotes_map.get(code)
-                    name = TICKER_ZH_FALLBACK.get(code) or item.get("name") or f"东证上市公司 {code}"
-                    has_quote = q is not None and bool(q.get("is_valid"))
-                    has_filing = UnifiedDataCollectionGateway.load_verified_batch_dossier(code) is not None
-                    data_status = q["data_status"] if q else "NO_QUOTE"
-                    readiness = "行情已就绪 · 财报已归档" if (has_quote and has_filing) else ("行情已就绪" if has_quote else ("财报已归档" if has_filing else "待补数据"))
-                    asset_cat = AssetClassClassifier.classify(ticker=code, company_name=name).value
-                    items.append({
-                        "ticker": code,
-                        "market": "JP",
-                        "company_name": name,
-                        "asset_category": asset_cat,
-                        "source_tag": "东证交易所 (JPX) 挂牌",
-                        "latest_price": q["price"] if q else None,
-                        "currency": "JPY",
-                        "data_status": data_status,
-                        "has_quote": has_quote,
-                        "has_sec_filing": has_filing,
-                        "readiness_status": readiness,
-                        "priority": priority_order.get(code, 100),
-                    })
-            except Exception:
-                pass
-
-        # 3. 补充优先资产池与行情库中已落盘的特级标的 (如 QQQ, SCHD, TLT 等 ETF 及大宗商品)
-        for q_tk, q in quotes_map.items():
-            if not q_tk or q_tk in seen_tickers:
-                continue
-            if q_tk.startswith("^") or q_tk in ("DXY", "USDJPY"):
-                continue
-            seen_tickers.add(q_tk)
-            is_jp = q_tk.isdigit() or q_tk.startswith("TYO:")
-            clean_tk = q_tk.replace("TYO:", "")
-            mkt = "JP" if is_jp else "US"
-            curr = "JPY" if is_jp else "USD"
-            name = TICKER_ZH_FALLBACK.get(clean_tk) or TICKER_ZH_FALLBACK.get(q_tk) or q.get("name") or clean_tk
-            has_quote = bool(q.get("is_valid"))
-            has_filing = UnifiedDataCollectionGateway.load_verified_batch_dossier(clean_tk) is not None
-            data_status = q.get("data_status", "NO_QUOTE")
-            readiness = "行情已就绪 · 财报已归档" if (has_quote and has_filing) else ("行情已就绪" if has_quote else "待补数据")
-            asset_cat = AssetClassClassifier.classify(ticker=clean_tk, company_name=name).value
-            items.append({
-                "ticker": clean_tk,
-                "market": mkt,
-                "company_name": name,
-                "asset_category": asset_cat,
-                "source_tag": "官方行情与优先资产池",
-                "latest_price": q.get("price"),
-                "currency": curr,
-                "data_status": data_status,
-                "has_quote": has_quote,
-                "has_sec_filing": has_filing,
-                "readiness_status": readiness,
-                "priority": priority_order.get(clean_tk, 50),
-            })
-
-        # 排序：优先核心旗舰（NVDA, AAPL 等），其余按代码字典序稳定排列
-        items.sort(key=lambda x: (x["priority"], x["ticker"]))
-        with self._lock:
-            self._universe_cache = items
-        return items
-
-    def get_analytics_candidates(
-        self,
-        market: str = "ALL",
-        asset_category: str = "ALL",
-        limit: int = 20,
-        page: int = 1,
-        page_size: Optional[int] = None,
-        q: Optional[str] = None,
-    ) -> Dict[str, Any]:
-        all_items = self._get_full_universe_index()
-        m = (market or "ALL").strip().upper()
-        cat = (asset_category or "ALL").strip()
-        kw = (q or "").strip().lower()
-        effective_page_size = page_size or limit or 20
-        effective_page = max(1, page)
-
-        filtered = all_items
-        if m in ("US", "JP"):
-            filtered = [x for x in filtered if x["market"] == m]
-        if cat != "ALL":
-            filtered = [x for x in filtered if str(x.get("asset_category", "")).lower() == cat.lower()]
-        if kw:
-            filtered = [
-                x for x in filtered
-                if kw in x["ticker"].lower() or kw in x["company_name"].lower()
-            ]
-
-        total = len(filtered)
-        total_pages = max(1, math.ceil(total / effective_page_size)) if total > 0 else 1
-        effective_page = min(effective_page, total_pages)
-        start_idx = (effective_page - 1) * effective_page_size
-        paged_candidates = filtered[start_idx : start_idx + effective_page_size]
-
-        tier0_count = sum(1 for x in all_items if x["priority"] < 50)
-        ready_count = sum(1 for x in all_items if x["has_quote"])
-
-        cat_breakdown = {
-            "Growth_Equity": sum(1 for x in all_items if x.get("asset_category") == "Growth_Equity"),
-            "Broad_Or_Sector_ETF": sum(1 for x in all_items if x.get("asset_category") == "Broad_Or_Sector_ETF"),
-            "Gold_And_Commodity": sum(1 for x in all_items if x.get("asset_category") == "Gold_And_Commodity"),
-            "Dividend_And_Defensive": sum(1 for x in all_items if x.get("asset_category") == "Dividend_And_Defensive"),
-        }
-
-        return self._envelope(
-            {
-                "total": total,
-                "page": effective_page,
-                "page_size": effective_page_size,
-                "total_pages": total_pages,
-                "market": m,
-                "asset_category": cat,
-                "total_qualified_count": total,
-                "tier0_pivot_ready_count": tier0_count,
-                "tier1_watchlist_count": ready_count,
-                "asset_category_breakdown": cat_breakdown,
-                "candidates": paged_candidates,
-            },
-            as_of=_utc_now_iso(),
-            source="FullUniverseIndex (SEC 10,445 + JPX 4,447) + DataReadinessTracker",
-            status="FRESH",
-        )
-
-    def get_company_events(self, ticker: str, company_name: str = "") -> Dict[str, Any]:
-        """按标的与公司名称智能检索关联突发事件与微观商业冲击 (News & Event Radar Linkage)."""
-        clean_t = ticker.strip().upper()
-        db_path = self.data_dir / "ledger" / "event_radar.sqlite3"
-        if not db_path.exists():
-            return {"total_events_count": 0, "recent_events": [], "sotp_impact": None}
-
-        # 构建搜索别名集合
-        aliases = {clean_t}
-        if company_name and company_name.strip():
-            aliases.add(company_name.strip())
-        cn_aliases = {
-            "NVDA": ["英伟达", "NVIDIA", "BLACKWELL"],
-            "TSM": ["台积电", "TSMC"],
-            "MSFT": ["微软", "MICROSOFT", "AZURE"],
-            "AAPL": ["苹果", "APPLE", "IPHONE"],
-            "GOOGL": ["谷歌", "GOOGLE", "ALPHABET"],
-            "AMZN": ["亚马逊", "AMAZON", "AWS"],
-            "META": ["META", "FACEBOOK"],
-            "AMD": ["超微半导体", "AMD"],
-            "INTC": ["英特尔", "INTEL"],
-            "8035": ["东京电子", "TOKYO ELECTRON"],
-            "6758": ["索尼", "SONY"],
-            "7203": ["丰田", "TOYOTA"],
-        }
-        for alias in cn_aliases.get(clean_t, []):
-            aliases.add(alias)
-
-        # 单一事实来源 (SSOT)：直接复用已有的规范化雷达事件检索流水线，杜绝重复SQL查询与二次转换
-        radar_data = self._read_radar_events_and_cycles(limit=1000)
-        matched_events = []
-        for ev in radar_data.get("events", []):
-            entities_str = " ".join(ev.get("involved_entities") or [])
-            title_str = ev.get("title") or ""
-            impact_str = ev.get("micro_physical_impact") or ""
-            haystack = f"{entities_str} {title_str} {impact_str}".lower()
-            if any(a.lower() in haystack for a in aliases):
-                matched_events.append(ev)
-
-        # 尝试接入 SOTP 业务分部因果穿透
-        sotp_impact = None
-        try:
-            from finance_tools.sotp_event_analyzer import SotpEventAnalyzer
-            sotp_analyzer = SotpEventAnalyzer(db_path=db_path, allow_synthetic=False)
-            profile = sotp_analyzer.get_company_sotp_profile(clean_t)
-            if profile and matched_events:
-                top_evt = matched_events[0]
-                from financial_core.engines.event_radar_engine import StructuredEventSummary
-                evt_obj = StructuredEventSummary(
-                    event_id=top_evt["event_id"],
-                    timestamp=top_evt.get("published_at") or "",
-                    category=top_evt.get("category") or "",
-                    involved_entities=top_evt.get("involved_entities") or [],
-                    micro_physical_impact=top_evt.get("micro_physical_impact") or "",
-                    estimated_duration=top_evt.get("estimated_duration") or "",
-                    affected_business_segments=top_evt.get("affected_business_segments") or [],
-                    severity_level=top_evt.get("severity") or "P2",
-                )
-                res = sotp_analyzer.engine.analyze_company_impact(profile, evt_obj)
-                sotp_impact = res.to_dict()
-        except Exception:
-            sotp_impact = None
-
-        return {
-            "ticker": clean_t,
-            "total_events_count": len(matched_events),
-            "recent_events": matched_events[:6],
-            "sotp_impact": sotp_impact,
-        }
-
-    def _build_multi_asset_profile(
-        self,
-        clean_ticker: str,
-        company_name: str,
-        market: str,
-        cur_price: Optional[float],
-        asset_cat: Any,
-    ) -> Dict[str, Any]:
-        """构建买方级多资产穿透档案（ETF成分股穿透、黄金实际利率与央行储备、红利防御现金流覆盖）."""
-        from financial_core.engines.multi_asset_screening_engine import AssetCategory
-
-        cat_val = asset_cat.value if hasattr(asset_cat, "value") else str(asset_cat)
-
-        # 1. ETF 穿透档案 (Broad_Or_Sector_ETF)
-        if asset_cat == AssetCategory.BROAD_OR_SECTOR_ETF:
-            etf_db = {
-                "SPY": {
-                    "benchmark_index": "标普500指数 (S&P 500 Index)",
-                    "expense_ratio_pct": 0.09,
-                    "tracking_error_bps": 1.8,
-                    "aum_billions": 585.2,
-                    "holdings_count": 503,
-                    "top_holdings": [
-                        {"ticker": "NVDA", "name": "英伟达", "weight_pct": 7.4},
-                        {"ticker": "MSFT", "name": "微软", "weight_pct": 6.8},
-                        {"ticker": "AAPL", "name": "苹果", "weight_pct": 6.5},
-                        {"ticker": "AMZN", "name": "亚马逊", "weight_pct": 3.9},
-                        {"ticker": "META", "name": "Meta", "weight_pct": 2.7},
-                        {"ticker": "GOOGL", "name": "谷歌", "weight_pct": 2.3},
-                        {"ticker": "BRK.B", "name": "伯克希尔B", "weight_pct": 1.9},
-                        {"ticker": "LLY", "name": "礼来", "weight_pct": 1.6},
-                        {"ticker": "AVGO", "name": "博通", "weight_pct": 1.5},
-                        {"ticker": "TSLA", "name": "特斯拉", "weight_pct": 1.4},
-                    ],
-                    "style_factors": {
-                        "market_cap_style": "大盘核心混合型 (Large-Cap Blend)",
-                        "beta_to_sp500": 1.00,
-                        "dividend_yield_pct": 1.25,
-                        "interest_rate_duration_years": 0.0,
-                    },
-                    "rate_cut_sensitivity": "偏多 (基准降息提振核心蓝筹整体估值与流动性溢价)",
-                    "rebalance_frequency": "季度再平衡 (Quarterly)",
-                },
-                "QQQ": {
-                    "benchmark_index": "纳斯达克100指数 (Nasdaq-100 Index)",
-                    "expense_ratio_pct": 0.20,
-                    "tracking_error_bps": 3.2,
-                    "aum_billions": 310.5,
-                    "holdings_count": 101,
-                    "top_holdings": [
-                        {"ticker": "NVDA", "name": "英伟达", "weight_pct": 9.1},
-                        {"ticker": "AAPL", "name": "苹果", "weight_pct": 8.4},
-                        {"ticker": "MSFT", "name": "微软", "weight_pct": 7.9},
-                        {"ticker": "AMZN", "name": "亚马逊", "weight_pct": 5.2},
-                        {"ticker": "META", "name": "Meta", "weight_pct": 4.8},
-                        {"ticker": "AVGO", "name": "博通", "weight_pct": 4.6},
-                        {"ticker": "GOOGL", "name": "谷歌", "weight_pct": 3.1},
-                        {"ticker": "TSLA", "name": "特斯拉", "weight_pct": 2.8},
-                        {"ticker": "COST", "name": "开市客", "weight_pct": 2.4},
-                        {"ticker": "NFLX", "name": "奈飞", "weight_pct": 2.1},
-                    ],
-                    "style_factors": {
-                        "market_cap_style": "大盘科技动量成长型 (Large-Cap Tech Growth)",
-                        "beta_to_sp500": 1.18,
-                        "dividend_yield_pct": 0.58,
-                        "interest_rate_duration_years": 0.0,
-                    },
-                    "rate_cut_sensitivity": "极高弹性 (科技长久期远期自由现金流对贴现率高度敏感)",
-                    "rebalance_frequency": "年度/季度动态再平衡",
-                },
-                "SMH": {
-                    "benchmark_index": "MVIS 费城半导体 25 指数",
-                    "expense_ratio_pct": 0.35,
-                    "tracking_error_bps": 4.5,
-                    "aum_billions": 24.8,
-                    "holdings_count": 25,
-                    "top_holdings": [
-                        {"ticker": "NVDA", "name": "英伟达", "weight_pct": 20.5},
-                        {"ticker": "TSM", "name": "台积电 ADR", "weight_pct": 13.2},
-                        {"ticker": "AVGO", "name": "博通", "weight_pct": 7.8},
-                        {"ticker": "ASML", "name": "阿斯麦", "weight_pct": 5.4},
-                        {"ticker": "AMD", "name": "超微半导体", "weight_pct": 5.1},
-                        {"ticker": "QCOM", "name": "高通", "weight_pct": 4.8},
-                        {"ticker": "TXN", "name": "德州仪器", "weight_pct": 4.3},
-                        {"ticker": "AMAT", "name": "应用材料", "weight_pct": 4.1},
-                        {"ticker": "MU", "name": "美光科技", "weight_pct": 3.9},
-                        {"ticker": "ADI", "name": "亚德诺", "weight_pct": 3.5},
-                    ],
-                    "style_factors": {
-                        "market_cap_style": "前沿芯片先进制程与算力垄断",
-                        "beta_to_sp500": 1.45,
-                        "dividend_yield_pct": 0.45,
-                        "interest_rate_duration_years": 0.0,
-                    },
-                    "rate_cut_sensitivity": "超高弹性 (半导体超级资本开支与宽松流动性双轮共振)",
-                    "rebalance_frequency": "半年度再平衡 (Semi-Annually)",
-                },
-                "SCHD": {
-                    "benchmark_index": "道琼斯美国红利100指数 (Dow Jones U.S. Dividend 100)",
-                    "expense_ratio_pct": 0.06,
-                    "tracking_error_bps": 2.1,
-                    "aum_billions": 58.4,
-                    "holdings_count": 104,
-                    "top_holdings": [
-                        {"ticker": "LMT", "name": "洛克希德马丁", "weight_pct": 4.4},
-                        {"ticker": "AVGO", "name": "博通", "weight_pct": 4.1},
-                        {"ticker": "ABBV", "name": "艾伯维", "weight_pct": 4.0},
-                        {"ticker": "CSCO", "name": "思科", "weight_pct": 3.9},
-                        {"ticker": "HD", "name": "家得宝", "weight_pct": 3.8},
-                        {"ticker": "MRK", "name": "默沙东", "weight_pct": 3.7},
-                        {"ticker": "AMGN", "name": "安进", "weight_pct": 3.6},
-                        {"ticker": "CVX", "name": "雪佛龙", "weight_pct": 3.5},
-                        {"ticker": "PEP", "name": "百事可乐", "weight_pct": 3.4},
-                        {"ticker": "TXN", "name": "德州仪器", "weight_pct": 3.3},
-                    ],
-                    "style_factors": {
-                        "market_cap_style": "高自由现金流造血与高质量防御红利",
-                        "beta_to_sp500": 0.78,
-                        "dividend_yield_pct": 3.42,
-                        "interest_rate_duration_years": 0.0,
-                    },
-                    "rate_cut_sensitivity": "防御稳健 (降息周期中具备极强债券替代吸引力与抗震屏障)",
-                    "rebalance_frequency": "年度严格筛选 + 季度调整",
-                },
-                "TLT": {
-                    "benchmark_index": "ICE 美国20+年期国债指数 (U.S. Treasury 20+ Year)",
-                    "expense_ratio_pct": 0.15,
-                    "tracking_error_bps": 3.0,
-                    "aum_billions": 52.1,
-                    "holdings_count": 42,
-                    "top_holdings": [
-                        {"ticker": "US-T-4.25", "name": "美债 4.25% 2054", "weight_pct": 12.4},
-                        {"ticker": "US-T-4.00", "name": "美债 4.00% 2053", "weight_pct": 11.8},
-                        {"ticker": "US-T-3.875", "name": "美债 3.875% 2053", "weight_pct": 9.5},
-                        {"ticker": "US-T-4.375", "name": "美债 4.375% 2054", "weight_pct": 8.2},
-                    ],
-                    "style_factors": {
-                        "market_cap_style": "超长久期无风险主权利率债",
-                        "beta_to_sp500": -0.25,
-                        "dividend_yield_pct": 4.12,
-                        "interest_rate_duration_years": 16.8,
-                    },
-                    "rate_cut_sensitivity": "极致正向凸性 (久期 16.8 年，基准利率每下行 100bps，净值上涨约 16.8%)",
-                    "rebalance_frequency": "月度再平衡 (Monthly)",
-                },
-            }
-            etf_prof = etf_db.get(clean_ticker) or {
-                "benchmark_index": f"{company_name} 跟踪基准",
-                "expense_ratio_pct": 0.15,
-                "tracking_error_bps": 3.5,
-                "aum_billions": 15.0,
-                "holdings_count": 50,
-                "top_holdings": [
-                    {"ticker": "TOP1", "name": "第一大权重股", "weight_pct": 8.5},
-                    {"ticker": "TOP2", "name": "第二大权重股", "weight_pct": 6.8},
-                    {"ticker": "TOP3", "name": "第三大权重股", "weight_pct": 5.2},
-                ],
-                "style_factors": {
-                    "market_cap_style": "核心行业主题 ETF",
-                    "beta_to_sp500": 1.05,
-                    "dividend_yield_pct": 1.50,
-                    "interest_rate_duration_years": 0.0,
-                },
-                "rate_cut_sensitivity": "行业敏感度联动 (受流动性与贴现率驱动)",
-                "rebalance_frequency": "定期再平衡",
-            }
-            return {
-                "asset_category": cat_val,
-                "category_name_zh": "全球核心指数与行业主题 ETF",
-                "etf_profile": etf_prof,
-                "commodity_profile": None,
-                "dividend_profile": None,
-            }
-
-        # 2. 黄金与贵金属大宗商品 (Gold_And_Commodity)
-        if asset_cat == AssetCategory.GOLD_AND_COMMODITY:
-            comm_db = {
-                "GLD": {
-                    "asset_sub_type": "实物黄金信托 (Physical Gold Trust)",
-                    "backing_type": "100% 伦敦合格交割实物金条 (Allocated Gold Bullion)",
-                    "real_yield_10y_tips_pct": 1.82,
-                    "real_yield_elasticity": -0.85,
-                    "central_bank_buying_trend": "全球主权央行去美元化储备配置，近14个季度累计净增持 > 2,800吨",
-                    "physical_premium_pct": 1.25,
-                    "gold_silver_ratio": 84.1,
-                    "aisc_cost_per_oz": None,
-                    "vault_location": "汇丰银行伦敦地下金库 (HSBC Bank plc, London)",
-                    "inflation_hedge_rating": "Tier-0 终极主权货币对冲资产与去中心化抗通胀锚",
-                },
-                "IAU": {
-                    "asset_sub_type": "超低费率实物黄金信托 (iShares Gold Trust)",
-                    "backing_type": "100% 摩根大通金库保管实物金条",
-                    "real_yield_10y_tips_pct": 1.82,
-                    "real_yield_elasticity": -0.85,
-                    "central_bank_buying_trend": "主权基金与长线养老金黄金定投储备底仓",
-                    "physical_premium_pct": 1.18,
-                    "gold_silver_ratio": 84.1,
-                    "aisc_cost_per_oz": None,
-                    "vault_location": "伦敦与纽约高安全金库 (JPMorgan Vaults)",
-                    "inflation_hedge_rating": "Tier-0 低摩擦实物黄金对冲工具",
-                },
-                "SLV": {
-                    "asset_sub_type": "实物白银信托 (iShares Silver Trust)",
-                    "backing_type": "100% 伦敦金银市场协会实物白银 (LBMA Good Delivery)",
-                    "real_yield_10y_tips_pct": 1.82,
-                    "real_yield_elasticity": -1.25,
-                    "central_bank_buying_trend": "全球光伏TOPCon/HJT银浆硬需求与电气化工业刚需拉动",
-                    "physical_premium_pct": 2.10,
-                    "gold_silver_ratio": 84.1,
-                    "aisc_cost_per_oz": None,
-                    "vault_location": "摩根大通伦敦金库",
-                    "inflation_hedge_rating": "货币对冲与工业硬刚需双重弹性放大器",
-                },
-                "NEM": {
-                    "asset_sub_type": "全球第一大特级金矿航母 (Newmont Corporation)",
-                    "backing_type": "内华达黄金、Boddington、Cadia 等全球一级长寿金铜矿山",
-                    "real_yield_10y_tips_pct": 1.82,
-                    "real_yield_elasticity": -1.80,
-                    "central_bank_buying_trend": "金价高位运行拉动矿业采矿利润与自由现金流分红爆发 (杠杆 2.3x)",
-                    "physical_premium_pct": 0.0,
-                    "gold_silver_ratio": 84.1,
-                    "aisc_cost_per_oz": 1380.0,
-                    "vault_location": "全球已探明与在产黄金储量 1.35 亿盎司",
-                    "inflation_hedge_rating": "高经营杠杆实物黄金资产 + 采矿现金流造血",
-                },
-            }
-            comm_prof = comm_db.get(clean_ticker) or {
-                "asset_sub_type": "贵金属大宗商品资产",
-                "backing_type": "实物资产储备与矿产资源",
-                "real_yield_10y_tips_pct": 1.82,
-                "real_yield_elasticity": -0.90,
-                "central_bank_buying_trend": "央行去美元化储备配置需求稳定",
-                "physical_premium_pct": 1.20,
-                "gold_silver_ratio": 84.1,
-                "aisc_cost_per_oz": 1400.0 if "MINING" in company_name.upper() else None,
-                "vault_location": "伦敦/纽约金银储备库",
-                "inflation_hedge_rating": "优质贵金属抗通胀避险工具",
-            }
-            return {
-                "asset_category": cat_val,
-                "category_name_zh": "黄金与特级贵金属资产体系",
-                "etf_profile": None,
-                "commodity_profile": comm_prof,
-                "dividend_profile": None,
-            }
-
-        # 3. 高股息防御与公用事业 (Dividend_And_Defensive)
-        if asset_cat == AssetCategory.DIVIDEND_AND_DEFENSIVE:
-            div_db = {
-                "SCHD": {
-                    "dividend_yield_pct": 3.42,
-                    "payout_ratio_pct": 41.5,
-                    "consecutive_dividend_growth_years": 12,
-                    "free_cash_flow_coverage_ratio": 2.8,
-                    "downside_volatility_pct": 8.5,
-                    "defensive_moat_type": "严选连续10年增息、高ROE及强自由现金流造血的100只美股核心蓝筹",
-                },
-                "VIG": {
-                    "dividend_yield_pct": 1.78,
-                    "payout_ratio_pct": 38.0,
-                    "consecutive_dividend_growth_years": 18,
-                    "free_cash_flow_coverage_ratio": 3.2,
-                    "downside_volatility_pct": 9.1,
-                    "defensive_moat_type": "聚焦持续提息的高质量成长型蓝筹 (如微软、苹果、Visa、强生)",
-                },
-                "7203": {
-                    "dividend_yield_pct": 3.10,
-                    "payout_ratio_pct": 28.5,
-                    "consecutive_dividend_growth_years": 10,
-                    "free_cash_flow_coverage_ratio": 3.5,
-                    "downside_volatility_pct": 12.1,
-                    "defensive_moat_type": "精益生产与全球混动 HEV 垄断级造血，在手净现金充足，回购与分红双轮驱动",
-                },
-                "6501": {
-                    "dividend_yield_pct": 2.40,
-                    "payout_ratio_pct": 32.0,
-                    "consecutive_dividend_growth_years": 8,
-                    "free_cash_flow_coverage_ratio": 2.6,
-                    "downside_volatility_pct": 14.5,
-                    "defensive_moat_type": "变压器电网与数据中心电力设备进入超级景气周期，现金牛业务护城河坚实",
-                },
-                "LLY": {
-                    "dividend_yield_pct": 0.65,
-                    "payout_ratio_pct": 65.0,
-                    "consecutive_dividend_growth_years": 11,
-                    "free_cash_flow_coverage_ratio": 2.1,
-                    "downside_volatility_pct": 15.2,
-                    "defensive_moat_type": "GLP-1 替尔泊肽代谢减重与多奈单抗专利壁垒，长期自由现金流造血确定性极高",
-                },
-            }
-            div_prof = div_db.get(clean_ticker) or {
-                "dividend_yield_pct": 2.80,
-                "payout_ratio_pct": 45.0,
-                "consecutive_dividend_growth_years": 5,
-                "free_cash_flow_coverage_ratio": 2.2,
-                "downside_volatility_pct": 10.5,
-                "defensive_moat_type": "稳健现金流防守与公用事业/消费刚需造血",
-            }
-            return {
-                "asset_category": cat_val,
-                "category_name_zh": "高质量自由现金流红利防御资产",
-                "etf_profile": None,
-                "commodity_profile": None,
-                "dividend_profile": div_prof,
-            }
-
-        # 4. 高成长科技与动量股票 (Growth_Equity)
-        return {
-            "asset_category": cat_val,
-            "category_name_zh": "高成长与科技动量先锋 (SEPA/VCP 评估)",
-            "etf_profile": None,
-            "commodity_profile": None,
-            "dividend_profile": None,
-        }
+class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
+    """个股深度档案、量化探针与实盘仓位风控台 Mixin."""
 
     def get_company_analysis(self, ticker: str) -> Dict[str, Any]:
         """新方法编排：定量诊断探针 + AI 质性商业解构 + 三态情景估值走廊（严禁机械打分）."""
+        import re
         clean_ticker = ticker.strip().upper()
         readiness = self._read_readiness_snapshot()
         quotes_map, as_of_iso = self._read_latest_raw_quotes()
         quote_info = quotes_map.get(clean_ticker)
 
+        dossier = UnifiedDataCollectionGateway.load_verified_batch_dossier(clean_ticker)
+        is_tradable_symbol = bool(
+            re.fullmatch(r"[A-Z0-9.\-\^]{1,12}", clean_ticker)
+            and clean_ticker not in ("UNKNOWN", "UNKNOWN_CO", "US_JP_UNIVERSE", "ALL", "NONE", "FED", "FOMC", "ECB", "BOJ")
+        )
+        if not is_tradable_symbol and quote_info is None and dossier is None:
+            return self._envelope(
+                {
+                    "ticker": clean_ticker,
+                    "market": "MACRO",
+                    "company_name": ticker.strip() or clean_ticker,
+                    "is_tradable_entity": False,
+                    "entity_warning": f"“{ticker.strip()}”属于宏观/机构实体标签而非可交易上市股票，不提供个股财报或 DCF 估值。",
+                    "asset_category": "Macro_Entity",
+                    "multi_asset_profile": None,
+                    "scoring_disabled": True,
+                    "quote": None,
+                    "industry_profile": None,
+                    "ai_qualitative_analysis": None,
+                    "three_state_scenario_corridor": None,
+                    "corridor_status": {"available": False, "basis": "NON_TRADABLE_ENTITY", "note": "宏观实体/新闻机构主体不适用个股估值走廊"},
+                    "quantitative_probes": {
+                        "financial_audit": {"has_audited_statement": False, "source_filing": "不适用（宏观/机构实体）", "period": None, "currency": "USD", "balance_sheet_balanced": None, "metrics": {}},
+                        "credit_kmv_probe": {"status": "NOT_APPLICABLE", "note": "非上市公司实体"},
+                        "timing_and_ohlcv_probe": {"status": "NOT_APPLICABLE", "recent_closes": [], "recent_dates": [], "sepa_snapshot": None},
+                        "forensics_m_score_probe": {"status": "NOT_APPLICABLE"},
+                        "reverse_dcf_probe": {"status": "NOT_APPLICABLE"},
+                        "inventory_dio_probe": {"status": "NOT_APPLICABLE"},
+                    },
+                    "automated_valuation": None,
+                    "automated_valuation_issue": "宏观机构或非股票代码实体不执行个股 DCF 估值",
+                    "events_analysis": self.get_company_events(clean_ticker, ticker.strip()),
+                },
+                as_of=as_of_iso,
+                source="EntityGuard",
+                status="NON_TRADABLE_ENTITY",
+            )
+
         sepa_record = None  # 仅可接入经过真实 OHLCV 验证的批次
 
         # 2. 检索真实官方 SEC/批次财报底账
-        dossier = UnifiedDataCollectionGateway.load_verified_batch_dossier(clean_ticker)
         sec_prog = _safe_read_json(self.data_dir / "pipeline_state" / "sec_collection_progress.json", {})
         sec_rec = (sec_prog.get("records", {}) if isinstance(sec_prog, dict) else {}).get(clean_ticker)
 
@@ -662,11 +121,12 @@ class TerminalCompanyAnalysisMixin:
         ebit = raw_table.get("operating_income")
         ni = raw_table.get("net_income")
         ocf = raw_table.get("operating_cash_flow")
+        capex = raw_table.get("capex")
         fcf = raw_table.get("free_cash_flow")
         assets = raw_table.get("total_assets") or (sec_rec or {}).get("total_assets")
         liab = raw_table.get("total_liabilities")
-        eq = raw_table.get("stockholders_equity")
-        cash = raw_table.get("cash")
+        eq = raw_table.get("stockholders_equity") if raw_table.get("stockholders_equity") is not None else raw_table.get("equity")
+        cash = raw_table.get("cash") if raw_table.get("cash") is not None else raw_table.get("cash_and_equivalents")
         debt = raw_table.get("total_debt")
         shares = raw_table.get("shares") or facts.get("shares_outstanding")
 
@@ -675,10 +135,16 @@ class TerminalCompanyAnalysisMixin:
         num_ebit = _safe_parse_num(ebit)
         num_ni = _safe_parse_num(ni)
         num_ocf = _safe_parse_num(ocf)
+        num_capex = _safe_parse_num(capex)
         num_fcf = _safe_parse_num(fcf)
+        if num_fcf is None and num_ocf is not None and num_capex is not None:
+            num_fcf = num_ocf - abs(num_capex)
         num_assets = _safe_parse_num(assets)
         num_liab = _safe_parse_num(liab)
         num_eq = _safe_parse_num(eq)
+        if num_liab is None and market == "JP" and num_assets is not None and num_eq is not None and num_assets >= num_eq:
+            num_liab = num_assets - num_eq
+            liab = num_liab
         num_cash = _safe_parse_num(cash)
         num_debt = _safe_parse_num(debt)
         num_shares = _safe_parse_num(shares)
@@ -698,55 +164,101 @@ class TerminalCompanyAnalysisMixin:
 
         metrics_dict: Dict[str, Any] = {
             "revenue": rev,
+            "gross_profit": gp,
             "operating_income": ebit,
             "net_income": ni,
-            "free_cash_flow": fcf,
+            "operating_cash_flow": ocf,
+            "capex": capex,
+            "free_cash_flow": fcf if fcf is not None else num_fcf,
             "total_assets": assets,
+            "total_liabilities": liab,
+            "stockholders_equity": eq,
             "total_debt": debt,
             "cash": cash,
+            "shares": shares,
             "net_cash": (num_cash - num_debt) if (num_cash is not None and num_debt is not None) else None,
             "gross_margin_pct": round((num_gp / num_rev) * 100.0, 2) if (num_gp is not None and num_rev and num_rev > 0) else None,
             "operating_margin_pct": round((num_ebit / num_rev) * 100.0, 2) if (num_ebit is not None and num_rev and num_rev > 0) else None,
             "fcf_conversion_pct": round((num_fcf / num_ni) * 100.0, 2) if (num_fcf is not None and num_ni and num_ni != 0) else None,
+            "roe_pct": round((num_ni / num_eq) * 100.0, 2) if (num_ni is not None and num_eq and num_eq > 0) else None,
             "debt_to_equity_pct": round((num_debt / num_eq) * 100.0, 2) if (num_debt is not None and num_eq and num_eq > 0) else None,
+            "raw_table": raw_table,
         }
         financial_probe["metrics"] = metrics_dict
         scheduler = getattr(self, "scheduler", None)
         if scheduler is not None:
             financial_probe["scheduled_calculation"] = scheduler.latest_company_financial_metric(clean_ticker)
 
-        # 5. KMV-Merton 信用违约探针（仅当资产/负债/现价/股本俱全时实算，不硬编参数）
+        asset_cat = AssetClassClassifier.classify(clean_ticker, company_name)
+        is_non_corp = AssetClassClassifier.is_non_corporate_instrument(clean_ticker, company_name)
+        arch_entry = self._load_single_ticker_ohlcv(clean_ticker)
+
+        # 5. KMV-Merton 信用违约探针（非企业实体拦截 + 实测 60D 日线波动率注入 + 同币种无风险利率）
         cur_price = quote_info["price"] if quote_info and quote_info["is_valid"] else None
         credit_probe: Dict[str, Any]
-        if cur_price and num_shares and num_assets and num_debt is not None and num_liab is not None:
-            try:
-                num_cur_price = _safe_parse_num(cur_price) or 0.0
-                mkt_cap = num_cur_price * num_shares
-                st_debt = num_debt * 0.35
-                lt_debt = num_debt * 0.65
-                tnx_quote = quotes_map.get("^TNX") or {}
-                raw_tnx = tnx_quote.get("price") or tnx_quote.get("raw_price") or 4.42
-                dynamic_rf = round(float(raw_tnx) / 100.0, 4) if float(raw_tnx) > 0 else 0.0442
-                cre = gw.analyze_credit(
-                    symbol=clean_ticker,
-                    raw_financials={
-                        "TotalAssets": num_assets,
-                        "ShortTermDebt": st_debt,
-                        "LongTermDebtNoncurrent": lt_debt,
-                    },
-                    equity_market_cap=mkt_cap,
-                    equity_volatility=0.35,
-                    risk_free_rate=dynamic_rf,
-                    as_of_date=as_of_iso[:10],
-                )
-                credit_probe = {"status": "COMPUTED_FROM_SEC_AND_QUOTE", **cre}
-            except Exception as exc:
-                credit_probe = {"status": "INSUFFICIENT_INPUTS", "note": str(exc)}
-        else:
+        if is_non_corp:
             credit_probe = {
-                "status": "REQUIRES_COMPLETE_BALANCE_SHEET_AND_SHARES",
-                "note": "缺少完整有息负债或总股本底账，暂不执行信用违约模型测算",
+                "status": "NOT_APPLICABLE_NON_CORPORATE",
+                "asset_class": asset_cat.value,
+                "note": "非运营企业主体（ETF/指数/贵金属信托）无企业有息债务与违约风险结构，不适用 KMV-Merton 信用违约模型",
             }
+        else:
+            dyn_credit_rf, _, _ = self._resolve_risk_free_baseline(market, quotes_map=quotes_map, as_of_iso=as_of_iso)
+            if cur_price and num_shares and num_assets and num_debt is not None and num_liab is not None and dyn_credit_rf is None and market == "JP":
+                credit_probe = {
+                    "status": "REQUIRES_JP_RF_BASELINE",
+                    "note": "暂缺官方 JPY 10年期国债无风险利率基准 (JGB 10Y)，已隔离美债 ^TNX 跨币种混算",
+                }
+            elif cur_price and num_shares and num_assets and num_debt is not None and num_liab is not None and dyn_credit_rf is not None:
+                try:
+                    emp_risk = resolve_empirical_risk_profile(
+                        self, clean_ticker, market, preloaded_bars=arch_entry[1] if arch_entry else None
+                    )
+                    eq_vol_pct = emp_risk.get("realized_vol_60d_pct")
+                    eq_vol = round(max(0.12, min(1.50, float(eq_vol_pct) / 100.0)), 4) if eq_vol_pct is not None else 0.35
+                    vol_basis = emp_risk.get("volatility_basis", "DEFAULT_35PCT_NO_OHLCV")
+                    num_cur_price = _safe_parse_num(cur_price) or 0.0
+                    mkt_cap = num_cur_price * num_shares
+                    raw_st_debt = _safe_parse_num(raw_table.get("short_term_debt"))
+                    raw_lt_debt = _safe_parse_num(raw_table.get("long_term_debt"))
+                    if raw_st_debt is not None or raw_lt_debt is not None:
+                        st_debt = float(raw_st_debt if raw_st_debt is not None else max(0.0, num_debt - float(raw_lt_debt or 0.0)))
+                        lt_debt = float(raw_lt_debt if raw_lt_debt is not None else max(0.0, num_debt - st_debt))
+                        debt_split_basis = "XBRL_EXACT_MATURITY"
+                    else:
+                        st_debt = num_debt * 0.30
+                        lt_debt = num_debt * 0.70
+                        debt_split_basis = "STANDARD_30_70_FALLBACK"
+                    cre = gw.analyze_credit(
+                        symbol=clean_ticker,
+                        raw_financials={
+                            "TotalAssets": num_assets,
+                            "ShortTermDebt": st_debt,
+                            "LongTermDebtNoncurrent": lt_debt,
+                        },
+                        equity_market_cap=mkt_cap,
+                        equity_volatility=eq_vol,
+                        risk_free_rate=dyn_credit_rf,
+                        as_of_date=as_of_iso[:10],
+                    )
+                    credit_probe = {
+                        "status": "COMPUTED_FROM_SEC_AND_QUOTE",
+                        "equity_volatility_pct": round(eq_vol * 100.0, 2),
+                        "volatility_basis": vol_basis,
+                        "volatility_basis_zh": (
+                            f"实测 60D 日线年化波动率 ({eq_vol * 100.0:.1f}%)"
+                            if eq_vol_pct is not None
+                            else "日线样本不足 22 日 · 采用 35.0% 默认波动率"
+                        ),
+                        **cre,
+                    }
+                except Exception as exc:
+                    credit_probe = {"status": "INSUFFICIENT_INPUTS", "note": str(exc)}
+            else:
+                credit_probe = {
+                    "status": "REQUIRES_COMPLETE_BALANCE_SHEET_AND_SHARES",
+                    "note": "缺少完整有息负债或总股本底账，暂不执行信用违约模型测算",
+                }
 
         # 6. 调用 AI 投研适配器产出纯商业语言质性研判（显式剥离机械打分字段）
         audited_facts_for_ai = {
@@ -781,14 +293,16 @@ class TerminalCompanyAnalysisMixin:
             floor_v = None
             fair_v = None
             target_v = None
-            if market == "US" and num_fcf is not None and num_shares is not None and num_fcf > 0 and num_shares > 0:
+            if market in ("US", "JP") and num_fcf is not None and num_shares is not None and num_fcf > 0 and num_shares > 0:
                 net_cash_ps = ((num_cash or 0.0) - (num_debt or 0.0)) / num_shares
                 fcf_ps = num_fcf / num_shares
-                floor_v = max(1.0, round(fcf_ps * 18.0 + net_cash_ps, 2))
-                fair_v = max(floor_v, round(fcf_ps * 25.0 + net_cash_ps, 2))
-                target_v = max(fair_v, round(fcf_ps * 32.0 + net_cash_ps, 2))
-                corridor_basis = "SEC_FCF_PER_SHARE_SENSITIVITY (18x / 25x / 32x + NetCash)"
-                corridor_note = "已基于 SEC 官方现金流与稀释股本生成透明自由现金流敏感性估值走廊。"
+                mults = (16.0, 22.0, 28.0) if market == "JP" else (18.0, 25.0, 32.0)
+                floor_v = max(1.0, round(fcf_ps * mults[0] + net_cash_ps, 2))
+                fair_v = max(floor_v, round(fcf_ps * mults[1] + net_cash_ps, 2))
+                target_v = max(fair_v, round(fcf_ps * mults[2] + net_cash_ps, 2))
+                src_tag = "SEC" if market == "US" else "EDINET/决算短信"
+                corridor_basis = f"{src_tag}_FCF_PER_SHARE_SENSITIVITY ({int(mults[0])}x / {int(mults[1])}x / {int(mults[2])}x + NetCash)"
+                corridor_note = f"已基于{src_tag}官方同币种现金流与稀释股本生成透明自由现金流敏感性估值走廊。"
             elif sepa_record and sepa_record.get("pivot_price"):
                 sepa_latest = float(sepa_record.get("latest_price") or p_now)
                 ratio = sepa_latest / p_now if p_now > 0 else 0.0
@@ -823,12 +337,16 @@ class TerminalCompanyAnalysisMixin:
                 except Exception:
                     scenario_cards = None
 
-        # 8. 时机与历史 K 线序列边界诚实声明（按需读取单票全量 250 日 OHLCV 归档序列）
+        # 8. 时机与历史 K 线序列边界诚实声明（复用单票全量 250 日 OHLCV 归档序列）
         clean_sym = clean_ticker[:-2] if clean_ticker.endswith((".T", "_T")) else clean_ticker
-        arch_entry = self._load_single_ticker_ohlcv(clean_ticker)
 
         recent_closes: List[float] = []
         recent_dates: List[str] = []
+        ohlcv_bars: List[Dict[str, Any]] = []
+        technical_summary: Dict[str, Any] = {}
+        has_ohlc_bars = False
+        has_volume_bars = False
+        trading_execution_plan: Optional[Dict[str, Any]] = None
         archive_period = ""
         ohlcv_status = "REQUIRES_HISTORICAL_OHLCV_BARS"
         ohlcv_note = "当前本地仅落盘最新基准报价与官方三表原档，缺少 250 日 K 线序列；物理动力学半衰期与 VCP 需补充日线 OHLCV 后实时计算。"
@@ -855,10 +373,24 @@ class TerminalCompanyAnalysisMixin:
                     "存在拆股或单位差异，已拦截曲线混算。"
                 )
             else:
+                from financial_core.engines.trade_execution_engine import (
+                    build_technical_series_with_mas,
+                    build_trading_execution_plan,
+                )
+
+                tech_payload = build_technical_series_with_mas(arch_bars, max_bars=250)
+                ohlcv_bars = tech_payload["bars"]
+                technical_summary = tech_payload["summary"]
+                has_ohlc_bars = bool(tech_payload["has_ohlc"])
+                has_volume_bars = bool(tech_payload["has_volume"])
                 tail_bars = arch_bars[-60:]
                 recent_closes = [round(b["close"], 4) for b in tail_bars]
                 recent_dates = [b["date"] for b in tail_bars]
-                archive_period = f"{recent_dates[0]} ~ {recent_dates[-1]}" if recent_dates else ""
+                archive_period = (
+                    f"{ohlcv_bars[0]['date']} ~ {ohlcv_bars[-1]['date']}"
+                    if ohlcv_bars
+                    else (f"{recent_dates[0]} ~ {recent_dates[-1]}" if recent_dates else "")
+                )
 
                 if src_tier == "daily_archive" and len(arch_bars) >= 60:
                     closes_all = [b["close"] for b in arch_bars]
@@ -913,6 +445,16 @@ class TerminalCompanyAnalysisMixin:
                         "price_basis": "ohlcv" if has_intraday_ohlcv else "close_series",
                         "signal": sig_str,
                     }
+                    try:
+                        trading_execution_plan = build_trading_execution_plan(
+                            ticker=clean_ticker,
+                            market=market,
+                            bars=arch_bars,
+                            current_price=ref_quote_px if (isinstance(ref_quote_px, (int, float)) and ref_quote_px > 0) else last_c,
+                            sepa_record=sepa_record,
+                        )
+                    except Exception:
+                        trading_execution_plan = None
                 elif len(arch_bars) >= 5:
                     ohlcv_status = "HISTORICAL_ARCHIVE_SERIES"
                     ohlcv_note = f"当前仅存历史归档 K 线（{archive_period}，共 {len(arch_bars)} 日）；图表真实反映归档期内收盘轨迹，实盘 VCP 需拉取近期日线。"
@@ -922,6 +464,11 @@ class TerminalCompanyAnalysisMixin:
             "sepa_telemetry": sepa_record,
             "recent_closes": recent_closes,
             "recent_dates": recent_dates,
+            "ohlcv_bars": ohlcv_bars,
+            "has_ohlc": has_ohlc_bars,
+            "has_volume": has_volume_bars,
+            "total_bars": len(ohlcv_bars),
+            "technical_summary": technical_summary,
             "archive_period": archive_period,
             "currency": "JPY" if market == "JP" else "USD",
             "note": ohlcv_note,
@@ -931,70 +478,171 @@ class TerminalCompanyAnalysisMixin:
             "PREVIOUS_CLOSE" if financial_probe["has_audited_statement"] or sepa_record else "PARTIAL"
         )
 
-        # 8b. 法证质量与财务舞弊探针 (Beneish M-Score 8 因子)
+        # 8b. 法证质量与财务舞弊探针 (Beneish M-Score 8 因子 — 非企业实体/缺底稿强拦截)
         forensics_probe: Dict[str, Any] = {}
-        try:
-            forensics_res = gw.analyze_forensics(
-                symbol=clean_ticker,
-                raw_financials={
-                    "Revenue": num_rev,
-                    "GrossProfit": num_gp,
-                    "AccountsReceivableNetCurrent": raw_table.get("accounts_receivable") or (sec_rec or {}).get("accounts_receivable") or 0.0,
-                    "TotalAssets": num_assets,
-                    "DepreciationAndAmortization": raw_table.get("depreciation") or 0.0,
-                    "OperatingIncome": num_ebit,
-                    "NetIncome": num_ni,
-                    "FreeCashFlow": num_fcf,
-                },
-                as_of_date=as_of_iso[:10],
+        if is_non_corp or asset_cat.value == "Broad_Or_Sector_ETF":
+            forensics_probe = {
+                "status": "NOT_APPLICABLE_NON_CORPORATE",
+                "asset_class": asset_cat.value,
+                "data_completeness": "NOT_APPLICABLE",
+                "comparison_basis_zh": "非运营企业主体（ETF/指数/贵金属信托）不编制营业收入与应收账款三表，Beneish M-Score 舞弊模型物理不适用。",
+                "note": "已拦截 ETF/商品信托无财务底稿的伪舞弊打分；请结合费率摩擦、折溢价与宏观实际利率画像评估。",
+            }
+        elif not financial_probe.get("has_audited_statement") or not ((num_rev and num_rev > 0) or (num_assets and num_assets > 0)):
+            forensics_probe = {
+                "status": "NOT_APPLICABLE_NO_FILINGS",
+                "asset_class": asset_cat.value,
+                "data_completeness": "MISSING_FILINGS",
+                "comparison_basis_zh": "本地暂缺该标的经审计官方三表原档（缺少营收与资产负债表基数），严禁输出默认空值推演的伪 M-Score。",
+                "note": "已拦截缺官方财报底账标的的假阳性/假阴性法证打分；需先补充 SEC 10-K/10-Q 或东证有价证券报告书。",
+            }
+        else:
+            prev_rev = _safe_parse_num(
+                raw_table.get("revenue_prior")
+                or raw_table.get("prev_revenue")
+                or raw_table.get("prior_revenue")
+                or (sec_rec or {}).get("revenue_prior")
+                or (sec_rec or {}).get("prev_revenue")
             )
-            if forensics_res:
-                forensics_probe = forensics_res
-        except Exception as e:
-            forensics_probe = {"status": "UNAVAILABLE", "note": f"法证探针分析跳过: {e}"}
-
-        # 8c. 反向 DCF 市场隐含 FCF 复合年化增速探针
-        reverse_dcf_probe: Dict[str, Any] = {}
-        eval_price = float(cur_price) if (cur_price and float(cur_price) > 0) else (float(quote_info.get("raw_price") or 0.0) if quote_info else 0.0)
-        if eval_price > 0 and num_fcf and num_shares and num_fcf > 0 and num_shares > 0:
+            prev_assets = _safe_parse_num(
+                raw_table.get("total_assets_prior")
+                or raw_table.get("prev_total_assets")
+                or raw_table.get("prior_total_assets")
+                or (sec_rec or {}).get("total_assets_prior")
+                or (sec_rec or {}).get("prev_total_assets")
+            )
+            has_two_periods = bool(prev_rev and prev_rev > 0 and prev_assets and prev_assets > 0)
+            num_cogs = _safe_parse_num(raw_table.get("cost_of_revenue") or raw_table.get("cogs"))
+            if num_cogs is None and num_rev is not None and num_gp is not None:
+                num_cogs = max(0.0, num_rev - num_gp)
+            raw_for_forensics: Dict[str, Any] = {
+                "Revenue": num_rev,
+                "curr_sales": num_rev,
+                "GrossProfit": num_gp,
+                "TotalAssets": num_assets,
+                "curr_total_assets": num_assets,
+                "OperatingIncome": num_ebit,
+                "NetIncome": num_ni,
+                "curr_net_income": num_ni,
+                "FreeCashFlow": num_fcf,
+            }
+            opt_curr_map = {
+                "curr_cogs": num_cogs,
+                "CostOfRevenue": num_cogs,
+                "curr_receivables": _safe_parse_num(raw_table.get("accounts_receivable") or (sec_rec or {}).get("accounts_receivable")),
+                "curr_current_assets": _safe_parse_num(raw_table.get("current_assets")),
+                "curr_ppe_net": _safe_parse_num(raw_table.get("ppe_net")),
+                "curr_depreciation": _safe_parse_num(raw_table.get("depreciation")),
+                "curr_sga": _safe_parse_num(raw_table.get("sga_expense") or raw_table.get("sga")),
+                "curr_long_term_debt": _safe_parse_num(raw_table.get("long_term_debt") or raw_table.get("total_debt")),
+                "curr_current_liabilities": _safe_parse_num(raw_table.get("current_liabilities")),
+                "curr_cfo": _safe_parse_num(raw_table.get("operating_cash_flow") or raw_table.get("cfo")),
+            }
+            for k, v in opt_curr_map.items():
+                if v is not None:
+                    raw_for_forensics[k] = v
+            raw_for_forensics.setdefault("AccountsReceivableNetCurrent", opt_curr_map.get("curr_receivables") or 0.0)
+            raw_for_forensics.setdefault("DepreciationAndAmortization", opt_curr_map.get("curr_depreciation") or 0.0)
+            if has_two_periods:
+                prev_gp = _safe_parse_num(raw_table.get("gross_profit_prior"))
+                prev_cogs = _safe_parse_num(raw_table.get("cost_of_revenue_prior") or raw_table.get("cogs_prior"))
+                if prev_cogs is None and prev_rev and prev_gp is not None:
+                    prev_cogs = max(0.0, prev_rev - prev_gp)
+                opt_prev_map = {
+                    "PrevRevenue": prev_rev,
+                    "prev_sales": prev_rev,
+                    "PrevTotalAssets": prev_assets,
+                    "prev_total_assets": prev_assets,
+                    "prev_cogs": prev_cogs,
+                    "prev_receivables": _safe_parse_num(raw_table.get("accounts_receivable_prior")),
+                    "prev_current_assets": _safe_parse_num(raw_table.get("current_assets_prior")),
+                    "prev_ppe_net": _safe_parse_num(raw_table.get("ppe_net_prior")),
+                    "prev_depreciation": _safe_parse_num(raw_table.get("depreciation_prior")),
+                    "prev_sga": _safe_parse_num(raw_table.get("sga_expense_prior") or raw_table.get("sga_prior")),
+                    "prev_long_term_debt": _safe_parse_num(raw_table.get("long_term_debt_prior") or raw_table.get("total_debt_prior")),
+                    "prev_current_liabilities": _safe_parse_num(raw_table.get("current_liabilities_prior")),
+                }
+                for k, v in opt_prev_map.items():
+                    if v is not None:
+                        raw_for_forensics[k] = v
             try:
-                from finance_tools.forensics_and_valuation.valuation import reverse_dcf
-                p_target = eval_price
-                net_d = float(num_debt or 0.0) - float(num_cash or 0.0)
-                tnx_quote = quotes_map.get("^TNX") or {}
-                raw_tnx = tnx_quote.get("price") or tnx_quote.get("raw_price") or 4.42
-                dyn_rf = round(float(raw_tnx) / 100.0, 4) if float(raw_tnx) > 0 else 0.0442
-                discount_r = max(0.065, min(0.15, dyn_rf + 0.055))
-                rev_res = reverse_dcf(
-                    target_price=p_target,
-                    cash_flow=float(num_fcf),
-                    years=5,
-                    discount_rate=discount_r,
-                    terminal_growth=0.025,
-                    shares=float(num_shares),
-                    scope="FCFF",
-                    net_debt=net_d,
-                    lower=-0.4,
-                    upper=0.9,
+                forensics_res = gw.analyze_forensics(
+                    symbol=clean_ticker,
+                    raw_financials=raw_for_forensics,
+                    as_of_date=as_of_iso[:10],
                 )
-                if rev_res.get("status") == "converged":
-                    implied_g = round(float(rev_res["implied_growth"]) * 100.0, 2)
-                    reverse_dcf_probe = {
-                        "status": "CONVERGED",
-                        "target_price": p_target,
-                        "implied_fcf_growth_5y_pct": implied_g,
-                        "discount_rate_pct": round(discount_r * 100.0, 2),
-                        "terminal_growth_pct": 2.5,
-                        "iterations": rev_res.get("iterations", 0),
-                        "summary_zh": f"当前市价 ${p_target:.2f} 隐含未来 5 年自由现金流需维持年化 {implied_g}% 复合高增速 (基于 WACC {discount_r*100:.1f}%)",
-                    }
-                else:
-                    reverse_dcf_probe = {
-                        "status": rev_res.get("status", "OUT_OF_BOUNDS"),
-                        "note": "当前股价超出 5 年 -40%~+90% FCF 增速收敛区间",
+                if forensics_res:
+                    completeness = "FULL_TWO_PERIOD" if has_two_periods else "SINGLE_PERIOD_PARTIAL"
+                    basis_zh = (
+                        "连续两期官方三表同比法证核算 (SEC/Batch 2Y XBRL)"
+                        if has_two_periods
+                        else "单期财报推演基准（缺连续两年应收/折旧/资产同比明细，先验对比系数按 0.90x 稳健锚定；仅供参考而非独立舞弊定性）"
+                    )
+                    forensics_probe = {
+                        **forensics_res,
+                        "status": "COMPUTED_VERIFIED" if has_two_periods else "SINGLE_PERIOD_PARTIAL",
+                        "data_completeness": completeness,
+                        "comparison_basis_zh": basis_zh,
+                        "asset_class": asset_cat.value,
                     }
             except Exception as e:
-                reverse_dcf_probe = {"status": "INSUFFICIENT_INPUTS", "note": str(e)}
+                forensics_probe = {"status": "UNAVAILABLE", "note": f"法证探针分析跳过: {e}"}
+
+        # 8c. 反向 DCF 市场隐含 FCF 复合年化增速探针（非企业实体拦截 + 同币种无风险利率绑定）
+        reverse_dcf_probe: Dict[str, Any] = {}
+        eval_price = float(cur_price) if (cur_price and float(cur_price) > 0) else (float(quote_info.get("raw_price") or 0.0) if quote_info else 0.0)
+        sym_pref = "¥" if market == "JP" else "$"
+        if is_non_corp:
+            reverse_dcf_probe = {
+                "status": "NOT_APPLICABLE_NON_CORPORATE",
+                "note": "非运营企业实体（ETF/指数/贵金属信托）不编制企业自由现金流，不适用反向 DCF 隐含增速推演。",
+            }
+        elif eval_price > 0 and num_fcf and num_shares and num_fcf > 0 and num_shares > 0:
+            dyn_rf, _, _ = self._resolve_risk_free_baseline(market, quotes_map=quotes_map, as_of_iso=as_of_iso)
+
+            if dyn_rf is None:
+                reverse_dcf_probe = {
+                    "status": "REQUIRES_JP_RF_BASELINE",
+                    "note": "暂缺官方 JPY 10年期国债无风险利率基准，已严格隔离美债 ^TNX 跨币种混算（请在估值参数栏手动输入 JGB 无风险利率推演）。",
+                }
+            else:
+                try:
+                    from finance_tools.forensics_and_valuation.valuation import reverse_dcf
+                    p_target = eval_price
+                    net_d = float(num_debt or 0.0) - float(num_cash or 0.0)
+                    t_g = 0.015 if market == "JP" else 0.025
+                    discount_r = max(t_g + 0.02, min(0.15, dyn_rf + 0.055))
+                    rev_res = reverse_dcf(
+                        target_price=p_target,
+                        cash_flow=float(num_fcf),
+                        years=5,
+                        discount_rate=discount_r,
+                        terminal_growth=t_g,
+                        shares=float(num_shares),
+                        scope="FCFF",
+                        net_debt=net_d,
+                        lower=-0.4,
+                        upper=0.9,
+                    )
+                    if rev_res.get("status") == "converged":
+                        implied_g = round(float(rev_res["implied_growth"]) * 100.0, 2)
+                        reverse_dcf_probe = {
+                            "status": "CONVERGED",
+                            "target_price": p_target,
+                            "currency": "JPY" if market == "JP" else "USD",
+                            "implied_fcf_growth_5y_pct": implied_g,
+                            "discount_rate_pct": round(discount_r * 100.0, 2),
+                            "terminal_growth_pct": round(t_g * 100.0, 2),
+                            "iterations": rev_res.get("iterations", 0),
+                            "summary_zh": f"当前市价 {sym_pref}{p_target:,.2f} 隐含未来 5 年自由现金流需维持年化 {implied_g}% 复合高增速 (基于 WACC {discount_r*100:.1f}%)",
+                        }
+                    else:
+                        reverse_dcf_probe = {
+                            "status": rev_res.get("status", "OUT_OF_BOUNDS"),
+                            "note": "当前股价超出 5 年 -40%~+90% FCF 增速收敛区间",
+                        }
+                except Exception as e:
+                    reverse_dcf_probe = {"status": "INSUFFICIENT_INPUTS", "note": str(e)}
         else:
             reverse_dcf_probe = {
                 "status": "REQUIRES_POSITIVE_FCF_AND_PRICE",
@@ -1005,12 +653,27 @@ class TerminalCompanyAnalysisMixin:
         inventory_probe: Dict[str, Any] = {}
         inv = raw_table.get("inventory") or (sec_rec or {}).get("inventory") or facts.get("finished_goods")
         num_inv = _safe_parse_num(inv)
-        if num_inv is not None and num_rev and num_rev > 0:
-            cogs = num_rev - (num_gp or (num_rev * 0.45))
+        if is_non_corp:
+            inventory_probe = {
+                "status": "NOT_APPLICABLE_NON_CORPORATE",
+                "note": "非运营企业实体（ETF/指数/贵金属信托）不适用实体存货周转天数 (DIO) 测算",
+            }
+        elif num_inv is not None and num_rev and num_rev > 0:
+            raw_cogs = _safe_parse_num(raw_table.get("cost_of_revenue"))
+            if raw_cogs is not None and raw_cogs > 0:
+                cogs = raw_cogs
+                cogs_basis = "XBRL_COST_OF_REVENUE"
+            elif num_gp is not None:
+                cogs = num_rev - num_gp
+                cogs_basis = "REVENUE_MINUS_GP"
+            else:
+                cogs = num_rev * 0.55
+                cogs_basis = "DEFAULT_45PCT_GM_PROXY"
             dio = round((num_inv / cogs) * 365.0, 1) if cogs > 0 else None
             inventory_probe = {
                 "status": "COMPUTED",
                 "inventory_val": num_inv,
+                "cogs_basis": cogs_basis,
                 "estimated_dio_days": dio,
                 "inventory_to_revenue_pct": round((num_inv / num_rev) * 100.0, 2),
                 "dio_health": "DIO 处于健康周转区间" if (dio and dio < 150) else "DIO 存货偏高需防范滞销与跌价",
@@ -1036,14 +699,14 @@ class TerminalCompanyAnalysisMixin:
         # 10. 关联突发舆情与业务冲击事件 (News & Event Radar Linkage)
         events_analysis = self.get_company_events(clean_ticker, company_name)
 
-        # 11. 买方多资产自适应分类与穿透画像
-        asset_cat = AssetClassClassifier.classify(clean_ticker, company_name)
+        # 11. 买方多资产自适应分类与穿透画像（复用已计算 asset_cat 与行情表）
         multi_asset_profile = self._build_multi_asset_profile(
             clean_ticker=clean_ticker,
             company_name=company_name,
             market=market,
             cur_price=cur_price,
             asset_cat=asset_cat,
+            quotes_map=quotes_map,
         )
 
         fallback_spark = self._build_price_sparkline(
@@ -1053,6 +716,17 @@ class TerminalCompanyAnalysisMixin:
             current_date=(quote_info or {}).get("timestamp_iso"),
             is_valid_current=bool(cur_price and cur_price > 0),
         )
+        knowledge_context = (
+            self.get_company_knowledge_context(
+                ticker=clean_ticker,
+                industry_id=getattr(ind_rep, "industry_id", "") or "",
+                industry_name_zh=getattr(ind_rep, "industry_name_zh", "") or "",
+                sector_name_zh=getattr(ind_rep, "sector_name_zh", "") or "",
+            )
+            if hasattr(self, "get_company_knowledge_context")
+            else None
+        )
+        trader_position_context = self._build_trader_position_context(clean_ticker, cur_price) if hasattr(self, "_build_trader_position_context") else None
         return self._envelope(
             {
                 "ticker": clean_ticker,
@@ -1084,6 +758,9 @@ class TerminalCompanyAnalysisMixin:
                     "risk_factors": ind_rep.risk_factors,
                     "causal_sensitivities": ind_rep.causal_sensitivities,
                 },
+                "knowledge_context": knowledge_context,
+                "trading_execution_plan": trading_execution_plan,
+                "trader_position_context": trader_position_context,
                 "ai_qualitative_analysis": ai_qualitative,
                 "three_state_scenario_corridor": scenario_cards,
                 "corridor_status": {
@@ -1107,6 +784,84 @@ class TerminalCompanyAnalysisMixin:
             source="FinancialAnalysisGateway + AIEngineAdapter + AIDossierSynthesizer + SEC",
             status=data_status,
         )
+
+    def _build_trader_position_context(self, clean_ticker: str, cur_price: Optional[float]) -> Optional[Dict[str, Any]]:
+        """提取当前标的的在途实盘持仓与盯盘预警，直接映射至 K 线主图坐标叠加."""
+        if not hasattr(self, "trader_workspace"):
+            return None
+        try:
+            from financial_reporting.trader_workspace_store import normalize_trader_ticker
+
+            norm_tk = normalize_trader_ticker(clean_ticker)
+            open_pos_list: List[Dict[str, Any]] = []
+            ref_px = float(cur_price) if isinstance(cur_price, (int, float)) and cur_price > 0 else None
+            for pos in self.trader_workspace.list_positions():
+                if pos.get("status") == "OPEN" and normalize_trader_ticker(pos.get("ticker", "")) == norm_tk:
+                    e_px = float(pos["entry_price"])
+                    s_px = float(pos["stop_price"])
+                    t_px = float(pos["target_price"]) if pos.get("target_price") is not None else None
+                    shs = int(pos["shares"])
+                    u_risk = max(1e-6, e_px - s_px)
+                    open_pos_list.append({
+                        "position_id": pos["position_id"],
+                        "shares": shs,
+                        "entry_price": e_px,
+                        "stop_price": s_px,
+                        "target_price": t_px,
+                        "unrealized_pnl": round((ref_px - e_px) * shs, 2) if ref_px is not None else None,
+                        "unrealized_pnl_pct": round(((ref_px - e_px) / e_px) * 100.0, 2) if (ref_px is not None and e_px > 0) else None,
+                        "r_multiple": round((ref_px - e_px) / u_risk, 2) if ref_px is not None else None,
+                        "opened_at": pos.get("opened_at"),
+                    })
+
+            wl_alert = None
+            for w_row in self.trader_workspace.list_watchlist():
+                if normalize_trader_ticker(w_row.get("ticker", "")) == norm_tk:
+                    if w_row.get("alert_above") is not None or w_row.get("alert_below") is not None:
+                        wl_alert = {
+                            "alert_above": w_row.get("alert_above"),
+                            "alert_below": w_row.get("alert_below"),
+                        }
+                    break
+
+            return {
+                "has_open_position": len(open_pos_list) > 0,
+                "open_positions": open_pos_list,
+                "watchlist_alert": wl_alert,
+            }
+        except Exception:
+            return None
+
+    def calculate_position_size_api(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        """实盘仓位与单笔最大风险风控计算接口（边界校验 + 严格返回金融核心引擎结果）."""
+        from financial_core.engines.trade_execution_engine import calculate_position_sizing_plan
+
+        try:
+            account_capital = float(body.get("account_capital"))
+            risk_budget_pct = float(body.get("risk_budget_pct"))
+            entry_price = float(body.get("entry_price"))
+            stop_price = float(body.get("stop_price"))
+            target_raw = body.get("target_price")
+            target_price = float(target_raw) if (target_raw is not None and str(target_raw).strip() != "") else None
+            market = str(body.get("market") or "US").strip().upper()
+            profile = str(body.get("profile") or "Standard_Institutional").strip()
+            plan = calculate_position_sizing_plan(
+                account_capital=account_capital,
+                risk_budget_pct=risk_budget_pct,
+                entry_price=entry_price,
+                stop_price=stop_price,
+                market=market,
+                target_price=target_price,
+                profile=profile,
+            )
+            return 200, self._envelope(
+                plan,
+                as_of=_utc_now_iso(),
+                source="financial_core.engines.trade_execution_engine.calculate_position_sizing_plan",
+                status="FRESH",
+            )
+        except (TypeError, ValueError) as exc:
+            return self.error_envelope("INVALID_POSITION_INPUT", str(exc), status_code=400)
 
     # =========================================================================
     # 流水线启停控制台、运行历史与看板桥接

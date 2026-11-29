@@ -1,11 +1,14 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import './App.css'
 
 import { api } from './services/api'
 import type { HealthData, LogItem, PipelineStatusData } from './types/api'
 import { useSSE } from './hooks/useSSE'
+import { useWatchlist } from './utils/watchlist'
 import { Header } from './components/Header'
+import { ErrorBoundary } from './components/common/ErrorBoundary'
 import { ToastContainer } from './components/Toast'
+import type { KnowledgeOpenTarget } from './components/knowledge/KnowledgeHubModal'
 
 const DashboardTab = lazy(() =>
   import('./components/DashboardTab').then((m) => ({ default: m.DashboardTab }))
@@ -27,6 +30,9 @@ const ComplianceAuditTab = lazy(() =>
 )
 const CommandPalette = lazy(() =>
   import('./components/common/CommandPalette').then((m) => ({ default: m.CommandPalette }))
+)
+const KnowledgeHubModal = lazy(() =>
+  import('./components/knowledge/KnowledgeHubModal').then((m) => ({ default: m.KnowledgeHubModal }))
 )
 
 const tabs = [
@@ -50,8 +56,23 @@ function TabLoadingFallback() {
   )
 }
 
+export interface AnalyticsFilterPreset {
+  market?: 'ALL' | 'US' | 'JP'
+  assetCategory?: string
+  sepaStage?: 'ALL' | 'PIVOT_READY' | 'WATCHLIST' | 'STAGE2'
+  filingsOnly?: boolean
+  watchlistOnly?: boolean
+  version: number
+}
+
 export default function App() {
-  const [tab, setTab] = useState<Tab>('dashboard')
+  const [tab, setTab] = useState<Tab>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = sessionStorage.getItem('shuiyuan_active_tab')
+      if (saved && tabs.some((t) => t.id === saved)) return saved as Tab
+    }
+    return 'dashboard'
+  })
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('shuiyuan_theme')
@@ -63,10 +84,49 @@ export default function App() {
   const [health, setHealth] = useState<HealthData | null>(null)
   const [pipelineStatus, setPipelineStatus] = useState<PipelineStatusData | null>(null)
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null)
-  const [selectedTicker, setSelectedTicker] = useState<string | null>(null)
+  const [selectedTicker, setSelectedTicker] = useState<string | null>(() => {
+    if (typeof window !== 'undefined') {
+      return sessionStorage.getItem('shuiyuan_selected_ticker') || 'NVDA'
+    }
+    return 'NVDA'
+  })
+  const [analyticsPreset, setAnalyticsPreset] = useState<AnalyticsFilterPreset | null>(null)
+  const [logsRunIdPreset, setLogsRunIdPreset] = useState<string | null>(null)
   const [realtimeLogs, setRealtimeLogs] = useState<LogItem[]>([])
   const [refreshKey, setRefreshKey] = useState(0)
   const [isPaletteOpen, setIsPaletteOpen] = useState(false)
+  const [isKnowledgeOpen, setIsKnowledgeOpen] = useState(false)
+  const [knowledgeTarget, setKnowledgeTarget] = useState<KnowledgeOpenTarget | null>(null)
+  const { watchlist, recentTickers, toggleWatchlist, recordRecentTicker } = useWatchlist()
+
+  const openKnowledgeHub = useCallback((target?: KnowledgeOpenTarget) => {
+    setKnowledgeTarget(target || null)
+    setIsKnowledgeOpen(true)
+  }, [])
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('shuiyuan_active_tab', tab)
+    } catch {
+      // ignore storage errors
+    }
+  }, [tab])
+
+  const handleSelectTicker = useCallback(
+    (ticker: string) => {
+      const clean = ticker.trim().toUpperCase()
+      if (!clean) return
+      setSelectedTicker(clean)
+      recordRecentTicker(clean)
+      try {
+        sessionStorage.setItem('shuiyuan_selected_ticker', clean)
+      } catch {
+        // ignore storage errors
+      }
+      setTab('analytics')
+    },
+    [recordRecentTicker]
+  )
 
   useEffect(() => {
     const isDark = theme === 'dark'
@@ -133,29 +193,74 @@ export default function App() {
         return
       }
 
-      if (!isPaletteOpen && ['1', '2', '3', '4', '5', '6'].includes(e.key)) {
+      if (!isPaletteOpen && !isKnowledgeOpen && ['1', '2', '3', '4', '5', '6'].includes(e.key)) {
         const targetTab = tabs[Number(e.key) - 1]?.id
         if (targetTab) {
           e.preventDefault()
           setTab(targetTab)
         }
+      } else if (!isPaletteOpen && !isKnowledgeOpen && !e.metaKey && !e.ctrlKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        openKnowledgeHub()
       }
     }
 
     window.addEventListener('keydown', handleGlobalKeyDown)
     return () => window.removeEventListener('keydown', handleGlobalKeyDown)
-  }, [isPaletteOpen])
+  }, [isPaletteOpen, isKnowledgeOpen, openKnowledgeHub])
+
+  const lastSseRefreshRef = useRef(0)
+  const pendingSseTimerRef = useRef<number | null>(null)
+  const hasSeenInitialSnapshotRef = useRef(false)
+
+  const scheduleSseRefresh = useCallback(() => {
+    const now = Date.now()
+    const elapsed = now - lastSseRefreshRef.current
+    const flush = () => {
+      lastSseRefreshRef.current = Date.now()
+      setRefreshKey((key) => key + 1)
+      void refreshHealth()
+    }
+    if (pendingSseTimerRef.current !== null) {
+      window.clearTimeout(pendingSseTimerRef.current)
+      pendingSseTimerRef.current = null
+    }
+    if (elapsed >= 1500) {
+      flush()
+      return
+    }
+    pendingSseTimerRef.current = window.setTimeout(() => {
+      pendingSseTimerRef.current = null
+      flush()
+    }, 1500 - elapsed)
+  }, [refreshHealth])
+
+  useEffect(() => {
+    return () => {
+      if (pendingSseTimerRef.current !== null) {
+        window.clearTimeout(pendingSseTimerRef.current)
+      }
+    }
+  }, [])
 
   const { connected } = useSSE({
     onPipelineStatus: setPipelineStatus,
     onSnapshot: () => {
-      setRefreshKey((key) => key + 1)
-      void refreshHealth()
+      if (!hasSeenInitialSnapshotRef.current) {
+        hasSeenInitialSnapshotRef.current = true
+        lastSseRefreshRef.current = Date.now()
+        return
+      }
+      scheduleSseRefresh()
     },
     onLogEntry: (log) => setRealtimeLogs((previous) => [log, ...previous].slice(0, 100)),
-    onCollectionUpdate: () => {
-      setRefreshKey((key) => key + 1)
-      void refreshHealth()
+    onCollectionUpdate: (update) => {
+      const status =
+        update && typeof update === 'object' && 'status' in update
+          ? String((update as { status?: unknown }).status ?? '')
+          : ''
+      if (status === 'QUEUED' || status === 'RUNNING') return
+      scheduleSseRefresh()
     },
   })
 
@@ -181,6 +286,7 @@ export default function App() {
           setTab('collection')
         }}
         onOpenCommandPalette={() => setIsPaletteOpen(true)}
+        onOpenKnowledgeHub={() => openKnowledgeHub()}
       />
       <div className="site-header">
         <nav className="container main-nav" aria-label="主导航">
@@ -201,10 +307,14 @@ export default function App() {
         </nav>
       </div>
       <main>
-        <Suspense fallback={<TabLoadingFallback />}>
-          {tab === 'dashboard' && (
+        <ErrorBoundary name="终端工作台主视图">
+          <Suspense fallback={<TabLoadingFallback />}>
+            {tab === 'dashboard' && (
             <DashboardTab
               refreshKey={refreshKey}
+              watchlist={watchlist}
+              recentTickers={recentTickers}
+              onToggleWatchlist={toggleWatchlist}
               onNavigateTab={(id) => {
                 if (tabs.some((item) => item.id === id)) setTab(id as Tab)
               }}
@@ -212,8 +322,9 @@ export default function App() {
                 setSelectedEventId(id)
                 setTab('intelligence')
               }}
-              onSelectTicker={(ticker) => {
-                setSelectedTicker(ticker)
+              onSelectTicker={handleSelectTicker}
+              onNavigateAnalyticsPreset={(preset) => {
+                setAnalyticsPreset({ ...preset, version: Date.now() })
                 setTab('analytics')
               }}
             />
@@ -224,10 +335,8 @@ export default function App() {
               selectedEventId={selectedEventId}
               onClearSelectedEvent={() => setSelectedEventId(null)}
               refreshKey={refreshKey}
-              onSelectTicker={(ticker) => {
-                setSelectedTicker(ticker)
-                setTab('analytics')
-              }}
+              watchlist={watchlist}
+              onSelectTicker={handleSelectTicker}
             />
           )}
 
@@ -236,9 +345,10 @@ export default function App() {
               pipelineStatus={pipelineStatus}
               refreshKey={refreshKey}
               onAudit={() => setTab('settings')}
-              onNavigateToAnalytics={(ticker) => {
-                setSelectedTicker(ticker)
-                setTab('analytics')
+              onNavigateToAnalytics={handleSelectTicker}
+              onNavigateToLogsRun={(runId) => {
+                setLogsRunIdPreset(runId)
+                setTab('logs')
               }}
               onCollectionComplete={() => {
                 setRefreshKey((key) => key + 1)
@@ -248,15 +358,44 @@ export default function App() {
           )}
 
           {tab === 'analytics' && (
-            <AnalyticsTab refreshKey={refreshKey} initialTicker={selectedTicker} />
+            <AnalyticsTab
+              refreshKey={refreshKey}
+              initialTicker={selectedTicker}
+              filterPreset={analyticsPreset}
+              watchlist={watchlist}
+              onToggleWatchlist={toggleWatchlist}
+              onTickerChanged={(tk) => {
+                setSelectedTicker(tk)
+                recordRecentTicker(tk)
+                try {
+                  sessionStorage.setItem('shuiyuan_selected_ticker', tk)
+                } catch {
+                  // ignore
+                }
+              }}
+              onSelectTicker={handleSelectTicker}
+              onSelectEvent={(evId) => {
+                setSelectedEventId(evId)
+                setTab('intelligence')
+              }}
+              onOpenKnowledge={openKnowledgeHub}
+            />
           )}
 
           {tab === 'logs' && (
-            <LogsTab realtimeLogs={realtimeLogs} refreshKey={refreshKey} />
+            <LogsTab
+              realtimeLogs={realtimeLogs}
+              refreshKey={refreshKey}
+              presetRunId={logsRunIdPreset}
+              onClearPresetRunId={() => setLogsRunIdPreset(null)}
+            />
           )}
 
-          {tab === 'settings' && <ComplianceAuditTab />}
-        </Suspense>
+          {tab === 'settings' && (
+            <ComplianceAuditTab onNavigateToAnalytics={handleSelectTicker} />
+          )}
+          </Suspense>
+        </ErrorBoundary>
       </main>
 
       {isPaletteOpen && (
@@ -264,15 +403,14 @@ export default function App() {
           <CommandPalette
             isOpen={isPaletteOpen}
             onClose={() => setIsPaletteOpen(false)}
+            watchlist={watchlist}
+            recentTickers={recentTickers}
             onNavigateTab={(targetTab) => {
               if (tabs.some((t) => t.id === targetTab)) {
                 setTab(targetTab as Tab)
               }
             }}
-            onSelectTicker={(ticker) => {
-              setSelectedTicker(ticker)
-              setTab('analytics')
-            }}
+            onSelectTicker={handleSelectTicker}
             onSelectEvent={(eventId) => {
               setSelectedEventId(eventId)
               setTab('intelligence')
@@ -285,6 +423,17 @@ export default function App() {
               setRefreshKey((k) => k + 1)
               void refreshHealth()
             }}
+            onOpenKnowledge={openKnowledgeHub}
+          />
+        </Suspense>
+      )}
+
+      {isKnowledgeOpen && (
+        <Suspense fallback={null}>
+          <KnowledgeHubModal
+            isOpen={isKnowledgeOpen}
+            onClose={() => setIsKnowledgeOpen(false)}
+            initialTarget={knowledgeTarget}
           />
         </Suspense>
       )}

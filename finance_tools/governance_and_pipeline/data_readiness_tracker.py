@@ -75,7 +75,12 @@ class DataReadinessTracker:
     }
 
     def __init__(self, raw_dir: Optional[Path] = None):
-        self.raw_dir = raw_dir or (PROJECT_ROOT / "data/google-finance/raw")
+        if raw_dir is None:
+            self.raw_dir = PROJECT_ROOT / "data/google-finance/raw"
+        else:
+            candidate = Path(raw_dir)
+            nested = candidate / "data" / "google-finance" / "raw"
+            self.raw_dir = nested if nested.is_dir() and candidate.name != "raw" else candidate
 
     def inspect_latest_readiness(self) -> DataReadinessSnapshot:
         """扫描本地行情底账，提取最新日期拉取完成的核心标的清单."""

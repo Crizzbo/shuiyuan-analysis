@@ -5,6 +5,7 @@ from .event_mixin import TerminalEventMixin
 from .quotes_mixin import TerminalQuotesMixin
 from .dashboard_mixin import TerminalDashboardMixin
 from .pipeline_mixin import TerminalPipelineMixin
+from .knowledge_mixin import TerminalKnowledgeMixin
 
 __all__ = [
     "TerminalValuationMixin",
@@ -13,4 +14,5 @@ __all__ = [
     "TerminalQuotesMixin",
     "TerminalDashboardMixin",
     "TerminalPipelineMixin",
+    "TerminalKnowledgeMixin",
 ]

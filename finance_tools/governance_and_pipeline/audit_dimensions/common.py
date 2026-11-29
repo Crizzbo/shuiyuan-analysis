@@ -58,6 +58,7 @@ class DataAnomalyItem:
     detected_at: str
     remediation_action: str  # ENQUEUE_REPLENISH, RECOLLECT, MARK_VERIFIED, IGNORE
     status: str = "PENDING"  # PENDING, VERIFIED, RESOLVED, IGNORED
+    affected_tickers: List[str] = field(default_factory=list)
 
 
 @dataclass

@@ -582,7 +582,127 @@ def render_retrospective_report_html(summary: dict, records: list) -> str:
 """
 
 
+def _lookup_benchmark_period_return(bars: list, start_date: str, end_date: str) -> float:
+    """根据 OHLCV 日线序列计算 [start_date, end_date] 区间真实基准指数收益率 (%)."""
+    if not bars:
+        return 0.0
+    before = [b for b in bars if str(b.get("date", ""))[:10] <= start_date[:10] and (b.get("close") or 0) > 0]
+    after = [b for b in bars if str(b.get("date", ""))[:10] <= end_date[:10] and (b.get("close") or 0) > 0]
+    if not before or not after:
+        return 0.0
+    c0 = float(before[-1]["close"])
+    c1 = float(after[-1]["close"])
+    if c0 <= 0:
+        return 0.0
+    return round(((c1 - c0) / c0) * 100.0, 2)
+
+
+def reconcile_mature_ledger_predictions(min_age_days: int = 1) -> dict:
+    """使用本地全量真实 OHLCV 收盘底账结清已满期且价格同量纲的 ACTIVE 预测条目."""
+    import sqlite3
+    from datetime import timedelta
+    from financial_reporting.watersource_terminal_service import WatersourceTerminalService
+
+    ledger = PredictionLedger()
+    engine = RetrospectiveReviewEngine()
+    svc = WatersourceTerminalService()
+    ohlcv = svc._load_ohlcv_archive_index()
+    spy_bars = (ohlcv.get("SPY") or (None, []))[1]
+    jp_bars = (ohlcv.get("^N225") or ohlcv.get("1306") or (None, []))[1]
+
+    with sqlite3.connect(str(ledger.db_path)) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            """
+            SELECT * FROM predictions
+            WHERE status = 'ACTIVE'
+              AND prediction_id NOT LIKE 'MM-%'
+              AND prediction_id NOT LIKE 'PRED-TEST-%'
+            ORDER BY id ASC
+            """
+        ).fetchall()
+
+    reconciled = 0
+    skipped_unsettled = 0
+    skipped_scale_mismatch = 0
+    for row in rows:
+        pred = ledger._row_to_prediction(row)
+        p_dt = str(pred.prediction_date)[:10]
+        tk = str(pred.ticker or "").strip().upper()
+        ent = ohlcv.get(tk) or ohlcv.get(f"{tk}.T" if pred.market == "JP" else tk)
+        bars = ent[1] if ent else []
+        if not bars or pred.baseline_price <= 0:
+            skipped_unsettled += 1
+            continue
+
+        before = [b for b in bars if str(b.get("date", ""))[:10] <= p_dt and (b.get("close") or 0) > 0]
+        after = [b for b in bars if str(b.get("date", ""))[:10] > p_dt and (b.get("close") or 0) > 0]
+        if not before or not after:
+            skipped_unsettled += 1
+            continue
+
+        out_bar = after[-1]
+        out_date = str(out_bar["date"])[:10]
+        try:
+            d0 = datetime.fromisoformat(p_dt).date()
+            d1 = datetime.fromisoformat(out_date).date()
+            if (d1 - d0) < timedelta(days=min_age_days):
+                skipped_unsettled += 1
+                continue
+        except Exception:
+            skipped_unsettled += 1
+            continue
+
+        b0_close = float(before[-1]["close"])
+        out_px = round(float(out_bar["close"]), 4)
+        if not (0.65 <= (b0_close / pred.baseline_price) <= 1.55 and 0.40 <= (out_px / pred.baseline_price) <= 2.50):
+            skipped_scale_mismatch += 1
+            continue
+
+        bench_bars = jp_bars if pred.market == "JP" else spy_bars
+        bench_ret = _lookup_benchmark_period_return(bench_bars, p_dt, out_date)
+        quote_ts = f"{out_date}T21:00:00Z" if pred.market == "US" else f"{out_date}T06:00:00Z"
+        out = ActualMarketOutcome(
+            outcome_date=out_date,
+            current_price=out_px,
+            quote_timestamp=quote_ts,
+            benchmark_return_pct=bench_ret,
+            realized_catalysts=[
+                f"基于本地真实日线 OHLCV 归档对账 ({p_dt} -> {out_date}, 收盘价 {out_px}, 基准收益 {bench_ret:+.2f}%)"
+            ],
+        )
+        rec = engine.evaluate_prediction_outcome(pred, out, current_time_iso=quote_ts)
+        ledger.record_outcome(pred.prediction_id, out)
+        ledger.record_review({
+            "prediction_id": pred.prediction_id,
+            "review_date": out_date,
+            "realized_return_pct": rec.realized_return_pct,
+            "excess_alpha_pct": rec.excess_alpha_pct,
+            "corridor_hit": (rec.corridor_status == "WITHIN_CORRIDOR"),
+            "cognitive_bias_audit": rec.blind_spots_reflection or "无明显偏差",
+            "bayesian_prior_shift": 0.05 if rec.excess_alpha_pct > 0 else -0.02,
+        })
+        reconciled += 1
+
+    integrity = ledger.verify_integrity()
+    stats = ledger.get_stats()
+    return {
+        "reconciled_count": reconciled,
+        "skipped_unsettled": skipped_unsettled,
+        "skipped_scale_mismatch": skipped_scale_mismatch,
+        "integrity_valid": bool(integrity.is_valid),
+        "integrity_error": integrity.error,
+        "ledger_stats": stats,
+    }
+
+
 def main():
+    if "--reconcile-ledger" in sys.argv:
+        res = reconcile_mature_ledger_predictions(min_age_days=1)
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        if not res["integrity_valid"]:
+            sys.exit(1)
+        return
     print("=" * 75)
     print("[复盘流水线] [2026-10-15] 启动美日股历史研判与今日盘面全景复盘反思自动化流水线")
     print(f"时间: {datetime.now(timezone.utc).isoformat()}")

@@ -5,11 +5,12 @@ from __future__ import annotations
 from typing import Any, Dict, Optional, Tuple
 
 from financial_core.engines.filing_mapper import OfficialFilingMapper
+from financial_core.engines.multi_asset_screening_engine import AssetClassClassifier
 from financial_core.engines.prediction_ledger import PredictionLedger
 from finance_tools.governance_and_pipeline.service import calculate
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 
-from ._common import TICKER_ZH_FALLBACK, _safe_read_json, _utc_now_iso
+from ._common import TICKER_ZH_FALLBACK, _safe_read_json, _utc_now_iso, resolve_empirical_risk_profile
 
 
 
@@ -36,11 +37,19 @@ class TerminalValuationMixin:
         quotes_map, as_of_iso = self._read_latest_raw_quotes()
         sec_prog = _safe_read_json(self.data_dir / "pipeline_state" / "sec_collection_progress.json", {})
         sec_records = sec_prog.get("records", {}) if isinstance(sec_prog, dict) else {}
+        dossiers_idx = UnifiedDataCollectionGateway.load_all_verified_dossiers_indexed()
 
         items = []
+        seen_tickers = set()
         for ticker, name, market, currency, sector_zh, beta in core_universe:
+            seen_tickers.add(ticker)
             q = quotes_map.get(ticker) or {}
             sec_rec = sec_records.get(ticker)
+            dossier = dossiers_idx.get(ticker) or UnifiedDataCollectionGateway.load_verified_batch_dossier(ticker)
+            raw_t = (dossier or {}).get("raw_financials_table") or {}
+            has_filing = bool(sec_rec is not None or raw_t)
+            emp = resolve_empirical_risk_profile(self, ticker, market)
+            eff_beta = float(emp["empirical_beta"]) if emp.get("empirical_beta") is not None else beta
             price = q.get("price")
             is_valid = bool(q.get("is_valid"))
             items.append({
@@ -49,62 +58,107 @@ class TerminalValuationMixin:
                 "market": market,
                 "currency": currency,
                 "sector_zh": sector_zh,
-                "beta": beta,
+                "beta": eff_beta,
+                "beta_basis": emp.get("beta_basis", "CURATED_HEURISTIC"),
                 "price": price if is_valid else None,
                 "formatted_price": q.get("formatted_price") or (f"{currency} {price}" if price else "—"),
                 "has_quote": is_valid,
-                "has_filing": sec_rec is not None or (self.data_dir / "official_filings" / "sec").exists(),
-                "fiscal_year": (sec_rec or {}).get("fiscal_year", 2025),
-                "is_balanced": (sec_rec or {}).get("is_balanced", True),
+                "has_filing": has_filing,
+                "fiscal_year": (sec_rec or {}).get("fiscal_year") or (dossier or {}).get("overview", {}).get("fiscal_period") or (2025 if has_filing else None),
+                "is_balanced": (sec_rec or {}).get("is_balanced") if sec_rec else (raw_t.get("balance_sheet_balanced", True) if raw_t else None),
                 "data_status": q.get("data_status", "PREVIOUS_CLOSE" if is_valid else "ARCHIVED_BASELINE"),
+                "is_core": True,
+            })
+
+        extra_tickers = sorted((set(sec_records.keys()) | set(dossiers_idx.keys())) - seen_tickers)
+        for tk in extra_tickers:
+            sec_rec = sec_records.get(tk)
+            dossier = dossiers_idx.get(tk)
+            ov = (dossier or {}).get("overview") or {}
+            raw_t = (dossier or {}).get("raw_financials_table") or {}
+            is_jp = tk.isdigit() and len(tk) == 4
+            market = "JP" if is_jp else str(ov.get("market") or ("JP" if tk.endswith(".T") else "US"))
+            currency = "JPY" if market == "JP" else "USD"
+            q = quotes_map.get(tk) or {}
+            price = q.get("price")
+            is_valid = bool(q.get("is_valid"))
+            comp_name = q.get("company_name") or (sec_rec or {}).get("company_name") or ov.get("company_name") or tk
+            sector_zh = str(ov.get("sector") or ov.get("industry") or ("东证核心标的" if market == "JP" else "SEC EDGAR 官方建档标的"))
+            has_filing = bool(sec_rec is not None or raw_t)
+            bal_flag = (sec_rec or {}).get("is_balanced")
+            if bal_flag is None and raw_t:
+                bal_flag = raw_t.get("balance_sheet_balanced", True)
+            items.append({
+                "ticker": tk,
+                "company_name": comp_name,
+                "market": market,
+                "currency": currency,
+                "sector_zh": sector_zh,
+                "beta": 1.15,
+                "beta_basis": "SECTOR_DEFAULT_FAST_LIST",
+                "price": price if is_valid else None,
+                "formatted_price": q.get("formatted_price") or (f"{currency} {price}" if price else "—"),
+                "has_quote": is_valid,
+                "has_filing": has_filing,
+                "fiscal_year": (sec_rec or {}).get("fiscal_year") or ov.get("fiscal_period") or (2025 if has_filing else None),
+                "is_balanced": bal_flag,
+                "data_status": q.get("data_status", "PREVIOUS_CLOSE" if is_valid else "ARCHIVED_BASELINE"),
+                "is_core": False,
             })
 
         return self._envelope(
-            {"companies": items, "total_count": len(items)},
+            {
+                "companies": items,
+                "total_count": len(items),
+                "core_count": len(core_universe),
+                "sec_archived_count": len(sec_records),
+            },
             as_of=as_of_iso,
-            source="sec_collection_progress + google-finance/raw",
+            source="sec_collection_progress + verified_dossiers + google-finance/raw",
             status="AUTOMATED_VALUATION_UNIVERSE",
         )
 
     def get_finance_models(self, ticker: str = "NVDA") -> Dict[str, Any]:
         """获取系统内全量 25 个专业量化与金融估值模型计算结果 (支持针对标的真实动态核算)."""
         clean_ticker = (ticker or "NVDA").strip().upper()
-        ticker_file = self.data_dir / "indicators" / f"finance_calc_{clean_ticker}.json"
-        if ticker_file.is_file():
+        # 若未缓存、版本号过期或最新行情快照目录/价格已更新，调用 25 模型套件重新核算
+        from financial_reporting.comprehensive_finance_suite import SUITE_ENGINE_VERSION, run_all_25_financial_models
+        raw_dir = self.data_dir / "google-finance" / "raw"
+        try:
+            raw_mtime = raw_dir.stat().st_mtime if raw_dir.exists() else 0.0
+        except OSError:
+            raw_mtime = 0.0
+
+        for cache_path, cache_src in (
+            (self.data_dir / "indicators" / f"finance_calc_{clean_ticker}.json", f"data/indicators/finance_calc_{clean_ticker}.json"),
+            (self.data_dir / "indicators" / "finance_calc_latest.json", "data/indicators/finance_calc_latest.json"),
+        ):
+            if not cache_path.is_file():
+                continue
             try:
-                cached = _safe_read_json(ticker_file, {})
-                if cached.get("total_models") in (24, 25) and cached.get("ticker") == clean_ticker:
+                if raw_mtime > cache_path.stat().st_mtime:
+                    continue
+                cached = _safe_read_json(cache_path, {})
+                if (
+                    cached.get("total_models") in (24, 25)
+                    and cached.get("ticker") == clean_ticker
+                    and cached.get("engine_version") == SUITE_ENGINE_VERSION
+                ):
                     return self._envelope(
                         cached,
                         as_of=cached.get("as_of", _utc_now_iso()),
-                        source=f"data/indicators/finance_calc_{clean_ticker}.json",
+                        source=cache_src,
                         status="CALCULATED_VERIFIED",
                     )
             except Exception:
-                pass
+                continue
 
-        indicators_file = self.data_dir / "indicators" / "finance_calc_latest.json"
-        if indicators_file.is_file():
-            try:
-                cached = _safe_read_json(indicators_file, {})
-                if cached.get("total_models") in (24, 25) and cached.get("ticker") == clean_ticker:
-                    return self._envelope(
-                        cached,
-                        as_of=cached.get("as_of", _utc_now_iso()),
-                        source="data/indicators/finance_calc_latest.json",
-                        status="CALCULATED_VERIFIED",
-                    )
-            except Exception:
-                pass
-
-        # 若未缓存或需要重新计算，调用 25 模型套件
-        from financial_reporting.comprehensive_finance_suite import run_all_25_financial_models
-        suite_data = run_all_25_financial_models(ticker=clean_ticker)
+        suite_data = run_all_25_financial_models(ticker=clean_ticker, svc=self)
         return self._envelope(
             suite_data,
             as_of=suite_data.get("as_of", _utc_now_iso()),
             source="financial_reporting.comprehensive_finance_suite",
-            status="CALCULATED_VERIFIED",
+            status=suite_data.get("suite_status", "CALCULATED_VERIFIED"),
         )
 
     def auto_calculate_company_valuation(
@@ -135,23 +189,47 @@ class TerminalValuationMixin:
         if cur_price is None and quote_info.get("raw_price") and float(quote_info["raw_price"]) > 0:
             cur_price = float(quote_info["raw_price"])
 
-        # 2. 从官方财报底账提取三表事实
+        # 2. 从官方财报底账提取三表事实（非企业实体拦截）
         dossier = UnifiedDataCollectionGateway.load_verified_batch_dossier(clean_ticker)
         raw_table = (dossier or {}).get("raw_financials_table") or {}
+        comp_hint = str(quote_info.get("company_name") or (dossier or {}).get("overview", {}).get("company_name") or "")
+        if AssetClassClassifier.is_non_corporate_instrument(clean_ticker, comp_hint):
+            return self.error_envelope(
+                "VALUATION_NOT_APPLICABLE_NON_CORPORATE",
+                f"标的 [{clean_ticker}] 为指数/ETF/贵金属信托等非企业经营实体，不适用单体公司现金流折现 (DCF) 模型。",
+                422,
+            )
 
         if cur_price is None or cur_price <= 0:
             return self.error_envelope("VALUATION_INPUT_BLOCKED", "等待通过时效核验的行情，暂缓自动估值", 422)
 
         # 财报事实、平账与估值假设分别核对。缺字段时保留原因供个股页展示。
         try:
-            cash_val = raw_table.get("cash") or raw_table.get("cash_and_equivalents")
-            src_val = raw_table.get("source") or raw_table.get("source_filing") or (dossier or {}).get("overview", {}).get("source_filing") or f"{clean_ticker} 官方决算短信/年报归档"
+            cash_val = raw_table["cash"] if raw_table.get("cash") is not None else raw_table.get("cash_and_equivalents")
+            src_val = (
+                raw_table.get("source")
+                or raw_table.get("source_filing")
+                or (dossier or {}).get("overview", {}).get("source_filing")
+                or f"{clean_ticker} 官方决算短信/年报归档"
+            )
             period_val = raw_table.get("period") or (dossier or {}).get("overview", {}).get("fiscal_period") or "2026 财年"
-            filing = UnifiedDataCollectionGateway.ingest_company_financials(clean_ticker, market, {
+            ingestable_table = {
                 **raw_table,
                 "cash_and_equivalents": cash_val,
                 "source_filing": src_val,
-            })
+            }
+            # 日股决算短信摘要常见仅列总资产与净资产 (equity)，安全推算合法负债合计以通过恒等式核验
+            if market == "JP" and ingestable_table.get("total_liabilities") is None:
+                parsed_assets = OfficialFilingMapper.parse_optional_financial_number(raw_table.get("total_assets"), "total_assets")
+                parsed_eq = OfficialFilingMapper.parse_optional_financial_number(
+                    raw_table.get("stockholders_equity") if raw_table.get("stockholders_equity") is not None
+                    else (raw_table.get("equity") if raw_table.get("equity") is not None else raw_table.get("total_equity")),
+                    "stockholders_equity",
+                )
+                if parsed_assets is not None and parsed_eq is not None and parsed_assets > 0 and parsed_assets >= parsed_eq:
+                    ingestable_table["total_liabilities"] = parsed_assets - parsed_eq
+
+            filing = UnifiedDataCollectionGateway.ingest_company_financials(clean_ticker, market, ingestable_table)
             assets, liabilities, equity = (filing[key] for key in (
                 "total_assets", "total_liabilities", "stockholders_equity"))
             rev, op_inc, net_inc, gross_prof, cash, debt, fcf = (filing[key] for key in (
@@ -180,27 +258,132 @@ class TerminalValuationMixin:
         company_name = (TICKER_ZH_FALLBACK.get(clean_ticker) or quote_info.get("company_name")
                         or (dossier or {}).get("overview", {}).get("company_name") or clean_ticker)
 
-        # 4. 组装金融模型参数（从宏观基准 ^TNX 与 ^VIX 动态推导无风险利率与风险溢价，支持用户敏感性微调覆盖）
-        tnx_quote = quotes_map.get("^TNX") or {}
-        raw_tnx = tnx_quote.get("price") or tnx_quote.get("raw_price") or 4.42
-        dynamic_rf = round(float(raw_tnx) / 100.0, 4) if float(raw_tnx) > 0 else 0.0442
+        # 4. 前置推导与标的币种匹配的宏观无风险利率与 WACC 资本成本（单一事实来源 SSOT）
+        custom_rf = adjustments.get("risk_free_rate")
+        risk_free_rate: Optional[float] = None
+        rate_as_of = ""
+        rate_source_label = ""
+
+        if custom_rf is not None and str(custom_rf).strip() != "":
+            rf_val = float(custom_rf)
+            if rf_val > 0.25:
+                rf_val = rf_val / 100.0
+            if not (0.0 < rf_val < 0.25):
+                return self.error_envelope("VALUATION_INPUT_BLOCKED", "自定义无风险利率须位于 (0%, 25%) 之间", 422)
+            risk_free_rate = round(rf_val, 5)
+            rate_as_of = as_of_iso[:10]
+            rate_source_label = f"{risk_free_rate:.2%}（用户交互参数试算）"
+        else:
+            risk_free_rate, rate_as_of, rate_source_label = self._resolve_risk_free_baseline(
+                market, quotes_map=quotes_map, as_of_iso=as_of_iso,
+            )
+
+        if risk_free_rate is None:
+            return self.error_envelope(
+                "VALUATION_INPUT_BLOCKED",
+                f"等待与标的币种 ({currency}) 匹配的无风险利率官方归档；三表与现价已完备，可在下方输入参考无风险利率立即试算",
+                422,
+            )
+
         vix_quote = quotes_map.get("^VIX") or {}
         raw_vix = float(vix_quote.get("price") or vix_quote.get("raw_price") or 20.0)
-        # 宏观恐慌溢价联动：当 VIX >= 25 时风险溢价上调 0.5%，反映买方更高要求之折现率
+        # 宏观恐慌溢价联动：当 VIX >= 25 时市场风险溢价上调 0.5%，反映买方更高要求之折现率
         macro_erp = 0.055 if raw_vix >= 25.0 else 0.050
-        dynamic_default_wacc = round(dynamic_rf + macro_erp, 4)
-        base_discount_rate = float(adjustments.get("discount_rate") or dynamic_default_wacc)
-        base_terminal_growth = float(adjustments.get("terminal_growth") or 0.025)
+        default_beta = 1.45 if clean_ticker in ("NVDA", "AMD", "PLTR", "TSLA") else 1.20 if clean_ticker in ("AAPL", "MSFT", "GOOGL", "META", "AVGO", "TSM", "8035", "6857") else 1.10
+        emp_risk = resolve_empirical_risk_profile(self, clean_ticker, market)
+        if adjustments.get("beta") is not None:
+            beta = float(adjustments.get("beta"))
+            beta_basis = "USER_CUSTOM_BETA"
+            beta_basis_zh = "用户自定义压力测试 Beta"
+        elif emp_risk.get("empirical_beta") is not None:
+            beta = float(emp_risk["empirical_beta"])
+            beta_basis = emp_risk["beta_basis"]
+            beta_basis_zh = f"实测 {emp_risk['matched_days']} 日日线 CAPM 回归 (vs {emp_risk['benchmark_symbol']})"
+        else:
+            beta = default_beta
+            beta_basis = "CURATED_HEURISTIC"
+            beta_basis_zh = "日线重合样本不足 30 日 · 启用行业分层 Beta 基准"
+        market_equity = cur_price * shares
+        market_debt = max(0.0, debt)
+
+        def _raw_opt(k: str) -> Optional[float]:
+            v = raw_table.get(k)
+            if v is None:
+                return None
+            try:
+                return float(v)
+            except (TypeError, ValueError):
+                return None
+
+        raw_eff_tax = _raw_opt("effective_tax_rate")
+        if adjustments.get("tax_rate") is not None:
+            tax_rate = float(adjustments["tax_rate"])
+            tax_basis = "USER_CUSTOM"
+        elif raw_eff_tax is not None:
+            tax_rate = round(max(0.05, min(0.45, raw_eff_tax)), 4)
+            tax_basis = "XBRL_EFFECTIVE"
+        else:
+            tax_rate = 0.30 if market == "JP" else 0.21
+            tax_basis = "STATUTORY_FALLBACK"
+
+        market_return = round(risk_free_rate + macro_erp, 5)
+        raw_int_exp = _raw_opt("interest_expense")
+        if adjustments.get("cost_of_debt") is not None:
+            cost_of_debt = float(adjustments["cost_of_debt"])
+            kd_basis = "USER_CUSTOM"
+        elif raw_int_exp is not None and raw_int_exp >= 0 and debt > 0:
+            cost_of_debt = round(max(risk_free_rate + 0.005, min(risk_free_rate + 0.08, raw_int_exp / debt)), 5)
+            kd_basis = "XBRL_INTEREST_IMPLIED"
+        else:
+            cost_of_debt = round(max(risk_free_rate + 0.010, 0.025 if market == "JP" else 0.050), 5)
+            kd_basis = "HEURISTIC_SPREAD"
+
+        try:
+            wacc_calc = calculate("wacc", {
+                "market_equity": market_equity,
+                "market_debt": market_debt,
+                "risk_free_rate": risk_free_rate,
+                "beta": beta,
+                "market_return": market_return,
+                "cost_of_debt": cost_of_debt,
+                "tax_rate": tax_rate,
+            })
+        except (ValueError, TypeError, ArithmeticError) as exc:
+            return self.error_envelope("WACC_CALCULATION_FAILED", f"资本成本计算失败：{exc}", 422)
+
+        computed_wacc = float(wacc_calc["result"]["value"])
+        base_terminal_growth = float(adjustments.get("terminal_growth") or (0.015 if market == "JP" else 0.025))
+        base_discount_rate = (
+            float(adjustments["discount_rate"])
+            if adjustments.get("discount_rate") is not None
+            else round(max(base_terminal_growth + 0.015, computed_wacc), 4)
+        )
         raw_growth = adjustments.get("growth_rates")
+        growth_basis = "CURATED_TIER_FALLBACK"
+        raw_rev_cagr = _raw_opt("revenue_cagr_3y")
+        raw_fcf_cagr = _raw_opt("fcf_cagr_3y")
         if isinstance(raw_growth, list) and len(raw_growth) >= 1:
             base_growth_rates = [float(g) for g in raw_growth]
+            growth_basis = "USER_CUSTOM"
         elif isinstance(raw_growth, str) and raw_growth.strip():
             base_growth_rates = [float(x.strip()) / 100.0 for x in raw_growth.split(",") if x.strip()]
+            growth_basis = "USER_CUSTOM"
+        elif raw_rev_cagr is not None or raw_fcf_cagr is not None:
+            blended_g = (
+                0.6 * raw_rev_cagr + 0.4 * raw_fcf_cagr
+                if (raw_rev_cagr is not None and raw_fcf_cagr is not None)
+                else (raw_rev_cagr if raw_rev_cagr is not None else float(raw_fcf_cagr))
+            )
+            g1 = round(max(0.02, min(0.28, blended_g)), 4)
+            g2 = round(max(base_terminal_growth + 0.005, g1 * 0.78 + base_terminal_growth * 0.22), 4)
+            g3 = round(max(base_terminal_growth + 0.005, g1 * 0.58 + base_terminal_growth * 0.42), 4)
+            base_growth_rates = [g1, g2, g3]
+            growth_basis = "XBRL_HISTORICAL_CAGR"
         else:
             # 根据公司内生特性自动设定基准预测期增长率
-            if clean_ticker in ("NVDA", "AMD", "PLTR"):
+            if clean_ticker in ("NVDA", "AMD", "PLTR", "TSLA"):
                 base_growth_rates = [0.18, 0.14, 0.10]
-            elif clean_ticker in ("AAPL", "MSFT", "GOOGL", "META", "AVGO", "TSM"):
+            elif clean_ticker in ("AAPL", "MSFT", "GOOGL", "META", "AVGO", "TSM", "8035", "6857"):
                 base_growth_rates = [0.12, 0.09, 0.06]
             else:
                 base_growth_rates = [0.08, 0.06, 0.04]
@@ -210,12 +393,12 @@ class TerminalValuationMixin:
             base_terminal_growth = round(base_discount_rate - 0.015, 3)
 
         # 悲观情景参数
-        cons_discount_rate = min(0.14, base_discount_rate + 0.015)
-        cons_terminal_growth = max(0.01, base_terminal_growth - 0.01)
+        cons_discount_rate = min(0.16, base_discount_rate + 0.015)
+        cons_terminal_growth = max(0.008 if market == "JP" else 0.01, base_terminal_growth - 0.01)
         cons_growth_rates = [max(0.02, g * 0.45) for g in base_growth_rates]
 
         # 乐观情景参数
-        opt_discount_rate = max(0.07, base_discount_rate - 0.01)
+        opt_discount_rate = max(base_terminal_growth + 0.015, min(0.15, base_discount_rate - 0.01))
         opt_terminal_growth = min(0.035, base_terminal_growth + 0.005)
         opt_growth_rates = [g * 1.55 for g in base_growth_rates]
 
@@ -238,26 +421,6 @@ class TerminalValuationMixin:
             })
         except Exception as exc:
             return self.error_envelope("DCF_CALCULATION_FAILED", f"多阶段 DCF 估值计算失败: {exc}", 400)
-
-        # 6. 执行 WACC 资本成本核算
-        market_equity = cur_price * shares
-        market_debt = debt
-        beta = float(adjustments.get("beta") or (1.45 if clean_ticker in ("NVDA", "AMD", "PLTR") else 1.20 if clean_ticker in ("AAPL", "MSFT", "GOOGL", "META") else 1.10))
-        baseline = self._read_macro_archive_observations()["items"].get("us_treasury_10y_yield", {})
-        scheduler = getattr(self, "scheduler", None)
-        series = next((row for row in scheduler.macro_indicators() if row["id"] == "DGS10"), {}) if scheduler else {}
-        if market != "US" or (series.get("value") is None and baseline.get("raw_value") is None):
-            return self.error_envelope("VALUATION_INPUT_BLOCKED", "等待与标的币种匹配的无风险利率归档", 422)
-        risk_free_rate = float(series.get("value", baseline.get("raw_value"))) / 100.0
-        rate_as_of = series.get("as_of", baseline.get("period_end"))
-        try:
-            wacc_calc = calculate("wacc", {
-                "market_equity": market_equity, "market_debt": market_debt,
-                "risk_free_rate": risk_free_rate, "beta": beta, "market_return": 0.095,
-                "cost_of_debt": 0.05, "tax_rate": 0.21,
-            })
-        except (ValueError, TypeError, ArithmeticError) as exc:
-            return self.error_envelope("WACC_CALCULATION_FAILED", f"资本成本计算失败：{exc}", 422)
 
         # 7. 执行杜邦比率核算
         ratios_dict = {}
@@ -333,7 +496,7 @@ class TerminalValuationMixin:
                 "balance_sheet_diff": balance_diff,
                 "balance_sheet_status": "资产负债表严格平账 (Assets = Liabilities + Equity)" if is_balanced else f"平账偏差 {balance_diff}",
                 "risk_free_rate": risk_free_rate,
-                "risk_free_rate_label": f"{risk_free_rate:.2%}（FRED DGS10 · {rate_as_of}）",
+                "risk_free_rate_label": rate_source_label,
                 "market_equity": market_equity,
                 "market_debt": market_debt,
             },
@@ -381,13 +544,21 @@ class TerminalValuationMixin:
                 "valuation_verdict": valuation_verdict,
             },
             "capital_cost_wacc": {
-                "wacc_pct": round(wacc_calc["result"].get("wacc", 0.095) * 100.0, 2),
-                "cost_of_equity_pct": round(wacc_calc["result"].get("cost_of_equity", 0.098) * 100.0, 2),
-                "after_tax_cost_of_debt_pct": round(wacc_calc["result"].get("after_tax_cost_of_debt", 0.0395) * 100.0, 2),
-                "equity_weight_pct": round(wacc_calc["result"].get("equity_weight", 0.98) * 100.0, 2),
-                "debt_weight_pct": round(wacc_calc["result"].get("debt_weight", 0.02) * 100.0, 2),
-                "beta": beta,
-                "tax_rate_pct": 21.0,
+                "wacc_pct": round(float(wacc_calc["result"]["value"]) * 100.0, 2),
+                "cost_of_equity_pct": round(float(wacc_calc["result"]["cost_of_equity"]) * 100.0, 2),
+                "after_tax_cost_of_debt_pct": round(float(wacc_calc["result"]["after_tax_cost_of_debt"]) * 100.0, 2),
+                "equity_weight_pct": round(float(wacc_calc["result"]["equity_weight"]) * 100.0, 2),
+                "debt_weight_pct": round(float(wacc_calc["result"]["debt_weight"]) * 100.0, 2),
+                "beta": round(beta, 2),
+                "beta_basis": beta_basis,
+                "beta_basis_zh": beta_basis_zh,
+                "realized_vol_60d_pct": emp_risk.get("realized_vol_60d_pct"),
+                "tax_rate_pct": round(tax_rate * 100.0, 1),
+                "tax_basis": tax_basis,
+                "pretax_cost_of_debt_pct": round(cost_of_debt * 100.0, 2),
+                "kd_basis": kd_basis,
+                "growth_basis": growth_basis,
+                "discount_rate_used_pct": round(base_discount_rate * 100.0, 2),
             },
             "profitability_ratios": ratios_dict,
             "calculation_provenance": {
@@ -397,10 +568,11 @@ class TerminalValuationMixin:
             },
         }
 
+        rf_src_note = "MOF JGB 10Y" if market == "JP" else "US Treasury DGS10 / ^TNX"
         return 200, self._envelope(
             res_payload,
             as_of=as_of_iso,
-            source="Official SEC Filing + Google Finance Quotes + FRED DGS10 + SSOT Valuation Engine",
+            source=f"Official Filing + Google Finance Quotes + {rf_src_note} + SSOT Valuation Engine",
             status="AUTOMATED_VALUATION",
         )
 

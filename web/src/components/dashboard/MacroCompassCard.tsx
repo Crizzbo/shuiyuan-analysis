@@ -54,6 +54,7 @@ interface MacroCompassCardProps {
   jpAD: any
   ma: any
   onNavigateTab: (tabId: string) => void
+  onSelectTicker?: (ticker: string) => void
 }
 
 function getStatusBadge(status?: string) {
@@ -83,6 +84,7 @@ export function MacroCompassCard({
   jpAD,
   ma,
   onNavigateTab,
+  onSelectTicker,
 }: MacroCompassCardProps) {
   return (
     <div className="ice-panel rounded-xl p-5 shadow-sm space-y-4">
@@ -164,7 +166,17 @@ export function MacroCompassCard({
             return (
               <div
                 key={idx.ticker}
-                className={`ice-block ${isUp ? 'flame-surge' : 'frost-crystal'} rounded-xl p-3.5 flex flex-col justify-between transition-all group relative`}
+                role={onSelectTicker ? 'button' : undefined}
+                tabIndex={onSelectTicker ? 0 : undefined}
+                onClick={() => onSelectTicker?.(idx.ticker)}
+                onKeyDown={(e) => {
+                  if (onSelectTicker && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault()
+                    onSelectTicker(idx.ticker)
+                  }
+                }}
+                title={onSelectTicker ? `点击下钻分析 ${idx.ticker} (${idx.nameZh})` : undefined}
+                className={`ice-block ${isUp ? 'flame-surge' : 'frost-crystal'} ${onSelectTicker ? 'cursor-pointer hover:ring-1 hover:ring-sky-400/60' : ''} rounded-xl p-3.5 flex flex-col justify-between transition-all group relative`}
               >
                 <div>
                   <div className="flex items-center justify-between gap-1">
@@ -177,7 +189,8 @@ export function MacroCompassCard({
                         {idx.data_status_zh || badge.text}
                       </span>
 
-                      <InfoTooltip
+                      <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                        <InfoTooltip
                         title={`${idx.nameZh} 详细说明`}
                         size="md"
                         tone="slate"
@@ -211,6 +224,7 @@ export function MacroCompassCard({
                           <span>时效: {idx.data_status_zh || badge.text}</span>
                         </div>
                       </InfoTooltip>
+                      </span>
                     </div>
                   </div>
 
@@ -269,7 +283,7 @@ export function MacroCompassCard({
           </div>
           <span className="text-[11px] text-[var(--text-muted)] font-mono font-normal">系统重要性锚点</span>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
           {macroGauges.map((g) => {
             return (
               <div

@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from 'react'
 import type { DashboardSummaryData, MarketQuoteItem, MarketStatisticsData } from '../types/api'
 import { api } from '../services/api'
 import { getErrorMessage, showToast } from '../utils/toast'
+import type { AnalyticsFilterPreset } from '../App'
 import { TradingSessionBar } from './dashboard/TradingSessionBar'
+import { WatchlistMonitorCard } from './dashboard/WatchlistMonitorCard'
 import { MacroCompassCard } from './dashboard/MacroCompassCard'
 import { MarketBreadthAndSectorsCard } from './dashboard/MarketBreadthAndSectorsCard'
 import { SepaFunnelAndSentimentCard } from './dashboard/SepaFunnelAndSentimentCard'
@@ -11,7 +13,11 @@ interface DashboardTabProps {
   onNavigateTab: (tabId: string) => void
   onSelectEvent: (eventId: string) => void
   onSelectTicker?: (ticker: string) => void
+  onNavigateAnalyticsPreset?: (preset: Omit<AnalyticsFilterPreset, 'version'>) => void
   refreshKey?: number
+  watchlist?: string[]
+  recentTickers?: string[]
+  onToggleWatchlist?: (ticker: string) => void
 }
 
 const DEFAULT_MARKET_STATS: MarketStatisticsData = {
@@ -20,7 +26,7 @@ const DEFAULT_MARKET_STATS: MarketStatisticsData = {
       advancers: 0,
       decliners: 0,
       unchanged: 0,
-      total: 10445,
+      total: 0,
       ad_ratio: 1.0,
       advancers_pct: 0,
       decliners_pct: 0,
@@ -31,7 +37,7 @@ const DEFAULT_MARKET_STATS: MarketStatisticsData = {
       advancers: 0,
       decliners: 0,
       unchanged: 0,
-      total: 4447,
+      total: 0,
       ad_ratio: 1.0,
       advancers_pct: 0,
       decliners_pct: 0,
@@ -74,7 +80,16 @@ const DEFAULT_MARKET_STATS: MarketStatisticsData = {
 
 const VALID_MACRO_TONES = new Set(['warning', 'accent', 'info', 'good'])
 
-export function DashboardTab({ onNavigateTab, onSelectEvent, onSelectTicker, refreshKey }: DashboardTabProps) {
+export function DashboardTab({
+  onNavigateTab,
+  onSelectEvent,
+  onSelectTicker,
+  onNavigateAnalyticsPreset,
+  refreshKey,
+  watchlist = [],
+  recentTickers = [],
+  onToggleWatchlist,
+}: DashboardTabProps) {
   const [data, setData] = useState<DashboardSummaryData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -242,12 +257,22 @@ export function DashboardTab({ onNavigateTab, onSelectEvent, onSelectTicker, ref
       <TradingSessionBar
         benchmarkDate={data?.trading_sessions?.benchmark_date || readiness?.latest_date_str}
         benchmarkNote={data?.trading_sessions?.benchmark_note}
+        tradingSessions={data?.trading_sessions}
         schedulerInfo={data?.task_scheduler}
         showDispatcher={showDispatcher}
         onToggleDispatcher={() => setShowDispatcher((v) => !v)}
         onNavigateTab={onNavigateTab}
         onTaskCompleted={() => loadData()}
         onSelectTicker={onSelectTicker}
+      />
+
+      {/* 交易员多标的自选盯盘看盘台 */}
+      <WatchlistMonitorCard
+        watchlist={watchlist}
+        recentTickers={recentTickers}
+        refreshKey={refreshKey}
+        onSelectTicker={onSelectTicker}
+        onToggleWatchlist={onToggleWatchlist}
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -262,6 +287,7 @@ export function DashboardTab({ onNavigateTab, onSelectEvent, onSelectTicker, ref
             jpAD={stats.advance_decline.jp}
             ma={stats.ma_penetration}
             onNavigateTab={onNavigateTab}
+            onSelectTicker={onSelectTicker}
           />
 
           <MarketBreadthAndSectorsCard
@@ -283,6 +309,7 @@ export function DashboardTab({ onNavigateTab, onSelectEvent, onSelectTicker, ref
           onSelectEvent={onSelectEvent}
           onNavigateTab={onNavigateTab}
           onSelectTicker={onSelectTicker}
+          onNavigateAnalyticsPreset={onNavigateAnalyticsPreset}
         />
       </div>
     </div>

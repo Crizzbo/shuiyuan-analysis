@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react'
 import { api } from '../../services/api'
-import type { CandidateItem, EventItem } from '../../types/api'
+import type { CandidateItem, EventItem, KnowledgeCatalogItem } from '../../types/api'
 import {
   SearchIcon,
   XIcon,
@@ -12,16 +12,20 @@ import {
   SettingsIcon,
   LayersIcon,
   RefreshIcon,
+  BookOpenIcon,
 } from './Icons'
 
 export interface CommandPaletteProps {
   isOpen: boolean
   onClose: () => void
+  watchlist?: string[]
+  recentTickers?: string[]
   onNavigateTab: (tabId: string) => void
   onSelectTicker: (ticker: string) => void
   onSelectEvent: (eventId: string) => void
   onTriggerPipeline: () => void
   onRefreshData: () => void
+  onOpenKnowledge?: (target?: { query?: string; category?: string; docPath?: string }) => void
 }
 
 interface PaletteActionItem {
@@ -57,7 +61,16 @@ interface PaletteEventItem {
   perform: () => void
 }
 
-type PaletteItem = PaletteActionItem | PaletteCandidateItem | PaletteEventItem
+interface PaletteKnowledgeItem {
+  id: string
+  type: 'knowledge'
+  title: string
+  categoryZh: string
+  subtitle: string
+  perform: () => void
+}
+
+type PaletteItem = PaletteActionItem | PaletteCandidateItem | PaletteEventItem | PaletteKnowledgeItem
 
 const PINNED_TICKERS = [
   { ticker: 'NVDA', name: 'NVIDIA Corporation', market: 'US', currency: 'USD' },
@@ -71,17 +84,21 @@ const PINNED_TICKERS = [
 export const CommandPalette: React.FC<CommandPaletteProps> = ({
   isOpen,
   onClose,
+  watchlist = [],
+  recentTickers = [],
   onNavigateTab,
   onSelectTicker,
   onSelectEvent,
   onTriggerPipeline,
   onRefreshData,
+  onOpenKnowledge,
 }) => {
   const [query, setQuery] = useState('')
   const [selectedIndex, setSelectedIndex] = useState(0)
   const [loading, setLoading] = useState(false)
   const [candidateResults, setCandidateResults] = useState<CandidateItem[]>([])
   const [eventResults, setEventResults] = useState<EventItem[]>([])
+  const [knowledgeResults, setKnowledgeResults] = useState<KnowledgeCatalogItem[]>([])
 
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -89,6 +106,22 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   // 基础系统操作指令
   const systemActions: PaletteActionItem[] = useMemo(
     () => [
+      ...(onOpenKnowledge
+        ? [
+            {
+              id: 'action-knowledge',
+              type: 'action' as const,
+              label: '投研知识库与指标辞典 (Knowledge Hub)',
+              subtext: '浏览方法论总纲、52 个细分行业图谱、16 种商业模式与 146 项公式字典',
+              shortcut: 'K',
+              icon: <BookOpenIcon className="w-4 h-4 text-emerald-600" />,
+              perform: () => {
+                onClose()
+                onOpenKnowledge({ category: 'ALL' })
+              },
+            },
+          ]
+        : []),
       {
         id: 'action-dashboard',
         type: 'action',
@@ -186,7 +219,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         },
       },
     ],
-    [onNavigateTab, onClose, onTriggerPipeline, onRefreshData]
+    [onNavigateTab, onClose, onTriggerPipeline, onRefreshData, onOpenKnowledge]
   )
 
   // 窗口打开时自动聚焦
@@ -206,9 +239,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     const timer = window.setTimeout(async () => {
       setLoading(true)
       try {
-        const [candRes, eventRes] = await Promise.all([
+        const [candRes, eventRes, knowRes] = await Promise.all([
           api.getAnalyticsCandidates('ALL', 8, 1, trimmed, 'ALL', controller.signal),
           api.getEvents({ q: trimmed, limit: 5 }, controller.signal),
+          api.getKnowledgeCatalog({ q: trimmed, limit: 5 }, controller.signal),
         ])
         if (controller.signal.aborted) return
         if (candRes.ok && candRes.data.candidates) {
@@ -216,6 +250,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         }
         if (eventRes.ok && eventRes.data.events) {
           setEventResults(eventRes.data.events)
+        }
+        if (knowRes.ok && knowRes.data.items) {
+          setKnowledgeResults(knowRes.data.items)
         }
       } catch {
         // 容错降级
@@ -261,20 +298,27 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         },
       }))
     } else {
-      // 空搜索时展示置顶龙头
-      candidateItems = PINNED_TICKERS.map((pin) => ({
-        id: `pinned-${pin.ticker}`,
-        type: 'candidate',
-        ticker: pin.ticker,
-        name: pin.name,
-        market: pin.market,
-        price: null,
-        currency: pin.currency,
-        perform: () => {
-          onSelectTicker(pin.ticker)
-          onClose()
-        },
-      }))
+      // 空搜索时优先展示 ★ 自选与最近查看，其次置顶核心标的
+      const mergedTickers = Array.from(new Set([...watchlist, ...recentTickers, ...PINNED_TICKERS.map((p) => p.ticker)]))
+      candidateItems = mergedTickers.slice(0, 10).map((tk) => {
+        const pin = PINNED_TICKERS.find((p) => p.ticker === tk)
+        const isWl = watchlist.includes(tk)
+        const isRec = recentTickers.includes(tk)
+        return {
+          id: `pinned-${tk}`,
+          type: 'candidate',
+          ticker: tk,
+          name: pin?.name || (isWl ? '★ 我的自选关注' : isRec ? '最近研究标的' : tk),
+          market: pin?.market || (/^\d{4}$/.test(tk) ? 'JP' : 'US'),
+          price: null,
+          currency: pin?.currency || (/^\d{4}$/.test(tk) ? 'JPY' : 'USD'),
+          readiness: isWl ? '★ 自选' : isRec ? '最近查看' : undefined,
+          perform: () => {
+            onSelectTicker(tk)
+            onClose()
+          },
+        }
+      })
     }
 
     // 3. 事件项
@@ -291,8 +335,27 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       },
     }))
 
-    return [...filteredActions, ...candidateItems, ...eventItems]
-  }, [query, systemActions, candidateResults, eventResults, onSelectTicker, onSelectEvent, onClose])
+    // 4. 知识库与公式辞典匹配
+    const knowledgeItems: PaletteKnowledgeItem[] = trimmed && onOpenKnowledge
+      ? knowledgeResults.map((kn) => ({
+          id: `kn-${kn.id}`,
+          type: 'knowledge',
+          title: kn.title,
+          categoryZh: kn.category_zh,
+          subtitle: kn.subtitle || kn.summary,
+          perform: () => {
+            onClose()
+            onOpenKnowledge({
+              category: kn.category,
+              query: kn.category === 'metric' ? (kn.metric_id || kn.title) : undefined,
+              docPath: kn.category !== 'metric' ? (kn.doc_path || kn.id) : undefined,
+            })
+          },
+        }))
+      : []
+
+    return [...filteredActions, ...candidateItems, ...knowledgeItems, ...eventItems]
+  }, [query, systemActions, candidateResults, eventResults, knowledgeResults, onSelectTicker, onSelectEvent, onOpenKnowledge, onClose, watchlist, recentTickers])
 
   const safeSelectedIndex = flatItems.length > 0 ? Math.min(selectedIndex, flatItems.length - 1) : 0
 
@@ -350,6 +413,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               if (!v.trim()) {
                 setCandidateResults([])
                 setEventResults([])
+                setKnowledgeResults([])
                 setLoading(false)
               }
             }}
@@ -369,6 +433,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                 setQuery('')
                 setCandidateResults([])
                 setEventResults([])
+                setKnowledgeResults([])
                 setSelectedIndex(0)
                 setLoading(false)
               }}
@@ -397,6 +462,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               const groupLabels: Record<string, string> = {
                 action: '功能指令与页面导航',
                 candidate: query ? '标的资产池匹配 (全盘万家企业)' : '核心龙头标的直达 (美股 / 日股)',
+                knowledge: '投研知识库 / 行业图谱 / 指标公式字典',
                 event: '突发事件情报雷达',
               }
 
@@ -498,6 +564,37 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                         )}
                         {isSelected && <CornerDownLeftIcon className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />}
                       </div>
+                    </div>
+                  )}
+
+                  {item.type === 'knowledge' && (
+                    <div
+                      data-index={idx}
+                      onClick={() => item.perform()}
+                      onMouseEnter={() => setSelectedIndex(idx)}
+                      className={`flex items-center justify-between px-3.5 py-2 rounded-xl cursor-pointer transition-all my-0.5 ${
+                        isSelected
+                          ? 'bg-emerald-500/15 border-l-4 border-emerald-600 pl-2.5 shadow-2xs'
+                          : 'hover:bg-emerald-50/70 dark:hover:bg-emerald-950/30 border-l-4 border-transparent'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/60 flex items-center justify-center shrink-0">
+                          <BookOpenIcon className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        </div>
+                        <div className="truncate">
+                          <div className="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-2">
+                            <span className="truncate">{item.title}</span>
+                            <span className="text-[9px] px-1.5 py-0.2 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-semibold shrink-0">
+                              {item.categoryZh}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-[var(--text-muted)] truncate mt-0.5">
+                            {item.subtitle}
+                          </div>
+                        </div>
+                      </div>
+                      {isSelected && <CornerDownLeftIcon className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />}
                     </div>
                   )}
 

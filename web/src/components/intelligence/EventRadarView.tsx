@@ -29,6 +29,16 @@ export interface EventRadarViewProps {
   searchQuery: string
   setSearchQuery: (q: string) => void
   onSearch: () => void
+  onResetFilters?: () => void
+  readEventIds?: Set<string>
+  ignoredEventIds?: Set<string>
+  hideIgnored?: boolean
+  onToggleHideIgnored?: () => void
+  watchlist?: string[]
+  watchlistOnly?: boolean
+  onToggleWatchlistOnly?: () => void
+  onToggleRead?: (eventId: string) => void
+  onToggleIgnore?: (eventId: string) => void
   currentPage: number
   setCurrentPage: (p: number) => void
   pageSize: number
@@ -78,6 +88,16 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
   searchQuery,
   setSearchQuery,
   onSearch,
+  onResetFilters,
+  readEventIds,
+  ignoredEventIds,
+  hideIgnored = false,
+  onToggleHideIgnored,
+  watchlist = [],
+  watchlistOnly = false,
+  onToggleWatchlistOnly,
+  onToggleRead,
+  onToggleIgnore,
   currentPage,
   setCurrentPage,
   pageSize,
@@ -107,13 +127,34 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
     return Array.from(set).sort()
   }, [allEvents])
 
-  // 分部过滤
+  // 分部 + 自选股 + 忽略状态过滤
   const filteredEvents = useMemo(() => {
-    if (segmentFilter === 'ALL') return allEvents
-    return allEvents.filter((ev) =>
-      toList(ev.affected_business_segments).includes(segmentFilter)
-    )
-  }, [allEvents, segmentFilter])
+    const wlSet = new Set(watchlist.map((t) => t.trim().toUpperCase()).filter(Boolean))
+    return allEvents.filter((ev) => {
+      if (hideIgnored && ignoredEventIds?.has(ev.event_id)) return false
+      if (segmentFilter !== 'ALL' && !toList(ev.affected_business_segments).includes(segmentFilter)) return false
+      if (watchlistOnly && wlSet.size > 0) {
+        const entities = toList(ev.involved_entities).map((x) => String(x).trim().toUpperCase())
+        const hit = entities.some((ent) => {
+          for (const tk of wlSet) {
+            if (ent === tk || ent.startsWith(`${tk} `) || ent.includes(`(${tk})`)) return true
+          }
+          return false
+        })
+        if (!hit) return false
+      }
+      return true
+    })
+  }, [allEvents, segmentFilter, hideIgnored, ignoredEventIds, watchlistOnly, watchlist])
+
+  const hasActiveFilter =
+    severityFilter !== 'ALL' ||
+    statusFilter !== 'ALL' ||
+    dateFilter !== 'ALL' ||
+    segmentFilter !== 'ALL' ||
+    searchQuery.trim() !== '' ||
+    hideIgnored ||
+    watchlistOnly
 
   const totalItems = filteredEvents.length
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize))
@@ -263,6 +304,43 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
               <SearchIcon className="w-3.5 h-3.5" />
               <span>搜索</span>
             </button>
+            {onToggleWatchlistOnly && watchlist.length > 0 && (
+              <button
+                type="button"
+                onClick={onToggleWatchlistOnly}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition-all ${
+                  watchlistOnly
+                    ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-600'
+                    : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-amber-300'
+                }`}
+                title="仅查看与我的自选跟踪股票相关的官方监管与市场事件"
+              >
+                ★ 自选关联 ({watchlist.length})
+              </button>
+            )}
+            {onToggleHideIgnored && (
+              <button
+                type="button"
+                onClick={onToggleHideIgnored}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border cursor-pointer transition-all ${
+                  hideIgnored
+                    ? 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border-sky-300 dark:border-sky-600'
+                    : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-color)]'
+                }`}
+              >
+                {hideIgnored ? '已隐藏忽略' : '隐藏已忽略'}
+              </button>
+            )}
+            {hasActiveFilter && onResetFilters && (
+              <button
+                type="button"
+                onClick={onResetFilters}
+                className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-700/50 hover:bg-amber-100 cursor-pointer flex items-center gap-1"
+              >
+                <XIcon className="w-3 h-3" />
+                <span>清空筛选</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -278,6 +356,9 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
                 const sBadge = getSeverityBadge(ev.severity)
                 const vBadge = getVerificationBadge(ev.verification_status)
                 const isSelected = activeEvent?.event_id === ev.event_id
+                const isRead = Boolean(readEventIds?.has(ev.event_id))
+                const isIgnored = Boolean(ignoredEventIds?.has(ev.event_id))
+                const safeUrl = ev.url && /^https?:\/\//i.test(ev.url.trim()) ? ev.url.trim() : null
                 const upperSev = String(ev.severity || '').toUpperCase()
                 const cardAccent =
                   ev.is_quarantined_rumor || upperSev === 'P0'
@@ -300,6 +381,10 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
                     className={`ice-block rounded-xl p-4 cursor-pointer transition-all ${cardAccent} ${
                       isSelected
                         ? 'ring-2 ring-sky-500/80 border-sky-500 shadow-md'
+                        : isIgnored
+                        ? 'opacity-55 hover:opacity-90'
+                        : isRead
+                        ? 'opacity-80 hover:opacity-100 hover:border-sky-400/75'
                         : 'hover:border-sky-400/75'
                     }`}
                   >
@@ -327,6 +412,32 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
                             {ev.source_name && (
                               <span className="px-2 py-0.5 rounded bg-[var(--bg-card)]/90 border border-[var(--border-color)] text-[11px]">
                                 信源: {formatSourceName(ev.source_name)}
+                              </span>
+                            )}
+                            {(ev.category_zh || ev.category) && (
+                              <span className="px-2 py-0.5 rounded bg-indigo-50/80 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-700/50 text-[11px] font-medium">
+                                {ev.category_zh || ev.category}
+                              </span>
+                            )}
+                            {safeUrl && (
+                              <a
+                                href={safeUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                className="px-2 py-0.5 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-700/50 text-[11px] font-semibold hover:underline"
+                              >
+                                原文 ↗
+                              </a>
+                            )}
+                            {isRead && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-[10px]">
+                                已读
+                              </span>
+                            )}
+                            {isIgnored && (
+                              <span className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 text-[10px]">
+                                已忽略
                               </span>
                             )}
                             {(() => {
@@ -424,6 +535,10 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
           <EventDetailDrawer
             activeEvent={activeEvent}
             detailLoading={detailLoading}
+            isRead={Boolean(readEventIds?.has(activeEvent.event_id))}
+            isIgnored={Boolean(ignoredEventIds?.has(activeEvent.event_id))}
+            onToggleRead={onToggleRead}
+            onToggleIgnore={onToggleIgnore}
             onClose={onCloseDetail}
             onSelectTicker={onSelectTicker}
           />

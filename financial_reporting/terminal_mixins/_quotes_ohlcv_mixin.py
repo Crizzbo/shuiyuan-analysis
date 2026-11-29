@@ -1,0 +1,721 @@
+# -*- coding: utf-8 -*-
+"""市场行情时序读取、多源校验与批量采集领域 Mixin."""
+from __future__ import annotations
+
+from datetime import date, datetime, timezone
+import json
+import math
+import os
+from pathlib import Path
+import re
+import sqlite3
+import threading
+import time
+from typing import Any, Dict, List, Optional, Tuple
+
+from financial_core.pipeline.information_pipeline_board_engine import MACRO_INDICATORS_TEMPLATE_SPECS
+from finance_tools.governance_and_pipeline.data_readiness_tracker import is_excluded_quote
+from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
+
+from ._common import (
+    JP_CORE_EQUITIES,
+    JP_INDEX_TICKERS,
+    TICKER_ZH_FALLBACK,
+    US_INDEX_TICKERS,
+    _safe_read_json,
+    _utc_now_iso,
+)
+
+
+
+def _norm_hist_bars(records: Any) -> List[Dict[str, Any]]:
+    """清洗并按交易日升序对齐 OHLCV 日线记录 (oldest -> newest)."""
+    if not isinstance(records, list):
+        return []
+    by_day: Dict[str, Dict[str, Any]] = {}
+    for row in records:
+        if not isinstance(row, dict):
+            continue
+        raw_dt = row.get("Date") or row.get("date")
+        day = str(raw_dt or "")[:10]
+        if len(day) != 10:
+            continue
+        c = row.get("Close") if row.get("Close") is not None else row.get("close")
+        if not isinstance(c, (int, float)) or not math.isfinite(c) or c <= 0:
+            continue
+        o = row.get("Open") if row.get("Open") is not None else row.get("open")
+        h = row.get("High") if row.get("High") is not None else row.get("high")
+        l_val = row.get("Low") if row.get("Low") is not None else row.get("low")
+        v = row.get("Volume") if row.get("Volume") is not None else row.get("volume")
+        by_day[day] = {
+            "date": day,
+            "open": float(o) if isinstance(o, (int, float)) and math.isfinite(o) and o > 0 else float(c),
+            "high": float(h) if isinstance(h, (int, float)) and math.isfinite(h) and h > 0 else float(c),
+            "low": float(l_val) if isinstance(l_val, (int, float)) and math.isfinite(l_val) and l_val > 0 else float(c),
+            "close": float(c),
+            "volume": float(v) if isinstance(v, (int, float)) and math.isfinite(v) and v >= 0 else 0.0,
+        }
+    return [by_day[k] for k in sorted(by_day)]
+
+
+_SHARED_OHLCV_ARCHIVE_CACHE: Dict[str, Any] = {}
+_SHARED_OHLCV_LOCK = threading.RLock()
+
+
+class _QuotesOhlcvMixin:
+    """OHLCV 日线索引、原始报价读取与自选盯盘辅助 Mixin."""
+
+    def _load_ohlcv_archive_index(self) -> Dict[str, Tuple[str, List[Dict[str, Any]]]]:
+        """加载本地日线 OHLCV 归档索引，按标的返回 (source_tier, sorted_bars)."""
+        now_epoch = time.time()
+        archive_sig: Tuple[str, int, int] = ("", 0, 0)
+        for rel_db in (
+            ".cache/terminal/queue.sqlite3",
+            ".cache/terminal/terminal_scheduler.sqlite3",
+        ):
+            p = self.root / rel_db
+            if not p.exists():
+                continue
+            try:
+                with sqlite3.connect(str(p), timeout=2.0) as conn:
+                    row_sig = conn.execute(
+                        "SELECT COUNT(*), COALESCE(MAX(rowid), 0) FROM market_archive"
+                    ).fetchone()
+                    if row_sig:
+                        archive_sig = (rel_db, int(row_sig[0] or 0), int(row_sig[1] or 0))
+                break
+            except Exception:
+                continue
+        root_key = str(self.root)
+        with _SHARED_OHLCV_LOCK:
+            cache = getattr(self, "_ohlcv_archive_cache", None) or _SHARED_OHLCV_ARCHIVE_CACHE.get(root_key)
+            if (
+                cache
+                and (now_epoch - cache.get("cached_at", 0.0)) < 300.0
+                and cache.get("root") == root_key
+                and cache.get("archive_sig") == archive_sig
+            ):
+                self._ohlcv_summary_flags = cache.get("summary_flags", {})
+                self._ohlcv_archive_cache = cache
+                return cache["index"]
+
+        index: Dict[str, Tuple[str, List[Dict[str, Any]]]] = {}
+        summary_flags: Dict[str, Dict[str, Any]] = {}
+
+        # Tier 1: .cache/terminal/queue.sqlite3 / terminal_scheduler.sqlite3 内的日线归档
+        for rel_db in (".cache/terminal/queue.sqlite3", ".cache/terminal/terminal_scheduler.sqlite3"):
+            db_path = self.root / rel_db
+            if not db_path.exists():
+                continue
+            try:
+                with sqlite3.connect(str(db_path), timeout=10.0) as conn:
+                    conn.row_factory = sqlite3.Row
+                    rows = conn.execute("SELECT symbol, result FROM market_archive").fetchall()
+                for row in rows:
+                    item = json.loads(row["result"])
+                    raw_sym = str(row["symbol"] or "").strip().upper()
+                    clean_sym = raw_sym[:-2] if raw_sym.endswith(".T") else raw_sym
+                    s = item.get("summary")
+                    if s and isinstance(s.get("tail_dates"), list) and isinstance(s.get("tail_closes"), list) and len(s["tail_dates"]) >= 2:
+                        vol_stub = 1.0 if s.get("has_volume") else 0.0
+                        bars = [
+                            {
+                                "date": str(dt)[:10],
+                                "open": float(c),
+                                "high": float(c),
+                                "low": float(c),
+                                "close": float(c),
+                                "volume": vol_stub,
+                            }
+                            for dt, c in zip(s["tail_dates"], s["tail_closes"])
+                            if dt and isinstance(c, (int, float)) and c > 0
+                        ]
+                        for k in {raw_sym, clean_sym}:
+                            summary_flags[k] = s
+                    else:
+                        rp = item.get("result_path")
+                        if not rp:
+                            continue
+                        res_file = self.root / rp
+                        try:
+                            payload = json.loads(res_file.read_bytes())
+                        except (OSError, ValueError):
+                            continue
+                        bars = _norm_hist_bars(payload.get("records") if isinstance(payload, dict) else [])
+                    if len(bars) < 2:
+                        continue
+                    for k in {raw_sym, clean_sym}:
+                        prev_entry = index.get(k)
+                        if prev_entry is None or bars[-1]["date"] >= prev_entry[1][-1]["date"]:
+                            index[k] = ("daily_archive", bars)
+                break
+            except Exception:
+                continue
+        self._ohlcv_summary_flags = summary_flags
+
+        # Tier 2: data/history/**/normalized/*_bars.json 作为未覆盖标的的 10 年历史日线补位
+        history_dirs: List[Path] = []
+        sei_dir = self.data_dir / "history" / "strategy_execution_inputs"
+        if sei_dir.exists():
+            for sub in sorted(sei_dir.iterdir(), reverse=True):
+                norm_dir = sub / "normalized"
+                if norm_dir.is_dir():
+                    history_dirs.append(norm_dir)
+        dyn_dir = self.data_dir / "history" / "dynamic_universe" / "normalized"
+        if dyn_dir.is_dir():
+            history_dirs.append(dyn_dir)
+
+        for norm_dir in history_dirs:
+            for fp in sorted(norm_dir.glob("*_bars.json")):
+                stem = fp.name.replace("_bars.json", "").upper()
+                clean_sym = stem[:-2] if stem.endswith("_T") else (stem[:-2] if stem.endswith(".T") else stem)
+                if clean_sym in index and index[clean_sym][0] == "daily_archive":
+                    continue
+                payload = _safe_read_json(fp, {})
+                bars = _norm_hist_bars(payload.get("bars") if isinstance(payload, dict) else [])
+                if len(bars) < 2:
+                    continue
+                prev_entry = index.get(clean_sym)
+                if prev_entry is None or bars[-1]["date"] > prev_entry[1][-1]["date"]:
+                    index[clean_sym] = ("historical_archive", bars)
+
+        cache_payload = {
+            "cached_at": now_epoch,
+            "archive_sig": archive_sig,
+            "root": str(self.root),
+            "summary_flags": summary_flags,
+            "index": index,
+        }
+        with _SHARED_OHLCV_LOCK:
+            self._ohlcv_archive_cache = cache_payload
+            _SHARED_OHLCV_ARCHIVE_CACHE[str(self.root)] = cache_payload
+        return index
+
+    def _load_single_ticker_ohlcv(self, ticker: str) -> Optional[Tuple[str, List[Dict[str, Any]]]]:
+        """为单票深度技术与 SEPA 诊断按需读取完整 250 日 OHLCV 全量柱线."""
+        clean = str(ticker or "").strip().upper().removesuffix(".T").removesuffix("_T")
+        cand_syms = tuple({ticker.strip().upper(), clean, f"{clean}.T"})
+        for rel_db in (".cache/terminal/queue.sqlite3", ".cache/terminal/terminal_scheduler.sqlite3"):
+            db_path = self.root / rel_db
+            if not db_path.exists():
+                continue
+            try:
+                placeholders = ",".join("?" for _ in cand_syms)
+                with sqlite3.connect(str(db_path), timeout=5.0) as conn:
+                    conn.row_factory = sqlite3.Row
+                    rows = conn.execute(
+                        f"SELECT symbol, result FROM market_archive WHERE upper(symbol) IN ({placeholders})",
+                        cand_syms,
+                    ).fetchall()
+                best_bars: Optional[List[Dict[str, Any]]] = None
+                for r in rows:
+                    item = json.loads(r["result"])
+                    rp = item.get("result_path")
+                    if not rp:
+                        continue
+                    res_file = self.root / rp
+                    if not res_file.exists():
+                        continue
+                    payload = json.loads(res_file.read_bytes())
+                    bars = _norm_hist_bars(payload.get("records") if isinstance(payload, dict) else [])
+                    if len(bars) >= 2 and (best_bars is None or (len(bars), bars[-1]["date"]) > (len(best_bars), best_bars[-1]["date"])):
+                        best_bars = bars
+                if best_bars:
+                    return ("daily_archive", best_bars)
+            except Exception:
+                continue
+        return self._load_ohlcv_archive_index().get(ticker.strip().upper()) or self._load_ohlcv_archive_index().get(clean)
+
+    def _build_price_sparkline(
+        self,
+        ticker: str,
+        current_price: Optional[float] = None,
+        prev_close: Optional[float] = None,
+        current_date: Optional[str] = None,
+        is_valid_current: bool = True,
+        limit: int = 30,
+        archive_index: Optional[Dict[str, Tuple[str, List[Dict[str, Any]]]]] = None,
+    ) -> Dict[str, Any]:
+        """构建真实多点收盘序列，严格防止跨年度或拆股量纲悬崖失真."""
+        clean_sym = ticker.strip().upper()
+        if clean_sym.endswith(".T") or clean_sym.endswith("_T"):
+            clean_sym = clean_sym[:-2]
+
+        index = archive_index if archive_index is not None else self._load_ohlcv_archive_index()
+        entry = index.get(ticker.strip().upper()) or index.get(clean_sym)
+        if entry:
+            source_tier, bars = entry
+            tail = bars[-limit:]
+            values = [round(b["close"], 4) for b in tail]
+            dates = [b["date"] for b in tail]
+
+            ref_price: Optional[float] = None
+            if isinstance(current_price, (int, float)) and math.isfinite(current_price) and current_price > 0:
+                ref_price = float(current_price)
+            elif isinstance(prev_close, (int, float)) and math.isfinite(prev_close) and prev_close > 0:
+                ref_price = float(prev_close)
+
+            cur_dt_str = (current_date or _utc_now_iso())[:10]
+            last_dt_str = dates[-1]
+            last_close = values[-1]
+            try:
+                gap_days = (
+                    (date.fromisoformat(cur_dt_str) - date.fromisoformat(last_dt_str)).days
+                    if len(cur_dt_str) == 10
+                    else 999
+                )
+            except ValueError:
+                gap_days = 999
+
+            # 同 +/-45 天窗口内若行情现价/昨收与归档收盘存在 >1.8x 拆股或量纲跳变，禁止返回异构单位曲线
+            scale_coherent = True
+            if ref_price is not None and last_close > 0 and abs(gap_days) <= 45:
+                ref_ratio = ref_price / last_close
+                if not (0.55 <= ref_ratio <= 1.85):
+                    scale_coherent = False
+
+            if scale_coherent and (
+                is_valid_current
+                and isinstance(current_price, (int, float))
+                and math.isfinite(current_price)
+                and current_price > 0
+                and len(cur_dt_str) == 10
+            ):
+                ratio = float(current_price) / last_close if last_close > 0 else 0.0
+                if 0 <= gap_days <= 45 and 0.55 <= ratio <= 1.85:
+                    if cur_dt_str == last_dt_str:
+                        values[-1] = round(float(current_price), 4)
+                    elif abs(float(current_price) - float(last_close)) > 1e-6:
+                        values.append(round(float(current_price), 4))
+                        dates.append(cur_dt_str)
+                        if len(values) > limit:
+                            values = values[-limit:]
+                            dates = dates[-limit:]
+
+            if scale_coherent and len(values) >= 2:
+                basis = "daily_close_series" if source_tier == "daily_archive" else "historical_archive_series"
+                period = (
+                    f"近{len(values)}日 ({dates[0][5:]} ~ {dates[-1][5:]})"
+                    if source_tier == "daily_archive"
+                    else f"归档K线 ({dates[0][:7]} ~ {dates[-1][:7]})"
+                )
+                return {
+                    "sparkline_data": values,
+                    "sparkline_dates": dates,
+                    "sparkline_basis": basis,
+                    "sparkline_period": period,
+                }
+
+        if (
+            is_valid_current
+            and isinstance(current_price, (int, float))
+            and math.isfinite(current_price)
+            and current_price > 0
+            and isinstance(prev_close, (int, float))
+            and math.isfinite(prev_close)
+            and prev_close > 0
+            and 0.55 <= (float(current_price) / float(prev_close)) <= 1.85
+        ):
+            return {
+                "sparkline_data": [round(float(prev_close), 4), round(float(current_price), 4)],
+                "sparkline_dates": [],
+                "sparkline_basis": "session_comparison",
+                "sparkline_period": "昨收对比",
+            }
+
+        return {
+            "sparkline_data": [],
+            "sparkline_dates": [],
+            "sparkline_basis": "unavailable",
+            "sparkline_period": "",
+        }
+    def _read_latest_raw_quotes(self) -> Tuple[Dict[str, Dict[str, Any]], str]:
+        """扫描 data/google-finance/raw/ 取每只资产最新时间戳的真实报价文件（带 mtime 缓存）."""
+        raw_dir = self.data_dir / "google-finance" / "raw"
+        if not raw_dir.exists():
+            return {}, _utc_now_iso()
+
+        try:
+            dir_mtime = raw_dir.stat().st_mtime
+        except OSError:
+            dir_mtime = 0.0
+
+        now_epoch = time.time()
+        cache = getattr(self, "_raw_quotes_cache", None)
+        if cache and cache.get("mtime") == dir_mtime and cache.get("raw_dir") == str(raw_dir) and (now_epoch - cache.get("cached_at", 0.0)) < 120.0:
+            return cache["formatted_quotes"], cache["as_of_iso"]
+
+        # 仅对同一标的选取文件名时间戳最新的文件再行读取 JSON，避免重复读数万份旧批次文件
+        candidate_files_by_ticker: Dict[str, Tuple[str, Path]] = {}
+        latest_batch_iso = ""
+        pattern = re.compile(r"^(\d{8}T\d{6})_\d+Z_(.+?)(?:_v\d+)?_market_quote\.json$")
+
+        with os.scandir(raw_dir) as it:
+            for entry in it:
+                if not entry.is_file():
+                    continue
+                m = pattern.match(entry.name)
+                if not m:
+                    continue
+                ts_prefix, tk_hint = m.group(1), m.group(2)
+                if ts_prefix == "20261113T060000":
+                    p = Path(entry.path)
+                    try:
+                        payload_check = json.loads(p.read_bytes())
+                    except (OSError, ValueError):
+                        payload_check = {}
+                    if isinstance(payload_check, dict) and is_excluded_quote(p, payload_check):
+                        continue
+                prev = candidate_files_by_ticker.get(tk_hint)
+                if prev is None or ts_prefix >= prev[0]:
+                    candidate_files_by_ticker[tk_hint] = (ts_prefix, Path(entry.path))
+                if ts_prefix > latest_batch_iso:
+                    latest_batch_iso = ts_prefix
+
+        latest_by_ticker: Dict[str, Tuple[str, Dict[str, Any], str]] = {}
+        for ts_prefix, fp in candidate_files_by_ticker.values():
+            try:
+                payload = json.loads(fp.read_bytes())
+            except (OSError, ValueError):
+                continue
+            if not isinstance(payload, dict):
+                continue
+            acquired_at = str(payload.get("acquired_at") or "")
+            source_name = str(payload.get("source") or "google_finance_raw")
+            quotes_map = payload.get("quotes", {})
+            if not isinstance(quotes_map, dict):
+                continue
+            for t_key, q_obj in quotes_map.items():
+                if not isinstance(q_obj, dict):
+                    continue
+                ticker = str(q_obj.get("ticker") or t_key).strip()
+                prev = latest_by_ticker.get(ticker)
+                if prev is None or ts_prefix >= prev[0]:
+                    item = dict(q_obj)
+                    item["_file_ts_prefix"] = ts_prefix
+                    item["_file_name"] = fp.name
+                    item["_source"] = source_name
+                    item["_acquired_at"] = acquired_at
+                    latest_by_ticker[ticker] = (ts_prefix, item, acquired_at)
+
+        now_utc = datetime.now(timezone.utc)
+        is_weekend = now_utc.weekday() in (5, 6)
+        now_iso_cur = now_utc.isoformat()
+        ohlcv_index = self._load_ohlcv_archive_index()
+
+        formatted_quotes: Dict[str, Dict[str, Any]] = {}
+        for ticker, (_, obj, acq) in latest_by_ticker.items():
+            market = "JP" if (ticker.isdigit() or ticker.endswith(".T") or ticker in ("^N225", "^N225VI", "USDJPY")) else "US"
+            currency = obj.get("currency", "JPY" if market == "JP" else "USD")
+            timestamp = str(obj.get("timestamp_iso") or "")
+            price = obj.get("current_price")
+            is_weekend = now_utc.weekday() in (5, 6)
+            staleness_limit = 96.0 if is_weekend else None
+
+            verified = {}
+            if isinstance(price, (int, float)) and math.isfinite(price) and timestamp:
+                verified = UnifiedDataCollectionGateway.verify_and_prepare_quote(
+                    ticker, market, price, timestamp, currency,
+                    max_staleness_hours=staleness_limit,
+                )
+            is_valid = bool(verified.get("is_valid"))
+            staleness = verified.get("session_status", "stale_blocked")
+            if is_valid and (obj.get("session_type") == "previous_close_baseline" or is_weekend):
+                staleness = "previous_close_baseline"
+            data_status = (
+                "STALE_BLOCKED" if not is_valid else
+                "PREVIOUS_CLOSE" if staleness == "previous_close_baseline" else "FRESH"
+            )
+            raw_prev = obj.get("previous_close")
+            prev_close = (
+                float(raw_prev)
+                if isinstance(raw_prev, (int, float)) and math.isfinite(raw_prev) and raw_prev > 0
+                else None
+            )
+            chg = obj.get("change") if isinstance(obj.get("change"), (int, float)) and math.isfinite(obj.get("change")) else None
+            chg_pct = obj.get("change_percent") if isinstance(obj.get("change_percent"), (int, float)) and math.isfinite(obj.get("change_percent")) else None
+            if is_valid and price is not None and prev_close and prev_close > 0:
+                chg = round(price - prev_close, 4)
+                chg_pct = round(((price - prev_close) / prev_close) * 100.0, 2)
+            if ticker in ohlcv_index or ticker.removesuffix(".T") in ohlcv_index or (is_valid and prev_close):
+                spark = self._build_price_sparkline(
+                    ticker,
+                    current_price=price if is_valid else None,
+                    prev_close=prev_close,
+                    current_date=timestamp,
+                    is_valid_current=is_valid,
+                    archive_index=ohlcv_index,
+                )
+            else:
+                spark = {
+                    "sparkline_data": [],
+                    "sparkline_dates": [],
+                    "sparkline_basis": "unavailable",
+                    "sparkline_period": "",
+                }
+
+            formatted_quotes[ticker] = {
+                "ticker": ticker,
+                "market": market,
+                "company_name": obj.get("company_name") or TICKER_ZH_FALLBACK.get(ticker, ticker),
+                "price": price if is_valid else None,
+                "raw_price": price if isinstance(price, (int, float)) and math.isfinite(price) else None,
+                "previous_close": prev_close,
+                "change": chg,
+                "change_percent": chg_pct,
+                "sparkline_data": spark["sparkline_data"],
+                "sparkline_dates": spark["sparkline_dates"],
+                "sparkline_basis": spark["sparkline_basis"],
+                "sparkline_period": spark["sparkline_period"],
+                "currency": currency,
+                "formatted_price": obj.get("formatted_price") or ((f"¥{price:,.2f}" if market == "JP" else f"${price:,.2f}") if isinstance(price, (int, float)) else str(price)) if is_valid else "—",
+                "timestamp_iso": timestamp,
+                "timestamp_formatted": verified.get("formatted_label") or timestamp,
+                "session_type": staleness,
+                "staleness_status": staleness,
+                "is_valid": is_valid,
+                "data_status": data_status,
+                "source": obj.get("_source", "google_finance_raw"),
+                "source_file": obj.get("_file_name", ""),
+                "_now_iso": now_iso_cur,
+            }
+
+        as_of_iso = _utc_now_iso()
+        if latest_batch_iso and len(latest_batch_iso) == 15:
+            as_of_iso = (
+                f"{latest_batch_iso[0:4]}-{latest_batch_iso[4:6]}-{latest_batch_iso[6:8]}"
+                f"T{latest_batch_iso[9:11]}:{latest_batch_iso[11:13]}:{latest_batch_iso[13:15]}Z"
+            )
+        self._raw_quotes_cache = {
+            "raw_dir": str(raw_dir),
+            "mtime": dir_mtime,
+            "cached_at": now_epoch,
+            "formatted_quotes": formatted_quotes,
+            "as_of_iso": as_of_iso,
+        }
+        return formatted_quotes, as_of_iso
+
+    def get_ticker_sparkline(self, ticker: str) -> Dict[str, Any]:
+        """为悬停卡片或轻量走势视图返回单只标的的真实报价与多点日线收盘序列."""
+        raw_input = (ticker or "").strip()
+        paren_match = re.search(r"\(([A-Za-z0-9.^_-]{1,12})\)", raw_input)
+        clean_ticker = (paren_match.group(1) if paren_match else raw_input).strip().upper()
+        quotes_map, as_of_iso = self._read_latest_raw_quotes()
+        q = quotes_map.get(clean_ticker)
+        market = (
+            (q or {}).get("market")
+            or ("JP" if clean_ticker.isdigit() or clean_ticker.endswith(".T") else "US")
+        )
+        cur_price = q.get("price") if (q and q.get("is_valid") and q.get("price") is not None) else None
+        prev_close = q.get("previous_close") if (q and cur_price is not None) else None
+        spark = (
+            {
+                "sparkline_data": q.get("sparkline_data", []),
+                "sparkline_dates": q.get("sparkline_dates", []),
+                "sparkline_basis": q.get("sparkline_basis", "unavailable"),
+                "sparkline_period": q.get("sparkline_period", ""),
+            }
+            if q
+            else self._build_price_sparkline(clean_ticker, is_valid_current=False)
+        )
+        if cur_price is None and spark["sparkline_data"]:
+            cur_price = spark["sparkline_data"][-1]
+            prev_close = spark["sparkline_data"][-2] if len(spark["sparkline_data"]) >= 2 else None
+
+        chg_pct = (
+            round(((cur_price - prev_close) / prev_close) * 100.0, 2)
+            if (cur_price is not None and prev_close and prev_close > 0 and 0.55 <= (cur_price / prev_close) <= 1.85)
+            else (q.get("change_percent") if (q and cur_price is not None) else None)
+        )
+        company_name = (q or {}).get("company_name") or TICKER_ZH_FALLBACK.get(clean_ticker, clean_ticker)
+        return self._envelope(
+            {
+                "ticker": clean_ticker,
+                "market": market,
+                "company_name": company_name,
+                "price": cur_price,
+                "previous_close": prev_close,
+                "change_percent": chg_pct,
+                "currency": "JPY" if market == "JP" else "USD",
+                "data_status": (q or {}).get("data_status") or ("HISTORICAL_ARCHIVE" if spark["sparkline_data"] else "UNAVAILABLE"),
+                **spark,
+            },
+            as_of=(q or {}).get("timestamp_iso") or as_of_iso,
+            source="WatersourceTerminalService.get_ticker_sparkline",
+            status=(q or {}).get("data_status") or "PREVIOUS_CLOSE",
+        )
+
+    def get_watchlist_monitor(self, tickers: Optional[List[str]] = None) -> Dict[str, Any]:
+        """实时看盘盯盘接口：仅按需聚合指定自选股的最新价、涨跌幅、MA50多空与距突破枢轴百分比."""
+        from statistics import fmean
+
+        if tickers is None and hasattr(self, "trader_workspace"):
+            try:
+                raw_list = self.trader_workspace.get_watchlist_tickers()
+            except Exception:
+                raw_list = ["NVDA", "AAPL", "MSFT", "TSLA", "8035"]
+        else:
+            raw_list = tickers if tickers is not None else ["NVDA", "AAPL", "MSFT", "TSLA", "8035"]
+        cleaned: List[str] = []
+        for tk in raw_list:
+            norm = str(tk or "").strip().upper().replace("TYO:", "").removesuffix(".T")
+            if norm and norm not in cleaned:
+                cleaned.append(norm)
+            if len(cleaned) >= 30:
+                break
+
+        quotes_map, as_of_iso = self._read_latest_raw_quotes()
+        wl_alerts_map: Dict[str, Dict[str, Any]] = {}
+        if hasattr(self, "trader_workspace"):
+            try:
+                wl_alerts_map = {
+                    str(r.get("ticker") or "").upper(): r
+                    for r in self.trader_workspace.list_watchlist()
+                }
+            except Exception:
+                wl_alerts_map = {}
+        qualified_snap = _safe_read_json(self.data_dir / "screening" / "qualified_candidates.json", {})
+        sepa_lookup: Dict[str, Dict[str, Any]] = {}
+        for row in qualified_snap.get("watchlist_candidates", []) or []:
+            rtk = str(row.get("ticker") or "").strip().upper()
+            if rtk:
+                sepa_lookup[rtk] = {**row, "_stage": "WATCHLIST"}
+        for row in qualified_snap.get("pivot_ready_candidates", []) or []:
+            rtk = str(row.get("ticker") or "").strip().upper()
+            if rtk:
+                sepa_lookup[rtk] = {**row, "_stage": "PIVOT_READY"}
+
+        from financial_core.engines.multi_asset_screening_engine import AssetClassClassifier
+
+        rows: List[Dict[str, Any]] = []
+        for tk in cleaned:
+            q = quotes_map.get(tk) or {}
+            mkt = str(q.get("market") or ("JP" if tk.isdigit() else "US")).upper()
+            curr = "JPY" if mkt == "JP" else "USD"
+            sepa_meta = sepa_lookup.get(tk) or {}
+            ohlcv_entry = self._load_single_ticker_ohlcv(tk)
+            bars = ohlcv_entry[1] if (ohlcv_entry and ohlcv_entry[0] == "daily_archive") else []
+            c_name = (
+                q.get("company_name")
+                or sepa_meta.get("company_name")
+                or TICKER_ZH_FALLBACK.get(tk)
+                or tk
+            )
+            asset_cat = AssetClassClassifier.classify(tk, c_name)
+            is_non_corp = AssetClassClassifier.is_non_corporate_instrument(tk, c_name)
+
+            cur_px = q.get("price") if (q.get("is_valid") and isinstance(q.get("price"), (int, float)) and q["price"] > 0) else None
+            if cur_px is None and bars:
+                cur_px = bars[-1]["close"]
+            elif cur_px is None and isinstance(sepa_meta.get("latest_price"), (int, float)) and sepa_meta["latest_price"] > 0:
+                cur_px = float(sepa_meta["latest_price"])
+
+            prev_c = q.get("previous_close")
+            if (prev_c is None or prev_c <= 0) and len(bars) >= 2:
+                prev_c = bars[-2]["close"]
+
+            chg_pct = q.get("change_percent") if (q.get("is_valid") and isinstance(q.get("change_percent"), (int, float))) else None
+            if chg_pct is None and cur_px and prev_c and prev_c > 0 and 0.5 <= (cur_px / prev_c) <= 2.0:
+                chg_pct = round(((cur_px - prev_c) / prev_c) * 100.0, 2)
+
+            ma50_val: Optional[float] = None
+            above_ma50: Optional[bool] = None
+            vol_ratio: Optional[float] = None
+            spark_closes: List[float] = []
+            if bars:
+                closes = [b["close"] for b in bars]
+                spark_closes = [round(c, 4) for c in closes[-25:]]
+                if len(closes) >= 50 and cur_px:
+                    ma50_val = round(fmean(closes[-50:]), 2)
+                    above_ma50 = bool(cur_px >= ma50_val)
+                vols = [b.get("volume", 0.0) for b in bars[-50:] if (b.get("volume") or 0) > 0]
+                if len(vols) >= 10 and (bars[-1].get("volume") or 0) > 0:
+                    avg_v = fmean(vols)
+                    if avg_v > 0:
+                        vol_ratio = round(float(bars[-1]["volume"]) / avg_v, 2)
+
+            piv_px = sepa_meta.get("pivot_price")
+            if (piv_px is None or piv_px <= 0) and len(bars) >= 20:
+                piv_px = round(max(b["high"] for b in bars[-60:]), 2)
+            dist_to_pivot_pct = (
+                round(((float(cur_px) - float(piv_px)) / float(piv_px)) * 100.0, 2)
+                if (cur_px and piv_px and float(piv_px) > 0 and 0.4 <= (float(cur_px) / float(piv_px)) <= 2.5)
+                else None
+            )
+
+            w_meta = wl_alerts_map.get(tk) or {}
+            a_above = w_meta.get("alert_above")
+            a_below = w_meta.get("alert_below")
+            a_above_val = round(float(a_above), 2) if isinstance(a_above, (int, float)) and a_above > 0 else None
+            a_below_val = round(float(a_below), 2) if isinstance(a_below, (int, float)) and a_below > 0 else None
+            alert_triggered = False
+            sym_c = "¥" if mkt == "JP" else "$"
+
+            alert_tag = "MULTI_ASSET_WATCH" if is_non_corp else "WATCH"
+            alert_zh = "多资产跟踪" if is_non_corp else "跟踪观察"
+            if cur_px is not None and a_above_val is not None and float(cur_px) >= a_above_val:
+                alert_tag = "PRICE_ALERT_ABOVE"
+                alert_zh = f"突破预警 ≥{sym_c}{a_above_val:g}"
+                alert_triggered = True
+            elif cur_px is not None and a_below_val is not None and float(cur_px) <= a_below_val:
+                alert_tag = "PRICE_ALERT_BELOW"
+                alert_zh = f"跌破预警 ≤{sym_c}{a_below_val:g}"
+                alert_triggered = True
+            elif is_non_corp:
+                if above_ma50 is True:
+                    alert_tag = "CHANNEL_UPTREND"
+                    alert_zh = "多头通道延续"
+                elif above_ma50 is False:
+                    alert_tag = "CHANNEL_CONSOLIDATING"
+                    alert_zh = "均线下方整固"
+            elif dist_to_pivot_pct is not None:
+                if 0.0 <= dist_to_pivot_pct <= 5.0 and above_ma50 is not False:
+                    alert_tag = "PIVOT_BUY_ZONE"
+                    alert_zh = "击球买区 (0~+5%)"
+                elif dist_to_pivot_pct > 5.0:
+                    alert_tag = "EXTENDED_GT_5PCT"
+                    alert_zh = "超买脱轨 (>+5%)"
+                elif -3.0 <= dist_to_pivot_pct < 0.0 and above_ma50 is not False:
+                    alert_tag = "APPROACHING_PIVOT"
+                    alert_zh = "临界突破 (-3~0%)"
+                elif above_ma50 is False:
+                    alert_tag = "BELOW_MA50_WARN"
+                    alert_zh = "破50日线警戒"
+            elif above_ma50 is False:
+                alert_tag = "BELOW_MA50_WARN"
+                alert_zh = "破50日线警戒"
+
+            rows.append({
+                "ticker": tk,
+                "market": mkt,
+                "currency": curr,
+                "company_name": c_name,
+                "asset_category": asset_cat.value,
+                "is_non_corporate": is_non_corp,
+                "price": round(float(cur_px), 2) if cur_px is not None else None,
+                "change_percent": round(float(chg_pct), 2) if chg_pct is not None else None,
+                "data_status": q.get("data_status") or ("ARCHIVED_DAILY" if bars else "NO_QUOTE"),
+                "session_type": q.get("session_type") or "previous_close_baseline",
+                "sepa_stage": sepa_meta.get("_stage", "NONE"),
+                "vcp_code": sepa_meta.get("vcp_code"),
+                "rs_rank": sepa_meta.get("rs_rank"),
+                "pivot_price": round(float(piv_px), 2) if isinstance(piv_px, (int, float)) else None,
+                "dist_to_pivot_pct": dist_to_pivot_pct,
+                "ma50": ma50_val,
+                "above_ma50": above_ma50,
+                "vol_ratio": vol_ratio,
+                "alert_above": a_above_val,
+                "alert_below": a_below_val,
+                "alert_triggered": alert_triggered,
+                "alert_tag": alert_tag,
+                "alert_zh": alert_zh,
+                "sparkline_data": spark_closes or q.get("sparkline_data", []),
+            })
+
+        return self._envelope(
+            {"items": rows, "total": len(rows)},
+            as_of=as_of_iso,
+            source="quotes_raw + daily_market_archive + real_2stage_ohlcv_sepa",
+            status="FRESH",
+        )
+

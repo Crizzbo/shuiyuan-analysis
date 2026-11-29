@@ -18,7 +18,9 @@ interface ProductionTaskMatrixProps {
   onToggleRunsHistory: () => void
   onConfigureTask: (taskId: string) => void
   onToggleSchedule: (taskId: string, enabled: boolean) => void
-  onRunTask: (task: TaskSchedulerTask) => void
+  onRunTask: (task: TaskSchedulerTask, customTicker?: string) => void
+  onRunPipeline?: (pipelineName: string, subTasks: TaskSchedulerTask[], customTicker?: string) => void
+  onNavigateToLogsRun?: (runId: string) => void
 }
 
 type PipelineIconKey = 'globe' | 'trend' | 'zap' | 'chart' | 'shield'
@@ -125,8 +127,11 @@ export function ProductionTaskMatrix({
   onConfigureTask,
   onToggleSchedule,
   onRunTask,
+  onRunPipeline,
+  onNavigateToLogsRun,
 }: ProductionTaskMatrixProps) {
   const [viewMode, setViewMode] = useState<'streamlined' | 'all'>('streamlined')
+  const [dossierTicker, setDossierTicker] = useState('NVDA')
 
   const taskMap = new Map(tasks.map(t => [t.id, t]))
 
@@ -224,14 +229,19 @@ export function ProductionTaskMatrix({
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
-                      {primaryTask && (
+                      {(matchedTasks.length > 0 || primaryTask) && (
                         <button
                           type="button"
                           disabled={isAnyRunning}
-                          onClick={() => void onRunTask(primaryTask)}
+                          onClick={() =>
+                            onRunPipeline
+                              ? onRunPipeline(pipeline.name, matchedTasks, dossierTicker)
+                              : primaryTask && onRunTask(primaryTask, dossierTicker)
+                          }
                           className="px-3 py-1.5 rounded-lg text-xs font-bold bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white shadow-xs cursor-pointer disabled:opacity-50"
+                          title={`批量触发全链路子任务: ${matchedTasks.map((m) => m.id).join(' → ')}`}
                         >
-                          {isAnyRunning ? '运行中…' : '执行管线'}
+                          {isAnyRunning ? '运行中…' : `执行管线 (${matchedTasks.length})`}
                         </button>
                       )}
                     </div>
@@ -274,6 +284,16 @@ export function ProductionTaskMatrix({
                           </div>
 
                           <div className="flex items-center gap-1 shrink-0">
+                            {subTask.id === 'STOCK_DOSSIER_COLLECT' && (
+                              <input
+                                type="text"
+                                value={dossierTicker}
+                                onChange={(e) => setDossierTicker(e.target.value.toUpperCase())}
+                                placeholder="代码"
+                                title="指定单票采集目标代码（如 NVDA / 8035）"
+                                className="w-16 px-1.5 py-0.5 rounded text-[10px] font-mono bg-[var(--bg-card)] border border-sky-300/70 dark:border-sky-500/40 text-[var(--text-primary)] uppercase"
+                              />
+                            )}
                             <button
                               type="button"
                               onClick={() => onConfigureTask(subTask.id)}
@@ -295,7 +315,7 @@ export function ProductionTaskMatrix({
                             <button
                               type="button"
                               disabled={runningTaskId === subTask.id}
-                              onClick={() => void onRunTask(subTask)}
+                              onClick={() => void onRunTask(subTask, subTask.id === 'STOCK_DOSSIER_COLLECT' ? dossierTicker : undefined)}
                               className="px-2 py-0.5 rounded text-[10px] font-bold bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/50 border border-sky-200 dark:border-sky-500/35 cursor-pointer disabled:opacity-50"
                             >
                               {runningTaskId === subTask.id ? '…' : '触发'}
@@ -336,6 +356,16 @@ export function ProductionTaskMatrix({
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
+                  {task.id === 'STOCK_DOSSIER_COLLECT' && (
+                    <input
+                      type="text"
+                      value={dossierTicker}
+                      onChange={(e) => setDossierTicker(e.target.value.toUpperCase())}
+                      placeholder="代码"
+                      title="指定单票采集目标代码（如 NVDA / 8035）"
+                      className="w-16 px-1.5 py-1 rounded text-[11px] font-mono bg-[var(--surface-color)] border border-sky-300/70 dark:border-sky-500/40 text-[var(--text-primary)] uppercase"
+                    />
+                  )}
                   <button
                     type="button"
                     onClick={() => onConfigureTask(task.id)}
@@ -359,7 +389,7 @@ export function ProductionTaskMatrix({
                   <button
                     type="button"
                     disabled={runningTaskId === task.id}
-                    onClick={() => void onRunTask(task)}
+                    onClick={() => void onRunTask(task, task.id === 'STOCK_DOSSIER_COLLECT' ? dossierTicker : undefined)}
                     className="px-2.5 py-1 rounded text-[11px] font-bold bg-sky-50 dark:bg-sky-950/50 hover:bg-sky-100 dark:hover:bg-sky-900/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-500/35 cursor-pointer disabled:opacity-50"
                   >
                     {runningTaskId === task.id ? '运行中…' : '立即执行'}
@@ -379,23 +409,54 @@ export function ProductionTaskMatrix({
             {allRuns.length === 0 ? (
               <div className="p-4 text-center text-[var(--text-muted)]">暂无执行流水记录</div>
             ) : (
-              allRuns.slice(0, 15).map(run => (
-                <div key={run.run_id} className="p-2.5 flex items-center justify-between gap-2 hover:bg-sky-50/40 dark:hover:bg-sky-900/20">
-                  <div className="space-y-0.5">
-                    <div className="font-bold text-[var(--text-primary)]">{run.task}</div>
-                    <div className="text-[11px] text-[var(--text-muted)]">{run.created_at} · Run ID: {run.run_id.slice(0, 8)}</div>
+              allRuns.slice(0, 15).map((run) => {
+                const detailMsg = run.error || run.result?.error || run.result?.message || ''
+                return (
+                  <div key={run.run_id} className="p-2.5 flex items-center justify-between gap-2 hover:bg-sky-50/40 dark:hover:bg-sky-900/20">
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="font-bold text-[var(--text-primary)] flex items-center gap-2">
+                        <span>{run.task}</span>
+                        {run.slot && (
+                          <span className="text-[10px] px-1.5 py-0.2 rounded bg-sky-100 dark:bg-sky-900/50 text-sky-700 dark:text-sky-300">
+                            {run.slot}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-[var(--text-muted)] flex flex-wrap items-center gap-2">
+                        <span>{run.created_at}</span>
+                        {onNavigateToLogsRun ? (
+                          <button
+                            type="button"
+                            onClick={() => onNavigateToLogsRun(run.run_id)}
+                            className="text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
+                            title="跳转到系统日志检索该 Run ID 详细输出"
+                          >
+                            Run ID: {run.run_id.slice(0, 8)} (看日志 &gt;)
+                          </button>
+                        ) : (
+                          <span>Run ID: {run.run_id.slice(0, 8)}</span>
+                        )}
+                      </div>
+                      {detailMsg && (
+                        <div className={`text-[10px] font-sans truncate max-w-2xl ${run.status === 'FAILED' ? 'text-rose-600 dark:text-rose-400' : 'text-[var(--text-secondary)]'}`} title={String(detailMsg)}>
+                          {String(detailMsg)}
+                        </div>
+                      )}
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                        run.status === 'SUCCESS'
+                          ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/35'
+                          : run.status === 'FAILED'
+                          ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/35'
+                          : 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/35'
+                      }`}>
+                        {run.status}
+                      </span>
+                    </div>
                   </div>
-                  <div className="text-right">
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                      run.status === 'SUCCESS'
-                        ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/35'
-                        : 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/35'
-                    }`}>
-                      {run.status}
-                    </span>
-                  </div>
-                </div>
-              ))
+                )
+              })
             )}
           </div>
         </div>

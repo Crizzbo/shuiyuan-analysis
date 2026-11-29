@@ -18,11 +18,13 @@ import mimetypes
 from pathlib import Path
 import queue
 import re
+import signal
 import sys
 import threading
 import time
 from typing import Any, Dict, Optional, Tuple
 from urllib.parse import parse_qs, unquote, urlparse
+import uuid
 import webbrowser
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -53,6 +55,10 @@ def _safe_int(value: Optional[str], default: int, *, min_val: int = 1, max_val: 
         return default
 
 
+class _PayloadTooLargeError(ValueError):
+    """请求体超出服务允许的最大字节阈值."""
+
+
 class WatersourceHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
@@ -66,7 +72,27 @@ class WatersourceHTTPServer(ThreadingHTTPServer):
     ):
         self.service = service
         self.frontend_html_path = frontend_html_path
+        self._metrics_lock = threading.Lock()
+        self._requests_total = 0
+        self._errors_5xx = 0
+        self._latency_ms_sum = 0.0
         super().__init__(server_address, RequestHandlerClass)
+
+    def record_request(self, status_code: int, elapsed_ms: float) -> None:
+        with self._metrics_lock:
+            self._requests_total += 1
+            if status_code >= 500:
+                self._errors_5xx += 1
+            self._latency_ms_sum += max(0.0, float(elapsed_ms))
+
+    def metrics_snapshot(self) -> Dict[str, Any]:
+        with self._metrics_lock:
+            avg_ms = round(self._latency_ms_sum / self._requests_total, 2) if self._requests_total > 0 else 0.0
+            return {
+                "requests_total": self._requests_total,
+                "errors_5xx": self._errors_5xx,
+                "avg_latency_ms": avg_ms,
+            }
 
 
 class WatersourceRequestHandler(BaseHTTPRequestHandler):
@@ -93,34 +119,60 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Accept")
 
-    def _send_json(self, status_code: int, payload: Dict[str, Any]) -> None:
-        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        self.send_response(status_code)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(raw)))
-        self.send_header("Cache-Control", "no-store")
-        self._send_cors_headers()
-        self.end_headers()
-        self.wfile.write(raw)
+    def _send_security_headers(self) -> None:
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        req_id = getattr(self, "_request_id", None)
+        if req_id:
+            self.send_header("X-Request-Id", req_id)
 
-    def _send_file(self, file_path: Path, content_type: Optional[str] = None) -> None:
+    def _send_json(self, status_code: int, payload: Dict[str, Any]) -> None:
+        try:
+            raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self.send_response(status_code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Cache-Control", "no-store")
+            self._send_security_headers()
+            self._send_cors_headers()
+            self.end_headers()
+            self.wfile.write(raw)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            self.close_connection = True
+        finally:
+            t0 = getattr(self, "_req_t0", None)
+            if t0 is not None and hasattr(self.server, "record_request"):
+                self.server.record_request(status_code, (time.perf_counter() - t0) * 1000.0)
+
+    def _send_file(
+        self,
+        file_path: Path,
+        content_type: Optional[str] = None,
+        *,
+        cache_control: str = "no-cache",
+    ) -> None:
         if not file_path.is_file():
             code, err = self.server.service.error_envelope(
                 "FILE_NOT_FOUND", f"未找到静态文件: {file_path.name}", status_code=404
             )
             self._send_json(code, err)
             return
-        body = file_path.read_bytes()
-        ct = content_type or mimetypes.guess_type(str(file_path))[0] or "application/octet-stream"
-        if ct.startswith("text/") or ct in ("application/javascript", "application/json"):
-            ct = f"{ct}; charset=utf-8"
-        self.send_response(200)
-        self.send_header("Content-Type", ct)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-cache")
-        self._send_cors_headers()
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            body = file_path.read_bytes()
+            ct = content_type or mimetypes.guess_type(str(file_path))[0] or "application/octet-stream"
+            if ct.startswith("text/") or ct in ("application/javascript", "application/json"):
+                ct = f"{ct}; charset=utf-8"
+            self.send_response(200)
+            self.send_header("Content-Type", ct)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", cache_control)
+            self._send_security_headers()
+            self._send_cors_headers()
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            self.close_connection = True
 
     def _send_html(self, html_path: Path) -> None:
         self._send_file(html_path, "text/html; charset=utf-8")
@@ -131,15 +183,21 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
             return {}
         try:
             length = int(length_str)
-        except ValueError:
-            return {}
-        if length <= 0 or length > 1_048_576:
+        except ValueError as exc:
+            raise ValueError("Content-Length 请求头非法") from exc
+        if length < 0:
+            raise ValueError("Content-Length 不能为负数")
+        if length > 1_048_576:
+            raise _PayloadTooLargeError("请求体超过 1MB 安全上限")
+        if length == 0:
             return {}
         raw = self.rfile.read(length)
         if not raw:
             return {}
         parsed = json.loads(raw.decode("utf-8"))
-        return parsed if isinstance(parsed, dict) else {}
+        if not isinstance(parsed, dict):
+            raise ValueError("JSON 请求体顶层必须为对象 ({})")
+        return parsed
 
     def _write_sse_frame(self, event_name: str, data_obj: Any) -> bool:
         try:
@@ -217,9 +275,16 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
 
         if path.startswith("/assets/"):
             rel = path[len("/assets/") :].lstrip("/")
-            asset_file = (REACT_DIST_DIR / "assets" / rel).resolve()
-            if str(asset_file).startswith(str(REACT_DIST_DIR.resolve())) and asset_file.is_file():
-                self._send_file(asset_file)
+            assets_root = (REACT_DIST_DIR / "assets").resolve()
+            asset_file = (assets_root / rel).resolve()
+            if asset_file.is_relative_to(assets_root) and asset_file.is_file():
+                # 带哈希的打包产物永久强缓存，避免重复回源
+                cache_hdr = (
+                    "public, max-age=31536000, immutable"
+                    if re.search(r"-[A-Za-z0-9_-]{6,}\.(?:js|css)$", asset_file.name)
+                    else "no-cache"
+                )
+                self._send_file(asset_file, cache_control=cache_hdr)
                 return True
             self._send_json(*svc.error_envelope("ASSET_NOT_FOUND", f"未找到静态资源: {rel}", status_code=404))
             return True
@@ -236,8 +301,9 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
             return True
 
         if path.count("/") == 1 and not path.startswith("/api/"):
-            potential_file = (REACT_DIST_DIR / path.lstrip("/")).resolve()
-            if potential_file.is_file() and str(potential_file).startswith(str(REACT_DIST_DIR.resolve())):
+            dist_root = REACT_DIST_DIR.resolve()
+            potential_file = (dist_root / path.lstrip("/")).resolve()
+            if potential_file.is_relative_to(dist_root) and potential_file.is_file():
                 self._send_file(potential_file)
                 return True
         return False
@@ -263,6 +329,8 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
         self._send_json(200, svc._envelope(data, as_of="", source="terminal_scheduler", status="OK"))
 
     def do_GET(self) -> None:
+        self._request_id = uuid.uuid4().hex[:8]
+        self._req_t0 = time.perf_counter()
         svc: WatersourceTerminalService = self.server.service
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/") or "/"
@@ -278,8 +346,19 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
                 self._handle_sse_stream()
                 return
 
+            if path == "/api/health":
+                metrics = self.server.metrics_snapshot() if hasattr(self.server, "metrics_snapshot") else None
+                self._send_json(200, svc.get_health(http_metrics=metrics))
+                return
+            if path == "/api/ready":
+                self._send_json(*svc.get_readiness())
+                return
+            if path in ("/api/audit/data-integrity", "/api/audit/integrity"):
+                force_refresh = (self._q1(qs, "refresh") or "").lower() in ("1", "true", "yes")
+                self._send_json(200, svc.get_data_integrity_audit(force_refresh=force_refresh))
+                return
+
             zero_arg_get = {
-                "/api/health": svc.get_health,
                 "/api/dashboard/summary": svc.get_dashboard_summary,
                 "/api/indicators/latest": svc.get_latest_indicators,
                 "/api/collection/overview": svc.get_collection_overview,
@@ -288,9 +367,9 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
                 "/api/pipeline/runs": svc.get_pipeline_runs,
                 "/api/settings": svc.get_settings,
                 "/api/audit/overview": svc.get_settings,
-                "/api/audit/data-integrity": svc.get_data_integrity_audit,
-                "/api/audit/integrity": svc.get_data_integrity_audit,
                 "/api/terminal/ledger/verify": svc.get_settings,
+                "/api/trader/workspace": svc.get_trader_workspace,
+                "/api/trader/workspace/export": svc.export_trader_workspace,
             }
             if path in zero_arg_get:
                 self._send_json(200, zero_arg_get[path]())
@@ -308,6 +387,11 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
                     self._send_json(*svc.error_envelope("MISSING_TICKER", "请提供查询参数 ?ticker=...", status_code=400))
                     return
                 self._send_json(200, svc.get_ticker_sparkline(ticker))
+                return
+            if path == "/api/markets/watchlist-monitor":
+                raw_tks = (self._q1(qs, "tickers") or "").strip()
+                tks_list = [t.strip() for t in re.split(r"[,;\s]+", raw_tks) if t.strip()] if raw_tks else None
+                self._send_json(200, svc.get_watchlist_monitor(tks_list))
                 return
             if path in ("/api/terminal/quotes/batch-collect", "/api/quotes/batch-collect"):
                 raw_tickers = self._q1(qs, "tickers") or ""
@@ -355,6 +439,9 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/analytics/candidates":
                 limit = _safe_int(self._q1(qs, "limit"), 20, min_val=1, max_val=100)
+                raw_tickers = self._q1(qs, "tickers") or ""
+                tickers_filter = [t.strip().upper() for t in raw_tickers.split(",") if t.strip()] if raw_tickers else None
+                filings_only = (self._q1(qs, "filings_only", "false") or "false").lower() in ("true", "1")
                 self._send_json(200, svc.get_analytics_candidates(
                     market=(self._q1(qs, "market", "ALL") or "ALL").upper(),
                     asset_category=self._q1(qs, "asset_category", "ALL") or "ALL",
@@ -362,6 +449,10 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
                     page=_safe_int(self._q1(qs, "page"), 1, min_val=1, max_val=10000),
                     page_size=_safe_int(self._q1(qs, "page_size"), limit, min_val=1, max_val=100),
                     q=(self._q1(qs, "q") or "").strip(),
+                    sepa_stage=(self._q1(qs, "sepa_stage", "ALL") or "ALL").upper(),
+                    filings_only=filings_only,
+                    tickers=tickers_filter,
+                    sort_by=(self._q1(qs, "sort_by", "default") or "default").lower(),
                 ))
                 return
             if path == "/api/logs":
@@ -369,16 +460,63 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
                     level=self._q1(qs, "level", "ALL") or "ALL",
                     module=self._q1(qs, "module"),
                     q=self._q1(qs, "q"),
-                    limit=_safe_int(self._q1(qs, "limit"), 100, min_val=1, max_val=500),
+                    limit=_safe_int(self._q1(qs, "limit"), 500, min_val=1, max_val=2000),
+                ))
+                return
+            if path == "/api/logs/file":
+                self._send_json(*svc.get_log_file_content(
+                    filename=(self._q1(qs, "filename") or "").strip(),
+                    tail_lines=_safe_int(self._q1(qs, "tail"), 300, min_val=10, max_val=2000),
+                ))
+                return
+            if path == "/api/collection/replenishment":
+                self._send_json(200, svc.get_collection_replenishment(
+                    q=(self._q1(qs, "q") or "").strip(),
+                    market=(self._q1(qs, "market", "ALL") or "ALL").upper(),
+                    status=(self._q1(qs, "status", "ALL") or "ALL").upper(),
+                    page=_safe_int(self._q1(qs, "page"), 1, min_val=1, max_val=1000),
+                    page_size=_safe_int(self._q1(qs, "page_size"), 50, min_val=10, max_val=200),
+                ))
+                return
+            if path == "/api/collection/kline-gaps":
+                self._send_json(200, svc.get_collection_kline_gaps(
+                    q=(self._q1(qs, "q") or "").strip(),
+                    market=(self._q1(qs, "market", "ALL") or "ALL").upper(),
+                    gap_type=(self._q1(qs, "gap_type", "ALL") or "ALL").upper(),
+                    page=_safe_int(self._q1(qs, "page"), 1, min_val=1, max_val=10000),
+                    page_size=_safe_int(self._q1(qs, "page_size"), 50, min_val=10, max_val=200),
+                ))
+                return
+            if path == "/api/ledger/entries":
+                self._send_json(200, svc.get_ledger_entries(
+                    q=(self._q1(qs, "q") or "").strip(),
+                    status=(self._q1(qs, "status", "ALL") or "ALL").upper(),
+                    market=(self._q1(qs, "market", "ALL") or "ALL").upper(),
+                    page=_safe_int(self._q1(qs, "page"), 1, min_val=1, max_val=10000),
+                    page_size=_safe_int(self._q1(qs, "page_size"), 30, min_val=10, max_val=100),
                 ))
                 return
             if path in ("/api/tasks/config", "/api/terminal/tasks/config"):
                 cfg = svc.get_terminal_tasks_config()
                 self._send_json(200, svc._envelope(cfg, as_of="", source="config/terminal_tasks.json", status="OK"))
                 return
+            if path == "/api/knowledge/catalog":
+                self._send_json(200, svc.get_knowledge_catalog(
+                    q=(self._q1(qs, "q") or "").strip(),
+                    category=(self._q1(qs, "category", "ALL") or "ALL").strip(),
+                    limit=_safe_int(self._q1(qs, "limit"), 80, min_val=1, max_val=300),
+                ))
+                return
+            if path == "/api/knowledge/doc":
+                doc_p = (self._q1(qs, "path") or self._q1(qs, "id") or "").strip()
+                self._send_json(*svc.get_knowledge_document(doc_p))
+                return
 
             self._send_json(*svc.error_envelope("NOT_FOUND", f"未知接口路径: {path}", status_code=404))
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            self.close_connection = True
         except Exception as exc:
+            logging.getLogger("WatersourceHTTPServer").exception(f"GET {self.path} 异常: {exc}")
             self._send_json(*svc.error_envelope("INTERNAL_ERROR", f"服务端处理异常: {exc}", status_code=500))
 
     def _handle_scheduler_post(self, path: str, body: Dict[str, Any]) -> None:
@@ -418,6 +556,8 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
         self._send_json(200, svc._envelope({"enabled": body["enabled"]}, as_of="", source="terminal_scheduler", status="OK"))
 
     def do_POST(self) -> None:
+        self._request_id = uuid.uuid4().hex[:8]
+        self._req_t0 = time.perf_counter()
         svc: WatersourceTerminalService = self.server.service
         path = urlparse(self.path).path.rstrip("/") or "/"
 
@@ -427,6 +567,9 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(*svc.error_envelope("ORIGIN_DENIED", "操作需要同源请求", 403))
                 return
             body = self._read_json_body()
+        except _PayloadTooLargeError as exc:
+            self._send_json(*svc.error_envelope("PAYLOAD_TOO_LARGE", str(exc), status_code=413))
+            return
         except Exception as exc:
             self._send_json(*svc.error_envelope("INVALID_JSON", f"JSON 请求体解析失败: {exc}", status_code=400))
             return
@@ -434,12 +577,16 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
         try:
             direct_post = {
                 "/api/finance/calculate": lambda: svc.calculate_finance(body),
+                "/api/analytics/position-size": lambda: svc.calculate_position_size_api(body),
+                "/api/trader/watchlist": lambda: svc.mutate_trader_watchlist(body),
+                "/api/trader/positions": lambda: svc.mutate_trader_positions(body),
                 "/api/tasks/config": lambda: svc.update_terminal_tasks_config(body),
                 "/api/terminal/tasks/config": lambda: svc.update_terminal_tasks_config(body),
                 "/api/audit/remediate": lambda: svc.remediate_audit_anomaly(body),
                 "/api/audit/action": lambda: svc.remediate_audit_anomaly(body),
                 "/api/collection/status/update": lambda: svc.update_collection_item_status(body),
                 "/api/collection/items/status": lambda: svc.update_collection_item_status(body),
+                "/api/collection/import-source": lambda: svc.import_collection_filing_source(body),
                 "/api/events/distill": svc.distill_events,
                 "/api/terminal/events/distill": svc.distill_events,
             }
@@ -509,7 +656,10 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
                 return
 
             self._send_json(*svc.error_envelope("NOT_FOUND", f"未知 POST 接口路径: {path}", status_code=404))
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            self.close_connection = True
         except Exception as exc:
+            logging.getLogger("WatersourceHTTPServer").exception(f"POST {self.path} 异常: {exc}")
             self._send_json(*svc.error_envelope("INTERNAL_ERROR", f"服务端处理异常: {exc}", status_code=500))
 
 
@@ -542,6 +692,7 @@ def main() -> None:
         server.service._broadcast_sse("collection_update", {"task": task, "run_id": run_id, "status": status, "result": result})
         if status in ("SUCCESS", "FINISHED", "IDLE", "PARTIAL_SUCCESS"):
             server.service._dashboard_summary_cache = None
+            server.service._audit_integrity_cache = None
             now_mono = time.monotonic()
             if (now_mono - last_snap_broadcast) >= 2.0:
                 last_snap_broadcast = now_mono
@@ -559,7 +710,7 @@ def main() -> None:
     server.service.scheduler = scheduler
     scheduler.start()
     threading.Thread(
-        target=lambda: server.service.get_dashboard_summary(),
+        target=lambda: (server.service.get_dashboard_summary(), server.service.get_data_integrity_audit()),
         name="terminal-summary-warmup",
         daemon=True,
     ).start()
@@ -570,6 +721,17 @@ def main() -> None:
 
     if args.open:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+
+    def _graceful_signal_handler(_signum: int, _frame: Any) -> None:
+        threading.Thread(target=server.shutdown, daemon=True).start()
+
+    for sig_name in ("SIGINT", "SIGTERM"):
+        sig = getattr(signal, sig_name, None)
+        if sig is not None:
+            try:
+                signal.signal(sig, _graceful_signal_handler)
+            except Exception:
+                pass
 
     try:
         server.serve_forever()

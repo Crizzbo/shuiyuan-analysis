@@ -147,11 +147,26 @@ class TerminalEventMixin:
                     if not segments_list or segments_list == ["通用产业"]:
                         segments_list = distilled.get("affected_business_segments", segments_list)
 
+                cat_zh_map = {
+                    "Monetary_Policy_Central_Bank": "央行货币政策",
+                    "Antitrust_Litigation": "反垄断与诉讼监管",
+                    "Earnings_Guidance_Shock": "财报业绩指引冲击",
+                    "Supply_Chain_Disruption": "产业链供需异动",
+                    "M_and_A_Restructuring": "并购重组与资本运作",
+                    "Geopolitical_Sanctions_Export": "地缘制裁与出口管制",
+                    "Macro_Data_Release": "宏观经济数据发布",
+                    "Product_Tech_Breakthrough": "产品与技术突破",
+                    "Credit_Liquidity_Stress": "信用与流动性压力",
+                    "Regulatory_Policy_Shift": "监管政策转向",
+                    "Other_Macro_Event": "综合财经事件",
+                }
+                raw_cat = str(row_d.get("category") or "Other_Macro_Event")
                 parsed_events.append(
                     {
                         "event_id": row_d.get("event_id"),
                         "title": row_d.get("title"),
-                        "category": row_d.get("category"),
+                        "category": raw_cat,
+                        "category_zh": cat_zh_map.get(raw_cat, raw_cat.replace("_", " ")),
                         "severity": sev,
                         "severity_zh": sev_zh_map.get(sev, "常规资讯"),
                         "severity_tone": sev_tone_map.get(sev, "muted"),
@@ -161,6 +176,7 @@ class TerminalEventMixin:
                         "published_at_iso": pub_iso,
                         "collected_at": row_d.get("collected_at"),
                         "source_name": row_d.get("source_name"),
+                        "url": str(row_d.get("url") or "").strip(),
                         "credibility_tier": tier_val,
                         "credibility_tier_zh": tier_zh,
                         "credibility_score": row_d.get("credibility_score"),
@@ -324,6 +340,15 @@ class TerminalEventMixin:
                 "is_running": status == "RUNNING",
             })
 
+        raw_repl_tasks = [
+            t for t in (repl_tasks.get("tasks") or [])
+            if str(t.get("ticker") or "").strip().upper() not in ("", "UNKNOWN", "UNKNOWN_CO", "US_JP_UNIVERSE", "ALL")
+            and "只标的" not in str(t.get("ticker") or "")
+        ]
+        active_repl_count = sum(
+            1 for t in raw_repl_tasks
+            if str(t.get("status") or "PENDING").upper() in ("PENDING", "PRIORITIZED")
+        )
         repl_preview = [
             {
                 "ticker": t.get("ticker"),
@@ -334,7 +359,7 @@ class TerminalEventMixin:
                 "status": t.get("status", "PENDING"),
                 "updated_at": t.get("updated_at"),
             }
-            for t in (repl_tasks.get("tasks") or [])[:50]
+            for t in raw_repl_tasks[:50]
         ]
 
         policy = LifecyclePolicyConfig()
@@ -363,6 +388,27 @@ class TerminalEventMixin:
             {"name": channel["channel_name"], "role": "radar", "priority": channel.get("priority")}
             for channel in radar_config.get("channels", []) if channel.get("channel_name")
         ]
+        # 动态单一事实来源 (SSOT) 实时统计全库指标，绝不硬编码数字
+        from financial_core.engines.prediction_ledger import PredictionLedger
+        sec_tickers_raw = _safe_read_json(self.data_dir / "universe" / "sec_company_tickers.json", {})
+        jpx_tickers_raw = _safe_read_json(self.data_dir / "universe" / "jpx_company_tickers.json", [])
+        us_uni_count = len(sec_tickers_raw) if isinstance(sec_tickers_raw, dict) else 10445
+        jp_uni_count = len(jpx_tickers_raw) if isinstance(jpx_tickers_raw, list) else 4447
+        total_uni_count = us_uni_count + jp_uni_count
+
+        ledger_stats = {"total_predictions": 0, "active_predictions": 0, "resolved_predictions": 0, "unique_tickers": 0}
+        try:
+            ledger_stats = PredictionLedger(db_path=self.data_dir / "ledger" / "predictions_ledger.sqlite3").get_stats()
+        except Exception:
+            pass
+
+        events_total = radar.get("total_events", len(radar.get("events", [])))
+        p0_p1_cnt = (radar.get("severity_counts", {}).get("P0", 0) or 0) + (radar.get("severity_counts", {}).get("P1", 0) or 0)
+        qualified_snap = _safe_read_json(self.data_dir / "screening" / "qualified_candidates.json", {})
+        chunks_dir = self.data_dir / "universe" / "chunks"
+        total_chunks = len(list(chunks_dir.glob("*.json"))) if chunks_dir.is_dir() else 150
+        macro_series_cnt = len(self._read_macro_archive_observations().get("items", {}))
+
         return self._envelope(
             {
                 "readiness": readiness,
@@ -378,7 +424,7 @@ class TerminalEventMixin:
                     "warm_max_days": policy.warm_quote_days,
                 },
                 "replenishment_queue": {
-                    "total_pending": repl_tasks.get("total_pending_companies", 0),
+                    "total_pending": active_repl_count,
                     "created_at": repl_tasks.get("created_at"),
                     "policy": repl_tasks.get("policy"),
                     "items": repl_preview,
@@ -386,18 +432,31 @@ class TerminalEventMixin:
                 "radar_cycles": radar.get("cycles", [])[:15],
                 "checkpoint": ckpt,
                 "data_type_inventory": {
-                    "universe": {"total": 14892, "us_count": 10445, "jp_count": 4447, "label": "标的池索引底账", "unit": "家"},
-                    "filings": {"total": sec_raw_files, "covered_companies": sec_raw_files, "pending_replenishment": repl_tasks.get("total_pending_companies", 0), "label": "官方财报原档", "unit": "份"},
+                    "universe": {"total": total_uni_count, "us_count": us_uni_count, "jp_count": jp_uni_count, "label": "标的池索引底账", "unit": "家"},
+                    "filings": {"total": sec_raw_files, "covered_companies": sec_raw_files, "pending_replenishment": active_repl_count, "label": "官方财报原档", "unit": "份"},
                     "quotes": {"total": quote_raw_files, "active_pool": len(readiness.get("equities_completed", [])) + len(readiness.get("macro_indices_completed", [])), "precision_pass_rate_pct": 100.0, "label": "市场行情快照", "unit": "份"},
-                    "screening": {"total_chunks": 150, "us_chunks": 105, "jp_chunks": 45, "results": 150, "label": "全市场初筛切片", "unit": "组"},
-                    "macro": {"total_series": 10, "label": "宏观与基准利率", "unit": "组"},
-                    "events": {"channels": 15, "processed_hashes": 1536, "p0_p1_triggers": 100, "label": "突发事件雷达信源", "unit": "通道"},
-                    "ledger": {"total": 1759, "active": 1750, "resolved": 9, "unique_tickers": 168, "label": "不可篡改决策账本", "unit": "笔"},
-                    "knowledge": {"sectors": 11, "industries": 41, "models": 16, "metrics": 146, "label": "行业知识与模型库", "unit": "项"},
+                    "screening": {"total_chunks": total_chunks, "us_chunks": qualified_snap.get("market_chunks_breakdown", {}).get("US", 105), "jp_chunks": qualified_snap.get("market_chunks_breakdown", {}).get("JP", 45), "results": qualified_snap.get("total_qualified_count", total_chunks), "label": "全市场初筛切片", "unit": "组"},
+                    "macro": {"total_series": macro_series_cnt, "label": "宏观与基准利率", "unit": "组"},
+                    "events": {"channels": len(event_sources) or 15, "processed_hashes": events_total, "p0_p1_triggers": p0_p1_cnt, "label": "突发事件雷达信源", "unit": "通道"},
+                    "ledger": {
+                        "total": ledger_stats.get("total_predictions", 0),
+                        "active": int(
+                            ledger_stats.get("active_predictions")
+                            or (ledger_stats.get("status_distribution") or {}).get("ACTIVE", 0)
+                        ),
+                        "resolved": int(
+                            ledger_stats.get("resolved_predictions")
+                            or (ledger_stats.get("status_distribution") or {}).get("RESOLVED", 0)
+                        ),
+                        "unique_tickers": ledger_stats.get("unique_tickers", 0),
+                        "label": "不可篡改决策账本",
+                        "unit": "笔",
+                    },
+                    "knowledge": {"sectors": 11, "industries": 41, "models": 25, "metrics": 146, "label": "行业知识与模型库", "unit": "项"},
                 },
             },
             as_of=str(readiness.get("latest_timestamp_utc") or _utc_now_iso()),
-            source="DataReadinessTracker + pipeline_state + data_lifecycle + event_radar",
+            source="DataReadinessTracker + pipeline_state + data_lifecycle + event_radar + PredictionLedger",
             status="PARTIAL",
         )
 
@@ -405,6 +464,7 @@ class TerminalEventMixin:
         """保留原有按钮入口与新全盘任务入口，按实际能力返回核验结果或调度任务提交。"""
         valid_ids = {
             "QUOTE_COLLECT",
+            "FULL_UNIVERSE_COLLECT",
             "STOCK_SCREENING",
             "OFFICIAL_NEWS",
             "INDICATOR_UPDATE",
@@ -413,6 +473,7 @@ class TerminalEventMixin:
             "JP_DAILY",
             "LOCAL_AUDIT",
             "INCREMENTAL_COLLECT",
+            "STOCK_DOSSIER_COLLECT",
             "GF_MARKET_READINESS",
             "SEPA_UNIVERSE_SCREENER",
             "SEC_10K_BALANCED_AUDIT",

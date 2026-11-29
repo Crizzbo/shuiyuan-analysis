@@ -1,0 +1,412 @@
+import type {
+  DataReadinessInfo,
+  IndicatorItem,
+  KpiItem,
+  MarketQuoteItem,
+  SepaBreadthData,
+} from './common'
+import type { LogItem, PipelineStatusData } from './collection'
+
+export interface TaskSchedulerTask {
+  id: string
+  name: string
+  schedule: string
+  enabled: boolean
+  automatic: boolean
+  track: 'local' | 'collection'
+  dimension?: string
+  dimension_name?: string
+  description?: string
+  serves_stock_analysis?: string
+}
+
+export interface TaskSchedulerRun {
+  run_id: string
+  task: string
+  slot: string | null
+  trigger: 'scheduled' | 'manual' | string
+  status: 'QUEUED' | 'RUNNING' | 'SUCCESS' | 'PARTIAL_SUCCESS' | 'FAILED' | 'CANCELLED' | string
+  created_at: string
+  started_at: string | null
+  finished_at: string | null
+  result?: {
+    message?: string
+    items?: unknown[]
+    [key: string]: unknown
+  } | null
+}
+
+export interface TaskSchedulerInfo {
+  scheduled: boolean
+  automatic_enabled: boolean
+  automatic_available: boolean
+  tasks: TaskSchedulerTask[]
+  active_runs?: TaskSchedulerRun[]
+  recent_runs?: TaskSchedulerRun[]
+  runs?: TaskSchedulerRun[]
+}
+
+export interface MarketArchiveItem {
+  symbol: string
+  market: string
+  count: number
+  last_date: string | null
+  close?: number | null
+  archived_at: string
+}
+
+export interface MarketReconciliationItem {
+  market: 'US' | 'JP' | string
+  target_trading_day: string
+  as_of: string
+  universe_count: number
+  matched_count: number
+  no_trade_count: number
+  pending_count: number
+  unmapped_count: number
+  error_count: number
+  coverage_rate_pct: number
+  active_trade_rate_pct: number
+  core_universe_count?: number
+  core_matched_count?: number
+  core_coverage_rate_pct?: number
+  unmapped_symbols: string[]
+  is_balanced: boolean
+  balance_diff: number
+  narrative_zh: string
+}
+
+export interface MarketReconciliationMap {
+  us?: MarketReconciliationItem | null
+  jp?: MarketReconciliationItem | null
+}
+
+export interface EquityValuationCard {
+  ticker: string
+  company_name: string
+  market: 'US' | 'JP'
+  currency: string
+  current_price: number | null
+  formatted_price: string
+  data_status: string
+  timestamp_formatted: string
+  has_valuation: boolean
+  corridor?: {
+    conservative_floor?: number
+    base_fair_value?: number
+    optimistic_target?: number
+    margin_of_safety_pct?: number
+    verdict_grade?: string
+    verdict_zh?: string
+    valuation_verdict?: string
+  } | null
+  fundamentals?: {
+    free_cash_flow_formatted?: string
+    net_cash_status?: string
+    wacc_pct?: string
+    gross_margin?: string
+  } | null
+}
+
+export interface TradingSessionItem {
+  market: string
+  name_zh: string
+  session_status: string
+  session_status_zh: string
+  is_open: boolean
+  trading_day: string
+  timezone: string
+  status_tone: string
+}
+
+export interface TradingSessionsData {
+  benchmark_date: string
+  benchmark_note: string
+  us: TradingSessionItem
+  jp: TradingSessionItem
+}
+
+export interface MarketRegimeData {
+  regime_title: string
+  regime_status: string
+  regime_status_zh: string
+  regime_tone: string
+  strategy_guidance: string
+  adr_us: string
+  adr_jp: string
+  net_highs_52w: string
+}
+
+export interface BenchmarkIndexItem {
+  ticker: string
+  name_zh: string
+  price: number
+  formatted_price: string
+  change: string
+  change_pct: string
+  is_up: boolean
+  data_status: string
+  data_status_zh: string
+  role: string
+  detail: string
+  param_reflection?: string
+  currency: string
+  sparkline_data?: number[]
+  sparkline_dates?: string[]
+  sparkline_basis?: string
+  sparkline_period?: string
+  symbol: string
+  market: string
+}
+
+export interface MacroGaugeItem {
+  id: string
+  name_zh: string
+  value: string
+  display_value: string
+  role: string
+  status: string
+  status_code: string
+  tone: 'warning' | 'good' | 'accent' | 'critical'
+  detail: string
+  param_reflection?: string
+  data_status: string
+  data_status_zh: string
+}
+
+export interface DashboardSummaryData {
+  as_of?: string
+  freshness_banner: string
+  readiness?: DataReadinessInfo
+  task_scheduler?: TaskSchedulerInfo | null
+  trading_sessions?: TradingSessionsData
+  market_regime?: MarketRegimeData
+  benchmark_indices?: BenchmarkIndexItem[]
+  macro_gauges?: MacroGaugeItem[]
+  kpis: KpiItem[]
+  markets: {
+    all_quotes?: MarketQuoteItem[]
+    daily_archives?: MarketArchiveItem[]
+    reconciliation?: MarketReconciliationMap | null
+    benchmark_indices?: BenchmarkIndexItem[]
+    us_indices: MarketQuoteItem[]
+    jp_indices: MarketQuoteItem[]
+    jp_core_equities: MarketQuoteItem[]
+    market_session_note?: string
+    market_status?: string
+  }
+  indicators: IndicatorItem[]
+  core_equities_valuation?: EquityValuationCard[]
+  sepa_breadth: SepaBreadthData
+  events_summary: {
+    total_events: number
+    severity_counts: Record<string, number>
+    verification_counts: Record<string, number>
+    top_events: EventItem[]
+  }
+  pipeline: PipelineStatusData
+  recent_logs: LogItem[]
+  market_statistics?: MarketStatisticsData
+}
+
+export interface MarketStatisticsData {
+  advance_decline: {
+    us: {
+      advancers: number
+      decliners: number
+      unchanged: number
+      total: number
+      ad_ratio: number
+      advancers_pct: number
+      decliners_pct: number
+      regime: string
+      median_return_pct: string
+    }
+    jp: {
+      advancers: number
+      decliners: number
+      unchanged: number
+      total: number
+      ad_ratio: number
+      advancers_pct: number
+      decliners_pct: number
+      regime: string
+      median_return_pct: string
+    }
+    histogram: Array<{
+      range: string
+      count: number
+      pct: number
+      tone: 'up' | 'down' | 'neutral'
+    }>
+  }
+  ma_penetration: {
+    above_20d_pct: number
+    above_50d_pct: number
+    above_150d_pct: number
+    above_200d_pct: number
+    high_low: {
+      new_52w_highs: number
+      new_52w_lows: number
+      net_expansion: number
+      regime: string
+    }
+  }
+  sectors: Array<{
+    id: string
+    name_zh: string
+    return_pct: number
+    return_formatted: string
+    volume_ratio: number | null
+    advancers_pct: number
+    top_driver: string
+    top_driver_tickers?: string[]
+    is_up: boolean
+    strength_rank: number
+  }>
+  sepa_funnel: {
+    total_screened: number
+    stage_1_base_building: number
+    stage_2_trend_aligned: number
+    stage_3_near_high: number
+    stage_4_vcp_candidates: number
+    top_candidates: Array<{
+      ticker: string
+      name_zh: string
+      price: string
+      chg_pct: string
+      vcp_contraction_stages: number
+      pivot_price: string
+      catalyst_driver: string
+    }>
+  }
+  capital_and_sentiment: {
+    vix?: number | null
+    fear_greed_score: number | null
+    fear_greed_gauge: string
+    put_call_ratio: number | null
+    put_call_signal: string
+    institutional_net_inflow_str: string
+    volume_expansion_ratio: number | null
+    volume_verdict: string
+    volume_sample_count?: number
+    cards?: Array<{
+      id: string
+      title: string
+      value: string
+      status: string
+      status_zh: string
+      sub: string
+      val_color: string
+      detail: string
+    }>
+  }
+}
+
+// 3. 行情矩阵
+export interface MarketQuotesData {
+  freshness_banner?: string
+  market_session_note?: string
+  us_indices: MarketQuoteItem[]
+  jp_indices: MarketQuoteItem[]
+  jp_core_equities?: MarketQuoteItem[]
+  all_ready_quotes?: MarketQuoteItem[]
+  all_quotes?: MarketQuoteItem[]
+  total_ready?: number
+  stale_blocked_count?: number
+}
+
+export interface WatchlistMonitorItem {
+  ticker: string
+  market: 'US' | 'JP' | string
+  currency: string
+  company_name: string
+  asset_category?: string
+  is_non_corporate?: boolean
+  price: number | null
+  change_percent: number | null
+  data_status: string
+  session_type: string
+  sepa_stage: string
+  vcp_code?: string | null
+  rs_rank?: number | null
+  pivot_price?: number | null
+  dist_to_pivot_pct?: number | null
+  ma50?: number | null
+  above_ma50?: boolean | null
+  vol_ratio?: number | null
+  alert_above?: number | null
+  alert_below?: number | null
+  alert_triggered?: boolean
+  alert_tag:
+    | 'PRICE_ALERT_ABOVE'
+    | 'PRICE_ALERT_BELOW'
+    | 'PIVOT_BUY_ZONE'
+    | 'EXTENDED_GT_5PCT'
+    | 'APPROACHING_PIVOT'
+    | 'BELOW_MA50_WARN'
+    | 'CHANNEL_UPTREND'
+    | 'CHANNEL_CONSOLIDATING'
+    | 'MULTI_ASSET_WATCH'
+    | 'WATCH'
+    | string
+  alert_zh: string
+  sparkline_data?: number[]
+}
+
+export interface WatchlistMonitorData {
+  items: WatchlistMonitorItem[]
+  total: number
+}
+
+// 4. 量化与宏观指标
+export interface IndicatorsData {
+  indicators: IndicatorItem[]
+  sepa_breadth: SepaBreadthData
+}
+
+// 5. 事件情报
+export interface EventItem {
+  event_id: string
+  title: string
+  category: string
+  category_zh?: string
+  severity: 'P0' | 'P1' | 'P2' | 'P3' | string
+  severity_zh?: string
+  severity_tone?: string
+  published_at: string
+  published_date?: string
+  published_time?: string
+  published_at_iso?: string
+  collected_at: string
+  source_name: string
+  url?: string
+  credibility_tier: string
+  credibility_tier_zh?: string
+  credibility_score: number
+  verification_status: string
+  verification_status_zh?: string
+  verification_status_tone?: string
+  verification_note?: string
+  micro_physical_impact?: string
+  involved_entities?: string[] | string
+  affected_business_segments?: string[] | string
+  estimated_duration?: string
+  requires_deep_analysis?: boolean
+  raw_content?: string
+  clean_content?: string
+  is_quarantined_rumor: boolean
+}
+
+export interface EventsData {
+  total_events: number
+  filtered_count: number
+  severity_counts: Record<string, number>
+  verification_counts: Record<string, number>
+  available_dates?: string[]
+  date_counts?: Record<string, number>
+  selected_date?: string | null
+  events: EventItem[]
+}
+
+// 6. 采集中心

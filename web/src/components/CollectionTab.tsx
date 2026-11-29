@@ -27,6 +27,7 @@ interface CollectionTabProps {
   refreshKey?: number
   onAudit?: () => void
   onNavigateToAnalytics?: (ticker: string) => void
+  onNavigateToLogsRun?: (runId: string) => void
   onCollectionComplete?: () => void
 }
 
@@ -35,6 +36,7 @@ export function CollectionTab({
   refreshKey,
   onAudit,
   onNavigateToAnalytics,
+  onNavigateToLogsRun,
   onCollectionComplete,
 }: CollectionTabProps) {
   const [overview, setOverview] = useState<CollectionOverviewData | null>(null)
@@ -63,8 +65,8 @@ export function CollectionTab({
   const [selectedConfigTaskId, setSelectedConfigTaskId] = useState<string | null>(null)
   const [showRunsHistory, setShowRunsHistory] = useState(false)
 
-  const usUniverseCount = reconciliation?.us?.universe_count ?? 10445
-  const jpUniverseCount = reconciliation?.jp?.universe_count ?? 4447
+  const usUniverseCount = reconciliation?.us?.universe_count ?? overview?.data_type_inventory?.universe?.us_count ?? 0
+  const jpUniverseCount = reconciliation?.jp?.universe_count ?? overview?.data_type_inventory?.universe?.jp_count ?? 0
 
   const applyCollectionBundle = useCallback(
     ([ovRes, schedRes, archRes, streamRes]: [
@@ -273,15 +275,20 @@ export function CollectionTab({
     }
   }
 
-  const handleRunTask = async (task: TaskSchedulerTask) => {
+  const handleRunTask = async (task: TaskSchedulerTask, customTicker?: string) => {
     if (runningTaskId) return
+    const cleanTicker = customTicker?.trim().toUpperCase() || undefined
+    if (task.id === 'STOCK_DOSSIER_COLLECT' && !cleanTicker) {
+      showToast({ type: 'warning', title: '请输入股票代码', message: '指定个股全维度采集需要填写目标代码（如 NVDA / 8035）' })
+      return
+    }
     setRunningTaskId(task.id)
     try {
-      const res = await api.runTerminalTask(task.id)
+      const res = await api.runTerminalTask(task.id, cleanTicker)
       if (res.ok) {
         showToast({
           type: 'success',
-          title: `任务已提交: ${task.name || task.id}`,
+          title: `任务已提交: ${task.name || task.id}${cleanTicker ? ` (${cleanTicker})` : ''}`,
           message: `正在后台队列执行 (Run ID: ${res.data?.run_id?.slice(0, 8) || 'QUEUED'})`,
         })
         window.setTimeout(() => void loadData(), 1500)
@@ -290,6 +297,43 @@ export function CollectionTab({
       }
     } catch (err) {
       showToast({ type: 'error', title: '请求异常', message: getErrorMessage(err) })
+    } finally {
+      setRunningTaskId(null)
+    }
+  }
+
+  const handleRunPipeline = async (pipelineName: string, subTasks: TaskSchedulerTask[], customTicker?: string) => {
+    if (runningTaskId || subTasks.length === 0) return
+    const cleanTicker = customTicker?.trim().toUpperCase() || undefined
+    const tasksToSubmit = subTasks.filter((t) => !(t.id === 'STOCK_DOSSIER_COLLECT' && !cleanTicker))
+    if (tasksToSubmit.length === 0) {
+      showToast({ type: 'warning', title: '无可提交子任务', message: '请先输入目标股票代码再执行单票全维采集' })
+      return
+    }
+    setRunningTaskId(tasksToSubmit[0].id)
+    try {
+      const submittedIds: string[] = []
+      const failedNames: string[] = []
+      for (const st of tasksToSubmit) {
+        const res = await api.runTerminalTask(st.id, st.id === 'STOCK_DOSSIER_COLLECT' ? cleanTicker : undefined)
+        if (res.ok) {
+          submittedIds.push(`${st.id}(${res.data?.run_id?.slice(0, 6) || 'OK'})`)
+        } else {
+          failedNames.push(st.id)
+        }
+      }
+      if (submittedIds.length > 0) {
+        showToast({
+          type: failedNames.length === 0 ? 'success' : 'warning',
+          title: `流水线已全链路下发: ${pipelineName}`,
+          message: `已并发提交 ${submittedIds.length} 项子任务: ${submittedIds.join(' · ')}${failedNames.length > 0 ? `；失败: ${failedNames.join(', ')}` : ''}`,
+        })
+        window.setTimeout(() => void loadData(), 1500)
+      } else {
+        showToast({ type: 'error', title: '流水线下发失败', message: '全部子任务提交均未成功，请检查调度器日志' })
+      }
+    } catch (err) {
+      showToast({ type: 'error', title: '流水线请求异常', message: getErrorMessage(err) })
     } finally {
       setRunningTaskId(null)
     }
@@ -547,6 +591,7 @@ export function CollectionTab({
             reconciliation={reconciliation}
             marketArchives={marketArchives}
             onCalibrationAction={(action) => void handleKlineCalibrationAction(action)}
+            onNavigateToAnalytics={onNavigateToAnalytics}
           />
         )}
 
@@ -557,6 +602,11 @@ export function CollectionTab({
             secOfficialFiles={overview?.lifecycle_tiers?.sec_official_files ?? 0}
             updatingTicker={updatingReplenishmentTicker}
             onUpdateStatus={(ticker, status, market) => void handleUpdateReplenishmentStatus(ticker, status, market)}
+            onNavigateToAnalytics={onNavigateToAnalytics}
+            onImportSuccess={() => {
+              void loadData()
+              onCollectionComplete?.()
+            }}
           />
         )}
       </div>
@@ -572,7 +622,9 @@ export function CollectionTab({
           setConfigModalOpen(true)
         }}
         onToggleSchedule={(taskId, enabled) => void handleToggleSchedule(taskId, enabled)}
-        onRunTask={(task) => void handleRunTask(task)}
+        onRunTask={(task, customTicker) => void handleRunTask(task, customTicker)}
+        onRunPipeline={(name, subTasks, customTicker) => void handleRunPipeline(name, subTasks, customTicker)}
+        onNavigateToLogsRun={onNavigateToLogsRun}
       />
 
       <TaskConfigModal

@@ -98,6 +98,8 @@ def check_circular_imports() -> list[str]:
         "financial_core.engines.filing_mapper",
         "financial_core.engines.firm_value_added_bridge_engine",
         "financial_core.engines.market_adaptive_params",
+        "financial_core.engines.sepa_buy_signal_engine",
+        "financial_core.engines.trade_execution_engine",
         "financial_core.engines.causal_inference_engine",
         "financial_core.engines.prediction_ledger",
         "financial_core.engines.quote_freshness_gateway",
@@ -109,6 +111,7 @@ def check_circular_imports() -> list[str]:
         "finance_tools.prediction_ledger",
         "finance_tools.retrospective_review_engine",
         "financial_reporting.quote_freshness_gateway",
+        "financial_reporting.trader_workspace_store",
         "scripts.env_discovery",
     ]
     failures = []

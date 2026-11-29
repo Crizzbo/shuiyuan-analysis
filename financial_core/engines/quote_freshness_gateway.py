@@ -14,6 +14,8 @@ import math
 import re
 from typing import Optional, Tuple
 
+from .exchange_calendar_engine import ExchangeCalendarEngine
+
 try:
     import zoneinfo
 
@@ -352,17 +354,21 @@ class QuoteFreshnessGateway:
         )
 
         # 动态判定允许的最大滞后时间：
-        # 仅当当前处于周末或周一开盘前，且行情来自于周五（最近交易日）时，允许放宽至 96 小时 (周五收盘到周一盘前)；
-        # 其它情况（如周中交易日、或周末使用周四及更早的历史报价），坚决执行 24 小时硬门禁。
+        # 1. 仅当当前处于周末或周一开盘前，且行情来自于周五（最近交易日）时，允许放宽至 96 小时 (周五收盘到周一盘前)；
+        # 2. 若交易所日历认定行情当地日期 >= 当前权威最近已完成交易日（如感恩节/法定假日休市期间的前收盘），放宽至 120 小时；
+        # 3. 其它情况（如周中交易日或更早的历史报价），坚决执行 24 小时硬门禁。
         if max_staleness_hours is not None:
             limit_hours = max_staleness_hours
         else:
             is_weekend_session = (now_local.weekday() in (5, 6)) or (now_local.weekday() == 0 and now_local.hour < 9)
             is_friday_quote = (q_local.weekday() == 4)
+            limit_hours = cls.MAX_STALENESS_HOURS
             if is_weekend_session and is_friday_quote:
                 limit_hours = 96.0
-            else:
-                limit_hours = cls.MAX_STALENESS_HOURS
+            elif market.upper() in ("US", "JP"):
+                target_day = ExchangeCalendarEngine.resolve_target_trading_day(market, now_dt)
+                if q_local.date() >= target_day:
+                    limit_hours = 120.0
 
         if not math.isfinite(limit_hours) or limit_hours <= 0:
             raise ValueError("行情最大滞后时长必须为有限正数")

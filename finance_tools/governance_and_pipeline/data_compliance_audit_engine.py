@@ -88,11 +88,17 @@ class DataComplianceAuditEngine(
         return str((rems.get(item_id) or {}).get("status") or default)
 
     def record_remediation(self, item_id: str, action: str, note: str = "") -> bool:
-        """记录人工处置状态 (持久化存储)."""
+        """记录或撤回人工处置状态 (持久化存储)."""
         rems = self._get_remediations()
+        act_up = str(action or "").strip().upper()
+        if act_up in ("RESET", "REOPEN", "PENDING"):
+            if item_id in rems:
+                del rems[item_id]
+                self._save_remediations(rems)
+            return True
         rems[item_id] = {
-            "action": action,
-            "status": "VERIFIED" if action == "MARK_VERIFIED" else "IGNORED" if action == "IGNORE" else "RESOLVED",
+            "action": act_up,
+            "status": "VERIFIED" if act_up == "MARK_VERIFIED" else "IGNORED" if act_up == "IGNORE" else "RESOLVED",
             "updated_at": _utc_now_iso(),
             "note": note,
         }

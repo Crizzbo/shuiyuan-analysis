@@ -23,32 +23,27 @@ export function DataInventoryOverview({
   onAudit,
 }: DataInventoryOverviewProps) {
   const inventory = overview?.data_type_inventory
+  const hasInv = Boolean(inventory)
+  const universeTotal = inventory?.universe?.total ?? 0
+  const usCount = inventory?.universe?.us_count ?? 0
+  const jpCount = inventory?.universe?.jp_count ?? 0
+  const usUniversePct = universeTotal > 0 ? ((usCount / universeTotal) * 100).toFixed(1) : '0.0'
+  const jpUniversePct = universeTotal > 0 ? ((jpCount / universeTotal) * 100).toFixed(1) : '0.0'
 
-  const universeTotal = inventory?.universe?.total || 14892
-  const usUniversePct = universeTotal > 0
-    ? (((inventory?.universe?.us_count || 10445) / universeTotal) * 100).toFixed(1)
-    : '70.1'
-  const jpUniversePct = universeTotal > 0
-    ? (((inventory?.universe?.jp_count || 4447) / universeTotal) * 100).toFixed(1)
-    : '29.9'
+  const filingsCovered = inventory?.filings?.covered_companies ?? 0
+  const filingsPending = inventory?.filings?.pending_replenishment ?? 0
+  const filingsTotal = filingsCovered + filingsPending
+  const filingsCovPct = filingsTotal > 0 ? ((filingsCovered / filingsTotal) * 100).toFixed(1) : '0.0'
 
-  const filingsTotal = (inventory?.filings?.covered_companies || 613) + (inventory?.filings?.pending_replenishment || 72)
-  const filingsCovPct = filingsTotal > 0
-    ? (((inventory?.filings?.covered_companies || 613) / filingsTotal) * 100).toFixed(1)
-    : '89.5'
+  const screeningTotal = inventory?.screening?.total_chunks ?? 0
+  const usChunks = inventory?.screening?.us_chunks ?? 0
+  const jpChunks = inventory?.screening?.jp_chunks ?? 0
+  const usScreenPct = screeningTotal > 0 ? ((usChunks / screeningTotal) * 100).toFixed(1) : '0.0'
+  const jpScreenPct = screeningTotal > 0 ? ((jpChunks / screeningTotal) * 100).toFixed(1) : '0.0'
 
-  const screeningTotal = inventory?.screening?.total_chunks || 150
-  const usScreenPct = screeningTotal > 0
-    ? (((inventory?.screening?.us_chunks || 105) / screeningTotal) * 100).toFixed(1)
-    : '70.0'
-  const jpScreenPct = screeningTotal > 0
-    ? (((inventory?.screening?.jp_chunks || 45) / screeningTotal) * 100).toFixed(1)
-    : '30.0'
-
-  const ledgerTotal = inventory?.ledger?.total || 1759
-  const ledgerActivePct = ledgerTotal > 0
-    ? (((inventory?.ledger?.active || 1750) / ledgerTotal) * 100).toFixed(1)
-    : '99.5'
+  const ledgerTotal = inventory?.ledger?.total ?? 0
+  const ledgerActive = inventory?.ledger?.active ?? 0
+  const ledgerActivePct = ledgerTotal > 0 ? ((ledgerActive / ledgerTotal) * 100).toFixed(1) : '0.0'
 
   return (
     <div className="space-y-2.5">
@@ -77,7 +72,7 @@ export function DataInventoryOverview({
             <span className="truncate">全市场覆盖标的池</span>
           </div>
           <div className="text-xl font-black font-mono text-[var(--text-primary)] leading-tight">
-            {inventory?.universe?.total ? inventory.universe.total.toLocaleString() : '14,892'}
+            {hasInv ? universeTotal.toLocaleString() : '--'}
           </div>
           {/* 动态比例进度条 */}
           <div className="space-y-1">
@@ -85,17 +80,17 @@ export function DataInventoryOverview({
               <div
                 className="bg-blue-500 h-full transition-all"
                 style={{ width: `${usUniversePct}%` }}
-                title={`美股标的: ${inventory?.universe?.us_count?.toLocaleString() || '10,445'} (${usUniversePct}%)`}
+                title={`美股标的: ${usCount.toLocaleString()} (${usUniversePct}%)`}
               />
               <div
                 className="bg-amber-400 h-full transition-all"
                 style={{ width: `${jpUniversePct}%` }}
-                title={`日股标的: ${inventory?.universe?.jp_count?.toLocaleString() || '4,447'} (${jpUniversePct}%)`}
+                title={`日股标的: ${jpCount.toLocaleString()} (${jpUniversePct}%)`}
               />
             </div>
             <div className="flex justify-between items-center text-[9px] font-mono text-[var(--text-muted)]">
-              <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-blue-500" />美 {usUniversePct}%</span>
-              <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-amber-400" />日 {jpUniversePct}%</span>
+              <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-blue-500" />{hasInv ? `美 ${usUniversePct}%` : '--'}</span>
+              <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-amber-400" />{hasInv ? `日 ${jpUniversePct}%` : '--'}</span>
             </div>
           </div>
         </div>
@@ -113,7 +108,7 @@ export function DataInventoryOverview({
             <span className="truncate">官方权威财报库</span>
           </div>
           <div className="text-xl font-black font-mono text-sky-700 dark:text-sky-300 leading-tight">
-            {inventory?.filings?.total ? inventory.filings.total.toLocaleString() : '1,226'}
+            {hasInv ? (inventory?.filings?.total ?? 0).toLocaleString() : '--'}
           </div>
           {/* 动态覆盖率进度条 */}
           <div className="space-y-1">
@@ -125,8 +120,8 @@ export function DataInventoryOverview({
               />
             </div>
             <div className="flex justify-between items-center text-[9px] font-mono text-[var(--text-muted)]">
-              <span className="text-sky-700 dark:text-sky-300 font-bold">{filingsCovPct}% 覆盖</span>
-              <span>{inventory?.filings?.covered_companies ?? 613}/{filingsTotal} 家</span>
+              <span className="text-sky-700 dark:text-sky-300 font-bold">{hasInv ? `${filingsCovPct}% 覆盖` : '载入中'}</span>
+              <span>{hasInv ? `${filingsCovered}/${filingsTotal}` : '--'} 家</span>
             </div>
           </div>
         </div>
@@ -144,16 +139,20 @@ export function DataInventoryOverview({
             <span className="truncate">市场实时与收盘行情</span>
           </div>
           <div className="text-xl font-black font-mono text-emerald-700 dark:text-emerald-300 leading-tight">
-            {inventory?.quotes?.total ? inventory.quotes.total.toLocaleString() : '3,450'}
+            {hasInv ? (inventory?.quotes?.total ?? 0).toLocaleString() : '--'}
           </div>
           {/* 进度条与新鲜度 */}
           <div className="space-y-1">
             <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
-              <div className="bg-emerald-500 h-full rounded-full transition-all" style={{ width: '100%' }} title="交易时钟核验通过率: 100%" />
+              <div
+                className="bg-emerald-500 h-full rounded-full transition-all"
+                style={{ width: `${inventory?.quotes?.precision_pass_rate_pct ?? 0}%` }}
+                title={`交易时钟核验通过率: ${inventory?.quotes?.precision_pass_rate_pct ?? 0}%`}
+              />
             </div>
             <div className="flex justify-between items-center text-[9px] font-mono text-[var(--text-muted)]">
-              <span className="text-emerald-700 dark:text-emerald-300 font-bold">{inventory?.quotes?.precision_pass_rate_pct ?? 100}% 达标</span>
-              <span>{inventory?.quotes?.active_pool ?? 31} 重点监控标的</span>
+              <span className="text-emerald-700 dark:text-emerald-300 font-bold">{hasInv ? `${inventory?.quotes?.precision_pass_rate_pct ?? 0}%` : '--'} 达标</span>
+              <span>{hasInv ? (inventory?.quotes?.active_pool ?? 0) : '--'} 重点监控标的</span>
             </div>
           </div>
         </div>
@@ -165,7 +164,7 @@ export function DataInventoryOverview({
             <span className="truncate">250日量化选股池</span>
           </div>
           <div className="text-xl font-black font-mono text-indigo-700 dark:text-indigo-300 leading-tight">
-            {inventory?.screening?.total_chunks ?? 150}
+            {hasInv ? screeningTotal : '--'}
           </div>
           {/* 动态切片分布进度条 */}
           <div className="space-y-1">
@@ -173,17 +172,17 @@ export function DataInventoryOverview({
               <div
                 className="bg-indigo-500 h-full transition-all"
                 style={{ width: `${usScreenPct}%` }}
-                title={`美股分组: ${inventory?.screening?.us_chunks ?? 105} (${usScreenPct}%)`}
+                title={`美股分组: ${usChunks} (${usScreenPct}%)`}
               />
               <div
                 className="bg-teal-400 h-full transition-all"
                 style={{ width: `${jpScreenPct}%` }}
-                title={`日股分组: ${inventory?.screening?.jp_chunks ?? 45} (${jpScreenPct}%)`}
+                title={`日股分组: ${jpChunks} (${jpScreenPct}%)`}
               />
             </div>
             <div className="flex justify-between items-center text-[9px] font-mono text-[var(--text-muted)]">
-              <span className="text-indigo-700 dark:text-indigo-300 font-bold">美股 {inventory?.screening?.us_chunks ?? 105} 组</span>
-              <span className="text-teal-700 dark:text-teal-300 font-bold">日股 {inventory?.screening?.jp_chunks ?? 45} 组</span>
+              <span className="text-indigo-700 dark:text-indigo-300 font-bold">美股 {hasInv ? usChunks : '--'} 组</span>
+              <span className="text-teal-700 dark:text-teal-300 font-bold">日股 {hasInv ? jpChunks : '--'} 组</span>
             </div>
           </div>
         </div>
@@ -199,15 +198,15 @@ export function DataInventoryOverview({
             <span className="truncate">宏观与基准利率</span>
           </div>
           <div className="text-xl font-black font-mono text-teal-700 dark:text-teal-300 leading-tight">
-            {inventory?.macro?.total_series ?? 10}
+            {hasInv ? (inventory?.macro?.total_series ?? 0) : '--'}
           </div>
           {/* 进度条与序列就绪 */}
           <div className="space-y-1">
             <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
-              <div className="bg-teal-500 h-full rounded-full transition-all" style={{ width: '100%' }} title="核心利率序列就绪: 10/10" />
+              <div className="bg-teal-500 h-full rounded-full transition-all" style={{ width: `${hasInv && (inventory?.macro?.total_series ?? 0) > 0 ? 100 : 0}%` }} title={`核心利率序列就绪: ${inventory?.macro?.total_series ?? 0}`} />
             </div>
             <div className="flex justify-between items-center text-[9px] font-mono text-[var(--text-muted)]">
-              <span className="text-teal-700 dark:text-teal-300 font-bold">10/10 就绪</span>
+              <span className="text-teal-700 dark:text-teal-300 font-bold">{hasInv ? `${inventory?.macro?.total_series ?? 0} 序列` : '--'} 就绪</span>
               <span>TIPS/利差</span>
             </div>
           </div>
@@ -220,16 +219,16 @@ export function DataInventoryOverview({
             <span className="truncate">突发事件雷达</span>
           </div>
           <div className="text-xl font-black font-mono text-rose-600 dark:text-rose-400 leading-tight">
-            {inventory?.events?.channels ?? 15} <span className="text-xs font-normal">通道</span>
+            {hasInv ? (inventory?.events?.channels ?? 0) : '--'} <span className="text-xs font-normal">通道</span>
           </div>
           {/* 进度条与通道活跃度 */}
           <div className="space-y-1">
             <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
-              <div className="bg-rose-500 h-full rounded-full transition-all" style={{ width: '100%' }} title="监控通道活跃率: 100%" />
+              <div className="bg-rose-500 h-full rounded-full transition-all" style={{ width: `${hasInv && (inventory?.events?.channels ?? 0) > 0 ? 100 : 0}%` }} />
             </div>
             <div className="flex justify-between items-center text-[9px] font-mono text-[var(--text-muted)]">
-              <span className="text-rose-700 dark:text-rose-300 font-bold">{inventory?.events?.channels ?? 15} 通道活跃</span>
-              <span>{inventory?.events?.processed_hashes ? `${(inventory.events.processed_hashes / 1000).toFixed(1)}k` : '1.5k'} 篇已核实资讯</span>
+              <span className="text-rose-700 dark:text-rose-300 font-bold">{hasInv ? (inventory?.events?.channels ?? 0) : '--'} 通道活跃</span>
+              <span>{hasInv ? (inventory?.events?.processed_hashes ?? 0).toLocaleString() : '--'} 篇已核实资讯</span>
             </div>
           </div>
         </div>
@@ -245,7 +244,7 @@ export function DataInventoryOverview({
             <span className="truncate">历史投研决策存证</span>
           </div>
           <div className="text-xl font-black font-mono text-cyan-700 dark:text-cyan-300 leading-tight">
-            {inventory?.ledger?.total ? inventory.ledger.total.toLocaleString() : '1,759'}
+            {hasInv ? ledgerTotal.toLocaleString() : '--'}
           </div>
           {/* 动态活跃度进度条 */}
           <div className="space-y-1">
@@ -253,17 +252,17 @@ export function DataInventoryOverview({
               <div
                 className="bg-cyan-500 h-full transition-all"
                 style={{ width: `${ledgerActivePct}%` }}
-                title={`活跃跟踪: ${inventory?.ledger?.active ?? 1750} (${ledgerActivePct}%)`}
+                title={`活跃跟踪: ${ledgerActive} (${ledgerActivePct}%)`}
               />
               <div
                 className="bg-indigo-400 h-full transition-all"
-                style={{ width: `${(100 - Number(ledgerActivePct)).toFixed(1)}%` }}
-                title={`结案复盘: ${inventory?.ledger?.resolved ?? 9}`}
+                style={{ width: `${Math.max(0, 100 - Number(ledgerActivePct)).toFixed(1)}%` }}
+                title={`结案复盘: ${inventory?.ledger?.resolved ?? 0}`}
               />
             </div>
             <div className="flex justify-between items-center text-[9px] font-mono text-[var(--text-muted)]">
-              <span className="text-cyan-700 dark:text-cyan-300 font-bold">{ledgerActivePct}% 活跃</span>
-              <span>{inventory?.ledger?.unique_tickers ?? 168} 标的</span>
+              <span className="text-cyan-700 dark:text-cyan-300 font-bold">{hasInv ? `${ledgerActivePct}% 活跃` : '载入中'}</span>
+              <span>{hasInv ? (inventory?.ledger?.unique_tickers ?? 0) : '--'} 标的</span>
             </div>
           </div>
         </div>
@@ -275,16 +274,16 @@ export function DataInventoryOverview({
             <span className="truncate">行业知识模型</span>
           </div>
           <div className="text-xl font-black font-mono text-violet-700 dark:text-violet-300 leading-tight">
-            {inventory?.knowledge?.models ?? 16} <span className="text-xs font-normal">模型</span>
+            {hasInv ? (inventory?.knowledge?.models ?? 0) : '--'} <span className="text-xs font-normal">模型</span>
           </div>
           {/* 进度条与覆盖度 */}
           <div className="space-y-1">
             <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
-              <div className="bg-violet-500 h-full rounded-full transition-all" style={{ width: '100%' }} title="已装配成熟模型: 16" />
+              <div className="bg-violet-500 h-full rounded-full transition-all" style={{ width: `${hasInv && (inventory?.knowledge?.models ?? 0) > 0 ? 100 : 0}%` }} title={`已装配模型: ${inventory?.knowledge?.models ?? 0}`} />
             </div>
             <div className="flex justify-between items-center text-[9px] font-mono text-[var(--text-muted)]">
-              <span className="text-violet-700 dark:text-violet-300 font-bold">{inventory?.knowledge?.industries ?? 41} 细分行业</span>
-              <span>{inventory?.knowledge?.metrics ?? 146} 指标</span>
+              <span className="text-violet-700 dark:text-violet-300 font-bold">{hasInv ? (inventory?.knowledge?.industries ?? 0) : '--'} 细分行业</span>
+              <span>{hasInv ? (inventory?.knowledge?.metrics ?? 0) : '--'} 指标</span>
             </div>
           </div>
         </div>

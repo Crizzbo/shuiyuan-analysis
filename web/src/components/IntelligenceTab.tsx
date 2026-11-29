@@ -10,6 +10,7 @@ export interface IntelligenceTabProps {
   selectedEventId?: string | null
   onClearSelectedEvent?: () => void
   refreshKey?: number
+  watchlist?: string[]
   onSelectTicker?: (ticker: string) => void
 }
 
@@ -22,6 +23,7 @@ export function IntelligenceTab({
   selectedEventId,
   onClearSelectedEvent,
   refreshKey,
+  watchlist = [],
   onSelectTicker,
 }: IntelligenceTabProps) {
   const [isDistilling, setIsDistilling] = useState(false)
@@ -44,6 +46,42 @@ export function IntelligenceTab({
   // 2. 官方资讯流水状态
   const [newsItems, setNewsItems] = useState<TerminalNewsItem[]>([])
   const [newsLoading, setNewsLoading] = useState(false)
+
+  // 3. 本地事件已读 / 已忽略状态
+  const [readEventIds, setReadEventIds] = useState<Set<string>>(() => {
+    try {
+      const raw = localStorage.getItem('shuiyuan_read_events_v1')
+      const parsed = raw ? JSON.parse(raw) : {}
+      return new Set(Array.isArray(parsed.read) ? parsed.read : [])
+    } catch {
+      return new Set()
+    }
+  })
+  const [ignoredEventIds, setIgnoredEventIds] = useState<Set<string>>(() => {
+    try {
+      const raw = localStorage.getItem('shuiyuan_read_events_v1')
+      const parsed = raw ? JSON.parse(raw) : {}
+      return new Set(Array.isArray(parsed.ignored) ? parsed.ignored : [])
+    } catch {
+      return new Set()
+    }
+  })
+  const [hideIgnored, setHideIgnored] = useState(false)
+  const [watchlistOnly, setWatchlistOnly] = useState(false)
+
+  const persistEventFlags = useCallback((readSet: Set<string>, ignoredSet: Set<string>) => {
+    try {
+      localStorage.setItem(
+        'shuiyuan_read_events_v1',
+        JSON.stringify({
+          read: Array.from(readSet).slice(-500),
+          ignored: Array.from(ignoredSet).slice(-500),
+        })
+      )
+    } catch {
+      // ignore storage errors
+    }
+  }, [])
 
   // 官方资讯即时抽取
   const handleExtractNews = async () => {
@@ -164,6 +202,13 @@ export function IntelligenceTab({
   }, [])
 
   const loadEventDetail = useCallback(async (eventId: string, signal?: AbortSignal) => {
+    setReadEventIds((prev) => {
+      if (prev.has(eventId)) return prev
+      const next = new Set(prev)
+      next.add(eventId)
+      persistEventFlags(next, ignoredEventIds)
+      return next
+    })
     try {
       setDetailLoading(true)
       const res = await api.getEventDetail(eventId, signal)
@@ -176,6 +221,43 @@ export function IntelligenceTab({
     } finally {
       if (!signal?.aborted) setDetailLoading(false)
     }
+  }, [ignoredEventIds, persistEventFlags])
+
+  const handleToggleReadEvent = useCallback(
+    (eventId: string) => {
+      setReadEventIds((prev) => {
+        const next = new Set(prev)
+        if (next.has(eventId)) next.delete(eventId)
+        else next.add(eventId)
+        persistEventFlags(next, ignoredEventIds)
+        return next
+      })
+    },
+    [ignoredEventIds, persistEventFlags]
+  )
+
+  const handleToggleIgnoreEvent = useCallback(
+    (eventId: string) => {
+      setIgnoredEventIds((prev) => {
+        const next = new Set(prev)
+        if (next.has(eventId)) next.delete(eventId)
+        else next.add(eventId)
+        persistEventFlags(readEventIds, next)
+        return next
+      })
+    },
+    [readEventIds, persistEventFlags]
+  )
+
+  const handleResetFilters = useCallback(() => {
+    setSeverityFilter('ALL')
+    setStatusFilter('ALL')
+    setDateFilter('ALL')
+    setSegmentFilter('ALL')
+    setSearchQuery('')
+    setHideIgnored(false)
+    setWatchlistOnly(false)
+    setCurrentPage(1)
   }, [])
 
   useEffect(() => {
@@ -528,6 +610,19 @@ export function IntelligenceTab({
           searchQuery={searchQuery}
           setSearchQuery={setSearchQuery}
           onSearch={loadEvents}
+          onResetFilters={handleResetFilters}
+          readEventIds={readEventIds}
+          ignoredEventIds={ignoredEventIds}
+          hideIgnored={hideIgnored}
+          onToggleHideIgnored={() => setHideIgnored((v) => !v)}
+          watchlist={watchlist}
+          watchlistOnly={watchlistOnly}
+          onToggleWatchlistOnly={() => {
+            setWatchlistOnly((v) => !v)
+            setCurrentPage(1)
+          }}
+          onToggleRead={handleToggleReadEvent}
+          onToggleIgnore={handleToggleIgnoreEvent}
           currentPage={currentPage}
           setCurrentPage={setCurrentPage}
           pageSize={pageSize}

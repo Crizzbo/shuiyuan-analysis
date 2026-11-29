@@ -12,6 +12,11 @@ import type {
   FullComplianceAuditReport,
   HealthData,
   IndicatorsData,
+  KlineGapsData,
+  KnowledgeCatalogData,
+  KnowledgeDocumentData,
+  LedgerEntriesData,
+  LogFileContentData,
   LogsData,
   MarketArchiveItem,
   MarketQuotesData,
@@ -19,6 +24,9 @@ import type {
   MarketStatisticsData,
   PipelineRunItem,
   PipelineStatusData,
+  PositionSizingPlan,
+  ReadinessData,
+  ReplenishmentQueueData,
   SettingsData,
   StreamChunkStatusData,
   StreamFullUniverseData,
@@ -27,7 +35,9 @@ import type {
   TerminalNewsItem,
   TerminalTasksConfigData,
   TickerSparklineData,
+  TraderWorkspaceData,
   ValuationCompanyItem,
+  WatchlistMonitorData,
 } from '../types/api'
 
 const BASE_URL = '' // 相对路径，由 Vite proxy 或 Python 网关同源处理
@@ -199,7 +209,8 @@ export const api = {
     page = 1,
     q = '',
     assetCategory = 'ALL',
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    extra?: { sepaStage?: string; filingsOnly?: boolean; tickers?: string[]; sortBy?: string }
   ) => {
     const params = new URLSearchParams()
     if (market) params.set('market', market)
@@ -207,6 +218,10 @@ export const api = {
     if (page) params.set('page', String(page))
     if (q) params.set('q', q)
     if (assetCategory && assetCategory !== 'ALL') params.set('asset_category', assetCategory)
+    if (extra?.sepaStage && extra.sepaStage !== 'ALL') params.set('sepa_stage', extra.sepaStage)
+    if (extra?.filingsOnly) params.set('filings_only', 'true')
+    if (extra?.tickers && extra.tickers.length > 0) params.set('tickers', extra.tickers.join(','))
+    if (extra?.sortBy && extra.sortBy !== 'default') params.set('sort_by', extra.sortBy)
     return request<CandidatesData>(`/api/analytics/candidates?${params.toString()}`, { signal })
   },
 
@@ -328,14 +343,15 @@ export const api = {
     }),
 
   // 15. 分数据维度深度合规审计与规则质检
-  getDataIntegrityAudit: (signal?: AbortSignal) =>
-    request<FullComplianceAuditReport>('/api/audit/data-integrity', { signal }),
+  getDataIntegrityAudit: (signal?: AbortSignal, refresh = false) =>
+    request<FullComplianceAuditReport>(`/api/audit/data-integrity${refresh ? '?refresh=1' : ''}`, { signal }),
 
   remediateAuditAnomaly: (params: {
     item_id: string
     action: string
     ticker?: string
     market?: string
+    dimension?: string
     note?: string
   }) =>
     request<Record<string, unknown>>('/api/audit/remediate', {
@@ -354,5 +370,155 @@ export const api = {
     request<Record<string, unknown>>('/api/collection/status/update', {
       method: 'POST',
       body: JSON.stringify(params),
+    }),
+
+  // 17. P1/P2 全量补数队列、K线缺口检索、本地原档导入、账本浏览、磁盘日志查看与自定义金融测算
+  getCollectionReplenishment: (
+    params?: { q?: string; market?: string; status?: string; page?: number; page_size?: number },
+    signal?: AbortSignal
+  ) => {
+    const sp = new URLSearchParams()
+    if (params?.q) sp.set('q', params.q)
+    if (params?.market) sp.set('market', params.market)
+    if (params?.status) sp.set('status', params.status)
+    if (params?.page) sp.set('page', String(params.page))
+    if (params?.page_size) sp.set('page_size', String(params.page_size))
+    return request<ReplenishmentQueueData>(`/api/collection/replenishment?${sp.toString()}`, { signal })
+  },
+
+  getCollectionKlineGaps: (
+    params?: { q?: string; market?: string; gap_type?: string; page?: number; page_size?: number },
+    signal?: AbortSignal
+  ) => {
+    const sp = new URLSearchParams()
+    if (params?.q) sp.set('q', params.q)
+    if (params?.market) sp.set('market', params.market)
+    if (params?.gap_type) sp.set('gap_type', params.gap_type)
+    if (params?.page) sp.set('page', String(params.page))
+    if (params?.page_size) sp.set('page_size', String(params.page_size))
+    return request<KlineGapsData>(`/api/collection/kline-gaps?${sp.toString()}`, { signal })
+  },
+
+  importCollectionSource: (body: {
+    ticker: string
+    market?: string
+    mode?: 'file' | 'facts'
+    relative_path?: string
+    source_url?: string
+    published_date?: string
+    verification_notes?: string
+    facts?: Record<string, unknown>
+  }) =>
+    request<Record<string, unknown>>('/api/collection/import-source', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  getLedgerEntries: (
+    params?: { q?: string; status?: string; market?: string; page?: number; page_size?: number },
+    signal?: AbortSignal
+  ) => {
+    const sp = new URLSearchParams()
+    if (params?.q) sp.set('q', params.q)
+    if (params?.status) sp.set('status', params.status)
+    if (params?.market) sp.set('market', params.market)
+    if (params?.page) sp.set('page', String(params.page))
+    if (params?.page_size) sp.set('page_size', String(params.page_size))
+    return request<LedgerEntriesData>(`/api/ledger/entries?${sp.toString()}`, { signal })
+  },
+
+  getLogFile: (filename: string, tail = 300, signal?: AbortSignal) =>
+    request<LogFileContentData>(
+      `/api/logs/file?filename=${encodeURIComponent(filename)}&tail=${tail}`,
+      { signal }
+    ),
+
+  calculateFinance: (method: string, parameters: Record<string, unknown>) =>
+    request<{ result: Record<string, unknown>; method_version?: string; input_sha256?: string }>(
+      '/api/finance/calculate',
+      {
+        method: 'POST',
+        body: JSON.stringify({ method, parameters }),
+      }
+    ),
+
+  // 18. 投研知识库目录索引与安全文档原文读取
+  getKnowledgeCatalog: (
+    params?: { q?: string; category?: string; limit?: number },
+    signal?: AbortSignal
+  ) => {
+    const sp = new URLSearchParams()
+    if (params?.q) sp.set('q', params.q)
+    if (params?.category) sp.set('category', params.category)
+    if (params?.limit) sp.set('limit', String(params.limit))
+    return request<KnowledgeCatalogData>(`/api/knowledge/catalog?${sp.toString()}`, { signal })
+  },
+
+  getKnowledgeDocument: (pathOrId: string, signal?: AbortSignal) =>
+    request<KnowledgeDocumentData>(
+      `/api/knowledge/doc?path=${encodeURIComponent(pathOrId)}`,
+      { signal }
+    ),
+
+  // 19. 自选股盯盘监视器与实盘仓位风控核算
+  getReadiness: (signal?: AbortSignal) => request<ReadinessData>('/api/ready', { signal }),
+
+  getWatchlistMonitor: (tickers: string[], signal?: AbortSignal) =>
+    request<WatchlistMonitorData>(
+      `/api/markets/watchlist-monitor?tickers=${encodeURIComponent(tickers.join(','))}`,
+      { signal }
+    ),
+
+  calculatePositionSize: (params: {
+    account_capital: number
+    risk_budget_pct: number
+    entry_price: number
+    stop_price: number
+    market: string
+    target_price?: number
+    profile?: string
+  }) =>
+    request<PositionSizingPlan>('/api/analytics/position-size', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }),
+
+  // 20. 服务端持久化交易员工作区（自选预警与实盘计划持仓台账）
+  getTraderWorkspace: (signal?: AbortSignal) =>
+    request<TraderWorkspaceData>('/api/trader/workspace', { signal }),
+
+  exportTraderWorkspace: (signal?: AbortSignal) =>
+    request<Record<string, unknown>>('/api/trader/workspace/export', { signal }),
+
+  mutateTraderWatchlist: (payload: {
+    action: 'add' | 'remove' | 'toggle' | 'alerts' | 'sync'
+    ticker?: string
+    tickers?: string[]
+    alert_above?: number | null
+    alert_below?: number | null
+    note?: string
+  }) =>
+    request<TraderWorkspaceData>('/api/trader/watchlist', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  mutateTraderPositions: (payload: {
+    action: 'open' | 'close' | 'delete'
+    position_id?: string
+    ticker?: string
+    market?: string
+    shares?: number
+    entry_price?: number
+    stop_price?: number
+    target_price?: number | null
+    profile?: string
+    risk_budget_pct?: number
+    exit_price?: number
+    note?: string
+  }) =>
+    request<TraderWorkspaceData>('/api/trader/positions', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
 }

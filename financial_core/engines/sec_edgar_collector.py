@@ -60,6 +60,37 @@ class SecExtractedFinancialFacts:
     balance_sheet_rel_ratio: float
     is_balanced: bool
     source_filing: str
+    # 扩展官方三表细目、真实税率/融资成本、上期同比与 3 年复合增速 (可选，仅真实提取后填充)
+    income_tax_expense: Optional[float] = None
+    pretax_income: Optional[float] = None
+    effective_tax_rate: Optional[float] = None
+    interest_expense: Optional[float] = None
+    short_term_debt: Optional[float] = None
+    long_term_debt: Optional[float] = None
+    depreciation: Optional[float] = None
+    accounts_receivable: Optional[float] = None
+    current_assets: Optional[float] = None
+    current_liabilities: Optional[float] = None
+    working_capital: Optional[float] = None
+    retained_earnings: Optional[float] = None
+    ppe_net: Optional[float] = None
+    sga_expense: Optional[float] = None
+    stock_based_compensation: Optional[float] = None
+    prior_fiscal_year_end: Optional[str] = None
+    revenue_prior: Optional[float] = None
+    gross_profit_prior: Optional[float] = None
+    operating_income_prior: Optional[float] = None
+    net_income_prior: Optional[float] = None
+    total_assets_prior: Optional[float] = None
+    accounts_receivable_prior: Optional[float] = None
+    depreciation_prior: Optional[float] = None
+    sga_expense_prior: Optional[float] = None
+    current_assets_prior: Optional[float] = None
+    current_liabilities_prior: Optional[float] = None
+    ppe_net_prior: Optional[float] = None
+    total_debt_prior: Optional[float] = None
+    revenue_cagr_3y: Optional[float] = None
+    fcf_cagr_3y: Optional[float] = None
 
 
 class OfficialSecEdgarCollector:
@@ -157,6 +188,79 @@ class OfficialSecEdgarCollector:
         "InventoryFinishedGoodsNetOfReserves",
     )
 
+    TAX_EXPENSE_TAGS = (
+        "IncomeTaxExpenseBenefit",
+        "IncomeTaxExpense",
+    )
+
+    PRETAX_INCOME_TAGS = (
+        "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+        "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments",
+        "IncomeLossFromContinuingOperationsBeforeIncomeTaxesDomestic",
+        "ProfitLossBeforeTax",
+    )
+
+    INTEREST_EXPENSE_TAGS = (
+        "InterestExpense",
+        "InterestExpenseDebt",
+        "InterestAndDebtExpense",
+    )
+
+    SHORT_TERM_DEBT_TAGS = (
+        "DebtCurrent",
+        "ShortTermBorrowings",
+        "LongTermDebtCurrent",
+        "CurrentBorrowings",
+    )
+
+    LONG_TERM_DEBT_TAGS = (
+        "LongTermDebtNoncurrent",
+        "LongTermDebt",
+        "NoncurrentBorrowings",
+    )
+
+    DEPRECIATION_TAGS = (
+        "DepreciationDepletionAndAmortization",
+        "DepreciationAndAmortization",
+        "Depreciation",
+    )
+
+    AR_TAGS = (
+        "AccountsReceivableNetCurrent",
+        "ReceivablesNetCurrent",
+        "AccountsReceivableNet",
+    )
+
+    CURRENT_ASSETS_TAGS = (
+        "AssetsCurrent",
+        "CurrentAssets",
+    )
+
+    CURRENT_LIAB_TAGS = (
+        "LiabilitiesCurrent",
+        "CurrentLiabilities",
+    )
+
+    RETAINED_EARNINGS_TAGS = (
+        "RetainedEarningsAccumulatedDeficit",
+        "RetainedEarnings",
+    )
+
+    PPE_NET_TAGS = (
+        "PropertyPlantAndEquipmentNet",
+        "PropertyPlantAndEquipment",
+    )
+
+    SGA_TAGS = (
+        "SellingGeneralAndAdministrativeExpense",
+        "GeneralAndAdministrativeExpense",
+    )
+
+    SBC_TAGS = (
+        "AllocatedShareBasedCompensationExpense",
+        "ShareBasedCompensation",
+    )
+
     @classmethod
     def fetch_company_facts_by_cik(
         cls,
@@ -224,7 +328,7 @@ class OfficialSecEdgarCollector:
         ifrs = facts.get("ifrs-full", {})
         dei = facts.get("dei", {})
 
-        # 1. 提取所有年报表格项的截至日期 (涵盖 US-GAAP 与 IFRS 国际准则)
+        # 1. 提取所有年报表格项的截至日期 (涵盖 US-GAAP 与 IFRS 国际准则；流量项优先满一年口径)
         def get_all_series(tag_list: Tuple[str, ...], custom_ns: Optional[Dict[str, Any]] = None) -> Dict[str, Tuple[float, Dict[str, Any]]]:
             namespaces = [custom_ns] if custom_ns is not None else [us_gaap, ifrs]
             res: Dict[str, Tuple[float, Dict[str, Any]]] = {}
@@ -245,8 +349,24 @@ class OfficialSecEdgarCollector:
                                 if end_dt and val is not None and isinstance(val, (int, float)):
                                     item = dict(it)
                                     item["_unit"] = u
-                                    if end_dt not in res or it.get("filed", "") > res[end_dt][1].get("filed", ""):
+                                    dur_days = None
+                                    st_dt = it.get("start")
+                                    if st_dt:
+                                        try:
+                                            dur_days = (datetime.fromisoformat(end_dt[:10]) - datetime.fromisoformat(st_dt[:10])).days
+                                        except ValueError:
+                                            dur_days = None
+                                    item["_is_full_year"] = True if (dur_days is None or dur_days >= 300) else False
+                                    prev = res.get(end_dt)
+                                    if prev is None:
                                         res[end_dt] = (float(val), item)
+                                    else:
+                                        prev_fy = prev[1].get("_is_full_year", True)
+                                        cur_fy = item["_is_full_year"]
+                                        if (cur_fy and not prev_fy) or (
+                                            cur_fy == prev_fy and it.get("filed", "") > prev[1].get("filed", "")
+                                        ):
+                                            res[end_dt] = (float(val), item)
             return res
 
         assets_series = get_all_series(("Assets", "TotalAssets"))
@@ -345,32 +465,47 @@ class OfficialSecEdgarCollector:
         accn = best_meta.get("accn", "")
 
         # 3. 提取对应年份的流量科目
-        def get_best_flow_for_date(tag_list: Tuple[str, ...], end_date: str) -> float:
-            series = get_all_series(tag_list)
+        def _series_val_for_date(series: Dict[str, Tuple[float, Dict[str, Any]]], end_date: str, strict: bool = False) -> Optional[float]:
             if end_date in series:
                 return series[end_date][0]
-            # 尝试同年度相近日期 (±15天内)
-            for d, (v, meta) in series.items():
-                if abs((datetime.fromisoformat(d) - datetime.fromisoformat(end_date)).days) <= 20:
-                    return v
-            # 退而求其次取最近的年度数
-            if series:
+            try:
+                end_dt_obj = datetime.fromisoformat(end_date[:10])
+                for d, (v, _) in series.items():
+                    if abs((datetime.fromisoformat(d[:10]) - end_dt_obj).days) <= 25:
+                        return v
+            except ValueError:
+                pass
+            if not strict and series:
                 latest_d = sorted(series.keys(), reverse=True)[0]
                 return series[latest_d][0]
-            return 0.0
+            return None
 
-        rev_val = get_best_flow_for_date(cls.REVENUE_TAGS, best_end)
-        cogs_val = get_best_flow_for_date(cls.COGS_TAGS, best_end)
-        op_inc_val = get_best_flow_for_date(cls.OP_INCOME_TAGS, best_end)
-        net_inc_val = get_best_flow_for_date(cls.NET_INCOME_TAGS, best_end)
+        def get_best_flow_for_date(tag_list: Tuple[str, ...], end_date: str) -> float:
+            val = _series_val_for_date(get_all_series(tag_list), end_date, strict=False)
+            return float(val) if val is not None else 0.0
+
+        def get_optional_for_date(tag_list: Tuple[str, ...], end_date: str) -> Optional[float]:
+            return _series_val_for_date(get_all_series(tag_list), end_date, strict=True)
+
+        rev_series = get_all_series(cls.REVENUE_TAGS)
+        cogs_series = get_all_series(cls.COGS_TAGS)
+        op_inc_series = get_all_series(cls.OP_INCOME_TAGS)
+        net_inc_series = get_all_series(cls.NET_INCOME_TAGS)
+        cfo_series = get_all_series(cls.CFO_TAGS)
+        capex_series = get_all_series(cls.CAPEX_TAGS)
+
+        rev_val = _series_val_for_date(rev_series, best_end, strict=False) or 0.0
+        cogs_val = _series_val_for_date(cogs_series, best_end, strict=False) or 0.0
+        op_inc_val = _series_val_for_date(op_inc_series, best_end, strict=False) or 0.0
+        net_inc_val = _series_val_for_date(net_inc_series, best_end, strict=False) or 0.0
 
         # 会计恒等式兜底推断：当官方年报中未单独对齐总营收标签时，依营业支出 + 营业利润精准还原总营业收入
         if rev_val <= 0.0 and op_inc_val != 0.0:
             op_exp_val = get_best_flow_for_date(cls.OPERATING_EXPENSES_TAGS, best_end)
             if op_exp_val > 0.0:
                 rev_val = op_exp_val + op_inc_val
-        cfo_val = get_best_flow_for_date(cls.CFO_TAGS, best_end)
-        capex_val = abs(get_best_flow_for_date(cls.CAPEX_TAGS, best_end))
+        cfo_val = _series_val_for_date(cfo_series, best_end, strict=False) or 0.0
+        capex_val = abs(_series_val_for_date(capex_series, best_end, strict=False) or 0.0)
         cash_val = get_best_flow_for_date(cls.CASH_TAGS, best_end)
         debt_val = get_best_flow_for_date(cls.TOTAL_DEBT_TAGS, best_end)
         inv_val = get_best_flow_for_date(cls.INVENTORY_TAGS, best_end)
@@ -389,6 +524,91 @@ class OfficialSecEdgarCollector:
             pass
 
         fcf_val = cfo_val - capex_val if cfo_val != 0.0 else op_inc_val * 0.8 - capex_val
+
+        # 4. 扩展提取当前年份真实税率、利息费用、债务期限拆分、营运资本与 SBC 等明细
+        tax_exp = get_optional_for_date(cls.TAX_EXPENSE_TAGS, best_end)
+        pretax_inc = get_optional_for_date(cls.PRETAX_INCOME_TAGS, best_end)
+        eff_tax: Optional[float] = None
+        if tax_exp is not None and pretax_inc is not None and pretax_inc > 0 and 0.0 <= tax_exp <= pretax_inc * 0.60:
+            eff_tax = round(max(0.05, min(0.45, tax_exp / pretax_inc)), 4)
+
+        interest_exp = get_optional_for_date(cls.INTEREST_EXPENSE_TAGS, best_end)
+        if interest_exp is not None:
+            interest_exp = abs(interest_exp)
+
+        st_debt = get_optional_for_date(cls.SHORT_TERM_DEBT_TAGS, best_end)
+        lt_debt = get_optional_for_date(cls.LONG_TERM_DEBT_TAGS, best_end)
+        if debt_val <= 0.0 and ((st_debt or 0.0) + (lt_debt or 0.0)) > 0.0:
+            debt_val = float(st_debt or 0.0) + float(lt_debt or 0.0)
+
+        dep_val = get_optional_for_date(cls.DEPRECIATION_TAGS, best_end)
+        ar_val = get_optional_for_date(cls.AR_TAGS, best_end)
+        ca_val = get_optional_for_date(cls.CURRENT_ASSETS_TAGS, best_end)
+        cl_val = get_optional_for_date(cls.CURRENT_LIAB_TAGS, best_end)
+        wc_val = (ca_val - cl_val) if (ca_val is not None and cl_val is not None) else None
+        re_val = get_optional_for_date(cls.RETAINED_EARNINGS_TAGS, best_end)
+        ppe_val = get_optional_for_date(cls.PPE_NET_TAGS, best_end)
+        sga_val = get_optional_for_date(cls.SGA_TAGS, best_end)
+        sbc_val = get_optional_for_date(cls.SBC_TAGS, best_end)
+
+        # 5. 上一财年同期对比三表科目（供 Beneish M-Score 8 因子同比计算）
+        prior_end: Optional[str] = None
+        try:
+            dt_best = datetime.fromisoformat(best_end[:10])
+            prior_cands = []
+            for d_cand in assets_series.keys():
+                if d_cand == best_end:
+                    continue
+                delta = (dt_best - datetime.fromisoformat(d_cand[:10])).days
+                if 300 <= delta <= 430:
+                    prior_cands.append((abs(delta - 365), d_cand))
+            if prior_cands:
+                prior_cands.sort()
+                prior_end = prior_cands[0][1]
+        except ValueError:
+            prior_end = None
+
+        rev_prior = _series_val_for_date(rev_series, prior_end, strict=True) if prior_end else None
+        cogs_prior = _series_val_for_date(cogs_series, prior_end, strict=True) if prior_end else None
+        gp_prior = (rev_prior - cogs_prior) if (rev_prior is not None and cogs_prior is not None and cogs_prior > 0) else None
+        op_inc_prior = _series_val_for_date(op_inc_series, prior_end, strict=True) if prior_end else None
+        net_inc_prior = _series_val_for_date(net_inc_series, prior_end, strict=True) if prior_end else None
+        assets_prior = _series_val_for_date(assets_series, prior_end, strict=True) if prior_end else None
+        ar_prior = get_optional_for_date(cls.AR_TAGS, prior_end) if prior_end else None
+        dep_prior = get_optional_for_date(cls.DEPRECIATION_TAGS, prior_end) if prior_end else None
+        sga_prior = get_optional_for_date(cls.SGA_TAGS, prior_end) if prior_end else None
+        ca_prior = get_optional_for_date(cls.CURRENT_ASSETS_TAGS, prior_end) if prior_end else None
+        cl_prior = get_optional_for_date(cls.CURRENT_LIAB_TAGS, prior_end) if prior_end else None
+        ppe_prior = get_optional_for_date(cls.PPE_NET_TAGS, prior_end) if prior_end else None
+        debt_prior = get_optional_for_date(cls.TOTAL_DEBT_TAGS, prior_end) if prior_end else None
+
+        # 6. 历史 3 年 / 2 年复合增长率 CAGR（用于代替 DCF 硬编码增速阶梯）
+        rev_cagr_3y: Optional[float] = None
+        fcf_cagr_3y: Optional[float] = None
+        try:
+            dt_best = datetime.fromisoformat(best_end[:10])
+            for lo_d, hi_d in ((900, 1250), (650, 850)):
+                anc_cands = []
+                for d_cand in rev_series.keys():
+                    delta = (dt_best - datetime.fromisoformat(d_cand[:10])).days
+                    if lo_d <= delta <= hi_d:
+                        anc_cands.append((abs(delta - 1095 if lo_d >= 900 else delta - 730), delta, d_cand))
+                if anc_cands:
+                    anc_cands.sort()
+                    _, delta_days, anc_end = anc_cands[0]
+                    yrs = max(1.0, delta_days / 365.25)
+                    r_anc = rev_series[anc_end][0]
+                    if rev_val > 0 and r_anc > 0:
+                        rev_cagr_3y = round((rev_val / r_anc) ** (1.0 / yrs) - 1.0, 4)
+                    cfo_anc = _series_val_for_date(cfo_series, anc_end, strict=True)
+                    cap_anc = _series_val_for_date(capex_series, anc_end, strict=True)
+                    if cfo_anc is not None and cap_anc is not None:
+                        fcf_anc = cfo_anc - abs(cap_anc)
+                        if fcf_val > 0 and fcf_anc > 0:
+                            fcf_cagr_3y = round((fcf_val / fcf_anc) ** (1.0 / yrs) - 1.0, 4)
+                    break
+        except ValueError:
+            pass
 
         curr_unit = str(best_meta.get("_unit", "USD")).upper()
         if curr_unit in ("PURE", "SHARES", "NUMBER"):
@@ -421,11 +641,98 @@ class OfficialSecEdgarCollector:
             balance_sheet_rel_ratio=best_rel,
             is_balanced=(best_rel <= 0.001),
             source_filing=f"SEC EDGAR {form_name} (accn: {accn})",
+            income_tax_expense=tax_exp,
+            pretax_income=pretax_inc,
+            effective_tax_rate=eff_tax,
+            interest_expense=interest_exp,
+            short_term_debt=st_debt,
+            long_term_debt=lt_debt,
+            depreciation=dep_val,
+            accounts_receivable=ar_val,
+            current_assets=ca_val,
+            current_liabilities=cl_val,
+            working_capital=wc_val,
+            retained_earnings=re_val,
+            ppe_net=ppe_val,
+            sga_expense=sga_val,
+            stock_based_compensation=sbc_val,
+            prior_fiscal_year_end=prior_end,
+            revenue_prior=rev_prior,
+            gross_profit_prior=gp_prior,
+            operating_income_prior=op_inc_prior,
+            net_income_prior=net_inc_prior,
+            total_assets_prior=assets_prior,
+            accounts_receivable_prior=ar_prior,
+            depreciation_prior=dep_prior,
+            sga_expense_prior=sga_prior,
+            current_assets_prior=ca_prior,
+            current_liabilities_prior=cl_prior,
+            ppe_net_prior=ppe_prior,
+            total_debt_prior=debt_prior,
+            revenue_cagr_3y=rev_cagr_3y,
+            fcf_cagr_3y=fcf_cagr_3y,
         )
 
     @classmethod
     def convert_to_dossier_patch(cls, facts: SecExtractedFinancialFacts) -> Dict[str, Any]:
         """将提取事实规整为兼容 deep_dossier 的 raw_financials_table 与 facts 字典."""
+        raw_tbl: Dict[str, Any] = {
+            "period": facts.fiscal_year_end,
+            "source": facts.source_filing,
+            "total_assets": facts.total_assets,
+            "total_liabilities": facts.total_liabilities,
+            "stockholders_equity": facts.stockholders_equity,
+            "revenue": facts.revenue,
+            "cost_of_revenue": facts.cost_of_revenue if facts.cost_of_revenue > 0 else None,
+            "gross_profit": facts.gross_profit,
+            "operating_income": facts.operating_income,
+            "net_income": facts.net_income,
+            "operating_cash_flow": facts.operating_cash_flow,
+            "capex": facts.capex,
+            "free_cash_flow": facts.free_cash_flow,
+            "cash": facts.cash_and_equivalents,
+            "total_debt": facts.total_debt,
+            "shares": facts.diluted_shares,
+            "balance_sheet_balanced": facts.is_balanced,
+            "balance_sheet_abs_diff": facts.balance_sheet_diff,
+            "balance_sheet_rel_diff": facts.balance_sheet_rel_ratio,
+        }
+        optional_fields = (
+            ("income_tax_expense", facts.income_tax_expense),
+            ("pretax_income", facts.pretax_income),
+            ("effective_tax_rate", facts.effective_tax_rate),
+            ("interest_expense", facts.interest_expense),
+            ("short_term_debt", facts.short_term_debt),
+            ("long_term_debt", facts.long_term_debt),
+            ("depreciation", facts.depreciation),
+            ("accounts_receivable", facts.accounts_receivable),
+            ("current_assets", facts.current_assets),
+            ("current_liabilities", facts.current_liabilities),
+            ("working_capital", facts.working_capital),
+            ("retained_earnings", facts.retained_earnings),
+            ("ppe_net", facts.ppe_net),
+            ("sga_expense", facts.sga_expense),
+            ("stock_based_compensation", facts.stock_based_compensation),
+            ("prior_period", facts.prior_fiscal_year_end),
+            ("revenue_prior", facts.revenue_prior),
+            ("gross_profit_prior", facts.gross_profit_prior),
+            ("operating_income_prior", facts.operating_income_prior),
+            ("net_income_prior", facts.net_income_prior),
+            ("total_assets_prior", facts.total_assets_prior),
+            ("accounts_receivable_prior", facts.accounts_receivable_prior),
+            ("depreciation_prior", facts.depreciation_prior),
+            ("sga_expense_prior", facts.sga_expense_prior),
+            ("current_assets_prior", facts.current_assets_prior),
+            ("current_liabilities_prior", facts.current_liabilities_prior),
+            ("ppe_net_prior", facts.ppe_net_prior),
+            ("total_debt_prior", facts.total_debt_prior),
+            ("revenue_cagr_3y", facts.revenue_cagr_3y),
+            ("fcf_cagr_3y", facts.fcf_cagr_3y),
+        )
+        for k, v in optional_fields:
+            if v is not None:
+                raw_tbl[k] = v
+
         return {
             "facts": {
                 "ticker": facts.ticker,
@@ -457,24 +764,5 @@ class OfficialSecEdgarCollector:
                 "quote_timestamp": f"{facts.fiscal_year_end} 16:00:00 EDT",
                 "market_session": "closed",
             },
-            "raw_financials_table": {
-                "period": facts.fiscal_year_end,
-                "source": facts.source_filing,
-                "total_assets": facts.total_assets,
-                "total_liabilities": facts.total_liabilities,
-                "stockholders_equity": facts.stockholders_equity,
-                "revenue": facts.revenue,
-                "gross_profit": facts.gross_profit,
-                "operating_income": facts.operating_income,
-                "net_income": facts.net_income,
-                "operating_cash_flow": facts.operating_cash_flow,
-                "capex": facts.capex,
-                "free_cash_flow": facts.free_cash_flow,
-                "cash": facts.cash_and_equivalents,
-                "total_debt": facts.total_debt,
-                "shares": facts.diluted_shares,
-                "balance_sheet_balanced": facts.is_balanced,
-                "balance_sheet_abs_diff": facts.balance_sheet_diff,
-                "balance_sheet_rel_diff": facts.balance_sheet_rel_ratio,
-            }
+            "raw_financials_table": raw_tbl,
         }

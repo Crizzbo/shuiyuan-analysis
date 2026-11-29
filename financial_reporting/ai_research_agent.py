@@ -366,7 +366,59 @@ class AIEngineAdapter:
             except Exception:
                 pass
 
-        # 3. 确定性默认回退 (基于真实已审计数字推演业务)
+        # 3. 非企业实体与无三表底稿分流，及基于真实财务事实的确定性推演
+        from financial_core.engines.multi_asset_screening_engine import AssetClassClassifier
+
+        if AssetClassClassifier.is_non_corporate_instrument(ticker, company_name):
+            is_metal = any(kw in (ticker or "").upper() for kw in ("GLD", "IAU", "SLV", "GDX", "GDXJ", "1326", "1540")) or "GOLD" in (company_name or "").upper()
+            non_corp_analysis = {
+                "business_model": (
+                    f"{company_name}（{ticker}）属于{'实物贵金属信托/主题大宗商品' if is_metal else '指数与行业主题型基金 (ETF)'}，"
+                    "不开展单体企业产销活动亦不编制公司级营业收入三表，净值由底层成分股或托管实物资产决定。"
+                ),
+                "revenue_mix": "基金/信托工具不涉及企业营业收入分部拆解，请重点审视管理费率、跟踪误差与前十大重仓集中度。",
+                "winner_factor": "极低管理费率、充足二级市场流动性以及对基准资产/实际利率的紧密跟踪效率。",
+                "market_share_and_crn": "赛道定价锚由资金净申赎流与宏观实际利率环境主导，而非单一产品市占率。",
+                "tam_and_cagr": "长周期配置需求取决于宏观资产配置比例与相关指数/实物金属供需周期。",
+                "moat_analysis": {
+                    "network_effects": "头部规模效应带来高日均成交额与更窄买卖价差（流动性护城河）",
+                    "switching_costs": "工具属性突出，调仓换手成本主要体现为买卖价差与费率摩擦",
+                    "cost_advantage_and_scale": "资产管理规模 (AUM) 越大，单位固定托管与运维费率越低",
+                    "intangible_assets": "指数编制商授权与成熟一级市场申赎做市生态",
+                    "reinvestment_efficiency": "被动/托管资产严格按规则跟踪或物理储备背书，无企业资本开支误投风险",
+                },
+                "supply_chain_analysis": {
+                    "upstream_suppliers": {
+                        "core_suppliers": "一级市场做市商 (AP) 与托管银行（实物交割或成分股一篮子创设）",
+                        "supplier_concentration": "机构托管与指数授权架构成熟",
+                        "supply_chain_risks": "极端流动性紧缩时需留意二级市场折溢价偏离",
+                    },
+                    "downstream_customers": {
+                        "customer_structure": "全球主权基金、配置盘与二级市场个人/机构交易者",
+                        "top5_customer_concentration": "持有人高度分散，无单一客户流失风险",
+                        "default_and_churn_risks": "需关注高利率环境下资金跨资产轮动带来的净流出节奏",
+                    },
+                },
+                "financial_statement_deep_dive": {
+                    "profitability_quality": "基金/信托不适用企业利润率口径，收益由跟踪指数涨跌幅与派息/实物价差决定",
+                    "net_cash_status": "不适用企业有息负债杠杆核验，请查看上方多资产穿透面板的规模与溢价参数",
+                    "inventory_cycle_position": "实物黄金关注 COMEX/伦敦金库储备与实物溢价；股票 ETF 关注前十大重仓股景气周期",
+                },
+                "catalysts": [
+                    "美债实际利率下行或所属行业赛道资金净流入共振" if is_metal else "跟踪基准指数成分股盈利上修与资金净申购加速",
+                    "流动性宽松带动跨资产配置权重提升",
+                ],
+                "kill_switch_risks": [
+                    "基准实际利率超预期上行或高折现率对底层资产估值的全面压制",
+                    "宏观风险偏好骤降引发指数级被动赎回踩踏",
+                ],
+                "rating": "资产配置基准",
+                "stance": "多资产穿透评估",
+                "tactical_action": "买方纪律：不套用企业 DCF 估值与 M-Score 舞弊模型；请依托上方多资产穿透面板、费率摩擦与趋势通道跟踪操作。",
+                "qualitative_scores": {"moat_score": 0.0, "supply_chain_risk_level": "N/A"},
+            }
+            return AIResearchAgent.sanitize_ai_response(non_corp_analysis)
+
         rev = audited_facts.get("revenue") if audited_facts else None
         if not rev:
             unarchived_analysis = {
@@ -417,55 +469,85 @@ class AIEngineAdapter:
             }
             return AIResearchAgent.sanitize_ai_response(unarchived_analysis)
 
-        ebit = audited_facts.get("operating_income")
-        if ebit is None:
-            ebit = rev * 0.15
-        op_margin = (ebit / rev * 100.0) if rev > 0 else 15.0
+        def _num_fact(val: Any) -> Optional[float]:
+            if isinstance(val, (int, float)) and math.isfinite(val):
+                return float(val)
+            return None
+
+        num_rev = _num_fact(rev) or 0.0
+        ebit = _num_fact(audited_facts.get("operating_income"))
+        ni = _num_fact(audited_facts.get("net_income"))
+        fcf = _num_fact(audited_facts.get("free_cash_flow"))
+        cash = _num_fact(audited_facts.get("cash"))
+        debt = _num_fact(audited_facts.get("total_debt"))
+
+        op_margin = (ebit / num_rev * 100.0) if (ebit is not None and num_rev > 0) else None
+        is_profitable = (ebit is not None and ebit > 0) and (ni is None or ni > 0)
+        is_net_cash = (cash is not None and debt is not None and cash >= debt)
+
+        profit_desc = (
+            f"营业利润率 {op_margin:.1f}%，主营业务实现正向营业盈利{'且自由现金流为正' if (fcf or 0) > 0 else '（现金流创造尚待观察）'}"
+            if (op_margin is not None and is_profitable)
+            else (
+                f"营业利润率 {op_margin:.1f}%（仍处于投入或亏损期），需严密跟踪现金消耗速率与扭亏节点"
+                if op_margin is not None
+                else "暂缺营业利润明细披露，盈利质量有待完整利润表归档核验"
+            )
+        )
+        cash_desc = (
+            "账面现金储备高于有息负债（净现金结构），短期偿债安全垫扎实"
+            if is_net_cash
+            else (
+                "带息负债超过账面现金（净负债结构），需重点评估自由现金流利息覆盖倍数"
+                if (cash is not None and debt is not None)
+                else "现金与有息负债结构尚待完整资产负债表核验"
+            )
+        )
 
         default_analysis = {
-            "business_model": f"{company_name} 主营业务立足于 {industry_name} 赛道，凭借专有产品矩阵与稳定客户群实现持续现金流复利。",
-            "revenue_mix": f"营业收入 {rev} 单位，营业利润率约 {op_margin:.1f}%，主营业务贡献核心经营现金流。",
-            "winner_factor": f"{industry_name} 赛道决定生死的关键胜负手在于核心研发专利壁垒与客户深度绑定程度。",
-            "market_share_and_crn": "在细分赛道占据重要市场份额，行业集中度中等偏上，具备龙头防御属性。",
-            "tam_and_cagr": "潜在市场空间随着行业渗透率提升稳步扩容，预计未来数年保持温和复合增长。",
+            "business_model": f"{company_name} 主营业务立足于 {industry_name} 赛道（详情研报待AI深度撰写），已接入官方营业收入与核心三表事实。",
+            "revenue_mix": f"官方归档营业收入 {rev}{' · 营业利润率 ' + f'{op_margin:.1f}%' if op_margin is not None else ''}；业务分部明细待补齐完整年报附注。",
+            "winner_factor": f"{industry_name} 赛道竞争关键在于核心研发护城河、商业化兑现与资本效率。",
+            "market_share_and_crn": "具体市占率与客户集中度尚待该标的完整研报批次与附注录入。",
+            "tam_and_cagr": "行业空间与长期增速有待纳入专项研究后量化评估。",
             "moat_analysis": {
-                "network_effects": "业务具备一定的生态协同效应与用户规模护城河",
-                "switching_costs": "核心产品与客户生产流程深度嵌套，具备较高的迁移转换阻力",
-                "cost_advantage_and_scale": "规模效应带来的固定成本摊薄优势显著",
-                "intangible_assets": "拥有持续积累的技术专利储备与特许资质",
-                "reinvestment_efficiency": "增量资本回报率维持在行业中枢之上",
+                "network_effects": "已采集官方基础三表，细分网络效应护城河待深度附注拆解",
+                "switching_costs": "需结合公司主要客户合同周期与续约率附注评估",
+                "cost_advantage_and_scale": "需结合毛利率趋势与资本开支效率进一步核验",
+                "intangible_assets": "待结合 10-K/年报知识产权与监管牌照章节核验",
+                "reinvestment_efficiency": "待对比历史 ROIC 与 WACC 差额持续性",
             },
             "supply_chain_analysis": {
                 "upstream_suppliers": {
-                    "core_suppliers": "核心零部件由全球主流成熟供应商稳定供给",
-                    "supplier_concentration": "前五大供应商采购份额在合理区间，已建立双来源备选机制",
-                    "supply_chain_risks": "关键物流与物料具备合理安全库存天数缓冲",
+                    "core_suppliers": "官方供应链前五大供应商明细待补全深度附注",
+                    "supplier_concentration": "需审阅年报 Risk Factors 供应链依赖披露",
+                    "supply_chain_risks": "待核验核心原材料库存周转天数与双源采购比重",
                 },
                 "downstream_customers": {
-                    "customer_structure": "下游客户群涵盖行业主力企业与专业终端用户",
-                    "top5_customer_concentration": "客户结构分散度良好，无单一客户重大依赖风险",
-                    "default_and_churn_risks": "客户信用评级优良，应收账款周转与坏账拨备充足",
+                    "customer_structure": "官方主要下游客户构成待补全深度附注",
+                    "top5_customer_concentration": "待核验单一客户营收占比是否超过 10% 披露线",
+                    "default_and_churn_risks": "待结合应收账款账龄结构评估坏账风险",
                 },
             },
             "financial_statement_deep_dive": {
-                "profitability_quality": f"营业利润率 {op_margin:.1f}%，成本转嫁能力中等偏上，现金流含金量可靠",
-                "net_cash_status": "账面流动资金足以覆盖短期有息负债，偿债能力稳健",
-                "inventory_cycle_position": "库存周期处于良性周转阶段，存货减值准备计提充分",
+                "profitability_quality": profit_desc,
+                "net_cash_status": cash_desc,
+                "inventory_cycle_position": "存货周转情况请参考上方定量探针 DIO 实测或年报附注",
             },
             "catalysts": [
-                f"{company_name} 研发成果落地转化为新一期收入增量",
-                "下游行业周期复苏带动订单排期饱满",
+                f"{company_name} 后续官方季报营收与现金流验证",
+                f"{industry_name} 景气度与订单兑现情况",
             ],
             "kill_switch_risks": [
-                "原材料采购成本大幅超预期飙升挤压毛利",
-                "宏观系统性需求下滑压制资本支出",
+                "尚未盈利或现金流转负风险需持续跟踪" if not is_profitable else "宏观需求放缓引发营收或利润率低于预期",
+                "有息债务高于现金带来的再融资与利率敏感性风险" if (not is_net_cash and cash is not None and debt is not None) else "供应链成本或客户集中度超预期波动",
             ],
-            "rating": "审慎增持",
-            "stance": "合理价值 (逢低定投)",
-            "tactical_action": "战术纪律：首期建仓 15%~25%，公允价值下方分批低吸，设严格止损线防护资产安全。",
+            "rating": "审慎增持" if is_profitable else "谨慎防守",
+            "stance": "具备基本面底账 (待深度研判)" if is_profitable else "盈利/现金流待改善 (谨慎)",
+            "tactical_action": "战术纪律：当前基于财报底稿自动化生成基础框架，建仓前请核对上方 DCF 估值走廊、SEPA 买点与 KMV 信用探针。",
             "qualitative_scores": {
-                "moat_score": 7.0,
-                "supply_chain_risk_level": "MEDIUM",
+                "moat_score": 5.0 if is_profitable else 3.0,
+                "supply_chain_risk_level": "UNKNOWN",
             },
         }
 

@@ -81,7 +81,7 @@ class SecCollectionProgressManager:
         return rec is not None and rec.get("status") == "COMPLETED"
 
     def record_success(self, facts: SecExtractedFinancialFacts) -> None:
-        self.data["records"][facts.ticker] = {
+        rec: Dict[str, Any] = {
             "status": "COMPLETED",
             "cik": facts.cik,
             "company_name": facts.company_name,
@@ -94,6 +94,17 @@ class SecCollectionProgressManager:
             "source_filing": facts.source_filing,
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
+        if facts.prior_fiscal_year_end is not None:
+            rec["prior_period"] = facts.prior_fiscal_year_end
+        if facts.revenue_prior is not None:
+            rec["revenue_prior"] = facts.revenue_prior
+        if facts.total_assets_prior is not None:
+            rec["total_assets_prior"] = facts.total_assets_prior
+        if facts.effective_tax_rate is not None:
+            rec["effective_tax_rate"] = facts.effective_tax_rate
+        if facts.revenue_cagr_3y is not None:
+            rec["revenue_cagr_3y"] = facts.revenue_cagr_3y
+        self.data["records"][facts.ticker] = rec
         self.data["summary"]["balanced_count"] = sum(
             1 for r in self.data["records"].values() if r.get("status") == "COMPLETED"
         )

@@ -79,6 +79,9 @@
       "interval_seconds": 2,
       "daily_limit": 200,
       "ttl_seconds": 86400,
+      "connect_timeout": 5,
+      "read_timeout": 10,
+      "max_attempts": 2,
       "env": null,
       "docs": "https://fred.stlouisfed.org/",
       "notes": "公开 CSV，无 Key；当前修订值，不用于历史时点回测。FRED 部分序列转载第三方，须核对原始来源与使用条款。",
@@ -127,6 +130,21 @@
       "env": null,
       "docs": "https://www.stat-search.boj.or.jp/info/api_manual_en.pdf",
       "notes": "日本银行 2026 年发布官方 API；JSON/CSV、数据库元数据和序列。",
+      "enabled": true,
+      "disabled_reason": null
+    },
+    "mof_jgb": {
+      "hosts": [
+        "www.mof.go.jp"
+      ],
+      "source_kind": "primary",
+      "dataset_kind": "industry",
+      "interval_seconds": 3,
+      "daily_limit": 50,
+      "ttl_seconds": 43200,
+      "env": null,
+      "docs": "https://www.mof.go.jp/english/policy/jgbs/reference/interest_rate/index.htm",
+      "notes": "日本财务省每日官方国债收益率 CSV（无 API Key，含 1Y~40Y），作日本资产 JPY 无风险利率锚点。",
       "enabled": true,
       "disabled_reason": null
     },

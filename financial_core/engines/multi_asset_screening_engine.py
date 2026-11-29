@@ -55,6 +55,15 @@ DIVIDEND_DEFENSIVE_SYMBOLS: Set[str] = {
     "PEP", "MCD", "CL", "SO", "NEE", "DUK", "9432", "9432.T", "9433", "9433.T",
 }
 
+# 明确不属于单家经营性股份有限公司的基金/信托/指数载体（不编制企业三表，禁止套用企业级 M-Score）
+NON_CORPORATE_FUND_SYMBOLS: Set[str] = (
+    CORE_ETF_SYMBOLS
+    | {
+        "SCHD", "VIG", "VYM", "DVY", "HDV", "XLU", "XLP",
+        "GLD", "IAU", "SLV", "GDX", "GDXJ", "1326", "1326.T", "1540", "1540.T",
+    }
+)
+
 
 class AssetClassClassifier:
     """标的多资产类型识别与解析器."""
@@ -107,6 +116,25 @@ class AssetClassClassifier:
 
         # 默认归为常规高成长/主线股票 (遵循 SEPA 动量流程)
         return AssetCategory.GROWTH_EQUITY
+
+    @staticmethod
+    def is_non_corporate_instrument(ticker: str, company_name: str = "") -> bool:
+        """判断标的是否为 ETF/贵金属信托/市场指数等非企业经营实体（物理不适用公司法证会计模型）."""
+        clean_ticker = (ticker or "").strip().upper()
+        clean_name = (company_name or "").strip().upper()
+        if not clean_ticker:
+            return False
+        if clean_ticker.startswith("^") or clean_ticker in NON_CORPORATE_FUND_SYMBOLS:
+            return True
+        if any(
+            kw in clean_name
+            for kw in (
+                "ETF", "ISHARES", "SPDR", "VANGUARD INDEX", "INDEX FUND",
+                "GOLD TRUST", "SILVER TRUST", "EXCHANGE-TRADED", "EXCHANGE TRADED",
+            )
+        ):
+            return True
+        return AssetClassClassifier.classify(clean_ticker, clean_name) == AssetCategory.BROAD_OR_SECTOR_ETF
 
 
 # ==============================================================================

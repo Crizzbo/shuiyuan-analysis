@@ -1,5 +1,7 @@
-import type { FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import type { AutomatedValuationData, CompanyAnalysisData } from '../../types/api'
+import { api } from '../../services/api'
+import { showToast, getErrorMessage } from '../../utils/toast'
 import { InfoCircleIcon, InfoTooltip, LightBulbIcon } from '../common'
 
 interface DcfValuationCorridorCardProps {
@@ -11,6 +13,7 @@ interface DcfValuationCorridorCardProps {
   customTerminalGrowth: number
   customGrowthRates: string
   customBeta: number
+  customRiskFreeRate: number
   tuning: boolean
   showSensitivity: boolean
   setShowSensitivity: (show: boolean) => void
@@ -18,8 +21,107 @@ interface DcfValuationCorridorCardProps {
   setCustomTerminalGrowth: (v: number) => void
   setCustomGrowthRates: (v: string) => void
   setCustomBeta: (v: number) => void
-  onApplySensitivity: (e: FormEvent) => void
+  setCustomRiskFreeRate: (v: number) => void
+  onApplySensitivity: (e: FormEvent, overrideRfPct?: number) => void
   onResetSensitivity: () => void
+}
+
+function fmtStatementValue(val: unknown, sym: string, isPercent = false): string {
+  if (val === null || val === undefined || val === '') return '—'
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    if (isPercent) return `${val.toFixed(2)}%`
+    const abs = Math.abs(val)
+    if (abs >= 1e9) return `${val < 0 ? '-' : ''}${sym}${(abs / 1e9).toFixed(2)}B`
+    if (abs >= 1e6) return `${val < 0 ? '-' : ''}${sym}${(abs / 1e6).toFixed(2)}M`
+    return `${val < 0 ? '-' : ''}${sym}${abs.toLocaleString(undefined, { maximumFractionDigits: 2 })}`
+  }
+  return String(val)
+}
+
+function FinancialStatementsSection({
+  analysis,
+  facts,
+  sym,
+}: {
+  analysis: CompanyAnalysisData
+  facts?: AutomatedValuationData['underlying_facts']
+  sym: string
+}) {
+  const audit = analysis?.quantitative_probes?.financial_audit
+  const m = (audit?.metrics || {}) as Record<string, unknown>
+  const hasAny = Boolean(audit?.has_audited_statement || facts)
+
+  return (
+    <div id="sec-financials" className="scroll-mt-16 ice-panel rounded-2xl p-5 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-color)]">
+        <div>
+          <h3 className="text-sm font-bold text-[var(--text-primary)]">
+            官方财务三表底稿与平账核验 (Three-Statement Audit)
+          </h3>
+          <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+            原档来源: {facts?.source_filing || audit?.source_filing || '待补全官方披露'}
+            {(facts?.period_end || audit?.period) ? ` · 会计期: ${facts?.period_end || audit?.period}` : ''}
+          </p>
+        </div>
+        <span
+          className={`text-[11px] px-2.5 py-0.5 rounded-full font-semibold border ${
+            audit?.balance_sheet_balanced === true
+              ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-700'
+              : audit?.balance_sheet_balanced === false
+                ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-700'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+          }`}
+        >
+          {audit?.balance_sheet_balanced === true
+            ? '资产 = 负债 + 权益 严格平账'
+            : audit?.balance_sheet_balanced === false
+              ? `平账偏差 ${audit?.balance_sheet_abs_diff ?? ''}`
+              : '等待三表恒等式校验'}
+        </span>
+      </div>
+
+      {!hasAny ? (
+        <div className="p-4 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)] text-xs text-[var(--text-muted)]">
+          当前标的尚未在本地归档官方三表（10-K/Q 或 EDINET 决算短信），可在【采集中心 → 待补充权威财报清单】中搜索并导入本地官方原档。
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          {/* 利润表 */}
+          <div className="ice-block rounded-xl p-3.5 space-y-2">
+            <div className="text-xs font-bold text-sky-800 dark:text-sky-300 border-b border-[var(--border-color)]/70 pb-1.5">
+              利润表核心科目 (Income)
+            </div>
+            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">营业收入</span><span className="font-mono font-semibold">{fmtStatementValue(facts?.revenue ?? m.revenue, sym)}</span></div>
+            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">毛利润 / 毛利率</span><span className="font-mono">{fmtStatementValue(m.gross_profit, sym)} ({m.gross_margin_pct != null ? `${m.gross_margin_pct}%` : '—'})</span></div>
+            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">营业利润 (EBIT)</span><span className="font-mono">{fmtStatementValue(facts?.operating_income ?? m.operating_income, sym)} ({m.operating_margin_pct != null ? `${m.operating_margin_pct}%` : '—'})</span></div>
+            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">归母净利润</span><span className="font-mono font-bold text-[var(--text-primary)]">{fmtStatementValue(facts?.net_income ?? m.net_income, sym)}</span></div>
+          </div>
+
+          {/* 资产负债表 */}
+          <div className="ice-block rounded-xl p-3.5 space-y-2">
+            <div className="text-xs font-bold text-emerald-800 dark:text-emerald-300 border-b border-[var(--border-color)]/70 pb-1.5">
+              资产负债表勾稽 (Balance Sheet)
+            </div>
+            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">资产总计 (Assets)</span><span className="font-mono font-semibold">{fmtStatementValue(facts?.total_assets ?? m.total_assets, sym)}</span></div>
+            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">负债合计 (Liabilities)</span><span className="font-mono">{fmtStatementValue(facts?.total_liabilities ?? m.total_liabilities, sym)}</span></div>
+            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">股东权益 (Equity)</span><span className="font-mono font-bold">{fmtStatementValue(facts?.stockholders_equity ?? m.stockholders_equity, sym)}</span></div>
+            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">现金 / 有息债务</span><span className="font-mono">{facts?.cash_formatted || fmtStatementValue(m.cash, sym)} / {facts?.debt_formatted || fmtStatementValue(m.total_debt, sym)}</span></div>
+          </div>
+
+          {/* 现金流量与股本 */}
+          <div className="ice-block rounded-xl p-3.5 space-y-2">
+            <div className="text-xs font-bold text-indigo-800 dark:text-indigo-300 border-b border-[var(--border-color)]/70 pb-1.5">
+              现金流量表与股本 (Cash Flow)
+            </div>
+            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">经营现金流 (OCF)</span><span className="font-mono">{fmtStatementValue(m.operating_cash_flow, sym)}</span></div>
+            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">资本开支 (CapEx)</span><span className="font-mono">{fmtStatementValue(m.capex, sym)}</span></div>
+            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">自由现金流 (FCF)</span><span className="font-mono font-bold text-sky-700 dark:text-sky-300">{facts?.free_cash_flow_formatted || fmtStatementValue(m.free_cash_flow, sym)}</span></div>
+            <div className="flex justify-between"><span className="text-[var(--text-secondary)]">稀释总股数</span><span className="font-mono">{facts?.shares_formatted || (m.shares != null ? String(m.shares) : '—')}</span></div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
 }
 
 export function DcfValuationCorridorCard({
@@ -31,6 +133,7 @@ export function DcfValuationCorridorCard({
   customTerminalGrowth,
   customGrowthRates,
   customBeta,
+  customRiskFreeRate,
   tuning,
   showSensitivity,
   setShowSensitivity,
@@ -38,6 +141,7 @@ export function DcfValuationCorridorCard({
   setCustomTerminalGrowth,
   setCustomGrowthRates,
   setCustomBeta,
+  setCustomRiskFreeRate,
   onApplySensitivity,
   onResetSensitivity,
 }: DcfValuationCorridorCardProps) {
@@ -47,42 +151,247 @@ export function DcfValuationCorridorCard({
   const ratios = activeValuation?.profitability_ratios
   const mos = corridor?.margin_of_safety_pct ?? 0
 
+  // 无完整自动输入时的手工独立 Fixed DCF 试算器
+  const [showManualCalc, setShowManualCalc] = useState(false)
+  const [manualFcf, setManualFcf] = useState<string>('')
+  const [manualCash, setManualCash] = useState<string>('0')
+  const [manualDebt, setManualDebt] = useState<string>('0')
+  const [manualShares, setManualShares] = useState<string>('')
+  const [manualGrowth, setManualGrowth] = useState<string>('8')
+  const [manualWacc, setManualWacc] = useState<string>(analysis?.market === 'JP' ? '7.5' : '9.5')
+  const [manualTermG, setManualTermG] = useState<string>(analysis?.market === 'JP' ? '1.5' : '2.5')
+  const [manualRes, setManualRes] = useState<{ enterprise_value: number; equity_value: number; value_per_share: number } | null>(null)
+  const [manualBusy, setManualBusy] = useState(false)
+
+  const handleRunManualFixedDcf = async (e: FormEvent) => {
+    e.preventDefault()
+    const cf = Number(manualFcf)
+    const sh = Number(manualShares)
+    if (!Number.isFinite(cf) || cf <= 0 || !Number.isFinite(sh) || sh <= 0) {
+      showToast({ type: 'error', title: '手工 DCF 参数无效', message: '自由现金流 (FCF) 与稀释总股本均必须大于 0' })
+      return
+    }
+    setManualBusy(true)
+    try {
+      const res = await api.calculateFinance('fixed_dcf', {
+        cash_flow: cf,
+        growth_rate: Number(manualGrowth) / 100,
+        discount_rate: Number(manualWacc) / 100,
+        terminal_growth: Number(manualTermG) / 100,
+        cash: Math.max(0, Number(manualCash) || 0),
+        debt: Math.max(0, Number(manualDebt) || 0),
+        shares: sh,
+        years: 5,
+      })
+      if (res.ok && res.data?.result) {
+        const r = res.data.result as any
+        setManualRes({
+          enterprise_value: Number(r.enterprise_value || 0),
+          equity_value: Number(r.equity_value || 0),
+          value_per_share: Number(r.value_per_share || 0),
+        })
+      } else {
+        showToast({ type: 'error', title: '手工试算失败', message: res.error?.message || '请检查参数边界' })
+      }
+    } catch (err) {
+      showToast({ type: 'error', title: '计算请求异常', message: getErrorMessage(err) })
+    } finally {
+      setManualBusy(false)
+    }
+  }
+
   if (!activeValuation || !corridor) {
     if (analysis?.asset_category === 'Broad_Or_Sector_ETF') {
       return (
-        <div id="sec-dcf" className="ice-panel rounded-2xl border border-purple-200/80 dark:border-purple-500/35 bg-purple-50/70 dark:bg-purple-950/30 p-5 text-xs text-purple-900 dark:text-purple-100 space-y-2">
-          <div className="flex items-center gap-2 font-bold text-sm text-purple-950 dark:text-purple-200">
-            <LightBulbIcon className="w-4 h-4 shrink-0 text-purple-600 dark:text-purple-400" />
-            <span>【多资产自适应说明】ETF 采用成分股聚合穿透估值模型</span>
+        <>
+          <div id="sec-dcf" className="ice-panel rounded-2xl border border-purple-200/80 dark:border-purple-500/35 bg-purple-50/70 dark:bg-purple-950/30 p-5 text-xs text-purple-900 dark:text-purple-100 space-y-2">
+            <div className="flex items-center gap-2 font-bold text-sm text-purple-950 dark:text-purple-200">
+              <LightBulbIcon className="w-4 h-4 shrink-0 text-purple-600 dark:text-purple-400" />
+              <span>【多资产自适应说明】ETF 采用成分股聚合穿透估值模型</span>
+            </div>
+            <p className="leading-relaxed text-purple-800 dark:text-purple-200/90">
+              标的 [{analysis.ticker}] 属于全球核心指数/行业主题 ETF 资产，其公允价值由底层成分股集合净值 (NAV) 与费率跟踪误差决定。单体企业多阶段自由现金流折现 (DCF) 模型已自适应切换至上方的《ETF 穿透深度分析》面板。
+            </p>
           </div>
-          <p className="leading-relaxed text-purple-800 dark:text-purple-200/90">
-            标的 [{analysis.ticker}] 属于全球核心指数/行业主题 ETF 资产，其公允价值由底层成分股集合净值 (NAV) 与费率跟踪误差决定。单体企业多阶段自由现金流折现 (DCF) 模型已自适应切换至上方的《ETF 穿透深度分析》面板（包含前十大权重成分股穿透分布与宏观降息敏感度分析）。
-          </p>
-        </div>
+          <FinancialStatementsSection analysis={analysis} sym={sym} />
+        </>
+      )
+    }
+    if (
+      analysis?.asset_category === 'Dividend_And_Defensive' &&
+      analysis?.quantitative_probes?.forensics_m_score_probe?.status === 'NOT_APPLICABLE_NON_CORPORATE'
+    ) {
+      return (
+        <>
+          <div id="sec-dcf" className="ice-panel rounded-2xl border border-emerald-200/80 dark:border-emerald-500/35 bg-emerald-50/70 dark:bg-emerald-950/30 p-5 text-xs text-emerald-900 dark:text-emerald-100 space-y-2">
+            <div className="flex items-center gap-2 font-bold text-sm text-emerald-950 dark:text-emerald-200">
+              <LightBulbIcon className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <span>【多资产自适应说明】红利/公用主题 ETF 采用组合股息率与防御分散框架</span>
+            </div>
+            <p className="leading-relaxed text-emerald-800 dark:text-emerald-200/90">
+              标的 [{analysis.ticker}] 为分散持股型基金/ETF，不编制单一公司自由现金流三表，已在后端自动拦截单体公司 DCF 与舞弊折算，请以红利安全边际与费率画像评估。
+            </p>
+          </div>
+          <FinancialStatementsSection analysis={analysis} sym={sym} />
+        </>
       )
     }
     if (analysis?.asset_category === 'Gold_And_Commodity') {
       return (
-        <div id="sec-dcf" className="ice-panel rounded-2xl border border-amber-200/80 dark:border-amber-500/35 bg-amber-50/70 dark:bg-amber-950/30 p-5 text-xs text-amber-900 dark:text-amber-100 space-y-2">
-          <div className="flex items-center gap-2 font-bold text-sm text-amber-950 dark:text-amber-200">
-            <LightBulbIcon className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
-            <span>【多资产自适应说明】贵金属采用真实利率与实物储备定价模型</span>
+        <>
+          <div id="sec-dcf" className="ice-panel rounded-2xl border border-amber-200/80 dark:border-amber-500/35 bg-amber-50/70 dark:bg-amber-950/30 p-5 text-xs text-amber-900 dark:text-amber-100 space-y-2">
+            <div className="flex items-center gap-2 font-bold text-sm text-amber-950 dark:text-amber-200">
+              <LightBulbIcon className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span>【多资产自适应说明】贵金属采用真实利率与实物储备定价模型</span>
+            </div>
+            <p className="leading-relaxed text-amber-800 dark:text-amber-200/90">
+              标的 [{analysis.ticker}] 属于实物黄金/贵金属大宗商品资产，不适用企业自由现金流贴现。
+            </p>
           </div>
-          <p className="leading-relaxed text-amber-800 dark:text-amber-200/90">
-            标的 [{analysis.ticker}] 属于实物黄金/贵金属大宗商品资产，不适用企业自由现金流贴现。其公允区间由上方的《黄金与特级贵金属宏观穿透分析》承载（涵盖 10 年期 TIPS 真实利率负向弹性、全球金银比与伦敦金库实物交割标准）。
-          </p>
-        </div>
+          <FinancialStatementsSection analysis={analysis} sym={sym} />
+        </>
       )
     }
-    if (analysis?.automated_valuation_issue) {
-      return (
-        <div id="sec-dcf" className="ice-block rounded-2xl p-4 text-xs text-[var(--text-muted)] space-y-1">
-          <div className="font-semibold text-[var(--text-secondary)]">自动估值状态提示</div>
-          <div>{analysis.automated_valuation_issue}</div>
+    return (
+      <>
+        <div id="sec-dcf" className="ice-panel rounded-2xl p-5 text-xs space-y-4 border border-amber-200/80 dark:border-amber-600/40">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <div className="font-bold text-sm text-[var(--text-primary)]">自动估值暂缓 · 支持手动指定无风险利率或自定义参数试算</div>
+              <div className="text-[var(--text-secondary)] mt-1">
+                {analysis?.automated_valuation_issue || '等待完整三表或无风险利率基准对齐'}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowManualCalc((p) => !p)}
+              className="px-3 py-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] text-xs font-semibold text-sky-700 dark:text-sky-300 cursor-pointer"
+            >
+              {showManualCalc ? '收起独立手工计算器 ▲' : '独立手工现金流 DCF 计算器 ▼'}
+            </button>
+          </div>
+
+          {analysis?.quantitative_probes?.financial_audit?.has_audited_statement && (
+            <form
+              onSubmit={(e) => onApplySensitivity(e, customRiskFreeRate)}
+              className="p-3.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)] space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-[var(--text-primary)]">使用已核实三表底稿 + 指定无风险利率立即触发自动 DCF 走廊:</span>
+                {analysis.market === 'JP' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomRiskFreeRate(2.7)
+                      setCustomTerminalGrowth(1.5)
+                    }}
+                    className="px-2.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-700 text-[11px] font-semibold cursor-pointer"
+                  >
+                    填入日本 10Y JGB 参考利率 (2.70%)
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[var(--text-secondary)]">无风险利率 Rf (%)</span>
+                  <input
+                    type="number"
+                    step="0.05"
+                    min="0.1"
+                    max="20"
+                    value={customRiskFreeRate}
+                    onChange={(e) => setCustomRiskFreeRate(Number(e.target.value))}
+                    className="rounded border border-[var(--border-color)] bg-[var(--surface-color)] px-2.5 py-1 text-xs"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[var(--text-secondary)]">Beta 系数</span>
+                  <input
+                    type="number"
+                    step="0.05"
+                    min="0.3"
+                    max="3"
+                    value={customBeta}
+                    onChange={(e) => setCustomBeta(Number(e.target.value))}
+                    className="rounded border border-[var(--border-color)] bg-[var(--surface-color)] px-2.5 py-1 text-xs"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[var(--text-secondary)]">前3年增长率 (%)</span>
+                  <input
+                    type="text"
+                    value={customGrowthRates}
+                    onChange={(e) => setCustomGrowthRates(e.target.value)}
+                    className="rounded border border-[var(--border-color)] bg-[var(--surface-color)] px-2.5 py-1 text-xs"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[var(--text-secondary)]">永续增长率 (%)</span>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0.5"
+                    max="5"
+                    value={customTerminalGrowth}
+                    onChange={(e) => setCustomTerminalGrowth(Number(e.target.value))}
+                    className="rounded border border-[var(--border-color)] bg-[var(--surface-color)] px-2.5 py-1 text-xs"
+                  />
+                </label>
+              </div>
+              <button
+                type="submit"
+                disabled={tuning}
+                className="px-4 py-1.5 rounded-lg bg-gradient-to-r from-sky-600 to-blue-600 text-white font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {tuning ? '正在计算…' : '代入无风险利率生成三态 DCF 走廊'}
+              </button>
+            </form>
+          )}
+
+          {showManualCalc && (
+            <form onSubmit={handleRunManualFixedDcf} className="p-3.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)] space-y-3">
+              <div className="font-bold text-[var(--text-primary)]">自定义自由现金流 5 年固定 DCF 试算 (/api/finance/calculate)</div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <label className="flex flex-col gap-1">
+                  <span>基期自由现金流 FCF (同币种绝对额)</span>
+                  <input type="number" step="any" required value={manualFcf} onChange={(e) => setManualFcf(e.target.value)} placeholder="如 286300000000" className="rounded border border-[var(--border-color)] bg-[var(--surface-color)] px-2 py-1 text-xs" />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span>总股本 (股数)</span>
+                  <input type="number" step="any" required value={manualShares} onChange={(e) => setManualShares(e.target.value)} placeholder="如 465000000" className="rounded border border-[var(--border-color)] bg-[var(--surface-color)] px-2 py-1 text-xs" />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span>现金储备 / 有息负债 (逗号分隔可选)</span>
+                  <div className="flex gap-1">
+                    <input type="number" step="any" value={manualCash} onChange={(e) => setManualCash(e.target.value)} placeholder="现金" className="w-1/2 rounded border border-[var(--border-color)] bg-[var(--surface-color)] px-2 py-1 text-xs" />
+                    <input type="number" step="any" value={manualDebt} onChange={(e) => setManualDebt(e.target.value)} placeholder="负债" className="w-1/2 rounded border border-[var(--border-color)] bg-[var(--surface-color)] px-2 py-1 text-xs" />
+                  </div>
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span>年增速 / WACC / 永续 (%)</span>
+                  <div className="flex gap-1">
+                    <input type="number" step="0.5" value={manualGrowth} onChange={(e) => setManualGrowth(e.target.value)} className="w-1/3 rounded border border-[var(--border-color)] bg-[var(--surface-color)] px-1.5 py-1 text-xs" />
+                    <input type="number" step="0.2" value={manualWacc} onChange={(e) => setManualWacc(e.target.value)} className="w-1/3 rounded border border-[var(--border-color)] bg-[var(--surface-color)] px-1.5 py-1 text-xs" />
+                    <input type="number" step="0.2" value={manualTermG} onChange={(e) => setManualTermG(e.target.value)} className="w-1/3 rounded border border-[var(--border-color)] bg-[var(--surface-color)] px-1.5 py-1 text-xs" />
+                  </div>
+                </label>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <button type="submit" disabled={manualBusy} className="px-3.5 py-1.5 rounded-lg bg-sky-600 text-white font-semibold cursor-pointer disabled:opacity-50">
+                  {manualBusy ? '计算中…' : '执行开源 Fixed DCF 计算'}
+                </button>
+                {manualRes && (
+                  <div className="font-mono text-xs text-sky-700 dark:text-sky-300 font-bold">
+                    每股内在价值: {sym}{manualRes.value_per_share.toFixed(2)} · 股权价值: {fmtStatementValue(manualRes.equity_value, sym)} · EV: {fmtStatementValue(manualRes.enterprise_value, sym)}
+                  </div>
+                )}
+              </div>
+            </form>
+          )}
         </div>
-      )
-    }
-    return null
+        <FinancialStatementsSection analysis={analysis} sym={sym} />
+      </>
+    )
   }
 
   return (
@@ -96,7 +405,9 @@ export function DcfValuationCorridorCard({
             </span>
           </h3>
           <p className="text-xs text-[var(--text-muted)] mt-0.5">
-            基于 SEC/JPX 官方三表现金流、WACC 资本成本折现率与 FRED 10Y 美债基准
+            基于 {analysis.market === 'JP' ? 'JPX/EDINET' : 'SEC EDGAR'} 官方三表现金流、WACC 资本成本与{' '}
+            {activeValuation.underlying_facts.risk_free_rate_label ||
+              (analysis.market === 'JP' ? '日本财务省 10Y 日债基准' : '10Y 美债利率基准')}
           </p>
         </div>
         <span
@@ -467,15 +778,15 @@ export function DcfValuationCorridorCard({
         </div>
 
         {showSensitivity && (
-          <form onSubmit={onApplySensitivity} className="mt-3.5 p-4 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)] space-y-3.5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+          <form onSubmit={(e) => onApplySensitivity(e)} className="mt-3.5 p-4 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)] space-y-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3 text-xs">
               <label className="flex flex-col gap-1">
                 <span className="text-[var(--text-secondary)] font-medium">基准折现率 WACC (%)</span>
                 <input
                   type="number"
                   step="0.1"
-                  min="4"
-                  max="20"
+                  min="3"
+                  max="25"
                   value={customDiscountRate}
                   onChange={e => setCustomDiscountRate(Number(e.target.value))}
                   className="rounded border border-[var(--border-color)] bg-[var(--surface-color)] px-2.5 py-1 text-xs text-[var(--text-primary)]"
@@ -518,6 +829,19 @@ export function DcfValuationCorridorCard({
                   className="rounded border border-[var(--border-color)] bg-[var(--surface-color)] px-2.5 py-1 text-xs text-[var(--text-primary)]"
                 />
               </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-[var(--text-secondary)] font-medium">无风险利率 Rf (%)</span>
+                <input
+                  type="number"
+                  step="0.05"
+                  min="0.1"
+                  max="15"
+                  value={customRiskFreeRate}
+                  onChange={e => setCustomRiskFreeRate(Number(e.target.value))}
+                  className="rounded border border-[var(--border-color)] bg-[var(--surface-color)] px-2.5 py-1 text-xs text-[var(--text-primary)]"
+                />
+              </label>
             </div>
 
             <div className="flex items-center gap-3 pt-1">
@@ -548,8 +872,11 @@ export function DcfValuationCorridorCard({
             <span className="text-xs font-bold text-[var(--text-primary)]">
               加权平均资本成本 (WACC)
             </span>
-            <span className="text-[10px] px-1.5 py-0.5 rounded font-mono bg-sky-50/90 dark:bg-slate-800/90 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-slate-700">
-              CAPM 模型
+            <span
+              className="text-[10px] px-1.5 py-0.5 rounded font-mono bg-sky-50/90 dark:bg-slate-800/90 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-slate-700"
+              title={wacc?.beta_basis_zh || 'CAPM 模型'}
+            >
+              {wacc?.beta_basis?.startsWith('EMPIRICAL_CAPM') ? `实证 Beta ${wacc.beta}` : `CAPM Beta ${wacc?.beta ?? '—'}`}
             </span>
           </div>
           <div className="space-y-2 text-xs">
@@ -571,6 +898,14 @@ export function DcfValuationCorridorCard({
               <span className="text-[var(--text-secondary)]">股权 / 债务权重</span>
               <span className="font-mono">{wacc?.equity_weight_pct}% / {wacc?.debt_weight_pct}%</span>
             </div>
+            {wacc?.beta_basis_zh && (
+              <div className="pt-1.5 border-t border-[var(--border-color)]/50 text-[10px] text-[var(--text-muted)] flex items-center justify-between gap-2">
+                <span className="truncate">{wacc.beta_basis_zh}</span>
+                {wacc.realized_vol_60d_pct != null && (
+                  <span className="font-mono shrink-0">60D波动率: {wacc.realized_vol_60d_pct.toFixed(1)}%</span>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -607,40 +942,8 @@ export function DcfValuationCorridorCard({
         </div>
       </div>
 
-      {/* 官方财报核心数据明细卡片 */}
-      {facts && (
-        <div id="sec-financials" className="scroll-mt-16 pt-2 border-t border-[var(--border-color)]">
-          <div className="text-xs font-bold text-[var(--text-primary)] mb-2.5">
-            官方财报核心数据 (官方原档: {facts.source_filing})
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-            <div className="p-2.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)]">
-              <div className="text-[10px] text-[var(--text-muted)]">自由现金流 (FCF)</div>
-              <div className="font-mono font-bold text-xs mt-1 text-[var(--text-primary)]">
-                {facts.free_cash_flow_formatted}
-              </div>
-            </div>
-            <div className="p-2.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)]">
-              <div className="text-[10px] text-[var(--text-muted)]">稀释总股数</div>
-              <div className="font-mono font-bold text-xs mt-1 text-[var(--text-primary)]">
-                {facts.shares_formatted}
-              </div>
-            </div>
-            <div className="ice-block p-2.5 rounded-lg">
-              <div className="text-[10px] text-[var(--text-muted)]">现金储备 / 有息负债</div>
-              <div className="font-mono font-bold text-xs mt-1 text-[var(--text-primary)] truncate">
-                {facts.cash_formatted} / {facts.debt_formatted}
-              </div>
-            </div>
-            <div className="ice-block p-2.5 rounded-lg">
-              <div className="text-[10px] text-[var(--text-muted)]">净现金状态</div>
-              <div className="font-medium text-xs mt-1 text-[var(--text-primary)]">
-                {facts.net_cash_status}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* 官方完整三表结构化底稿卡片 (Always resolvable #sec-financials anchor) */}
+      <FinancialStatementsSection analysis={analysis} facts={facts} sym={sym} />
     </div>
   )
 }

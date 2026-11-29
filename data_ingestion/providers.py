@@ -164,7 +164,8 @@ class Providers:
         mapping = {("sec", "tickers"): "classification", ("sec", "submissions"): "company_action",
                    ("alpha_vantage", "daily"): "market", ("alpha_vantage", "news"): "news",
                    ("jquants", "master"): "classification", ("jquants", "summary"): "financial",
-                   ("jpx_daily", "daily_quotations"): "market"}
+                   ("jpx_daily", "daily_quotations"): "market",
+                   ("mof_jgb", "yields"): "industry"}
         if (provider, self.dataset) in mapping:
             classification["dataset_kind"] = mapping[provider, self.dataset]
         if provider == "rss":
@@ -319,6 +320,54 @@ class Providers:
         if not rows or series not in rows[0] or not any(k in rows[0] for k in ("DATE", "observation_date")):
             raise IngestionError("invalid_response", "FRED CSV 表头或记录异常")
         return rows, ["无需 Key，当前修订版本，不用于历史无前视回测", "缺失值 . 保留，不填零；频率和单位需从序列元数据核对"]
+
+    def source_mof_jgb(self, dataset, args):
+        """日本财务省 (MOF) 每日官方国债基准收益率 CSV（零密钥、官方原始发布）."""
+        if dataset != "yields":
+            raise IngestionError("unsupported", "mof_jgb 仅支持 yields 数据集")
+        url = "https://www.mof.go.jp/english/policy/jgbs/reference/interest_rate/jgbcme.csv"
+        raw = self.get("mof_jgb", url)
+        text = raw.decode("utf-8-sig", errors="replace")
+        reader = csv.reader(io.StringIO(text))
+        header: list[str] = []
+        col_idx: dict[str, int] = {}
+        rows = []
+        tenor_map = {"1Y": "JGB1Y", "2Y": "JGB2Y", "5Y": "JGB5Y", "10Y": "JGB10Y", "20Y": "JGB20Y", "30Y": "JGB30Y"}
+        for cols in reader:
+            cleaned = [c.strip() for c in cols]
+            if not cleaned:
+                continue
+            if not header:
+                if cleaned[0] == "Date" and "10Y" in cleaned:
+                    header = cleaned
+                    col_idx = {name: i for i, name in enumerate(header) if name}
+                continue
+            raw_date = cleaned[col_idx["Date"]] if col_idx.get("Date", 0) < len(cleaned) else ""
+            if not re.fullmatch(r"\d{4}/\d{1,2}/\d{1,2}", raw_date):
+                continue
+            try:
+                obs_iso = dt_mod.datetime.strptime(raw_date, "%Y/%m/%d").date().isoformat()
+            except ValueError:
+                continue
+            rec: dict[str, object] = {"observation_date": obs_iso}
+            for tenor_col, field_name in tenor_map.items():
+                idx = col_idx.get(tenor_col)
+                if idx is not None and idx < len(cleaned):
+                    try:
+                        val = float(cleaned[idx])
+                        if math.isfinite(val):
+                            rec[field_name] = round(val, 4)
+                    except ValueError:
+                        continue
+            if "JGB10Y" in rec:
+                rows.append(rec)
+        if not header or not rows:
+            raise IngestionError("invalid_response", "日本财务省 JGB CSV 缺少 Date/10Y 表头或有效收益率观测")
+        rows.sort(key=lambda r: str(r["observation_date"]))
+        return rows, [
+            "日本财务省 (Ministry of Finance Japan) 官方发布国债收益率基准，单位 %，无需 API Key",
+            "保留 1Y~30Y 多期限结构与 JGB10Y 长端锚点，专用于日元计价资产 WACC 与 DCF 无风险折现基准",
+        ]
 
     def source_fred(self, dataset, args):
         if dataset not in ("observations", "metadata"):

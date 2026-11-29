@@ -54,8 +54,21 @@ class ScreeningCandidateRanker:
         self.results_dir = self.screening_dir / "results"
         self.qualified_file = self.screening_dir / "qualified_candidates.json"
 
-    def aggregate_and_rank_candidates(self) -> Dict[str, Any]:
-        """扫描所有已筛分块，聚合并排序 Stage_2_Pivot_Ready 与 Watchlist_Forming 标的."""
+    def aggregate_and_rank_candidates(self, force_legacy_results: bool = False) -> Dict[str, Any]:
+        """扫描已筛分块并聚合排序 Stage_2_Pivot_Ready 与 Watchlist_Forming 标的.
+
+        若本地已存在由两段式真实 OHLCV 初筛引擎生成的 qualified_candidates.json
+        (screening_mode == 'real_2stage_ohlcv_sepa') 且未显式强制重聚旧分块，
+        直接保留并返回真实总账，避免旧版历史模拟分块覆盖生产数据。
+        """
+        if not force_legacy_results and self.qualified_file.is_file():
+            try:
+                existing = json.loads(self.qualified_file.read_text(encoding="utf-8"))
+                if isinstance(existing, dict) and existing.get("screening_mode") == "real_2stage_ohlcv_sepa":
+                    return existing
+            except Exception:
+                pass
+
         if not self.results_dir.exists():
             return {
                 "title": "全盘初筛准入优质候选池总账 (Qualified Screening Candidates)",

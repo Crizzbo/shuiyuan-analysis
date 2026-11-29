@@ -176,7 +176,12 @@ class HTTP:
         if cached:
             return cached
         current, query = url, params
-        for attempt in range(4):
+        max_attempts = max(1, min(6, int(config.get("max_attempts", 4) or 4)))
+        req_timeout = (
+            float(config.get("connect_timeout", 8) or 8),
+            float(config.get("read_timeout", 25) or 25),
+        )
+        for attempt in range(max_attempts):
             self.archive.reserve(provider, config.get("interval_seconds", 2), config.get("daily_limit"))
             req_headers = {
                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -189,10 +194,10 @@ class HTTP:
                 req_headers.update(headers)
             try:
                 response = self.session.request("POST" if json_body is not None else "GET", current,
-                    params=query, headers=req_headers, json=json_body, timeout=(10, 40),
+                    params=query, headers=req_headers, json=json_body, timeout=req_timeout,
                     allow_redirects=False)
             except requests.RequestException:
-                if attempt == 3:
+                if attempt == max_attempts - 1:
                     raise IngestionError("network_error", "网络连接失败；未记录任何响应为成功") from None
                 time.sleep(2 ** attempt)
                 continue
@@ -206,7 +211,7 @@ class HTTP:
                 query = None
                 continue
             if response.status_code in (429, 500, 502, 503, 504):
-                if attempt == 3:
+                if attempt == max_attempts - 1:
                     raise IngestionError("rate_limited" if response.status_code == 429 else "upstream_error", f"HTTP {response.status_code}")
                 retry = response.headers.get("Retry-After", "")
                 try:

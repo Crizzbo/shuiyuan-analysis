@@ -3,9 +3,15 @@ import { EventCard } from '../common'
 
 interface EventImpactStreamCardProps {
   eventsAnalysis: CompanyAnalysisData['events_analysis']
+  onSelectTicker?: (ticker: string) => void
+  onSelectEvent?: (eventId: string) => void
 }
 
-export function EventImpactStreamCard({ eventsAnalysis }: EventImpactStreamCardProps) {
+export function EventImpactStreamCard({
+  eventsAnalysis,
+  onSelectTicker,
+  onSelectEvent,
+}: EventImpactStreamCardProps) {
   return (
     <div id="sec-radar" className="ice-panel rounded-2xl p-5 space-y-4">
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-3 border-b border-[var(--border-color)]">
@@ -81,6 +87,8 @@ export function EventImpactStreamCard({ eventsAnalysis }: EventImpactStreamCardP
                 micro_physical_impact={evt.micro_physical_impact}
                 involved_entities={evt.involved_entities}
                 affected_business_segments={evt.affected_business_segments}
+                onSelectTicker={onSelectTicker}
+                onClick={onSelectEvent ? () => onSelectEvent(evt.event_id) : undefined}
                 compact
               />
             ))}

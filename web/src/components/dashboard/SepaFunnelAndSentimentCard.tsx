@@ -6,6 +6,8 @@ import {
   EventCard,
 } from '../common'
 
+import type { AnalyticsFilterPreset } from '../../App'
+
 interface SepaFunnelAndSentimentCardProps {
   funnel: any
   sentiment: any
@@ -15,6 +17,7 @@ interface SepaFunnelAndSentimentCardProps {
   onSelectEvent: (eventId: string) => void
   onNavigateTab: (tabId: string) => void
   onSelectTicker?: (ticker: string) => void
+  onNavigateAnalyticsPreset?: (preset: Omit<AnalyticsFilterPreset, 'version'>) => void
 }
 
 export function SepaFunnelAndSentimentCard({
@@ -26,6 +29,7 @@ export function SepaFunnelAndSentimentCard({
   onSelectEvent,
   onNavigateTab,
   onSelectTicker,
+  onNavigateAnalyticsPreset,
 }: SepaFunnelAndSentimentCardProps) {
   return (
     <div className="lg:col-span-4 space-y-5">
@@ -38,43 +42,59 @@ export function SepaFunnelAndSentimentCard({
               SEPA 主升浪选股统计漏斗
             </h3>
           </div>
-          <span className="text-[10px] text-[var(--text-muted)] font-mono">趋势模板与形态收缩</span>
+          <span className="text-[10px] text-sky-700 dark:text-sky-300 font-mono">点击各阶层下钻标的池</span>
         </div>
 
         {/* 漏斗 5 阶层 */}
         {(() => {
           const tot = funnel.total_screened || 1
           const stages = [
-            { stage: '全盘标的池扫描', count: funnel.total_screened, pct: '100%', barW: '100%' },
+            { stage: '全盘标的池扫描', count: funnel.total_screened, pct: '100%', barW: '100%', preset: { sepaStage: 'ALL' as const } },
             {
               stage: '站上 200 日牛熊线',
               count: funnel.stage_1_base_building,
               pct: `${((funnel.stage_1_base_building / tot) * 100).toFixed(1)}%`,
               barW: `${Math.min(100, Math.max(5, (funnel.stage_1_base_building / tot) * 100 * 3))}%`,
+              preset: { sepaStage: 'STAGE2' as const },
             },
             {
               stage: '第二阶段主升浪结构',
               count: funnel.stage_2_trend_aligned,
               pct: `${((funnel.stage_2_trend_aligned / tot) * 100).toFixed(1)}%`,
               barW: `${Math.min(100, Math.max(5, (funnel.stage_2_trend_aligned / tot) * 100 * 5))}%`,
+              preset: { sepaStage: 'WATCHLIST' as const },
             },
             {
               stage: '高相对强度 (RS ≥ 80)',
               count: funnel.stage_3_near_high,
               pct: `${((funnel.stage_3_near_high / tot) * 100).toFixed(1)}%`,
               barW: `${Math.min(100, Math.max(4, (funnel.stage_3_near_high / tot) * 100 * 8))}%`,
+              preset: { sepaStage: 'STAGE2' as const },
             },
             {
               stage: 'VCP 临界突破候选',
               count: funnel.stage_4_vcp_candidates,
               pct: `${((funnel.stage_4_vcp_candidates / tot) * 100).toFixed(2)}%`,
               barW: `${Math.min(100, Math.max(3, (funnel.stage_4_vcp_candidates / tot) * 100 * 40))}%`,
+              preset: { sepaStage: 'PIVOT_READY' as const },
             },
           ]
           return (
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               {stages.map((f, i) => (
-                <div key={f.stage} className="space-y-1">
+                <button
+                  key={f.stage}
+                  type="button"
+                  onClick={() => {
+                    if (onNavigateAnalyticsPreset) {
+                      onNavigateAnalyticsPreset(f.preset)
+                    } else {
+                      onNavigateTab('analytics')
+                    }
+                  }}
+                  title={`下钻筛选：${f.stage}`}
+                  className="w-full text-left space-y-1 p-1.5 -mx-1.5 rounded-lg hover:bg-sky-50/70 dark:hover:bg-sky-900/25 cursor-pointer transition-colors group"
+                >
                   <div className="flex items-center justify-between text-[11px]">
                     <div className="flex items-center gap-1.5">
                       <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[9px] font-bold ${
@@ -84,12 +104,12 @@ export function SepaFunnelAndSentimentCard({
                       }`}>
                         {i + 1}
                       </span>
-                      <span className={`font-medium ${i === 4 ? 'text-rose-600 dark:text-rose-400 font-bold' : 'text-[var(--text-secondary)]'}`}>
+                      <span className={`font-medium group-hover:text-sky-700 dark:group-hover:text-sky-300 ${i === 4 ? 'text-rose-600 dark:text-rose-400 font-bold' : 'text-[var(--text-secondary)]'}`}>
                         {f.stage}
                       </span>
                     </div>
                     <span className="font-mono font-bold text-[var(--text-primary)]">
-                      {f.count.toLocaleString()} 家 <span className="text-[var(--text-muted)] text-[10px]">({f.pct})</span>
+                      {f.count.toLocaleString()} 家 <span className="text-[var(--text-muted)] text-[10px]">({f.pct})</span> <span className="text-sky-600 dark:text-sky-400 opacity-0 group-hover:opacity-100">&rarr;</span>
                     </span>
                   </div>
                   <div className="w-full bg-slate-200/80 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
@@ -108,7 +128,7 @@ export function SepaFunnelAndSentimentCard({
                       style={{ width: f.barW }}
                     />
                   </div>
-                </div>
+                </button>
               ))}
             </div>
           )

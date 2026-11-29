@@ -105,27 +105,48 @@ def financial_ratio(operation, numerator, denominator):
 
 def wacc(market_equity, market_debt, risk_free_rate, beta, market_return,
          cost_of_debt, tax_rate):
-    """权重采用市场价值；显式提供前瞻税前债务成本，不混用账面利息比率。"""
+    """权重采用市场价值；显式提供前瞻税前债务成本，不混用账面利息比率，支持零负债结构。"""
     import pandas as pd
     from financetoolkit.models import wacc_model
     equity = number(market_equity, "market_equity", positive=True)
-    debt = number(market_debt, "market_debt", positive=True)
+    debt = number(market_debt, "market_debt", nonnegative=True)
     tax = number(tax_rate, "tax_rate")
     if not 0 <= tax <= 1:
         raise ValueError("tax_rate 必须在 [0,1] 内")
     debt_cost = rate(cost_of_debt, "cost_of_debt")
     if debt_cost < 0:
         raise ValueError("债务成本不能为负")
-    # 底层库用 interest/debt 求债务成本；构造等价输入保持指定的前瞻债务成本。
-    def scalar(value):
-        return pd.Series([value], index=["input"])
-    result = wacc_model.get_weighted_average_cost_of_capital(
-        share_price=scalar(equity), total_shares_outstanding=scalar(1.0),
-        interest_expense=scalar(debt_cost * debt), total_debt=scalar(debt),
-        risk_free_rate=scalar(rate(risk_free_rate, "risk_free_rate")),
-        beta=scalar(number(beta, "beta")), benchmark_returns=scalar(rate(market_return, "market_return")),
-        income_tax_expense=scalar(tax), income_before_tax=scalar(1.0))
-    return finite_output({"value": float(result.loc["Weighted Average Cost of Capital"].iloc[0])})
+    rf = rate(risk_free_rate, "risk_free_rate")
+    beta_val = number(beta, "beta")
+    mr = rate(market_return, "market_return")
+    cost_of_equity = rf + beta_val * (mr - rf)
+    after_tax_kd = debt_cost * (1.0 - tax)
+    total_capital = equity + debt
+    equity_weight = equity / total_capital
+    debt_weight = debt / total_capital
+
+    if debt == 0:
+        wacc_val = cost_of_equity
+    else:
+        # 底层库用 interest/debt 求债务成本；构造等价输入保持指定的前瞻债务成本。
+        def scalar(value):
+            return pd.Series([value], index=["input"])
+        result = wacc_model.get_weighted_average_cost_of_capital(
+            share_price=scalar(equity), total_shares_outstanding=scalar(1.0),
+            interest_expense=scalar(debt_cost * debt), total_debt=scalar(debt),
+            risk_free_rate=scalar(rf),
+            beta=scalar(beta_val), benchmark_returns=scalar(mr),
+            income_tax_expense=scalar(tax), income_before_tax=scalar(1.0))
+        wacc_val = float(result.loc["Weighted Average Cost of Capital"].iloc[0])
+
+    return finite_output({
+        "value": float(wacc_val),
+        "wacc": float(wacc_val),
+        "cost_of_equity": float(cost_of_equity),
+        "after_tax_cost_of_debt": float(after_tax_kd),
+        "equity_weight": float(equity_weight),
+        "debt_weight": float(debt_weight),
+    })
 
 
 def fixed_dcf(cash_flow, growth_rate, discount_rate, terminal_growth, cash, debt, shares, years):

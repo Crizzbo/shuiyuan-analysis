@@ -275,13 +275,21 @@ class UnifiedDataCollectionGateway:
             return None
 
         try:
+            st_ns = cache_file.stat().st_mtime_ns
+            sec_cache = getattr(cls, "_SEC_ARCHIVED_CACHE", None)
+            if sec_cache is None:
+                sec_cache = {}
+                cls._SEC_ARCHIVED_CACHE = sec_cache
+            cached = sec_cache.get(clean_ticker)
+            if cached and cached[0] == st_ns:
+                return dict(cached[1])
             raw_facts = json.loads(cache_file.read_text(encoding="utf-8"))
             extracted = OfficialSecEdgarCollector.extract_aligned_financial_facts(
                 raw_facts,
                 ticker=clean_ticker,
             )
             patch = OfficialSecEdgarCollector.convert_to_dossier_patch(extracted)
-            return {
+            res_obj = {
                 "overview": {
                     "ticker": clean_ticker,
                     "company_name": record.company_name,
@@ -293,6 +301,8 @@ class UnifiedDataCollectionGateway:
                 "financial_unit": "usd",
                 **patch,
             }
+            sec_cache[clean_ticker] = (st_ns, res_obj)
+            return dict(res_obj)
         except Exception:
             return None
 

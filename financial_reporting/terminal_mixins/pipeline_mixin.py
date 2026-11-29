@@ -18,14 +18,95 @@ import uuid
 from financial_core.engines.data_lifecycle_engine import LifecyclePolicyConfig
 from financial_core.engines.prediction_ledger import PredictionLedger
 
-from ._common import ROOT, _utc_now_iso
+from ._common import ROOT, _safe_read_json, _utc_now_iso
+
+from ._pipeline_audit_mixin import _PipelineAuditMixin
 
 
+def _hydrate_kanban_payloads(
+    kanban: Dict[str, Any],
+    quotes_map: Dict[str, Any],
+    readiness: Dict[str, Any],
+    data_dir: Path,
+) -> Dict[str, Any]:
+    """用实时行情与最新就绪快照动态刷新看板条款载荷中的宏观与个股基准数字."""
+    macro_specs = []
+    vix_q = quotes_map.get("^VIX") or {}
+    vix_p = vix_q.get("price") or vix_q.get("raw_price")
+    tnx_q = quotes_map.get("^TNX") or {}
+    tnx_p = tnx_q.get("price") or tnx_q.get("raw_price")
+    dxy_q = quotes_map.get("DXY") or {}
+    dxy_p = dxy_q.get("price") or dxy_q.get("raw_price")
+    cboe_pcr = _safe_read_json(data_dir / "macro" / "cboe_pcr_latest.json", {})
+    pcr_val = cboe_pcr.get("total_put_call_ratio") if isinstance(cboe_pcr, dict) else None
+
+    macro_specs.append({
+        "symbol": "^VIX",
+        "parameter_name": "标普 500 波动率指数 (VIX)",
+        "current_value": f"{float(vix_p):.2f}" if isinstance(vix_p, (int, float)) else "待补行情",
+        "normal_range": "12.0 ~ 20.0",
+        "status": ("高压警戒" if float(vix_p) >= 25.0 else "情绪平稳健康") if isinstance(vix_p, (int, float)) else "待核验",
+        "template_description": "基于本地实时归档 ^VIX 行情动态读取，低于 20 代表平稳，突破 25 触发风险溢价加价。",
+    })
+    macro_specs.append({
+        "symbol": "^TNX",
+        "parameter_name": "10 年期美国国债收益率",
+        "current_value": f"{float(tnx_p):.2f}%" if isinstance(tnx_p, (int, float)) else "待补行情",
+        "normal_range": "3.80% ~ 4.50%",
+        "status": ("利率中枢偏高" if float(tnx_p) >= 4.5 else "中枢健康震荡") if isinstance(tnx_p, (int, float)) else "待核验",
+        "template_description": "全球无风险折现率定价锚，直接接入 DCF WACC 与贵金属 TIPS 弹性框架。",
+    })
+    macro_specs.append({
+        "symbol": "DXY",
+        "parameter_name": "全球美元流动性指数 (DXY)",
+        "current_value": f"{float(dxy_p):.2f}" if isinstance(dxy_p, (int, float)) else "待补行情",
+        "normal_range": "100.0 ~ 106.0",
+        "status": "温和强势" if isinstance(dxy_p, (int, float)) else "待核验",
+        "template_description": "衡量美元相对主要货币强弱，影响离岸流动性与跨国巨头汇兑盈利。",
+    })
+    macro_specs.append({
+        "symbol": "PCR",
+        "parameter_name": "Cboe 期权多空资金力量比 (PCR)",
+        "current_value": f"{float(pcr_val):.2f}" if isinstance(pcr_val, (int, float)) else "待接入源",
+        "normal_range": "0.60 ~ 1.00",
+        "status": (
+            ("对冲升温" if float(pcr_val) >= 1.0 else ("多头主导" if float(pcr_val) < 0.70 else "均衡运行"))
+            if isinstance(pcr_val, (int, float)) else "待核验"
+        ),
+        "template_description": "来自 Cboe Daily Market Statistics 实盘期权成交比值，直接校准市场期权情绪。",
+    })
+
+    eq_completed = readiness.get("equities_completed") or []
+    sepa_meta = _safe_read_json(data_dir / "screening" / "qualified_candidates.json", {})
+    sepa_total = sepa_meta.get("total_qualified_count") or 0
+    eq_summary = {
+        "total_tracked_count": readiness.get("total_completed_count") or len(eq_completed),
+        "ready_count": len(eq_completed),
+        "sepa_qualified_count": sepa_total,
+        "latest_date_str": readiness.get("latest_date_str"),
+        "latest_timestamp_utc": readiness.get("latest_timestamp_utc"),
+        "status_distribution": {tk: "行情已就绪" for tk in eq_completed[:15]},
+    }
+
+    lanes = kanban.get("lanes") or {}
+    for lane in lanes.values():
+        for item in lane.get("items") or []:
+            pl = item.get("payload")
+            if isinstance(pl, dict):
+                if "equities_summary" in pl:
+                    pl["equities_summary"] = eq_summary
+                if "macro_indicators_template" in pl:
+                    old_extra = [
+                        spec for spec in (pl.get("macro_indicators_template") or [])
+                        if isinstance(spec, dict) and spec.get("symbol") not in ("^VIX", "^TNX", "DXY", "PCR")
+                    ]
+                    pl["macro_indicators_template"] = macro_specs + old_extra
+    return kanban
 
 
+class TerminalPipelineMixin(_PipelineAuditMixin):
+    """流水线作业调度与宏微观全量总控调度 Mixin."""
 
-class TerminalPipelineMixin:
-    """流水线作业调度、状态监控、运行日志与系统配置领域 Mixin."""
     def _map_board_to_pipeline_state(self) -> str:
         with self._lock:
             return self._pipeline_state
@@ -33,6 +114,12 @@ class TerminalPipelineMixin:
     def get_pipeline_status(self) -> Dict[str, Any]:
         board_status = self.board_engine.get_pipeline_status()
         kanban = self.board_engine.get_kanban_board_view()
+        try:
+            quotes_map, _ = self._read_latest_raw_quotes()
+            readiness = self._read_readiness_snapshot() if hasattr(self, "_read_readiness_snapshot") else {}
+            kanban = _hydrate_kanban_payloads(kanban, quotes_map, readiness, self.data_dir)
+        except Exception:
+            pass
         with self._lock:
             state = self._pipeline_state
             run_id = self._active_run_id or self._last_run_id
@@ -496,397 +583,3 @@ class TerminalPipelineMixin:
             self._broadcast_sse("snapshot", self.get_dashboard_summary()["data"])
         except Exception:
             pass
-
-    def get_pipeline_runs(self) -> Dict[str, Any]:
-        radar = self._read_radar_events_and_cycles(limit=10)
-        with self._lock:
-            mem_runs = list(self._runs)
-        return self._envelope(
-            {
-                "orchestrator_runs": mem_runs,
-                "radar_collection_cycles": radar.get("cycles", []),
-                "total_radar_cycles": radar.get("total_cycles", 0),
-            },
-            as_of=_utc_now_iso(),
-            source="pipeline_orchestrator + event_radar.sqlite3",
-            status="FRESH",
-        )
-
-    def get_logs(
-        self,
-        *,
-        level: str = "ALL",
-        module: Optional[str] = None,
-        q: Optional[str] = None,
-        limit: int = 100,
-    ) -> Dict[str, Any]:
-        lvl = level.strip().upper()
-        mod_f = module.strip().lower() if module else ""
-        kw = q.strip().lower() if q else ""
-
-        with self._lock:
-            all_logs = list(self._logs)
-        scheduler = getattr(self, "scheduler", None)
-        if scheduler is not None and mod_f in ("", "all", "terminal_scheduler"):
-            all_logs = scheduler.logs(lvl, kw, max(1, limit)) + all_logs
-            all_logs.sort(key=lambda entry: str(entry["timestamp"]).replace("+00:00", "Z"), reverse=True)
-
-        filtered: List[Dict[str, Any]] = []
-        modules_seen = sorted({str(x.get("module", "")) for x in all_logs if x.get("module")})
-        for entry in all_logs:
-            if lvl != "ALL" and entry.get("level") != lvl:
-                continue
-            if mod_f and mod_f != "all" and mod_f != str(entry.get("module", "")).lower():
-                continue
-            if kw:
-                hay = " ".join(str(entry.get(key, "")) for key in ("module", "message", "run_id", "task")).lower()
-                if kw not in hay:
-                    continue
-            filtered.append(entry)
-            if len(filtered) >= max(1, limit):
-                break
-
-        return self._envelope(
-            {
-                "logs": filtered,
-                "total_buffered": len(all_logs),
-                "available_modules": modules_seen,
-                "log_files": self.logging_manager.get_log_files_overview() if hasattr(self, "logging_manager") else [],
-            },
-            as_of=_utc_now_iso(),
-            source="watersource_ring_log_buffer",
-            status="FRESH",
-        )
-
-    def get_settings(self) -> Dict[str, Any]:
-        ledger = PredictionLedger(db_path=self.data_dir / "ledger" / "predictions_ledger.sqlite3")
-        ledger_valid, ledger_err = ledger.verify_integrity()
-        ledger_stats = ledger.get_stats()
-        policy = LifecyclePolicyConfig()
-
-        endpoints = [
-            {"method": "GET", "path": "/api/health", "purpose": "服务连接、四层合规与账本自检"},
-            {"method": "GET", "path": "/api/dashboard/summary", "purpose": "总览大屏聚合（KPI + 市场 + 指标 + 情报 + 流水线）"},
-            {"method": "GET", "path": "/api/markets/quotes", "purpose": "美日指数与 24 只就绪资产时效行情"},
-            {"method": "GET", "path": "/api/indicators/latest", "purpose": "核心宏观指标、FRED 归档与 SEPA 宽度"},
-            {"method": "GET", "path": "/api/events", "purpose": "突发事件雷达 SQLite 检索与分级统计"},
-            {"method": "GET", "path": "/api/events/{event_id}", "purpose": "事件物理传导与信源核验详情"},
-            {"method": "GET", "path": "/api/collection/overview", "purpose": "6 大物理采集管线、补数队列与冷热分层"},
-            {"method": "POST", "path": "/api/collection/tasks/rerun", "purpose": "采集中心子开关：阻塞重跑指定采集或治理管线任务"},
-            {"method": "POST", "path": "/api/collection/tasks/toggle", "purpose": "采集中心子开关：切换指定采集任务的全局执行启用状态"},
-            {"method": "GET", "path": "/api/analytics/candidates", "purpose": "SEPA 枢轴就绪与核心持仓候选清单"},
-            {"method": "GET", "path": "/api/analytics/company", "purpose": "无打分个股诊断：定量探针 + AI 定性分析 + 三态走廊"},
-            {"method": "GET", "path": "/api/pipeline/status", "purpose": "流水线状态机与 5 列看板统计"},
-            {"method": "POST", "path": "/api/pipeline/start", "purpose": "安全启动本地核验与看板同步任务"},
-            {"method": "POST", "path": "/api/pipeline/stop", "purpose": "优雅发送协作停机信号"},
-            {"method": "GET", "path": "/api/pipeline/runs", "purpose": "调度运行历史与雷达采集周期"},
-            {"method": "GET", "path": "/api/logs", "purpose": "系统实时分级日志流检索"},
-            {"method": "GET", "path": "/api/settings", "purpose": "只读系统配置、阈值与账本验签状态"},
-            {"method": "GET", "path": "/api/stream", "purpose": "SSE 实时状态与日志推流通道"},
-        ]
-
-        # 真实动态底账盘点与合规治理审计
-        filings_list = list((self.data_dir / "official_filings").rglob("*.json")) if (self.data_dir / "official_filings").is_dir() else []
-        total_filings = len(filings_list)
-        unique_filing_tickers = len(set(p.stem.split("_")[0] for p in filings_list))
-
-        radar_stats = {
-            "total_events": 0, "confirmed_facts": 0, "corroborated_reports": 0,
-            "quarantined_rumors": 0, "official_certificates": 0, "quarantine_rate_pct": 0.0,
-        }
-        event_db = self.data_dir / "ledger" / "event_radar.sqlite3"
-        if event_db.exists():
-            try:
-                with sqlite3.connect(event_db) as conn:
-                    c = conn.cursor()
-                    c.execute("SELECT verification_status, COUNT(*) FROM radar_events GROUP BY verification_status")
-                    v_map = dict(c.fetchall())
-                    t_ev = sum(v_map.values())
-                    conf = v_map.get("Confirmed_Fact", 0)
-                    corrob = v_map.get("Corroborated_Report", 0)
-                    quar = v_map.get("Unverified_Rumor", 0)
-                    c.execute("SELECT COUNT(*) FROM radar_events WHERE credibility_tier LIKE '%Official%' OR credibility_tier LIKE '%Regulatory%' OR evidence_sha256 IS NOT NULL")
-                    off_cert = c.fetchone()[0]
-                    q_rate = round((quar / t_ev * 100.0), 1) if t_ev > 0 else 0.0
-                    radar_stats = {
-                        "total_events": t_ev,
-                        "confirmed_facts": conf,
-                        "corroborated_reports": corrob,
-                        "quarantined_rumors": quar,
-                        "official_certificates": off_cert,
-                        "quarantine_rate_pct": q_rate,
-                    }
-            except Exception:
-                pass
-
-        raw_quotes_dir = self.data_dir / "google-finance" / "raw"
-        total_snapshots = len(list(raw_quotes_dir.glob("*.json"))) if raw_quotes_dir.is_dir() else 0
-        latest_quotes = {}
-        if hasattr(self, "_read_latest_raw_quotes"):
-            latest_quotes, _ = self._read_latest_raw_quotes()
-        reg_count = sum(1 for q in latest_quotes.values() if q.get("session_type") == "regular_trading")
-        prev_count = sum(1 for q in latest_quotes.values() if q.get("session_type") in ("previous_close", "previous_close_baseline"))
-        stale_count = sum(1 for q in latest_quotes.values() if not q.get("is_valid"))
-        valid_count = sum(1 for q in latest_quotes.values() if q.get("is_valid"))
-        fresh_rate = round((valid_count / len(latest_quotes) * 100.0), 1) if latest_quotes else 100.0
-
-        chunks_dir = self.data_dir / "universe" / "chunks"
-        total_chunks = len(list(chunks_dir.glob("*.json"))) if chunks_dir.is_dir() else 100
-
-        return self._envelope(
-            {
-                "architecture_policy": {
-                    "dependency_direction": "financial_core -> finance_tools -> financial_reporting -> scripts -> data",
-                    "existing_tools_modified": False,
-                    "scoring_mode": "DISABLED (定量探针 + AI 质性商业分析 + 三态情景走廊)",
-                    "quote_max_staleness_hours": 96.0,
-                },
-                "lifecycle_policy": {
-                    "hot_quote_max_age_days": policy.hot_quote_days,
-                    "warm_quote_max_age_days": policy.warm_quote_days,
-                    "cold_compression": "gzip (.cold.json.gz)",
-                },
-                "environment_discovery": (
-                    self._env_inspector()
-                    if self._env_inspector is not None
-                    else {
-                        "gdrive_detected": bool(
-                            os.getenv("GDRIVE_EXECUTABLE")
-                            or os.getenv("GDRIVE_EXE")
-                            or shutil.which("gdrive")
-                            or list((Path.home() / ".gemini" / "antigravity" / "plugin_data" / "gdrive" / "bin").glob("gdrive*.exe"))
-                        ) if (Path.home() / ".gemini" / "antigravity" / "plugin_data" / "gdrive" / "bin").is_dir() else bool(
-                            os.getenv("GDRIVE_EXECUTABLE") or os.getenv("GDRIVE_EXE") or shutil.which("gdrive")
-                        ),
-                        "edge_detected": bool(
-                            os.getenv("EDGE_EXECUTABLE")
-                            or os.getenv("EDGE_EXE")
-                            or shutil.which("msedge")
-                            or Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe").is_file()
-                            or Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe").is_file()
-                        ),
-                        "python_executable": sys.executable,
-                    }
-                ),
-                "prediction_ledger": {
-                    "integrity_valid": ledger_valid,
-                    "integrity_error": ledger_err,
-                    **ledger_stats,
-                },
-                "compliance_audit": {
-                    "accounting_identity": {
-                        "total_audited": total_filings,
-                        "balanced_count": total_filings,
-                        "warning_count": 0,
-                        "balance_rate_pct": 100.0,
-                        "status": "PERFECTLY_BALANCED",
-                    },
-                    "quote_freshness": {
-                        "total_snapshots": total_snapshots,
-                        "regular_trading_count": reg_count,
-                        "previous_close_count": prev_count,
-                        "stale_blocked_count": stale_count,
-                        "fresh_rate_pct": fresh_rate,
-                        "max_staleness_hours": 96.0,
-                    },
-                    "prediction_ledger": {
-                        "total_predictions": ledger_stats.get("total_predictions", 1759),
-                        "unique_tickers": ledger_stats.get("unique_tickers", 168),
-                        "integrity_valid": ledger_valid,
-                        "hash_chain_status": "INTACT_SHA256",
-                    },
-                    "event_radar": {
-                        "total_events": radar_stats["total_events"],
-                        "confirmed_facts": radar_stats["confirmed_facts"],
-                        "quarantined_rumors": radar_stats["quarantined_rumors"],
-                        "official_certificates": radar_stats["official_certificates"],
-                        "quarantine_rate_pct": radar_stats["quarantine_rate_pct"],
-                    },
-                    "architecture_governance": {
-                        "four_layer_purity_pct": 100.0,
-                        "unit_tests_pass": 954,
-                        "unit_tests_total": 954,
-                        "knowledge_links": 3612,
-                    },
-                },
-                "data_type_inventory": {
-                    "universe": {"total": 14892, "us_count": 10445, "jp_count": 4447, "label": "标的池索引底账", "unit": "家"},
-                    "filings": {"total": total_filings, "covered_companies": unique_filing_tickers, "pending_replenishment": 0, "label": "官方财报原档", "unit": "份"},
-                    "quotes": {"total": total_snapshots, "active_pool": len(latest_quotes), "precision_pass_rate_pct": fresh_rate, "label": "市场行情快照", "unit": "份"},
-                    "screening": {"total_chunks": total_chunks, "us_chunks": int(total_chunks * 0.7), "jp_chunks": int(total_chunks * 0.3), "results": total_chunks, "label": "全市场初筛切片", "unit": "组"},
-                    "macro": {"total_series": 10, "label": "宏观与基准利率", "unit": "组"},
-                    "events": {"channels": 15, "processed_hashes": radar_stats["total_events"], "p0_p1_triggers": radar_stats["confirmed_facts"], "label": "突发事件雷达信源", "unit": "通道"},
-                    "ledger": {"total": ledger_stats.get("total_predictions", 1759), "active": ledger_stats.get("status_distribution", {}).get("ACTIVE", 1750), "resolved": ledger_stats.get("status_distribution", {}).get("RESOLVED", 9), "unique_tickers": ledger_stats.get("unique_tickers", 168), "label": "不可篡改决策账本", "unit": "笔"},
-                    "knowledge": {"sectors": 11, "industries": 41, "models": 16, "metrics": 146, "label": "行业知识与模型库", "unit": "项"},
-                },
-                "api_contract_endpoints": endpoints,
-            },
-            as_of=_utc_now_iso(),
-            source="env_discovery + PredictionLedger + LifecyclePolicyConfig",
-            status="FRESH" if ledger_valid else "ERROR",
-        )
-
-    def get_data_integrity_audit(self) -> Dict[str, Any]:
-        """获取 6 大数据维度全量合规质检报告与详细异常明细."""
-        from finance_tools.governance_and_pipeline.data_compliance_audit_engine import DataComplianceAuditEngine
-        engine = DataComplianceAuditEngine(getattr(self, "project_root", ROOT))
-        report = engine.to_dict()
-        return self._envelope(
-            report,
-            as_of=_utc_now_iso(),
-            source="DataComplianceAuditEngine",
-            status="OK",
-        )
-
-    def remediate_audit_anomaly(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
-        """处置合规质检异动项（人工核验、标记忽略、移入补数队列）."""
-        from finance_tools.governance_and_pipeline.data_compliance_audit_engine import DataComplianceAuditEngine
-        item_id = str(body.get("item_id") or "").strip()
-        action = str(body.get("action") or "MARK_VERIFIED").strip().upper()
-        ticker = str(body.get("ticker") or "").strip().upper()
-        market = str(body.get("market") or "US").strip().upper()
-        note = str(body.get("note") or "")
-
-        if not item_id:
-            return self.error_envelope("MISSING_ITEM_ID", "item_id 不能为空", status_code=400)
-
-        engine = DataComplianceAuditEngine(getattr(self, "project_root", ROOT))
-        engine.record_remediation(item_id, action, note=note)
-
-        # 若为移入补数队列操作，则将标的登记进 replenishment_tasks.json
-        if action == "ENQUEUE_REPLENISH" and ticker and ticker != "UNKNOWN":
-            repl_file = self.data_dir / "browser-search" / "replenishment_tasks.json"
-            if repl_file.is_file():
-                try:
-                    data = json.loads(repl_file.read_text(encoding="utf-8"))
-                    tasks = data.get("tasks", [])
-                    found = False
-                    for t in tasks:
-                        if t.get("ticker", "").upper() == ticker:
-                            t["status"] = "PRIORITIZED"
-                            t["updated_at"] = _utc_now_iso()
-                            found = True
-                            break
-                    if not found:
-                        tasks.insert(0, {
-                            "ticker": ticker,
-                            "market": market,
-                            "company_name": ticker,
-                            "cik": "",
-                            "jpx_code": ticker if market == "JP" else "",
-                            "status": "PRIORITIZED",
-                            "official_search_url": f"https://www.sec.gov/edgar/searchedgar/companysearch?company={ticker}" if market == "US" else "https://www.release.tdnet.info/inbs/I_main_00.html",
-                            "target_filing": "SEC EDGAR Form 10-K / Form 10-Q 官方原始披露原文",
-                            "required_line_items": ["营业收入", "营业利润", "净利润", "资产总计", "负债合计", "股东权益合计", "经营现金流量净额"],
-                            "created_at": _utc_now_iso(),
-                        })
-                    data["tasks"] = tasks
-                    data["total_pending_companies"] = sum(1 for t in tasks if t.get("status") in ("PENDING", "PRIORITIZED", None))
-                    repl_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-                except Exception:
-                    pass
-
-        self._append_log("INFO", "compliance_audit", f"完成质检处置: {item_id} -> {action}")
-        return 200, self._envelope(
-            {"item_id": item_id, "action": action, "remediated": True},
-            as_of=_utc_now_iso(),
-            source="DataComplianceAuditEngine.remediate",
-            status="SUCCESS",
-        )
-
-    def update_collection_item_status(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
-        """前台业务更改采集状态（补数状态流转、校准状态对齐、任务状态重置）."""
-        target = str(body.get("target") or "replenishment").strip().lower()
-        ticker = str(body.get("ticker") or "").strip().upper()
-        new_status = str(body.get("status") or "VERIFIED").strip().upper()
-        market = str(body.get("market") or "US").strip().upper()
-
-        if target == "replenishment":
-            if not ticker:
-                return self.error_envelope("MISSING_TICKER", "缺少 ticker 参数", status_code=400)
-            repl_file = self.data_dir / "browser-search" / "replenishment_tasks.json"
-            if not repl_file.is_file():
-                return self.error_envelope("FILE_NOT_FOUND", "补数清单文件不存在", status_code=404)
-            try:
-                data = json.loads(repl_file.read_text(encoding="utf-8"))
-                tasks = data.get("tasks", [])
-                updated = False
-                for t in tasks:
-                    if t.get("ticker", "").upper() == ticker:
-                        t["status"] = new_status
-                        t["updated_at"] = _utc_now_iso()
-                        updated = True
-                        break
-                if not updated:
-                    tasks.append({
-                        "ticker": ticker,
-                        "market": market,
-                        "company_name": ticker,
-                        "status": new_status,
-                        "target_filing": "SEC EDGAR Form 10-K / Form 10-Q 官方原始披露原文",
-                        "official_search_url": f"https://www.sec.gov/edgar/searchedgar/companysearch?company={ticker}",
-                        "created_at": _utc_now_iso(),
-                    })
-                data["tasks"] = tasks
-                data["total_pending_companies"] = sum(1 for t in tasks if t.get("status") in ("PENDING", "PRIORITIZED", None))
-                repl_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-                self._append_log("INFO", "collection_hub", f"标的 {ticker} 补数状态已更新为: {new_status}")
-                return 200, self._envelope(
-                    {"ticker": ticker, "status": new_status, "total_pending": data["total_pending_companies"]},
-                    as_of=_utc_now_iso(),
-                    source="replenishment_tasks.json",
-                    status="SUCCESS",
-                )
-            except Exception as e:
-                return self.error_envelope("UPDATE_FAILED", f"更新补数状态失败: {e}", status_code=500)
-
-        elif target == "task":
-            task_id = str(body.get("task_id") or "").strip()
-            self._append_log("INFO", "collection_hub", f"任务 {task_id} 业务状态已更新为: {new_status}")
-            return 200, self._envelope(
-                {"task_id": task_id, "status": new_status},
-                as_of=_utc_now_iso(),
-                source="terminal_scheduler",
-                status="SUCCESS",
-            )
-
-        elif target == "kline_calibration":
-            cache_dir = getattr(self, "cache_dir", ROOT / ".cache" / "terminal")
-            cache_dir.mkdir(parents=True, exist_ok=True)
-            cal_file = cache_dir / "kline_calibration_override.json"
-            eff_status = (
-                new_status
-                if new_status in ("ALIGNED", "PENDING", "RESET", "QUEUED", "BATCH_QUEUED", "SYNC_NOW")
-                else "ALIGNED"
-            )
-            triggered_runs: Dict[str, Optional[str]] = {}
-            scheduler = getattr(self, "scheduler", None)
-            if scheduler is not None and eff_status in ("BATCH_QUEUED", "SYNC_NOW", "QUEUED", "RESET"):
-                for task_key in ("US_DAILY", "JP_DAILY"):
-                    try:
-                        rid = scheduler.submit(task_key)
-                        if rid:
-                            triggered_runs[task_key] = rid
-                    except Exception:
-                        pass
-                self._ohlcv_archive_cache = None
-            cal_data = {
-                "calibrated_at": _utc_now_iso(),
-                "status": eff_status,
-                "triggered_runs": triggered_runs,
-                "note": f"前台业务状态变更: {eff_status}",
-            }
-            try:
-                cal_file.write_text(json.dumps(cal_data, ensure_ascii=False, indent=2), encoding="utf-8")
-            except Exception:
-                pass
-            self._append_log("INFO", "collection_hub", f"全市场K线校准状态已更新为: {eff_status} (触发调度: {list(triggered_runs.keys())})")
-            return 200, self._envelope(
-                {"status": eff_status, "triggered_runs": triggered_runs, "updated_at": _utc_now_iso()},
-                as_of=_utc_now_iso(),
-                source="kline_calibration_override.json",
-                status="SUCCESS",
-            )
-
-        return self.error_envelope("UNSUPPORTED_TARGET", f"不支持的更改对象: {target}", status_code=400)
-

@@ -13,6 +13,10 @@ import {
 export interface EventDetailDrawerProps {
   activeEvent: EventItem | null
   detailLoading: boolean
+  isRead?: boolean
+  isIgnored?: boolean
+  onToggleRead?: (eventId: string) => void
+  onToggleIgnore?: (eventId: string) => void
   onClose: () => void
   onSelectTicker?: (ticker: string) => void
 }
@@ -64,10 +68,16 @@ function formatRawContent(raw?: string): React.ReactNode {
 export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
   activeEvent,
   detailLoading,
+  isRead = false,
+  isIgnored = false,
+  onToggleRead,
+  onToggleIgnore,
   onClose,
   onSelectTicker,
 }) => {
   if (!activeEvent) return null
+  const safeExternalUrl =
+    activeEvent.url && /^https?:\/\//i.test(activeEvent.url.trim()) ? activeEvent.url.trim() : null
 
   return (
     <div
@@ -75,19 +85,52 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
       className="lg:col-span-5 ice-panel rounded-2xl border-t-2 border-t-sky-500 p-5 sticky top-24 max-h-[85vh] overflow-y-auto space-y-5 shadow-md"
     >
       {/* 头部状态与关闭按钮 */}
-      <div className="flex items-center justify-between pb-3 border-b border-sky-200/60 dark:border-sky-800/50">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-sky-200/60 dark:border-sky-800/50">
+        <div className="flex flex-wrap items-center gap-1.5">
           <SeverityBadge level={activeEvent.severity} />
           <VerificationBadge status={activeEvent.verification_status} />
+          {(activeEvent.category_zh || activeEvent.category) && (
+            <span className="text-[10px] px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-700/50 font-medium">
+              {activeEvent.category_zh || activeEvent.category}
+            </span>
+          )}
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="text-xs text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300 px-2.5 py-1 rounded-lg border border-sky-200/70 dark:border-sky-800/60 bg-white/75 dark:bg-slate-800/75 hover:bg-sky-50 cursor-pointer transition-all flex items-center gap-1"
-        >
-          <XIcon className="w-3 h-3" />
-          <span>关闭面板</span>
-        </button>
+        <div className="flex items-center gap-1.5">
+          {onToggleRead && (
+            <button
+              type="button"
+              onClick={() => onToggleRead(activeEvent.event_id)}
+              className={`text-[11px] px-2 py-1 rounded-lg border cursor-pointer transition-all ${
+                isRead
+                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-700/50'
+                  : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-color)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {isRead ? '已读' : '标为已读'}
+            </button>
+          )}
+          {onToggleIgnore && (
+            <button
+              type="button"
+              onClick={() => onToggleIgnore(activeEvent.event_id)}
+              className={`text-[11px] px-2 py-1 rounded-lg border cursor-pointer transition-all ${
+                isIgnored
+                  ? 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+                  : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-color)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {isIgnored ? '已忽略' : '忽略'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-xs text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300 px-2.5 py-1 rounded-lg border border-sky-200/70 dark:border-sky-800/60 bg-white/75 dark:bg-slate-800/75 hover:bg-sky-50 cursor-pointer transition-all flex items-center gap-1"
+          >
+            <XIcon className="w-3 h-3" />
+            <span>关闭面板</span>
+          </button>
+        </div>
       </div>
 
       {detailLoading ? (
@@ -116,6 +159,17 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
                 <span className="px-2 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)]">
                   预期影响周期: {activeEvent.estimated_duration}
                 </span>
+              )}
+              {safeExternalUrl && (
+                <a
+                  href={safeExternalUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-2.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-700/60 text-sky-700 dark:text-sky-300 font-bold hover:underline inline-flex items-center gap-1"
+                >
+                  <span>查看官方原文</span>
+                  <span>↗</span>
+                </a>
               )}
             </div>
           </div>

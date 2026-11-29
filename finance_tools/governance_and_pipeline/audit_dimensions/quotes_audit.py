@@ -63,6 +63,7 @@ class AuditQuotesMixin:
         ordered_entries = sorted(latest_by_ticker.items(), key=lambda kv: kv[1][0], reverse=True)
         selected: List[Path] = []
         selected_set: Set[Path] = set()
+        matched_paths: Set[Path] = {p for _, p in latest_by_ticker.values()}
         for core_tk in self.TIER0_CORE:
             if core_tk in latest_by_ticker:
                 p = latest_by_ticker[core_tk][1]
@@ -116,13 +117,17 @@ class AuditQuotesMixin:
                 )
                 continue
 
-            # 兼容 standard quotes 字典、legacy securities 列表及平铺字段
+            # 兼容 standard quotes 字典、legacy securities 列表及平铺字段（旧版打包文件跳过已有更新逐票快照的标的）
+            is_legacy_pack = fpath not in matched_paths
             quotes_dict = data.get("quotes") if isinstance(data.get("quotes"), dict) else None
             rows_to_check: List[Tuple[str, Dict[str, Any]]] = []
             if quotes_dict:
                 for k, v in quotes_dict.items():
                     if isinstance(v, dict):
-                        rows_to_check.append((str(v.get("ticker") or k).upper(), v))
+                        tk = str(v.get("ticker") or k).upper()
+                        if is_legacy_pack and tk in latest_by_ticker:
+                            continue
+                        rows_to_check.append((tk, v))
             elif isinstance(data.get("securities"), list):
                 for sec in data["securities"]:
                     if isinstance(sec, dict):
@@ -135,7 +140,8 @@ class AuditQuotesMixin:
                 continue
             elif isinstance(data, dict):
                 tk = str(data.get("ticker") or data.get("symbol") or "").upper()
-                rows_to_check.append((tk or "UNKNOWN", data))
+                if not (is_legacy_pack and tk in latest_by_ticker):
+                    rows_to_check.append((tk or "UNKNOWN", data))
 
             for ticker, row in rows_to_check:
                 if ticker:
@@ -217,6 +223,7 @@ class AuditQuotesMixin:
                     detected_at=_utc_now_iso(),
                     remediation_action="RECOLLECT",
                     status=self._rem_status(rems, anom_id),
+                    affected_tickers=invalid_ts_tickers[:30],
                 )
             )
 
@@ -237,6 +244,7 @@ class AuditQuotesMixin:
                     detected_at=_utc_now_iso(),
                     remediation_action="RECOLLECT",
                     status=self._rem_status(rems, anom_id),
+                    affected_tickers=stale_tickers[:30],
                 )
             )
 
@@ -256,8 +264,9 @@ class AuditQuotesMixin:
                     current_value="MISSING",
                     expected_standard="已落盘并且时效有效",
                     detected_at=_utc_now_iso(),
-                    remediation_action="ENQUEUE_REPLENISH",
+                    remediation_action="RECOLLECT",
                     status=self._rem_status(rems, anom_id),
+                    affected_tickers=[mt],
                 )
             )
 

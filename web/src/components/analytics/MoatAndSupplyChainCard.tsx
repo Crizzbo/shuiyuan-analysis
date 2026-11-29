@@ -1,17 +1,62 @@
+import type { CompanyKnowledgeContext } from '../../types/api'
+
 interface MoatAndSupplyChainCardProps {
   aiQual: any
+  knowledgeContext?: CompanyKnowledgeContext | null
+  onOpenKnowledge?: (target?: { query?: string; category?: string; docPath?: string }) => void
 }
 
-export function MoatAndSupplyChainCard({ aiQual }: MoatAndSupplyChainCardProps) {
+export function MoatAndSupplyChainCard({
+  aiQual,
+  knowledgeContext,
+  onOpenKnowledge,
+}: MoatAndSupplyChainCardProps) {
   return (
     <div id="sec-moat" className="scroll-mt-16 grid grid-cols-1 xl:grid-cols-12 gap-5">
       {/* 商业模式与护城河 */}
       <div className="xl:col-span-8 ice-panel rounded-2xl p-5 shadow-xs space-y-4">
-        <div className="flex items-center gap-2 pb-3 border-b border-sky-200/60 dark:border-sky-800/50">
-          <span className="w-2 h-2 rounded-full bg-sky-500" />
-          <h3 className="text-sm font-bold text-[var(--text-primary)]">
-            商业模式与护城河壁垒剖析
-          </h3>
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-sky-200/60 dark:border-sky-800/50">
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-sky-500" />
+            <h3 className="text-sm font-bold text-[var(--text-primary)]">
+              商业模式与护城河壁垒剖析
+            </h3>
+          </div>
+          {onOpenKnowledge && (knowledgeContext?.business_models?.length || knowledgeContext?.key_metrics?.length) ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {knowledgeContext?.business_models?.map((bm) => (
+                <button
+                  key={bm.bm_id}
+                  type="button"
+                  onClick={() =>
+                    onOpenKnowledge({
+                      category: 'business_model',
+                      docPath: bm.doc_path || bm.id,
+                    })
+                  }
+                  className="text-[10px] px-2 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 hover:bg-sky-100 font-semibold cursor-pointer transition-colors"
+                >
+                  🧩 模式: {bm.name}
+                </button>
+              ))}
+              {knowledgeContext?.key_metrics?.slice(0, 3).map((km) => (
+                <button
+                  key={km.metric_id}
+                  type="button"
+                  title={`${km.definition}${km.comparability_notes ? ` | ${km.comparability_notes}` : ''}`}
+                  onClick={() =>
+                    onOpenKnowledge({
+                      category: 'metric',
+                      query: km.metric_id,
+                    })
+                  }
+                  className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 font-mono cursor-pointer transition-colors"
+                >
+                  📐 {km.name}
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
 
         {/* 核心商业模式 */}

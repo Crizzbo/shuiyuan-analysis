@@ -156,3 +156,96 @@ def compute_realized_volatility_pct(closes: List[float], window: int = 21) -> Op
         return None
     vol = stdev(log_rets) * math.sqrt(252.0) * 100.0
     return round(vol, 2) if math.isfinite(vol) and vol > 0 else None
+
+
+def compute_empirical_beta_and_vol(
+    ticker_bars: List[Dict[str, Any]],
+    benchmark_bars: Optional[List[Dict[str, Any]]] = None,
+    window_vol: int = 60,
+    window_beta: int = 120,
+) -> Dict[str, Any]:
+    """从真实日线收盘序列计算年化已实现波动率与日线 CAPM 实证 Beta."""
+    closes = [
+        float(b["close"])
+        for b in (ticker_bars or [])
+        if isinstance(b, dict) and isinstance(b.get("close"), (int, float)) and math.isfinite(b["close"]) and b["close"] > 0
+    ]
+    eff_vol_window = min(window_vol, len(closes) - 1) if len(closes) >= 22 else window_vol
+    realized_vol = compute_realized_volatility_pct(closes, window=eff_vol_window) if len(closes) >= 22 else None
+
+    empirical_beta: Optional[float] = None
+    matched_days = 0
+    if benchmark_bars:
+        asset_map = {
+            str(b.get("date") or "")[:10]: float(b["close"])
+            for b in ticker_bars
+            if isinstance(b, dict) and isinstance(b.get("close"), (int, float)) and b["close"] > 0 and str(b.get("date") or "")[:10]
+        }
+        bench_map = {
+            str(b.get("date") or "")[:10]: float(b["close"])
+            for b in benchmark_bars
+            if isinstance(b, dict) and isinstance(b.get("close"), (int, float)) and b["close"] > 0 and str(b.get("date") or "")[:10]
+        }
+        common_dates = sorted(set(asset_map) & set(bench_map))
+        if len(common_dates) >= 31:
+            tail_dates = common_dates[-(window_beta + 1):]
+            r_i: List[float] = []
+            r_m: List[float] = []
+            for idx in range(1, len(tail_dates)):
+                d0, d1 = tail_dates[idx - 1], tail_dates[idx]
+                ri = math.log(asset_map[d1] / asset_map[d0])
+                rm = math.log(bench_map[d1] / bench_map[d0])
+                if math.isfinite(ri) and math.isfinite(rm):
+                    r_i.append(ri)
+                    r_m.append(rm)
+            matched_days = len(r_m)
+            if matched_days >= 30:
+                mean_i = sum(r_i) / matched_days
+                mean_m = sum(r_m) / matched_days
+                var_m = sum((x - mean_m) ** 2 for x in r_m)
+                if var_m > 1e-12:
+                    cov_im = sum((r_i[j] - mean_i) * (r_m[j] - mean_m) for j in range(matched_days))
+                    raw_beta = cov_im / var_m
+                    if math.isfinite(raw_beta):
+                        empirical_beta = round(max(0.40, min(2.50, raw_beta)), 2)
+
+    return {
+        "realized_vol_60d_pct": realized_vol,
+        "empirical_beta": empirical_beta,
+        "matched_days": matched_days,
+        "volatility_basis": "REALIZED_60D_OHLCV" if realized_vol is not None else "DEFAULT_35PCT_NO_OHLCV",
+    }
+
+
+def resolve_empirical_risk_profile(
+    svc: Any,
+    clean_ticker: str,
+    market: str,
+    preloaded_bars: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """联合标的与同市场基准指数历史 OHLCV，解析实证波动率与 CAPM Beta."""
+    t_bars = preloaded_bars
+    if t_bars is None and hasattr(svc, "_load_single_ticker_ohlcv"):
+        entry = svc._load_single_ticker_ohlcv(clean_ticker)
+        t_bars = entry[1] if entry else []
+    t_bars = t_bars or []
+
+    bench_sym = "1306" if market == "JP" else "SPY"
+    bench_bars: List[Dict[str, Any]] = []
+    if clean_ticker not in ("SPY", "1306", "^GSPC", "^N225") and hasattr(svc, "_load_single_ticker_ohlcv"):
+        b_entry = svc._load_single_ticker_ohlcv(bench_sym)
+        if not b_entry and market == "JP":
+            bench_sym = "^N225"
+            b_entry = svc._load_single_ticker_ohlcv(bench_sym)
+        bench_bars = b_entry[1] if b_entry else []
+
+    stats = compute_empirical_beta_and_vol(t_bars, bench_bars)
+    if clean_ticker in ("SPY", "1306", "^GSPC", "^N225"):
+        stats["empirical_beta"] = 1.0
+        stats["beta_basis"] = "BENCHMARK_SELF"
+    elif stats["empirical_beta"] is not None:
+        stats["beta_basis"] = f"EMPIRICAL_CAPM_VS_{bench_sym.lstrip('^')}"
+    else:
+        stats["beta_basis"] = "CURATED_HEURISTIC"
+    stats["benchmark_symbol"] = bench_sym
+    return stats

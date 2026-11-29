@@ -1,7 +1,7 @@
 import type { HealthData } from '../types/api'
 import { formatDeviceTime } from '../utils/format'
 import { BrandLogo } from './common/BrandLogo'
-import { SearchIcon, SunIcon, MoonIcon } from './common/Icons'
+import { BookOpenIcon, SearchIcon, SunIcon, MoonIcon } from './common/Icons'
 
 interface HeaderProps {
   health: HealthData | null
@@ -10,6 +10,7 @@ interface HeaderProps {
   onToggleTheme?: () => void
   onPipelineStarted: () => void
   onOpenCommandPalette?: () => void
+  onOpenKnowledgeHub?: () => void
 }
 
 export function Header({
@@ -19,6 +20,7 @@ export function Header({
   onToggleTheme,
   onPipelineStarted,
   onOpenCommandPalette,
+  onOpenKnowledgeHub,
 }: HeaderProps) {
   return (
     <header className="terminal-top">
@@ -91,6 +93,21 @@ export function Header({
               ) : (
                 <MoonIcon className="w-4 h-4 text-sky-600 hover:-rotate-12 transition-transform" />
               )}
+            </button>
+          )}
+
+          {onOpenKnowledgeHub && (
+            <button
+              type="button"
+              onClick={onOpenKnowledgeHub}
+              title="打开投研知识库与指标辞典 (快捷键 K)"
+              className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-sky-200/80 dark:border-slate-700 bg-white/85 dark:bg-slate-800/85 text-sky-800 dark:text-sky-200 hover:bg-sky-50 dark:hover:bg-slate-700 hover:border-sky-400 font-medium transition-all shadow-2xs cursor-pointer shrink-0"
+            >
+              <BookOpenIcon className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+              <span>知识库</span>
+              <kbd className="hidden sm:inline-block text-[10px] font-mono px-1 rounded bg-sky-100/80 dark:bg-slate-900/80 text-sky-700 dark:text-sky-300 border border-sky-200/60 dark:border-slate-600">
+                K
+              </kbd>
             </button>
           )}
 

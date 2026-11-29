@@ -87,12 +87,14 @@ export function AuditDimensionsGrid({
                 <div className="text-right">
                   <span
                     className={`text-[10px] px-2 py-0.5 rounded-full font-bold font-mono border ${
-                      (d?.health_score ?? 100) >= 90
+                      d?.health_score == null
+                        ? 'bg-slate-100 dark:bg-slate-900/50 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                        : d.health_score >= 90
                         ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/35'
                         : 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/35'
                     }`}
                   >
-                    {d?.health_score ?? 100} 分
+                    {d?.health_score != null ? `${d.health_score} 分` : '—'}
                   </span>
                 </div>
               </div>

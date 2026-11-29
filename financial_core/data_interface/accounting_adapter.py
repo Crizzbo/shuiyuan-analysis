@@ -99,7 +99,7 @@ class FinancialStatementAdapter:
             return default
 
         # 当期数据
-        c_sales = get_f(["curr_sales", "revenue", "TotalRevenue", "sales"], 100.0)
+        c_sales = get_f(["curr_sales", "revenue", "Revenue", "TotalRevenue", "sales"], 100.0)
         c_cogs = get_f(["curr_cogs", "cogs", "CostOfRevenue", "cost_of_goods_sold"], c_sales * 0.6)
         c_rec = get_f(["curr_receivables", "receivables", "AccountsReceivableNetCurrent", "accounts_receivable"], c_sales * 0.2)
         c_ca = get_f(["curr_current_assets", "current_assets", "TotalCurrentAssets"], c_sales * 0.8)
@@ -110,7 +110,7 @@ class FinancialStatementAdapter:
         c_sga = get_f(["curr_sga", "sga", "SellingGeneralAndAdministrative"], c_sales * 0.15)
         c_ltd = get_f(["curr_long_term_debt", "long_term_debt", "LongTermDebtNoncurrent"], c_sales * 0.3)
         c_cl = get_f(["curr_current_liabilities", "current_liabilities", "TotalCurrentLiabilities"], c_sales * 0.25)
-        c_ni = get_f(["curr_net_income", "net_income", "NetIncomeCommonStockholders"], c_sales * 0.15)
+        c_ni = get_f(["curr_net_income", "net_income", "NetIncome", "NetIncomeCommonStockholders"], c_sales * 0.15)
         c_cfo = get_f(["curr_cfo", "cfo", "OperatingCashFlow", "NetCashProvidedByUsedInOperatingActivities"], c_ni * 1.1)
 
         # 上期数据

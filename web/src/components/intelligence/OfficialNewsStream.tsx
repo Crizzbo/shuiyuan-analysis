@@ -27,13 +27,15 @@ export const OfficialNewsStream: React.FC<OfficialNewsStreamProps> = ({
   const [newsPage, setNewsPage] = useState(1)
   const newsPageSize = 12
 
-  // 提取可用信源
+  // 提取可用信源 (按格式化后中文展示名去重聚合)
   const availableSources = useMemo(() => {
-    const set = new Set<string>()
+    const labelCounts: Record<string, number> = {}
     newsItems.forEach((n) => {
-      if (n.source) set.add(n.source)
+      if (!n.source) return
+      const label = formatSourceName(n.source)
+      labelCounts[label] = (labelCounts[label] || 0) + 1
     })
-    return Array.from(set)
+    return Object.entries(labelCounts).map(([label, count]) => ({ label, count }))
   }, [newsItems])
 
   // 提取可用主题分类与统计
@@ -48,7 +50,7 @@ export const OfficialNewsStream: React.FC<OfficialNewsStreamProps> = ({
   // 过滤后的资讯流
   const filteredNews = useMemo(() => {
     return newsItems.filter((n) => {
-      if (newsSourceFilter !== 'ALL' && n.source !== newsSourceFilter) return false
+      if (newsSourceFilter !== 'ALL' && formatSourceName(n.source || '') !== newsSourceFilter) return false
       if (newsCategoryFilter !== 'ALL' && n.category !== newsCategoryFilter) return false
       if (newsSearch.trim()) {
         const q = newsSearch.trim().toLowerCase()
@@ -104,37 +106,53 @@ export const OfficialNewsStream: React.FC<OfficialNewsStreamProps> = ({
           >
             全部信源 ({newsItems.length})
           </button>
-          {availableSources.map((s) => (
+          {availableSources.map(({ label, count }) => (
             <button
               type="button"
-              key={s}
+              key={label}
               onClick={() => {
-                setNewsSourceFilter(s)
+                setNewsSourceFilter(label)
                 setNewsPage(1)
               }}
               className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-all ${
-                newsSourceFilter === s
+                newsSourceFilter === label
                   ? 'bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-xs'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-sky-50/80 dark:hover:bg-slate-800'
               }`}
             >
-              {formatSourceName(s)}
+              {label} ({count})
             </button>
           ))}
         </div>
 
-        <div className="relative flex items-center">
-          <SearchIcon className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 pointer-events-none" />
-          <input
-            type="text"
-            placeholder="搜索资讯标题关键字..."
-            value={newsSearch}
-            onChange={(e) => {
-              setNewsSearch(e.target.value)
-              setNewsPage(1)
-            }}
-            className="text-xs bg-[var(--surface-color)] text-[var(--text-primary)] border border-sky-200/80 dark:border-sky-800/60 rounded-lg pl-8 pr-3 py-1.5 w-60 focus:outline-none focus:border-sky-500 hover:border-sky-300"
-          />
+        <div className="flex items-center gap-2">
+          <div className="relative flex items-center">
+            <SearchIcon className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 pointer-events-none" />
+            <input
+              type="text"
+              placeholder="搜索资讯标题关键字..."
+              value={newsSearch}
+              onChange={(e) => {
+                setNewsSearch(e.target.value)
+                setNewsPage(1)
+              }}
+              className="text-xs bg-[var(--surface-color)] text-[var(--text-primary)] border border-sky-200/80 dark:border-sky-800/60 rounded-lg pl-8 pr-3 py-1.5 w-60 focus:outline-none focus:border-sky-500 hover:border-sky-300"
+            />
+          </div>
+          {(newsSourceFilter !== 'ALL' || newsCategoryFilter !== 'ALL' || newsSearch.trim() !== '') && (
+            <button
+              type="button"
+              onClick={() => {
+                setNewsSourceFilter('ALL')
+                setNewsCategoryFilter('ALL')
+                setNewsSearch('')
+                setNewsPage(1)
+              }}
+              className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-700/50 cursor-pointer"
+            >
+              清空筛选
+            </button>
+          )}
         </div>
       </div>
 

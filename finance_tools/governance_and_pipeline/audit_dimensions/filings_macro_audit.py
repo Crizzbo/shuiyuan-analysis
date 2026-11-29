@@ -75,11 +75,59 @@ class AuditFilingsMacroMixin:
 
         corrupt_json_count = 0
         missing_gaap_count = 0
+        filings_digest_path = self.cache_dir / "audit_filings_digest.json"
+        filings_digest: Dict[str, Any] = {}
+        if filings_digest_path.is_file():
+            try:
+                loaded_f = json.loads(filings_digest_path.read_text(encoding="utf-8"))
+                if isinstance(loaded_f, dict):
+                    filings_digest = loaded_f
+            except Exception:
+                filings_digest = {}
+        filings_digest_dirty = False
+
         for ff in sample_files:
+            try:
+                st = ff.stat()
+                cached_f = filings_digest.get(ff.name)
+                if (
+                    isinstance(cached_f, dict)
+                    and cached_f.get("mtime_ns") == st.st_mtime_ns
+                    and cached_f.get("size") == st.st_size
+                ):
+                    if cached_f.get("corrupt"):
+                        corrupt_json_count += 1
+                        anom_id = f"FILING-CORRUPT-{ff.stem}"
+                        anomalies.append(
+                            DataAnomalyItem(
+                                item_id=anom_id,
+                                dimension="FILINGS",
+                                ticker=ff.stem,
+                                market="US",
+                                issue_type="CORRUPT",
+                                severity="ERROR",
+                                title=f"{ff.stem} SEC 原文件 JSON 损坏",
+                                description=f"官方底稿文件无法解析: {ff.name}",
+                                current_value="PARSE_ERROR",
+                                expected_standard="有效 SEC CompanyFacts JSON",
+                                detected_at=_utc_now_iso(),
+                                remediation_action="RECOLLECT",
+                                status=self._rem_status(rems, anom_id),
+                            )
+                        )
+                    elif cached_f.get("missing_gaap"):
+                        missing_gaap_count += 1
+                    continue
+            except OSError:
+                st = None
+
             try:
                 data = json.loads(ff.read_text(encoding="utf-8"))
             except Exception:
                 corrupt_json_count += 1
+                if st is not None:
+                    filings_digest[ff.name] = {"mtime_ns": st.st_mtime_ns, "size": st.st_size, "corrupt": True, "missing_gaap": False}
+                    filings_digest_dirty = True
                 anom_id = f"FILING-CORRUPT-{ff.stem}"
                 anomalies.append(
                     DataAnomalyItem(
@@ -100,6 +148,7 @@ class AuditFilingsMacroMixin:
                 )
                 continue
 
+            is_missing_gaap = False
             facts = data.get("facts")
             if isinstance(facts, dict):
                 us_gaap = facts.get("us-gaap") or facts.get("ifrs-full") or {}
@@ -109,13 +158,27 @@ class AuditFilingsMacroMixin:
                 ))
                 has_ni = any(k in us_gaap for k in ("NetIncomeLoss", "ProfitLoss"))
                 if not (has_assets and has_rev and has_ni):
-                    missing_gaap_count += 1
+                    is_missing_gaap = True
             elif isinstance(data.get("balance_sheet"), dict):
                 is_stmt = data.get("income_statement") or {}
                 if is_stmt.get("revenue") is None or is_stmt.get("net_income") is None:
-                    missing_gaap_count += 1
+                    is_missing_gaap = True
             else:
+                is_missing_gaap = True
+            if is_missing_gaap:
                 missing_gaap_count += 1
+            if st is not None:
+                filings_digest[ff.name] = {"mtime_ns": st.st_mtime_ns, "size": st.st_size, "corrupt": False, "missing_gaap": is_missing_gaap}
+                filings_digest_dirty = True
+
+        if filings_digest_dirty:
+            try:
+                filings_digest_path.parent.mkdir(parents=True, exist_ok=True)
+                tmp_fd = filings_digest_path.with_suffix(".tmp")
+                tmp_fd.write_text(json.dumps(filings_digest, ensure_ascii=False), encoding="utf-8")
+                tmp_fd.replace(filings_digest_path)
+            except OSError:
+                pass
 
         repl_file = self.data_dir / "browser-search" / "replenishment_tasks.json"
         repl_tasks: List[Dict[str, Any]] = []
@@ -129,6 +192,8 @@ class AuditFilingsMacroMixin:
         active_repl = [
             t for t in repl_tasks
             if str(t.get("status") or "PENDING").upper() in ("PENDING", "PRIORITIZED")
+            and str(t.get("ticker") or "").strip().upper() not in ("", "UNKNOWN", "UNKNOWN_CO", "US_JP_UNIVERSE", "ALL")
+            and "只标的" not in str(t.get("ticker") or "")
         ]
         pending_repl_count = len(active_repl)
         for t in active_repl[:15]:
@@ -246,6 +311,8 @@ class AuditFilingsMacroMixin:
         indicators = data.get("indicators") or data.get("series") or {}
 
         sched_inds: List[Dict[str, Any]] = []
+        jgb10_val: Optional[float] = None
+        jgb_date: str = ""
         queue_db = self.cache_dir / "queue.sqlite3"
         if queue_db.is_file():
             try:
@@ -253,12 +320,77 @@ class AuditFilingsMacroMixin:
                 row = conn.execute(
                     "SELECT result, finished_at FROM runs WHERE task='INDICATOR_UPDATE' AND result IS NOT NULL ORDER BY rowid DESC LIMIT 1"
                 ).fetchone()
-                conn.close()
                 if row and row[0]:
                     parsed = json.loads(row[0])
                     sched_inds = parsed.get("indicators") or []
                     if row[1] and (not updated_at or row[1] > str(updated_at)):
                         updated_at = row[1]
+                jgb_row = conn.execute(
+                    "SELECT result FROM market_archive WHERE symbol='JGB10Y'"
+                ).fetchone()
+                if jgb_row and jgb_row[0]:
+                    j_meta = json.loads(jgb_row[0])
+                    j_rp = j_meta.get("result_path")
+                    if j_rp and (self.root / j_rp).is_file():
+                        j_recs = json.loads((self.root / j_rp).read_bytes()).get("records") or []
+                        for jr in reversed(j_recs):
+                            if isinstance(jr.get("JGB10Y"), (int, float)):
+                                jgb10_val = float(jr["JGB10Y"])
+                                jgb_date = str(jr.get("observation_date") or "")[:10]
+                                break
+                conn.close()
+            except Exception:
+                pass
+
+        # 补充检查最新 Google Finance 授权实时 ^TNX（美债10Y），确保 US 主权基准新鲜度参与客观评估
+        tnx_live_date = ""
+        raw_q_dir = self.data_dir / "google-finance" / "raw"
+        raw_items_tnx: Optional[float] = None
+        if raw_q_dir.is_dir():
+            try:
+                tnx_files = sorted(raw_q_dir.glob("*_^TNX_market_quote.json"))
+                if tnx_files:
+                    tnx_doc = json.loads(tnx_files[-1].read_text(encoding="utf-8"))
+                    tnx_row = (tnx_doc.get("quotes") or {}).get("^TNX") or {}
+                    tnx_p = tnx_row.get("current_price") or tnx_row.get("price")
+                    if isinstance(tnx_p, (int, float)) and tnx_p > 0:
+                        dgs10_live_ts = str(tnx_row.get("timestamp_iso") or tnx_doc.get("acquired_at") or "")[:10]
+                        if dgs10_live_ts:
+                            tnx_live_date = dgs10_live_ts
+                            raw_items_tnx = float(tnx_p)
+            except Exception:
+                raw_items_tnx = None
+
+        # 补充纳管 data/macro/ 官方主权与 CBOE 每日归档 (Treasury / MOF JGB / Cboe PCR / BLS)
+        ust_date = ""
+        cboe_pcr_val: Optional[float] = None
+        cboe_date = ""
+        macro_dir = self.data_dir / "macro"
+        if macro_dir.is_dir():
+            try:
+                ust_f = macro_dir / "us_treasury_yields_latest.json"
+                if ust_f.is_file():
+                    ust_l = json.loads(ust_f.read_text(encoding="utf-8")).get("latest") or {}
+                    if isinstance(ust_l.get("dgs10"), (int, float)):
+                        ust_date = str(ust_l.get("date") or "")[:10]
+                        if raw_items_tnx is None:
+                            raw_items_tnx = float(ust_l["dgs10"])
+                        if not tnx_live_date or ust_date > tnx_live_date:
+                            tnx_live_date = ust_date
+                mof_f = macro_dir / "mof_jgb_latest.json"
+                if mof_f.is_file():
+                    mof_l = json.loads(mof_f.read_text(encoding="utf-8")).get("latest") or {}
+                    if isinstance(mof_l.get("JGB10Y"), (int, float)):
+                        m_dt = str(mof_l.get("observation_date") or "")[:10]
+                        if m_dt and (not jgb_date or m_dt >= jgb_date):
+                            jgb10_val = float(mof_l["JGB10Y"])
+                            jgb_date = m_dt
+                pcr_f = macro_dir / "cboe_pcr_latest.json"
+                if pcr_f.is_file():
+                    pcr_doc = json.loads(pcr_f.read_text(encoding="utf-8"))
+                    if isinstance(pcr_doc.get("total_put_call_ratio"), (int, float)):
+                        cboe_pcr_val = float(pcr_doc["total_put_call_ratio"])
+                        cboe_date = str(pcr_doc.get("trade_date") or "")[:10]
             except Exception:
                 pass
 
@@ -308,8 +440,11 @@ class AuditFilingsMacroMixin:
                 if dgs10_val < 0.0 or dgs10_val > 15.0:
                     rate_ok = False
 
-        rate_dates: List[str] = [str(x.get("as_of") or "")[:10] for x in sched_inds if x.get("id") in ("DGS10", "EFFR") and x.get("as_of")]
+        if raw_items_tnx is not None and 0.0 <= raw_items_tnx <= 15.0:
+            dgs10_val = raw_items_tnx
+        rate_dates: List[str] = [str(x.get("as_of") or "")[:10] for x in sched_inds if x.get("id") in ("DGS10", "EFFR", "JGB10Y") and x.get("as_of")]
         latest_ind_asof = max(rate_dates, default=str(data.get("as_of") or updated_at or "")[:10])
+        latest_primary_asof = max([d for d in (tnx_live_date, jgb_date, cboe_date, latest_ind_asof) if d], default="")
         stale_hours = 0.0
         dt_ref, _ = _parse_ts_utc(updated_at)
         if dt_ref:
@@ -322,41 +457,62 @@ class AuditFilingsMacroMixin:
                 fred_lag_days = (datetime.now(timezone.utc).date() - d_obs).days
             except Exception:
                 pass
+        primary_lag_days = 0
+        if latest_primary_asof and len(latest_primary_asof) >= 10:
+            try:
+                d_p = datetime.fromisoformat(latest_primary_asof[:10]).date()
+                primary_lag_days = (datetime.now(timezone.utc).date() - d_p).days
+            except Exception:
+                primary_lag_days = fred_lag_days
+        else:
+            primary_lag_days = fred_lag_days
 
-        if stale_hours > 48.0 or fred_lag_days > 5:
+        macro_fresh_ok = primary_lag_days <= 5 and (stale_hours <= 48.0 or primary_lag_days <= 3)
+        if not macro_fresh_ok:
             anom_id = "MACRO-STALE"
             anomalies.append(
                 DataAnomalyItem(
                     item_id=anom_id,
                     dimension="MACRO",
-                    ticker="DGS10 / EFFR",
+                    ticker="DGS10 / JGB10Y",
                     market="GLOBAL",
                     issue_type="STALE",
                     severity="WARNING",
-                    title=f"宏观利率底稿存在滞后 (最新观察期 {latest_ind_asof[:10] or '未知'})",
-                    description=f"FRED 利率基准最新观察日期距今 {fred_lag_days} 天（上次同步失败或网络受限），需核查 fred_csv 连接并补采",
-                    current_value=f"as_of={latest_ind_asof[:10]} ({fred_lag_days}d lag)",
-                    expected_standard="利率观察滞后 <= 5 天",
+                    title=f"宏观利率底稿存在滞后 (最新观察期 {latest_primary_asof[:10] or '未知'})",
+                    description=f"主要无风险利率基准最新观察日期距今 {primary_lag_days} 天（上次同步失败或网络受限），需核查同步源并补采",
+                    current_value=f"as_of={latest_primary_asof[:10]} ({primary_lag_days}d lag)",
+                    expected_standard="主权利率观察滞后 <= 5 天",
                     detected_at=_utc_now_iso(),
                     remediation_action="RECOLLECT",
                     status=self._rem_status(rems, anom_id),
                 )
             )
 
-        checked_series = max(len(raw_items), 1)
-        macro_fresh_ok = stale_hours <= 48.0 and fred_lag_days <= 5
+        checked_series = max(
+            len(raw_items)
+            + (1 if jgb10_val is not None else 0)
+            + (1 if raw_items_tnx is not None else 0)
+            + (1 if cboe_pcr_val is not None else 0),
+            1,
+        )
+        pcr_ok = cboe_pcr_val is None or (0.2 <= cboe_pcr_val <= 3.0)
+        rate_ok = rate_ok and pcr_ok and (jgb10_val is None or (-1.0 <= jgb10_val <= 10.0))
         r1 = AuditRuleResult(
             rule_id="R-M01",
-            name_zh="10Y 美债利率与长端无风险基准合理性走廊",
+            name_zh="10Y 美债/日债利率与长端无风险基准合理性走廊",
             dimension="MACRO",
-            description="长端 10 年期国债收益率处于 [0.0%, 15.0%] 安全宏观数值走廊",
-            standard="0.0% <= 10Y Yield <= 15.0%",
+            description="长端 10 年期主权国债收益率 (US ^TNX/DGS10 与 JP MOF JGB10Y) 处于安全宏观数值走廊",
+            standard="0% <= US10Y <= 15% & -1% <= JGB10Y <= 10%",
             status="PASS" if rate_ok else "FAIL",
             checked_count=checked_series,
             passed_count=checked_series if rate_ok else checked_series - 1,
             issue_count=0 if rate_ok else 1,
             pass_rate_pct=100.0 if rate_ok else 0.0,
-            details=f"当前观测 10Y 收益率={dgs10_val}%" if dgs10_val is not None else "按归档宏观系列校验",
+            details=(
+                f"当前观测 US 10Y={dgs10_val:.2f}%{f' | JP JGB 10Y={jgb10_val:.3f}% ({jgb_date})' if jgb10_val is not None else ''}"
+                if dgs10_val is not None
+                else "按归档宏观系列校验"
+            ),
         )
         r2 = AuditRuleResult(
             rule_id="R-M02",
@@ -375,14 +531,20 @@ class AuditFilingsMacroMixin:
             rule_id="R-M03",
             name_zh="宏观基准序列更新频率与观察日时效合规",
             dimension="MACRO",
-            description="宏观利率基准观察期应保持在近 5 个日历日内，不以旧期数据冒充当日",
-            standard="Obs Lag <= 5 days & Run <= 48h",
+            description="主要宏观利率基准观察期应保持在近 5 个日历日内，不以旧期数据冒充当日",
+            standard="Obs Lag <= 5 days",
             status="PASS" if macro_fresh_ok else "WARNING",
             checked_count=checked_series,
             passed_count=checked_series if macro_fresh_ok else 0,
             issue_count=0 if macro_fresh_ok else 1,
             pass_rate_pct=100.0 if macro_fresh_ok else 50.0,
-            details=f"指标任务运行于 {stale_hours:.1f}h 前，FRED 最新利率观察期 {latest_ind_asof[:10] or '未知'} (滞后 {fred_lag_days} 天)",
+            details=(
+                f"主权利率最新期 {latest_primary_asof[:10] or '未知'} (滞后 {primary_lag_days} 天)"
+                + (f" · US Treasury={ust_date}" if ust_date else "")
+                + (f" · MOF JGB10Y={jgb_date}" if jgb_date else "")
+                + (f" · Cboe PCR={cboe_pcr_val:.2f} ({cboe_date})" if cboe_pcr_val is not None else "")
+                + (f" · FRED={latest_ind_asof[:10]} (滞后 {fred_lag_days} 天)" if latest_ind_asof else "")
+            ),
         )
         rules.extend([r1, r2, r3])
 

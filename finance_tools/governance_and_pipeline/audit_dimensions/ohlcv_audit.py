@@ -4,8 +4,9 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from .common import (
     AuditRuleResult,
@@ -17,6 +18,28 @@ from .common import (
 
 class AuditOhlcvMixin:
     """历史日线与 K 线时序合规检查."""
+
+    @staticmethod
+    def _scan_ohlcv_records(recs: List[Dict[str, Any]]) -> Tuple[int, Optional[str], Optional[float], Optional[float], Optional[str], Optional[float]]:
+        """校验单只标的日线记录集合，返回 (有效天数, 首条几何错乱日/H/L, 首条负成交量日/量)."""
+        valid_bars = [b for b in recs if b.get("Date") or b.get("date")]
+        geom_d: Optional[str] = None
+        geom_h: Optional[float] = None
+        geom_l: Optional[float] = None
+        neg_d: Optional[str] = None
+        neg_v: Optional[float] = None
+        for b in valid_bars[-30:]:
+            h_raw = b.get("High") if b.get("High") is not None else b.get("high")
+            l_raw = b.get("Low") if b.get("Low") is not None else b.get("low")
+            v_raw = b.get("Volume") if b.get("Volume") is not None else b.get("volume")
+            d_str = str(b.get("Date") or b.get("date") or "")[:10]
+            if geom_d is None and h_raw is not None and l_raw is not None:
+                h_f, l_f = float(h_raw), float(l_raw)
+                if h_f < l_f:
+                    geom_d, geom_h, geom_l = d_str, h_f, l_f
+            if neg_d is None and v_raw is not None and float(v_raw) < 0:
+                neg_d, neg_v = d_str, float(v_raw)
+        return (len(valid_bars), geom_d, geom_h, geom_l, neg_d, neg_v)
 
     def _load_universe_counts(self) -> Tuple[int, int]:
         us_cnt, jp_cnt = 0, 0
@@ -39,7 +62,27 @@ class AuditOhlcvMixin:
         anomalies: List[DataAnomalyItem] = []
         rems = self._get_remediations()
 
-        samples: List[Tuple[str, str, List[Dict[str, Any]]]] = []
+        samples: List[Tuple[str, str, Optional[List[Dict[str, Any]]], Optional[Tuple[int, Optional[str], Optional[float], Optional[float], Optional[str], Optional[float]]]]] = []
+        digest_cache_path = self.cache_dir / "audit_ohlcv_digest.json"
+        digest_cache: Dict[str, List[Any]] = {}
+        if digest_cache_path.is_file():
+            try:
+                loaded = json.loads(digest_cache_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    digest_cache = loaded
+            except Exception:
+                digest_cache = {}
+        digest_dirty = False
+
+        results_dir = self.data_dir / "ingestion" / "results"
+        existing_results: Optional[set[str]] = None
+        if results_dir.is_dir():
+            try:
+                with os.scandir(results_dir) as it:
+                    existing_results = {e.name for e in it if e.is_file()}
+            except OSError:
+                existing_results = None
+
         queue_db = self.cache_dir / "queue.sqlite3"
         if queue_db.is_file():
             try:
@@ -49,13 +92,53 @@ class AuditOhlcvMixin:
                 conn.close()
                 for row in rows:
                     try:
+                        sym_u = str(row["symbol"]).upper()
                         meta = json.loads(row["result"])
+                        if (
+                            meta.get("provider") in ("fred_csv", "mof_jgb")
+                            or meta.get("dataset") in ("series", "yields")
+                            or sym_u in {"DGS10", "EFFR", "JGB10Y", "T10Y2Y"}
+                        ):
+                            continue
                         rp = meta.get("result_path")
                         if rp:
                             fp = self.root / rp
-                            if fp.is_file():
+                            rp_norm = str(rp).replace("\\", "/")
+                            file_ok = (
+                                rp_norm.rsplit("/", 1)[-1] in existing_results
+                                if (existing_results is not None and rp_norm.startswith("data/ingestion/results/"))
+                                else fp.is_file()
+                            )
+                            if file_ok:
+                                mkt_u = str(row["market"]).upper()
+                                sha = str(meta.get("result_sha256") or "").strip()
+                                cached_entry = digest_cache.get(sha) if sha else None
+                                if isinstance(cached_entry, list) and len(cached_entry) == 6:
+                                    samples.append((
+                                        sym_u,
+                                        mkt_u,
+                                        None,
+                                        (
+                                            int(cached_entry[0]),
+                                            cached_entry[1],
+                                            cached_entry[2],
+                                            cached_entry[3],
+                                            cached_entry[4],
+                                            cached_entry[5],
+                                        ),
+                                    ))
+                                    continue
                                 recs = json.loads(fp.read_text(encoding="utf-8")).get("records") or []
-                                samples.append((str(row["symbol"]).upper(), str(row["market"]).upper(), recs))
+                                entry_vals = list(self._scan_ohlcv_records(recs))
+                                if sha:
+                                    digest_cache[sha] = entry_vals
+                                    digest_dirty = True
+                                samples.append((
+                                    sym_u,
+                                    mkt_u,
+                                    None,
+                                    (entry_vals[0], entry_vals[1], entry_vals[2], entry_vals[3], entry_vals[4], entry_vals[5]),
+                                ))
                     except Exception:
                         continue
             except sqlite3.Error as exc:
@@ -85,9 +168,18 @@ class AuditOhlcvMixin:
                     tk = str(data.get("symbol") or af.stem.split("_")[0]).upper()
                     mkt = str(data.get("market") or "US").upper()
                     bars = data.get("records") or data.get("bars") or []
-                    samples.append((tk, mkt, bars))
+                    samples.append((tk, mkt, bars, None))
                 except Exception:
                     continue
+
+        if digest_dirty:
+            try:
+                digest_cache_path.parent.mkdir(parents=True, exist_ok=True)
+                tmp_digest = digest_cache_path.with_suffix(".tmp")
+                tmp_digest.write_text(json.dumps(digest_cache, ensure_ascii=False), encoding="utf-8")
+                tmp_digest.replace(digest_cache_path)
+            except OSError:
+                pass
 
         total_checked = len(samples)
         geometry_violation_count = 0
@@ -95,61 +187,53 @@ class AuditOhlcvMixin:
         insufficient_bars_count = 0
         insufficient_list: List[str] = []
 
-        for ticker, market, bars in samples:
-            valid_bars = [b for b in bars if b.get("Date") or b.get("date")]
-            if len(valid_bars) < 200:
+        for ticker, market, bars, precomputed in samples:
+            vlen, geom_d, geom_h, geom_l, neg_d, neg_v = (
+                precomputed if precomputed is not None else self._scan_ohlcv_records(bars or [])
+            )
+            if vlen < 200:
                 insufficient_bars_count += 1
-                insufficient_list.append(f"{ticker}({len(valid_bars)})")
-
-            for b in valid_bars[-30:]:
-                h_raw = b.get("High") if b.get("High") is not None else b.get("high")
-                l_raw = b.get("Low") if b.get("Low") is not None else b.get("low")
-                v_raw = b.get("Volume") if b.get("Volume") is not None else b.get("volume")
-                d_str = b.get("Date") or b.get("date")
-                if h_raw is not None and l_raw is not None:
-                    h, l = float(h_raw), float(l_raw)
-                    if h < l:
-                        geometry_violation_count += 1
-                        anom_id = f"OHLCV-GEOM-{ticker}-{str(d_str)[:10]}"
-                        anomalies.append(
-                            DataAnomalyItem(
-                                item_id=anom_id,
-                                dimension="OHLCV",
-                                ticker=ticker,
-                                market=market,
-                                issue_type="CORRUPT",
-                                severity="ERROR",
-                                title=f"{ticker} K线最高价低于最低价错乱",
-                                description=f"日期 {str(d_str)[:10]} 记录中 High={h} < Low={l}",
-                                current_value=f"H:{h} < L:{l}",
-                                expected_standard="High >= Low",
-                                detected_at=_utc_now_iso(),
-                                remediation_action="RECOLLECT",
-                                status=self._rem_status(rems, anom_id),
-                            )
-                        )
-                        break
-                if v_raw is not None and float(v_raw) < 0:
-                    neg_volume_count += 1
-                    anom_id = f"OHLCV-VOL-{ticker}-{str(d_str)[:10]}"
-                    anomalies.append(
-                        DataAnomalyItem(
-                            item_id=anom_id,
-                            dimension="OHLCV",
-                            ticker=ticker,
-                            market=market,
-                            issue_type="CORRUPT",
-                            severity="ERROR",
-                            title=f"{ticker} 成交量为负异常",
-                            description=f"日期 {str(d_str)[:10]} 成交量 Volume={v_raw} < 0",
-                            current_value=str(v_raw),
-                            expected_standard="Volume >= 0",
-                            detected_at=_utc_now_iso(),
-                            remediation_action="RECOLLECT",
-                            status=self._rem_status(rems, anom_id),
-                        )
+                insufficient_list.append(f"{ticker}({vlen})")
+            if geom_d is not None and geom_h is not None and geom_l is not None:
+                geometry_violation_count += 1
+                anom_id = f"OHLCV-GEOM-{ticker}-{geom_d}"
+                anomalies.append(
+                    DataAnomalyItem(
+                        item_id=anom_id,
+                        dimension="OHLCV",
+                        ticker=ticker,
+                        market=market,
+                        issue_type="CORRUPT",
+                        severity="ERROR",
+                        title=f"{ticker} K线最高价低于最低价错乱",
+                        description=f"日期 {geom_d} 记录中 High={geom_h} < Low={geom_l}",
+                        current_value=f"H:{geom_h} < L:{geom_l}",
+                        expected_standard="High >= Low",
+                        detected_at=_utc_now_iso(),
+                        remediation_action="RECOLLECT",
+                        status=self._rem_status(rems, anom_id),
                     )
-                    break
+                )
+            if neg_d is not None and neg_v is not None:
+                neg_volume_count += 1
+                anom_id = f"OHLCV-VOL-{ticker}-{neg_d}"
+                anomalies.append(
+                    DataAnomalyItem(
+                        item_id=anom_id,
+                        dimension="OHLCV",
+                        ticker=ticker,
+                        market=market,
+                        issue_type="CORRUPT",
+                        severity="ERROR",
+                        title=f"{ticker} 成交量为负异常",
+                        description=f"日期 {neg_d} 成交量 Volume={neg_v} < 0",
+                        current_value=str(neg_v),
+                        expected_standard="Volume >= 0",
+                        detected_at=_utc_now_iso(),
+                        remediation_action="RECOLLECT",
+                        status=self._rem_status(rems, anom_id),
+                    )
+                )
 
         if insufficient_bars_count > 0:
             anom_id = "OHLCV-INSUFFICIENT-BARS"
@@ -166,15 +250,16 @@ class AuditOhlcvMixin:
                     current_value=f"{insufficient_bars_count}/{total_checked} <200 bars",
                     expected_standard="Bars >= 200 (完整年线)",
                     detected_at=_utc_now_iso(),
-                    remediation_action="ENQUEUE_REPLENISH",
+                    remediation_action="RECOLLECT",
                     status=self._rem_status(rems, anom_id),
+                    affected_tickers=insufficient_list[:30],
                 )
             )
 
         us_uni, jp_uni = self._load_universe_counts()
         tot_uni = (us_uni + jp_uni) or 14892
-        us_arch = sum(1 for _, m, _ in samples if m == "US")
-        jp_arch = sum(1 for _, m, _ in samples if m == "JP")
+        us_arch = sum(1 for item in samples if item[1] == "US")
+        jp_arch = sum(1 for item in samples if item[1] == "JP")
         cal_file = self.cache_dir / "kline_calibration_override.json"
         cal_override: Dict[str, Any] = {}
         if cal_file.is_file():
@@ -198,7 +283,7 @@ class AuditOhlcvMixin:
                     current_value=f"{total_checked}/{tot_uni} ({coverage_pct}%)",
                     expected_standard="持续按日额度推进全市场覆盖",
                     detected_at=_utc_now_iso(),
-                    remediation_action="ENQUEUE_REPLENISH",
+                    remediation_action="RECOLLECT",
                     status=self._rem_status(rems, anom_id),
                 )
             )

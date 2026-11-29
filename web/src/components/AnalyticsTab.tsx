@@ -7,33 +7,65 @@ import type {
   ComprehensiveFinanceSuiteData,
 } from '../types/api'
 import { api } from '../services/api'
-import { formatDeviceTime } from '../utils/format'
+import { formatDeviceTime, toChinese } from '../utils/format'
 import { getErrorMessage, showToast } from '../utils/toast'
-import { BarChartIcon, CoinsIcon, ShieldCheckIcon, RocketIcon } from './common'
+import type { AnalyticsFilterPreset } from '../App'
+import { BarChartIcon, CoinsIcon, ShieldCheckIcon, RocketIcon, ErrorBoundary } from './common'
 import { CandidateListSidebar } from './analytics/CandidateListSidebar'
 import { CompanyHeaderCard } from './analytics/CompanyHeaderCard'
+import { TradingKlineChartCard } from './analytics/TradingKlineChartCard'
+import { TradeExecutionPlannerCard } from './analytics/TradeExecutionPlannerCard'
 import { MultiAssetPenetrationCard } from './analytics/MultiAssetPenetrationCard'
 import { DcfValuationCorridorCard } from './analytics/DcfValuationCorridorCard'
 import { QuantMetricsSuiteCard } from './analytics/QuantMetricsSuiteCard'
 import { MoatAndSupplyChainCard } from './analytics/MoatAndSupplyChainCard'
 import { QuantitativeProbesCard } from './analytics/QuantitativeProbesCard'
 import { EventImpactStreamCard } from './analytics/EventImpactStreamCard'
+import { AnalyticsCompareModal } from './analytics/AnalyticsCompareModal'
 
 interface AnalyticsTabProps {
   refreshKey?: number
   initialTicker?: string | null
+  filterPreset?: AnalyticsFilterPreset | null
+  watchlist?: string[]
+  onToggleWatchlist?: (ticker: string) => void
+  onTickerChanged?: (ticker: string) => void
+  onSelectTicker?: (ticker: string) => void
+  onSelectEvent?: (eventId: string) => void
+  onOpenKnowledge?: (target?: { query?: string; category?: string; docPath?: string }) => void
 }
 
-export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
+export function AnalyticsTab({
+  refreshKey,
+  initialTicker,
+  filterPreset,
+  watchlist = [],
+  onToggleWatchlist,
+  onTickerChanged,
+  onSelectTicker,
+  onSelectEvent,
+  onOpenKnowledge,
+}: AnalyticsTabProps) {
   // 左侧标的资产池状态
   const [candidatesData, setCandidatesData] = useState<CandidatesData | null>(null)
   const [marketFilter, setMarketFilter] = useState<'ALL' | 'US' | 'JP'>('ALL')
   const [assetCategoryFilter, setAssetCategoryFilter] = useState<string>('ALL')
+  const [sepaStageFilter, setSepaStageFilter] = useState<'ALL' | 'PIVOT_READY' | 'WATCHLIST' | 'STAGE2'>('ALL')
+  const [filingsOnly, setFilingsOnly] = useState(false)
+  const [watchlistOnly, setWatchlistOnly] = useState(false)
+  const [sortBy, setSortBy] = useState<string>('default')
   const [selectedTicker, setSelectedTicker] = useState<string>(() => initialTicker || 'NVDA')
   const [searchQuery, setSearchQuery] = useState('')
   const [activeQuery, setActiveQuery] = useState('')
+  const [searchTrigger, setSearchTrigger] = useState(0)
   const [currentPage, setCurrentPage] = useState(1)
   const [loadingCandidates, setLoadingCandidates] = useState(true)
+
+  // 横向对比弹窗状态
+  const [showCompareModal, setShowCompareModal] = useState(false)
+  const [compareInputTicker, setCompareInputTicker] = useState('AAPL')
+  const [compareData, setCompareData] = useState<CompanyAnalysisData | null>(null)
+  const [loadingCompare, setLoadingCompare] = useState(false)
 
   // 右侧个股全息诊断与估值状态
   const [analysis, setAnalysis] = useState<CompanyAnalysisData | null>(null)
@@ -47,9 +79,12 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
   // 敏感性情景微调状态
   const [showSensitivity, setShowSensitivity] = useState(false)
   const [customDiscountRate, setCustomDiscountRate] = useState<number>(9.5)
+  const [baseLoadedDiscountRate, setBaseLoadedDiscountRate] = useState<number>(9.5)
   const [customTerminalGrowth, setCustomTerminalGrowth] = useState<number>(2.5)
   const [customGrowthRates, setCustomGrowthRates] = useState<string>('18, 14, 10')
   const [customBeta, setCustomBeta] = useState<number>(1.45)
+  const [customRiskFreeRate, setCustomRiskFreeRate] = useState<number>(4.42)
+  const [baseLoadedRfPct, setBaseLoadedRfPct] = useState<number>(4.42)
   const [tuning, setTuning] = useState(false)
   const [overrideValuation, setOverrideValuation] = useState<AutomatedValuationData | null>(null)
   const [recollectingTicker, setRecollectingTicker] = useState(false)
@@ -62,6 +97,17 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
     }
   }
 
+  const [prevPresetVer, setPrevPresetVer] = useState<number | undefined>(filterPreset?.version)
+  if (filterPreset && filterPreset.version !== prevPresetVer) {
+    setPrevPresetVer(filterPreset.version)
+    if (filterPreset.market) setMarketFilter(filterPreset.market)
+    if (filterPreset.assetCategory) setAssetCategoryFilter(filterPreset.assetCategory)
+    if (filterPreset.sepaStage) setSepaStageFilter(filterPreset.sepaStage)
+    if (typeof filterPreset.filingsOnly === 'boolean') setFilingsOnly(filterPreset.filingsOnly)
+    if (typeof filterPreset.watchlistOnly === 'boolean') setWatchlistOnly(filterPreset.watchlistOnly)
+    setCurrentPage(1)
+  }
+
   const [prevInitialTicker, setPrevInitialTicker] = useState(initialTicker)
   if (initialTicker !== prevInitialTicker) {
     setPrevInitialTicker(initialTicker)
@@ -69,13 +115,55 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
       setSelectedTicker(initialTicker)
     }
   }
-  const [prevLoadingKey, setPrevLoadingKey] = useState(`${selectedTicker}:${refreshKey ?? 0}`)
-  const currentLoadingKey = `${selectedTicker}:${refreshKey ?? 0}`
-  if (currentLoadingKey !== prevLoadingKey) {
-    setPrevLoadingKey(currentLoadingKey)
+  const [prevLoadingTicker, setPrevLoadingTicker] = useState(selectedTicker)
+  if (selectedTicker !== prevLoadingTicker) {
+    setPrevLoadingTicker(selectedTicker)
     setLoadingAnalysis(true)
     setAnalysisError(null)
   }
+
+  const selectTickerAndNotify = useCallback(
+    (tk: string) => {
+      const clean = tk.trim().toUpperCase()
+      if (!clean) return
+      setSelectedTicker(clean)
+      onTickerChanged?.(clean)
+    },
+    [onTickerChanged]
+  )
+
+  const stepCandidate = useCallback(
+    (delta: -1 | 1) => {
+      const list = candidatesData?.candidates || []
+      if (list.length === 0) return
+      const curIdx = list.findIndex((c) => c.ticker === selectedTicker)
+      const nextIdx =
+        curIdx < 0
+          ? delta > 0
+            ? 0
+            : list.length - 1
+          : (curIdx + delta + list.length) % list.length
+      selectTickerAndNotify(list[nextIdx].ticker)
+    },
+    [candidatesData, selectedTicker, selectTickerAndNotify]
+  )
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      const tag = (e.target as HTMLElement | null)?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      if (e.key === '[') {
+        e.preventDefault()
+        stepCandidate(-1)
+      } else if (e.key === ']') {
+        e.preventDefault()
+        stepCandidate(1)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [stepCandidate])
 
   const applyCandidatesResponse = useCallback(
     (res: Awaited<ReturnType<typeof api.getAnalyticsCandidates>>, page: number) => {
@@ -87,7 +175,7 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
     []
   )
 
-  // 1. 加载左侧标的池（支持分页、搜索与资产类别过滤）
+  // 1. 加载左侧标的池（支持分页、搜索、SEPA、自选与排序）
   const loadCandidates = useCallback(
     async (
       page = 1,
@@ -97,7 +185,12 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
       signal?: AbortSignal
     ) => {
       try {
-        const res = await api.getAnalyticsCandidates(market, 20, page, query, category, signal)
+        const res = await api.getAnalyticsCandidates(market, 20, page, query, category, signal, {
+          sepaStage: sepaStageFilter,
+          filingsOnly,
+          tickers: watchlistOnly ? watchlist : undefined,
+          sortBy,
+        })
         if (!signal?.aborted) applyCandidatesResponse(res, page)
       } catch (err) {
         if (!signal?.aborted) {
@@ -107,7 +200,7 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
         if (!signal?.aborted) setLoadingCandidates(false)
       }
     },
-    [applyCandidatesResponse]
+    [applyCandidatesResponse, sepaStageFilter, filingsOnly, watchlistOnly, watchlist, sortBy]
   )
 
   const applyAnalysisResponse = useCallback((res: Awaited<ReturnType<typeof api.getCompanyAnalysis>>) => {
@@ -119,10 +212,22 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
       const autoVal = res.data.automated_valuation
       if (autoVal) {
         const baseFair = autoVal.valuation_corridor.base_fair_value
+        const rfPct = Number(((autoVal.underlying_facts?.risk_free_rate ?? 0.0442) * 100).toFixed(2))
         setCustomDiscountRate(baseFair.discount_rate_pct)
+        setBaseLoadedDiscountRate(baseFair.discount_rate_pct)
         setCustomTerminalGrowth(baseFair.terminal_growth_pct)
         setCustomGrowthRates(baseFair.growth_rates_pct.join(', '))
         setCustomBeta(autoVal.capital_cost_wacc.beta)
+        setCustomRiskFreeRate(rfPct)
+        setBaseLoadedRfPct(rfPct)
+      } else {
+        const isJp = res.data.market === 'JP'
+        const defRf = isJp ? 1.1 : 4.42
+        setCustomRiskFreeRate(defRf)
+        setBaseLoadedRfPct(defRf)
+        setCustomTerminalGrowth(isJp ? 1.5 : 2.5)
+        setCustomBeta(isJp ? 1.2 : 1.1)
+        setCustomGrowthRates('10, 8, 5')
       }
     } else {
       setAnalysisError(res.error?.message || '获取标的深度研报失败')
@@ -205,14 +310,12 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
   const handleMarketChange = (m: 'ALL' | 'US' | 'JP') => {
     setMarketFilter(m)
     setCurrentPage(1)
-    setLoadingCandidates(true)
   }
 
   // 资产类别过滤器切换
   const handleAssetCategoryChange = (cat: string) => {
     setAssetCategoryFilter(cat)
     setCurrentPage(1)
-    setLoadingCandidates(true)
   }
 
   // 搜索提交
@@ -221,7 +324,7 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
     const trimmed = searchQuery.trim()
     setActiveQuery(trimmed)
     setCurrentPage(1)
-    setLoadingCandidates(true)
+    setSearchTrigger((v) => v + 1)
   }
 
   // 清除搜索
@@ -229,17 +332,16 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
     setSearchQuery('')
     setActiveQuery('')
     setCurrentPage(1)
-    setLoadingCandidates(true)
+    setSearchTrigger((v) => v + 1)
   }
 
   // 分页切换
   const handlePageChange = (page: number) => {
     setCurrentPage(page)
-    setLoadingCandidates(true)
   }
 
-  // 应用敏感性微调
-  const handleApplySensitivity = async (e: FormEvent) => {
+  // 应用敏感性微调或指定无风险利率试算
+  const handleApplySensitivity = async (e: FormEvent, overrideRfPct?: number) => {
     e.preventDefault()
     if (!selectedTicker) return
     setTuning(true)
@@ -249,17 +351,24 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
         .map(x => Number(x.trim()) / 100)
         .filter(x => Number.isFinite(x))
 
+      const rfToSend = overrideRfPct ?? (Math.abs(customRiskFreeRate - baseLoadedRfPct) > 0.001 ? customRiskFreeRate : undefined)
+      const waccChanged = Math.abs(customDiscountRate - baseLoadedDiscountRate) > 0.001
       const res = await api.calculateAutoValuation(selectedTicker, {
-        discount_rate: customDiscountRate / 100,
+        discount_rate: waccChanged ? customDiscountRate / 100 : undefined,
         terminal_growth: customTerminalGrowth / 100,
         growth_rates: parsedGrowths.length ? parsedGrowths : undefined,
         beta: customBeta,
+        risk_free_rate: rfToSend !== undefined ? rfToSend / 100 : undefined,
       })
       if (res.ok) {
         setOverrideValuation(res.data)
+        setCustomDiscountRate(res.data.valuation_corridor.base_fair_value.discount_rate_pct)
+        setBaseLoadedDiscountRate(res.data.valuation_corridor.base_fair_value.discount_rate_pct)
+      } else {
+        showToast({ type: 'error', title: '估值参数试算未通过', message: res.error?.message || '请检查参数有效性' })
       }
     } catch (err) {
-      console.error('Failed to tune sensitivity:', err)
+      showToast({ type: 'error', title: '敏感性试算请求失败', message: getErrorMessage(err) })
     } finally {
       setTuning(false)
     }
@@ -271,17 +380,80 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
     const autoVal = analysis?.automated_valuation
     if (autoVal) {
       const baseFair = autoVal.valuation_corridor.base_fair_value
+      const rfPct = Number(((autoVal.underlying_facts?.risk_free_rate ?? 0.0442) * 100).toFixed(2))
       setCustomDiscountRate(baseFair.discount_rate_pct)
+      setBaseLoadedDiscountRate(baseFair.discount_rate_pct)
       setCustomTerminalGrowth(baseFair.terminal_growth_pct)
       setCustomGrowthRates(baseFair.growth_rates_pct.join(', '))
       setCustomBeta(autoVal.capital_cost_wacc.beta)
+      setCustomRiskFreeRate(rfPct)
+      setBaseLoadedRfPct(rfPct)
     }
+  }
+
+  // 加载横向对比标的
+  const handleRunCompare = async (e?: FormEvent) => {
+    if (e) e.preventDefault()
+    const target = compareInputTicker.trim().toUpperCase()
+    if (!target) return
+    setLoadingCompare(true)
+    try {
+      const res = await api.getCompanyAnalysis(target)
+      if (res.ok) {
+        setCompareData(res.data)
+      } else {
+        showToast({ type: 'error', title: '对比标的获取失败', message: res.error?.message || target })
+      }
+    } catch (err) {
+      showToast({ type: 'error', title: '对比请求异常', message: getErrorMessage(err) })
+    } finally {
+      setLoadingCompare(false)
+    }
+  }
+
+  // 导出 Markdown 买方投研备忘录
+  const handleExportMemo = () => {
+    if (!analysis) return
+    const val = activeValuation
+    const corr = val?.valuation_corridor
+    const generatedAt = quote?.timestamp_iso || quote?.timestamp_formatted || '实时生成'
+    const mdLines = [
+      `# ${analysis.ticker} (${analysis.company_name}) 买方深度投研备忘录`,
+      `- **数据基准时效**: ${generatedAt}`,
+      `- **当前报价**: ${sym}${curPrice.toFixed(2)} (${toChinese(quote?.session_type) || '待同步'})`,
+      `- **所属市场与行业**: ${analysis.market} · ${indProf?.sector_name_zh || '—'} / ${indProf?.industry_name_zh || '—'}`,
+      ``,
+      `## 1. 多阶段 DCF 估值走廊与资本成本`,
+      corr ? `- **中性公允价值**: ${sym}${corr.base_fair_value.value_per_share.toFixed(2)} (保守底线 ${sym}${corr.conservative_floor.value_per_share.toFixed(2)} / 乐观靶心 ${sym}${corr.optimistic_target.value_per_share.toFixed(2)})` : `- **状态**: ${analysis.automated_valuation_issue || '未启用 DCF 估值'}`,
+      val?.capital_cost_wacc ? `- **WACC 综合折现率**: ${val.capital_cost_wacc.wacc_pct}% (Ke ${val.capital_cost_wacc.cost_of_equity_pct}% · Beta ${val.capital_cost_wacc.beta})` : '',
+      corr?.valuation_verdict ? `- **核心定性结论**: ${corr.valuation_verdict}` : '',
+      ``,
+      `## 2. 商业护城河与产业链结构`,
+      `- **商业模式**: ${analysis.ai_qualitative_analysis?.business_model || '—'}`,
+      `- **核心驱动与胜负手**: ${analysis.ai_qualitative_analysis?.winner_factor || '—'}`,
+      `- **核心催化**: ${(analysis.ai_qualitative_analysis?.catalysts || []).join('；') || '—'}`,
+      `- **Kill Switch 风险**: ${(analysis.ai_qualitative_analysis?.kill_switch_risks || []).join('；') || '—'}`,
+    ].filter((x) => x !== undefined).join('\n')
+
+    const blob = new Blob([mdLines], { type: 'text/markdown;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${analysis.ticker}_research_memo.md`
+    a.click()
+    URL.revokeObjectURL(url)
+    showToast({ type: 'success', title: '备忘录导出成功', message: `已保存 ${analysis.ticker}_research_memo.md` })
   }
 
   useEffect(() => {
     const controller = new AbortController()
     void api
-      .getAnalyticsCandidates(marketFilter, 20, currentPage, activeQuery, assetCategoryFilter, controller.signal)
+      .getAnalyticsCandidates(marketFilter, 20, currentPage, activeQuery, assetCategoryFilter, controller.signal, {
+        sepaStage: sepaStageFilter,
+        filingsOnly,
+        tickers: watchlistOnly ? watchlist : undefined,
+        sortBy,
+      })
       .then((res) => {
         if (!controller.signal.aborted) applyCandidatesResponse(res, currentPage)
       })
@@ -294,7 +466,7 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
         if (!controller.signal.aborted) setLoadingCandidates(false)
       })
     return () => controller.abort()
-  }, [applyCandidatesResponse, currentPage, marketFilter, activeQuery, assetCategoryFilter, refreshKey])
+  }, [applyCandidatesResponse, currentPage, marketFilter, activeQuery, assetCategoryFilter, sepaStageFilter, filingsOnly, watchlistOnly, watchlist, sortBy, searchTrigger, refreshKey])
 
   useEffect(() => {
     if (!selectedTicker) return
@@ -348,7 +520,7 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
                 标的深度投研与估值模型台
               </h1>
               <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-bold font-mono">
-                全量 14,892 标的
+                全量 {(candidatesData?.universe_total ?? candidatesData?.total ?? 0).toLocaleString()} 标的
               </span>
             </div>
             <p className="text-xs text-[var(--text-muted)]">
@@ -357,14 +529,30 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
           </div>
         </div>
         <div className="text-[11px] text-[var(--text-muted)] font-mono flex flex-wrap items-center gap-2.5">
-          <span className="text-sky-700 dark:text-sky-300 font-semibold flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-50/90 dark:bg-sky-950/60 border border-sky-200/80 dark:border-sky-800">
+          <span
+            className={`font-semibold flex items-center gap-1.5 px-2.5 py-1 rounded-full border ${
+              analysis?.is_tradable_entity === false
+                ? 'text-amber-700 dark:text-amber-300 bg-amber-50/90 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800'
+                : probes?.financial_audit?.balance_sheet_balanced === true
+                  ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50/90 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800'
+                  : 'text-sky-700 dark:text-sky-300 bg-sky-50/90 dark:bg-sky-950/60 border-sky-200/80 dark:border-sky-800'
+            }`}
+          >
             <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse" />
-            <span>财务报表平衡通过</span>
+            <span>
+              {analysis?.is_tradable_entity === false
+                ? '宏观实体隔离'
+                : probes?.financial_audit?.balance_sheet_balanced === true
+                  ? '三表平账通过'
+                  : probes?.financial_audit?.has_audited_statement
+                    ? '财报已核对'
+                    : '三表待归档'}
+            </span>
           </span>
           <span>·</span>
-          <span>多情景估值区间</span>
+          <span>{activeValuation ? '多情景DCF走廊就绪' : '多资产诊断视图'}</span>
           <span>·</span>
-          <span>前收盘价基准</span>
+          <span>{toChinese(quote?.session_type) || '等待实时同步'}</span>
         </div>
       </div>
 
@@ -384,7 +572,7 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
           onClick={() => setShowMobileSidebar(prev => !prev)}
           className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--bg-card)] border border-sky-200/80 dark:border-sky-800 text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-slate-800 cursor-pointer transition-all flex items-center gap-1 shrink-0"
         >
-          <span>{showMobileSidebar ? '收起标的池 ✕' : '切换标的 (14,892家) ▼'}</span>
+          <span>{showMobileSidebar ? '收起标的池 ✕' : `切换标的 (${(candidatesData?.total ?? candidatesData?.universe_total ?? 0).toLocaleString()}家) ▼`}</span>
         </button>
       </div>
 
@@ -396,6 +584,11 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
             candidatesData={candidatesData}
             marketFilter={marketFilter}
             assetCategoryFilter={assetCategoryFilter}
+            sepaStageFilter={sepaStageFilter}
+            filingsOnly={filingsOnly}
+            watchlistOnly={watchlistOnly}
+            sortBy={sortBy}
+            watchlist={watchlist}
             selectedTicker={selectedTicker}
             searchQuery={searchQuery}
             currentPage={currentPage}
@@ -403,11 +596,28 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
             recollectingTicker={recollectingTicker}
             onMarketChange={handleMarketChange}
             onAssetCategoryChange={handleAssetCategoryChange}
+            onSepaStageChange={(st) => {
+              setSepaStageFilter(st)
+              setCurrentPage(1)
+            }}
+            onToggleFilingsOnly={() => {
+              setFilingsOnly((p) => !p)
+              setCurrentPage(1)
+            }}
+            onToggleWatchlistOnly={() => {
+              setWatchlistOnly((p) => !p)
+              setCurrentPage(1)
+            }}
+            onSortByChange={(sb) => {
+              setSortBy(sb)
+              setCurrentPage(1)
+            }}
+            onToggleWatchlist={(tk) => onToggleWatchlist?.(tk)}
             onSearchChange={setSearchQuery}
             onSearchSubmit={handleSearchSubmit}
             onClearSearch={handleClearSearch}
             onSelectTicker={(tk) => {
-              setSelectedTicker(tk)
+              selectTickerAndNotify(tk)
               setShowMobileSidebar(false)
             }}
             onPageChange={handlePageChange}
@@ -427,6 +637,20 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
                 className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--bg-card)]/90 hover:bg-sky-50 dark:hover:bg-slate-800 text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300 border border-sky-200/70 dark:border-sky-800/60 cursor-pointer transition-all flex items-center"
               >
                 <span>标的概览</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('sec-kline')}
+                className="px-2.5 py-1 rounded-lg text-xs font-bold bg-sky-50/90 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-slate-800 text-sky-800 dark:text-sky-200 border border-sky-200/80 dark:border-sky-800 cursor-pointer transition-all flex items-center"
+              >
+                <span>K线看盘</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('sec-trade-plan')}
+                className="px-2.5 py-1 rounded-lg text-xs font-bold bg-rose-50/90 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800 cursor-pointer transition-all flex items-center"
+              >
+                <span>交易风控</span>
               </button>
               {analysis?.multi_asset_profile && (
                 <button
@@ -502,6 +726,24 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
             </div>
 
             <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] font-mono">
+              <div className="flex items-center gap-1 mr-1">
+                <button
+                  type="button"
+                  onClick={() => stepCandidate(-1)}
+                  title="上一只候选标的 (快捷键 [ )"
+                  className="px-1.5 py-0.5 rounded border border-[var(--border-color)] bg-[var(--bg-card)] hover:border-sky-400 hover:text-sky-600 cursor-pointer transition-colors"
+                >
+                  ◀
+                </button>
+                <button
+                  type="button"
+                  onClick={() => stepCandidate(1)}
+                  title="下一只候选标的 (快捷键 ] )"
+                  className="px-1.5 py-0.5 rounded border border-[var(--border-color)] bg-[var(--bg-card)] hover:border-sky-400 hover:text-sky-600 cursor-pointer transition-colors"
+                >
+                  ▶
+                </button>
+              </div>
               <span>当前标的:</span>
               <span className="font-bold text-sky-700 dark:text-sky-300 px-2 py-0.5 rounded bg-sky-50/80 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800">
                 {selectedTicker}
@@ -564,15 +806,49 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
                 ratios={ratios}
                 curPrice={curPrice}
                 sym={sym}
+                activeValuation={activeValuation}
+                suite24Data={suite24Data}
                 recollectingTicker={recollectingTicker}
                 onRecollectStock={handleRecollectStock}
+                isWatched={watchlist.includes(analysis.ticker)}
+                onToggleWatchlist={onToggleWatchlist}
+                onOpenCompare={() => {
+                  setCompareInputTicker(analysis.ticker === 'NVDA' ? 'AMD' : 'NVDA')
+                  setShowCompareModal(true)
+                  void handleRunCompare()
+                }}
+                onExportMemo={handleExportMemo}
+                onOpenKnowledge={onOpenKnowledge}
               />
+
+              {/* 1.2 交互日线 K 线看盘主图 + 选股交易执行风控台 (ErrorBoundary 隔离) */}
+              <ErrorBoundary name="看盘主图与交易风控台">
+                <TradingKlineChartCard
+                  ticker={analysis.ticker}
+                  market={analysis.market}
+                  sym={sym}
+                  ohlcvProbe={probes?.timing_and_ohlcv_probe}
+                  executionPlan={analysis.trading_execution_plan}
+                  traderContext={analysis.trader_position_context}
+                />
+
+                {/* 1.4 选股交易执行计划 · 8项趋势门禁与美/日实盘仓位风控台 */}
+                <TradeExecutionPlannerCard
+                  ticker={analysis.ticker}
+                  market={analysis.market}
+                  sym={sym}
+                  plan={analysis.trading_execution_plan}
+                  onPositionRecorded={() => setSearchTrigger((n) => n + 1)}
+                />
+              </ErrorBoundary>
 
               {/* 1.5 买方多资产差异化穿透深度分析卡片 */}
               <MultiAssetPenetrationCard
                 profile={analysis.multi_asset_profile}
                 ticker={selectedTicker}
                 companyName={analysis.company_name}
+                hasFinancials={Boolean(probes?.financial_audit?.has_audited_statement)}
+                onSelectTicker={(tk) => selectTickerAndNotify(tk)}
               />
 
               {/* 2. 自动带入数据多阶段 DCF 内在价值走廊 */}
@@ -585,6 +861,7 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
                 customTerminalGrowth={customTerminalGrowth}
                 customGrowthRates={customGrowthRates}
                 customBeta={customBeta}
+                customRiskFreeRate={customRiskFreeRate}
                 tuning={tuning}
                 showSensitivity={showSensitivity}
                 setShowSensitivity={setShowSensitivity}
@@ -592,6 +869,7 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
                 setCustomTerminalGrowth={setCustomTerminalGrowth}
                 setCustomGrowthRates={setCustomGrowthRates}
                 setCustomBeta={setCustomBeta}
+                setCustomRiskFreeRate={setCustomRiskFreeRate}
                 onApplySensitivity={handleApplySensitivity}
                 onResetSensitivity={handleResetSensitivity}
               />
@@ -599,23 +877,52 @@ export function AnalyticsTab({ refreshKey, initialTicker }: AnalyticsTabProps) {
               {/* 3. 核心金融量化指标体系 */}
               <QuantMetricsSuiteCard
                 suite24Data={suite24Data}
+                analysis={analysis}
                 loadingSuite24={loadingSuite24}
                 selectedTicker={selectedTicker}
                 onReloadSuite24={loadSuite24}
+                onOpenKnowledge={onOpenKnowledge}
               />
 
               {/* 4. 商业模式壁垒与护城河解构 */}
-              <MoatAndSupplyChainCard aiQual={analysis.ai_qualitative_analysis} />
+              <MoatAndSupplyChainCard
+                aiQual={analysis.ai_qualitative_analysis}
+                knowledgeContext={analysis.knowledge_context}
+                onOpenKnowledge={onOpenKnowledge}
+              />
 
               {/* 5. 定量诊断探针 */}
-              <QuantitativeProbesCard probes={probes} />
+              <QuantitativeProbesCard
+                probes={probes}
+                assetCategory={analysis.asset_category}
+              />
 
               {/* 6. 关联突发舆情与业务分部因果冲击 */}
-              <EventImpactStreamCard eventsAnalysis={analysis.events_analysis} />
+              <EventImpactStreamCard
+                eventsAnalysis={analysis.events_analysis}
+                onSelectTicker={(tk) => (onSelectTicker ? onSelectTicker(tk) : selectTickerAndNotify(tk))}
+                onSelectEvent={onSelectEvent}
+              />
             </>
           ) : null}
         </div>
       </div>
+
+      {/* 横向双标的对比弹窗 */}
+      {showCompareModal && analysis && (
+        <AnalyticsCompareModal
+          analysis={analysis}
+          activeValuation={activeValuation}
+          compareData={compareData}
+          compareInputTicker={compareInputTicker}
+          loadingCompare={loadingCompare}
+          sym={sym}
+          curPrice={curPrice}
+          onChangeCompareTicker={setCompareInputTicker}
+          onSubmitCompare={handleRunCompare}
+          onClose={() => setShowCompareModal(false)}
+        />
+      )}
     </div>
   )
 }

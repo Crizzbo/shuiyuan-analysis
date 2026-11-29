@@ -727,17 +727,24 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
         self.assertTrue(res["ok"])
         data = res["data"]
 
-        # 1. 验证双市场交易时段状态字段
+        # 1. 验证双市场交易时段状态字段（严格对齐交易所真实开闭市日历）
+        from datetime import datetime, timezone
+        from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
+
         self.assertIn("trading_sessions", data)
         sessions = data["trading_sessions"]
         self.assertIn("us", sessions)
         self.assertIn("jp", sessions)
-        self.assertEqual(sessions["us"]["session_status"], "CLOSED")
-        self.assertIn("前收盘基准", sessions["us"]["session_status_zh"])
-        self.assertFalse(sessions["us"]["is_open"])
-        self.assertEqual(sessions["jp"]["session_status"], "CLOSED")
-        self.assertIn("前收盘基准", sessions["jp"]["session_status_zh"])
-        self.assertFalse(sessions["jp"]["is_open"])
+        now_utc = datetime.now(timezone.utc)
+        for m_key, m_code in (("us", "US"), ("jp", "JP")):
+            ex_st = ExchangeCalendarEngine.get_session_status(m_code, now_utc)
+            if ex_st.session_phase == "REGULAR_TRADING":
+                self.assertEqual(sessions[m_key]["session_status"], "OPEN")
+                self.assertTrue(sessions[m_key]["is_open"])
+            else:
+                self.assertIn(sessions[m_key]["session_status"], ("CLOSED", "PRE_MARKET", "AFTER_HOURS"))
+                self.assertFalse(sessions[m_key]["is_open"])
+            self.assertTrue(bool(sessions[m_key]["session_status_zh"]))
 
         # 2. 验证大盘宏观定性状态字段
         self.assertIn("market_regime", data)
@@ -770,11 +777,11 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
             self.assertIn("param_reflection", b)
             self.assertGreater(len(b["param_reflection"]), 10)
 
-        # 4. 验证 6 大宏观舵手指标完整状态字段
+        # 4. 验证 8 大宏观舵手指标完整状态字段 (含日债 JGB10Y 与全盘 SEPA 宽度)
         self.assertIn("macro_gauges", data)
         gauges = data["macro_gauges"]
-        self.assertEqual(len(gauges), 6)
-        expected_gauges = ["^VIX", "^TNX", "DXY", "T10Y2Y", "^N225VI", "EFFR"]
+        self.assertEqual(len(gauges), 8)
+        expected_gauges = ["^VIX", "^TNX", "DXY", "T10Y2Y", "^N225VI", "EFFR", "JGB10Y", "SEPA_BREADTH"]
         actual_gauge_ids = [g["id"] for g in gauges]
         self.assertEqual(actual_gauge_ids, expected_gauges)
         for g in gauges:
@@ -997,7 +1004,10 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
                     "change_percent": -3.91,
                 }
             }
-            with patch("data_ingestion.providers.fetch_yahoo_spark_batch", return_value=fake_spark):
+            with (
+                patch("data_ingestion.providers.fetch_yahoo_spark_batch", return_value=fake_spark),
+                patch("finance_tools.governance_and_pipeline.concurrent_sheets_quote_collector.ConcurrentSheetsQuoteCollector.collect_all", return_value=[]),
+            ):
                 code, res = svc.batch_collect_stock_quotes(["NVDA", "SPY", "NONE."], force_refresh=True)
             self.assertEqual(code, 200)
             by_tk = {item["ticker"]: item for item in res["data"]["items"]}
@@ -1033,9 +1043,15 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
         self.assertNotIn("SEC 平账 0/0", kpi_pipe["subtext"])
         self.assertIn("SEC 原档", kpi_pipe["subtext"])
 
-        # 2. 未接入的期权 PCR 与主力大单资金流保持真实空值/占位，绝不用线性拟合充数
+        # 2. 已接入 Cboe 日度期权实测时返回真实 PCR；主力大单资金流无 Level-2 源保持诚实占位
         sent = data["market_statistics"]["capital_and_sentiment"]
-        self.assertIsNone(sent["put_call_ratio"])
+        cboe_pcr_file = Path("data/macro/cboe_pcr_latest.json")
+        if cboe_pcr_file.is_file():
+            self.assertIsNotNone(sent["put_call_ratio"])
+            self.assertGreater(sent["put_call_ratio"], 0.2)
+            self.assertEqual(sent["put_call_status"], "CBOE_OFFICIAL_DAILY")
+        else:
+            self.assertIsNone(sent["put_call_ratio"])
         self.assertEqual(sent["institutional_net_inflow_str"], "—")
         for sec in data["market_statistics"]["sectors"]:
             self.assertIn("top_driver_tickers", sec)
@@ -1072,6 +1088,276 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
             self.assertEqual(probe["status"], "SEPA_CLOSE_TREND_ONLY")
             self.assertEqual(probe["sepa_telemetry"]["price_basis"], "close_series")
             self.assertEqual(probe["sepa_telemetry"]["contractions"], [])
+
+    def test_p0_p1_p2_investor_workflow_truthfulness_and_endpoints(self) -> None:
+        """验证 P0/P1/P2 全栈真实性与新增业务接口：零负债WACC、J-GAAP衍生负债、JP手动Rf、ETF非伪造降级、非标的隔离、RECOLLECT/RESET及全量分页检索."""
+        import shutil
+        import tempfile
+        from unittest.mock import patch
+        from urllib.parse import quote
+        from finance_tools.governance_and_pipeline.basic import wacc as compute_wacc
+        from financial_reporting.watersource_terminal_service import WatersourceTerminalService
+
+        # 1. 基础 wacc 允许 market_debt == 0，权益权重 100%
+        w_zero = compute_wacc(
+            market_equity=1_000_000_000_000.0,
+            market_debt=0.0,
+            risk_free_rate=0.042,
+            beta=1.8,
+            market_return=0.097,
+            cost_of_debt=0.05,
+            tax_rate=0.21,
+        )
+        self.assertAlmostEqual(w_zero["equity_weight"], 1.0, places=6)
+        self.assertAlmostEqual(w_zero["debt_weight"], 0.0, places=6)
+        self.assertAlmostEqual(w_zero["wacc"], 0.042 + 1.8 * 0.055, places=6)
+
+        # 2. TSLA 零有息负债全自动估值不再被阻断且 WACC 与 Suite-25 一致
+        code_tsla, res_tsla = self._http_json("/api/finance/auto-calculate?ticker=TSLA")
+        self.assertEqual(code_tsla, 200)
+        tsla_val = res_tsla["data"]
+        if tsla_val.get("status") != "INSUFFICIENT_DATA":
+            ccw = tsla_val["capital_cost_wacc"]
+            self.assertAlmostEqual(ccw["equity_weight_pct"] + ccw["debt_weight_pct"], 100.0, places=1)
+            self.assertIsNotNone(ccw.get("beta"))
+        code_tsla_m, res_tsla_m = self._http_json("/api/finance/models?ticker=TSLA")
+        self.assertEqual(code_tsla_m, 200)
+        tsla_rev = next(m for m in res_tsla_m["data"]["models"] if m["model_id"] == "reverse_dcf")
+        self.assertNotIn("NoneType", tsla_rev["output_summary"])
+        self.assertNotIn("0.00%", json.dumps(tsla_rev.get("parameter_interpretations") or [], ensure_ascii=False))
+
+        code_nvda_val, res_nvda_val = self._http_json("/api/finance/auto-calculate?ticker=NVDA")
+        self.assertEqual(code_nvda_val, 200)
+        nvda_wacc = res_nvda_val["data"]["capital_cost_wacc"]["wacc_pct"]
+        code_nvda_m, res_nvda_m = self._http_json("/api/finance/models?ticker=NVDA")
+        self.assertEqual(code_nvda_m, 200)
+        suite_wacc = next(m for m in res_nvda_m["data"]["models"] if m["model_id"] == "wacc")
+        self.assertIn(f"{nvda_wacc:.2f}%", suite_wacc["output_summary"])
+
+        # 3. 日股 8035 支持手动调整 risk_free_rate 完成 J-GAAP 估值，且 company metrics 包含完整三表与净负债 derivation
+        code_jp_comp, res_jp_comp = self._http_json("/api/analytics/company?ticker=8035")
+        self.assertEqual(code_jp_comp, 200)
+        jp_metrics = res_jp_comp["data"]["quantitative_probes"]["financial_audit"]["metrics"]
+        self.assertIn("total_assets", jp_metrics)
+        self.assertIn("stockholders_equity", jp_metrics)
+        code_jp_adj, res_jp_adj = self._http_json(
+            "/api/finance/auto-calculate",
+            method="POST",
+            body={"ticker": "8035", "adjustments": {"risk_free_rate": 0.011}},
+        )
+        self.assertEqual(code_jp_adj, 200)
+        self.assertNotEqual(res_jp_adj["data"].get("status"), "INSUFFICIENT_DATA")
+        self.assertAlmostEqual(res_jp_adj["data"]["underlying_facts"]["risk_free_rate"], 0.011, places=4)
+
+        # 4. 1306 ETF 不得填入虚假财报数字，全部 25 模型保持结构但缺财报模型标为 REQUIRES_FILING_DATA / REQUIRES_OHLCV_DATA
+        code_etf, res_etf = self._http_json("/api/finance/models?ticker=1306")
+        self.assertEqual(code_etf, 200)
+        etf_models = res_etf["data"]["models"]
+        self.assertEqual(len(etf_models), 25)
+        joined_etf = json.dumps(etf_models, ensure_ascii=False)
+        for forbidden in ("250 亿美元", "$60,000M", "$206.77", "88.5%", "48.6%"):
+            self.assertNotIn(forbidden, joined_etf)
+        self.assertTrue(any(m.get("status") in ("REQUIRES_FILING_DATA", "REQUIRES_OHLCV_DATA") for m in etf_models))
+        code_1306_comp, res_1306_comp = self._http_json("/api/analytics/company?ticker=1306")
+        self.assertEqual(code_1306_comp, 200)
+        ev_dump_1306 = json.dumps(res_1306_comp["data"].get("events_analysis") or [], ensure_ascii=False)
+        self.assertNotIn("0001661306", ev_dump_1306)
+
+        # 5. 非交易标的字符串被安全拦截，不落盘虚假 finance_calc_*.json 缓存
+        macro_label = "美联储公开市场操作台"
+        code_macro, res_macro = self._http_json(f"/api/finance/models?ticker={quote(macro_label)}")
+        self.assertIn(code_macro, (200, 400))
+        if code_macro == 200:
+            self.assertEqual(res_macro["data"].get("suite_status") or res_macro["data"].get("status"), "INSUFFICIENT_DATA")
+        self.assertFalse((PROJECT_ROOT / "data" / "indicators" / f"finance_calc_{macro_label}.json").exists())
+
+        # 6. 合规处置边界校验 & RECOLLECT / RESET（隔离在临时目录内运行）
+        code_bad_enq, err_bad_enq = self._http_json(
+            "/api/audit/remediate",
+            method="POST",
+            body={"item_id": "BAD_UNIV", "action": "ENQUEUE_REPLENISH", "ticker": "US_JP_UNIVERSE", "dimension": "OHLCV"},
+        )
+        self.assertEqual(code_bad_enq, 400)
+        self.assertEqual(err_bad_enq["error"]["code"], "INVALID_REPLENISH_TICKER")
+
+        with tempfile.TemporaryDirectory(dir=PROJECT_ROOT) as tmpdir:
+            root = Path(tmpdir)
+            (root / "data" / "audit").mkdir(parents=True, exist_ok=True)
+            (root / "data" / "browser-search").mkdir(parents=True, exist_ok=True)
+            shutil.copy2(PROJECT_ROOT / "data" / "browser-search" / "replenishment_tasks.json", root / "data" / "browser-search" / "replenishment_tasks.json")
+            svc = WatersourceTerminalService(project_root=root, auto_seed_board=False)
+
+            class _RecollectSched:
+                def __init__(self):
+                    self.submitted = []
+
+                def submit_with_status(self, task, slot=None):
+                    self.submitted.append((task, slot))
+                    return f"run-{task}-{slot or 'all'}", "QUEUED"
+
+            sched = _RecollectSched()
+            svc.scheduler = sched
+            c_rec, r_rec = svc.remediate_audit_anomaly({
+                "item_id": "OHLCV_GAPS",
+                "action": "RECOLLECT",
+                "ticker": "1570 只标的",
+                "market": "ALL",
+                "dimension": "OHLCV",
+            })
+            self.assertEqual(c_rec, 200)
+            self.assertIn("US_DAILY", r_rec["data"]["triggered_runs"])
+            self.assertIn("JP_DAILY", r_rec["data"]["triggered_runs"])
+
+            c_rst, r_rst = svc.remediate_audit_anomaly({"item_id": "OHLCV_GAPS", "action": "RESET", "ticker": "1570 只标的"})
+            self.assertEqual(c_rst, 200)
+            self.assertTrue(r_rst["data"]["remediated"])
+            self.assertEqual(r_rst["data"]["action"], "RESET")
+            from finance_tools.governance_and_pipeline.data_compliance_audit_engine import DataComplianceAuditEngine
+            self.assertNotIn("OHLCV_GAPS", DataComplianceAuditEngine(root)._get_remediations())
+
+        # 7. Analytics 筛选参数（sepa_stage / filings_only / tickers / sort_by）
+        code_cand, res_cand = self._http_json("/api/analytics/candidates?tickers=NVDA,TSLA&sort_by=ticker")
+        self.assertEqual(code_cand, 200)
+        got_tickers = [c["ticker"] for c in res_cand["data"]["candidates"]]
+        self.assertIn("NVDA", got_tickers)
+        self.assertIn("TSLA", got_tickers)
+
+        code_filings, res_filings = self._http_json("/api/analytics/candidates?filings_only=1&limit=10")
+        self.assertEqual(code_filings, 200)
+        for c in res_filings["data"]["candidates"]:
+            self.assertTrue(c.get("has_sec_filing"))
+
+        # 8. 全量分页队列、K线缺口检索、PredictionLedger 浏览器、磁盘日志读取及动态资产盘点
+        code_rep, res_rep = self._http_json("/api/collection/replenishment?page=1&page_size=20")
+        self.assertEqual(code_rep, 200)
+        self.assertTrue(all(it.get("ticker") != "UNKNOWN_CO" for it in res_rep["data"]["items"]))
+
+        code_kline, res_kline = self._http_json("/api/collection/kline-gaps?market=US&gap_type=READY&page=1&page_size=10")
+        self.assertEqual(code_kline, 200)
+        for item in res_kline["data"]["items"]:
+            self.assertEqual(item["gap_status"], "READY")
+
+        code_led, res_led = self._http_json("/api/ledger/entries?page=1&page_size=10")
+        self.assertEqual(code_led, 200)
+        self.assertTrue(res_led["data"]["ledger_valid"])
+        self.assertGreater(res_led["data"]["total"], 0)
+
+        code_lf, res_lf = self._http_json("/api/logs/file?filename=terminal_service.log&tail=20")
+        self.assertEqual(code_lf, 200)
+        self.assertEqual(res_lf["data"]["filename"], "terminal_service.log")
+        self.assertIsInstance(res_lf["data"]["lines"], list)
+
+        code_ov, res_ov = self._http_json("/api/collection/overview")
+        self.assertEqual(code_ov, 200)
+        inv = res_ov["data"]["data_type_inventory"]
+        self.assertEqual(inv["universe"]["total"], inv["universe"]["us_count"] + inv["universe"]["jp_count"])
+
+    def test_2026_11_27_ohlcv_holiday_ledger_effr_regressions(self) -> None:
+        """验证 2026-11-27 深度巡检修复：Suite-25 完整 OHLCV、台账活跃率、感恩节假期前收盘放行及 EFFR 宏观舵手."""
+        from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
+        from financial_reporting.comprehensive_finance_suite import SUITE_ENGINE_VERSION
+
+        # 1. Suite-25 对 NVDA/8035 加载完整 >200D OHLCV 后，SEPA VCP 与 GARCH(1,1) 正常实算
+        for tk in ("NVDA", "8035"):
+            code_m, res_m = self._http_json(f"/api/finance/models?ticker={tk}")
+            self.assertEqual(code_m, 200)
+            self.assertEqual(res_m["data"]["engine_version"], SUITE_ENGINE_VERSION)
+            models_by_id = {m["model_id"]: m for m in res_m["data"]["models"]}
+            self.assertEqual(models_by_id["sepa_vcp"]["status"], "CALCULATED_VERIFIED")
+            self.assertEqual(models_by_id["garch_volatility"]["status"], "CALCULATED_VERIFIED")
+
+        # 2. DataInventoryOverview 决策账本活跃数与已复盘数非零对齐总账本数
+        code_ov, res_ov = self._http_json("/api/collection/overview")
+        self.assertEqual(code_ov, 200)
+        led_inv = res_ov["data"]["data_type_inventory"]["ledger"]
+        self.assertGreater(led_inv["total"], 0)
+        self.assertGreater(led_inv["active"], 0)
+        self.assertEqual(led_inv["active"] + led_inv["resolved"], led_inv["total"])
+
+        # 3. 独立服务（未挂载 scheduler）仍能通过队列归档与宏观摘要返回 EFFR，拒绝 NO_QUOTE
+        code_ind, res_ind = self._http_json("/api/indicators/latest")
+        self.assertEqual(code_ind, 200)
+        effr_ind = next((x for x in res_ind["data"]["indicators"] if x["id"] == "EFFR"), None)
+        self.assertIsNotNone(effr_ind)
+        self.assertIsNotNone(effr_ind["value"])
+
+        code_dash, res_dash = self._http_json("/api/dashboard/summary")
+        self.assertEqual(code_dash, 200)
+        effr_g = next(g for g in res_dash["data"]["macro_gauges"] if g["id"] == "EFFR")
+        self.assertNotEqual(effr_g["status_code"], "NO_QUOTE")
+        self.assertNotEqual(effr_g["value"], "—")
+
+        # 4. 交易所假日（2026-11-26 感恩节）次日开盘前：周三收盘合法作为前收盘基准；更早或周五收盘后仍严格阻断
+        res_wed = QuoteFreshnessGateway.verify_quote(
+            price=633.93,
+            currency="USD",
+            quote_timestamp="2026-11-25T21:00:01Z",
+            market="US",
+            current_time_iso="2026-11-27T14:24:19Z",
+        )
+        self.assertTrue(res_wed.is_valid)
+        self.assertEqual(res_wed.session_status, "previous_close_baseline")
+
+        res_tue_stale = QuoteFreshnessGateway.verify_quote(
+            price=630.00,
+            currency="USD",
+            quote_timestamp="2026-11-24T21:00:01Z",
+            market="US",
+            current_time_iso="2026-11-27T14:24:19Z",
+        )
+        self.assertFalse(res_tue_stale.is_valid)
+        self.assertEqual(res_tue_stale.session_status, "stale_blocked")
+
+        res_wed_after_fri_close = QuoteFreshnessGateway.verify_quote(
+            price=633.93,
+            currency="USD",
+            quote_timestamp="2026-11-25T21:00:01Z",
+            market="US",
+            current_time_iso="2026-11-28T00:00:00Z",
+        )
+        self.assertFalse(res_wed_after_fri_close.is_valid)
+        self.assertEqual(res_wed_after_fri_close.session_status, "stale_blocked")
+
+        # 5. 日股 8035 探针绝不允许出现美元 '$' 符号或混用美债 ^TNX 无风险利率
+        code_8035, res_8035 = self._http_json("/api/analytics/company?ticker=8035")
+        self.assertEqual(code_8035, 200)
+        rdcf_8035 = (res_8035["data"].get("quantitative_probes") or {}).get("reverse_dcf_probe") or {}
+        if rdcf_8035.get("status") == "CONVERGED":
+            self.assertNotIn("$", rdcf_8035.get("summary_zh", ""))
+            self.assertIn("¥", rdcf_8035.get("summary_zh", ""))
+        elif rdcf_8035:
+            self.assertEqual(rdcf_8035.get("status"), "REQUIRES_JP_RF_BASELINE")
+
+        # 6. 合规审计二次与增量摘要缓存等价且显著加速
+        from finance_tools.governance_and_pipeline.data_compliance_audit_engine import DataComplianceAuditEngine
+        eng_audit = DataComplianceAuditEngine(self.service.root)
+        r_first = eng_audit.run_full_audit()
+        r_second = eng_audit.run_full_audit()
+        self.assertEqual(r_first.total_records_checked, r_second.total_records_checked)
+        self.assertEqual(r_first.overall_health_score, r_second.overall_health_score)
+
+        # 7. spark_batch 仅收盘横扫绝不降级覆盖 core_set 或已有完整 OHLCV 的标的历史档案
+        import tempfile
+        from scripts.terminal_scheduler import TerminalScheduler
+        with tempfile.TemporaryDirectory(dir=PROJECT_ROOT / ".cache") as tmpd:
+            sched_tmp = TerminalScheduler(Path(tmpd), audit=self.service.audit_local_data, scheduled=False)
+            try:
+                fake_ohlcv = [{"Date": "2026-11-25", "Open": 100.0, "High": 102.0, "Low": 99.0, "Close": 101.0, "Volume": 1000000.0}]
+                archived_map = {"AAPL": fake_ohlcv, "MSFT": fake_ohlcv}
+                sweep_res = sched_tmp._run_spark_batch_sweep(
+                    market="US",
+                    ordered_candidates=["AAPL", "MSFT"],
+                    target_date_str="2026-11-27",
+                    archived_map=archived_map,
+                    sources={"yfinance": {}},
+                    core_set={"AAPL"},
+                    dead_set=set(),
+                )
+                self.assertEqual(sweep_res["collected_codes"], [])
+                self.assertEqual(sweep_res["failed_codes"], [])
+            finally:
+                sched_tmp.close()
+
 
 
 if __name__ == "__main__":

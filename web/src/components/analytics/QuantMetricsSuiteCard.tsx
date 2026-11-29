@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { ComprehensiveFinanceSuiteData } from '../../types/api'
+import type { CompanyAnalysisData, ComprehensiveFinanceSuiteData } from '../../types/api'
 import {
   InfoTooltip,
   RefreshIcon,
@@ -10,27 +10,95 @@ import {
 
 interface QuantMetricsSuiteCardProps {
   suite24Data: ComprehensiveFinanceSuiteData | null
+  analysis?: CompanyAnalysisData | null
   loadingSuite24: boolean
   selectedTicker: string
   onReloadSuite24: (ticker: string) => void
+  onOpenKnowledge?: (target?: { query?: string; category?: string; docPath?: string }) => void
 }
 
 export function QuantMetricsSuiteCard({
   suite24Data,
+  analysis,
   loadingSuite24,
   selectedTicker,
   onReloadSuite24,
+  onOpenKnowledge,
 }: QuantMetricsSuiteCardProps) {
   const [suiteCategoryFilter, setSuiteCategoryFilter] = useState<string>('ALL')
   const [expandedModelIds, setExpandedModelIds] = useState<Record<string, boolean>>({})
   const [allModelsExpanded, setAllModelsExpanded] = useState<boolean>(false)
   const [showDetailedIndicators, setShowDetailedIndicators] = useState<boolean>(false)
 
-  // 提取核心量化指标动态引用用于文字总览
-  const modelsMap = (suite24Data?.models || []).reduce<Record<string, any>>((acc, m) => {
+  // 提取核心量化指标与底账平账状态用于文字与状态卡动态反映
+  const allModels = suite24Data?.models || []
+  const modelsMap = allModels.reduce<Record<string, any>>((acc, m) => {
     acc[m.model_id] = m
     return acc
   }, {})
+  const verifiedCount = allModels.filter((m) => m.status === 'CALCULATED_VERIFIED').length
+  const partialCount = allModels.filter((m) => m.status === 'SINGLE_PERIOD_PARTIAL').length
+  const nonCorpCount = allModels.filter((m) => m.status === 'NOT_APPLICABLE_NON_CORPORATE').length
+  const outOfBoundsCount = allModels.filter((m) => m.status === 'OUTSIDE_BOUNDS').length
+  const calculatedTotal = verifiedCount + partialCount
+  const pendingCount = Math.max(0, allModels.length - calculatedTotal - outOfBoundsCount - nonCorpCount)
+
+  const finAudit = analysis?.quantitative_probes?.financial_audit
+  const isNonCorp =
+    analysis?.asset_category === 'Broad_Or_Sector_ETF' ||
+    analysis?.asset_category === 'Gold_And_Commodity' ||
+    nonCorpCount > 0 ||
+    analysis?.quantitative_probes?.forensics_m_score_probe?.status === 'NOT_APPLICABLE_NON_CORPORATE'
+  const bsBalanced = finAudit?.balance_sheet_balanced
+
+  const boundaryTile =
+    calculatedTotal + nonCorpCount === allModels.length && allModels.length > 0
+      ? {
+          value: nonCorpCount > 0 ? `${calculatedTotal}/${allModels.length} 非企业适配` : partialCount > 0 ? `${calculatedTotal}/${allModels.length} 全部完算` : '全量收敛',
+          sub: `${verifiedCount} 实算 · ${partialCount > 0 ? `${partialCount} 单期估算 · ` : ''}${nonCorpCount > 0 ? `${nonCorpCount} 项免测` : '零边界异常'}`,
+          color: 'text-emerald-700 dark:text-emerald-300',
+        }
+      : calculatedTotal > 0
+        ? {
+            value: `${calculatedTotal}/${allModels.length} 已测算`,
+            sub: `${outOfBoundsCount > 0 ? `${outOfBoundsCount} 项超边界 · ` : ''}${nonCorpCount > 0 ? `${nonCorpCount} 免测 · ` : ''}${pendingCount} 项按实据隔离`,
+            color: 'text-sky-700 dark:text-sky-300',
+          }
+        : {
+            value: '待补输入',
+            sub: '按实据严格隔离，未填充默认值',
+            color: 'text-amber-700 dark:text-amber-300',
+          }
+
+  const balanceTile =
+    bsBalanced === true
+      ? {
+          value: '严格平账',
+          sub: '资产 = 负债 + 股东权益',
+          color: 'text-emerald-700 dark:text-emerald-300',
+          reflection: '期末资产总计严格等于负债与股东权益合计，报表勾稽准确。',
+        }
+      : bsBalanced === false
+        ? {
+            value: '平账偏差',
+            sub: `差额 ${finAudit?.balance_sheet_abs_diff ?? '待复核'}`,
+            color: 'text-rose-700 dark:text-rose-300',
+            reflection: '检测到资产与负债+权益存在差额，请核对官方原始三表底稿。',
+          }
+        : isNonCorp
+          ? {
+              value: '非公司主体',
+              sub: 'ETF / 实物商品不适用公司三表',
+              color: 'text-purple-700 dark:text-purple-300',
+              reflection: 'ETF 与实物贵金属资产适用净值穿透与实际利率定价，非企业资产负债表架构。',
+            }
+          : {
+              value: '待补三表',
+              sub: '缺少完整官方三表原档',
+              color: 'text-amber-700 dark:text-amber-300',
+              reflection: '当前标的三表底稿尚不完整，已对依赖财报的衍生模型实施诚实隔离。',
+            }
+
   const mDcf = modelsMap['multistage_dcf']
   const mReverseDcf = modelsMap['reverse_dcf']
   const mWacc = modelsMap['wacc']
@@ -58,11 +126,20 @@ export function QuantMetricsSuiteCard({
               <div className="flex items-center gap-3">
                 <span className="w-2.5 h-2.5 rounded-full bg-sky-500 shadow-[0_0_8px_rgba(14,165,233,0.45)]" />
                 <div>
-                  <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
+                  <div className="text-sm font-bold text-[var(--text-primary)] flex flex-wrap items-center gap-2">
                     <span>核心金融量化指标体系</span>
                     <span className="text-xs px-2 py-0.5 rounded bg-sky-50/90 dark:bg-slate-800/90 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-slate-700 font-medium font-mono">
                       {suite24Data.total_models} 项指标
                     </span>
+                    {onOpenKnowledge && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenKnowledge({ category: 'metric' })}
+                        className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 font-medium cursor-pointer transition-colors"
+                      >
+                        📖 指标公式辞典
+                      </button>
+                    )}
                     <span className="text-xs px-2 py-0.5 rounded bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-color)] font-mono font-bold">
                       {suite24Data.ticker}
                     </span>
@@ -111,22 +188,22 @@ export function QuantMetricsSuiteCard({
                 {
                   id: 'boundary',
                   title: '计算模型边界',
-                  value: '正常收敛',
-                  sub: '参数区间合规',
-                  valColor: 'text-sky-700 dark:text-sky-300',
+                  value: boundaryTile.value,
+                  sub: boundaryTile.sub,
+                  valColor: boundaryTile.color,
                   role: '模型稳定性',
-                  detail: '内嵌无套利条件、极值收敛与参数合法性约束，避免极端输入失真。',
-                  param_reflection: '输入参数均在合理金融阈值区间内，测算结果收敛有效。',
+                  detail: '内嵌无套利条件、极值收敛与参数合法性约束，缺失真实底稿的模型自动保持待补隔离，严禁虚构默认值。',
+                  param_reflection: `当前 ${verifiedCount} 项实算${partialCount > 0 ? `、${partialCount} 项单期估算` : ''}${nonCorpCount > 0 ? `、${nonCorpCount} 项非企业免测` : ''}${outOfBoundsCount > 0 ? `、${outOfBoundsCount} 项超收敛区间` : ''}，${pendingCount} 项因待补底稿/OHLCV 而诚实隔离。`,
                 },
                 {
                   id: 'balance',
                   title: '资产负债表勾稽',
-                  value: '勾稽平衡',
-                  sub: '资产 = 负债 + 股东权益',
-                  valColor: 'text-sky-700 dark:text-sky-300',
+                  value: balanceTile.value,
+                  sub: balanceTile.sub,
+                  valColor: balanceTile.color,
                   role: '报表核对',
-                  detail: '官方财报资产负债表三表勾稽平衡核验。',
-                  param_reflection: '期末资产总计严格等于负债与股东权益合计，报表勾稽准确。',
+                  detail: '官方财报资产负债表三表勾稽平衡核验（非企业资产如 ETF/贵金属自动标识豁免）。',
+                  param_reflection: balanceTile.reflection,
                 },
               ].map((item) => {
                 return (
@@ -192,12 +269,12 @@ export function QuantMetricsSuiteCard({
                       <span>估值定价与市场预期差</span>
                     </span>
                     <span className="text-[10px] font-mono text-[var(--text-secondary)]">
-                      {mDcf?.output_summary?.split('·')?.[0]?.trim() || 'DCF估值'}
+                      {mDcf?.status === 'CALCULATED_VERIFIED' ? (mDcf.output_summary?.split('·')?.[0]?.trim() || 'DCF已实算') : isNonCorp ? '非企业免测' : '待补三表'}
                     </span>
                   </div>
                   <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
                     {mReverseDcf?.output_summary ? `${mReverseDcf.output_summary}。` : ''}
-                    {mDcf?.executive_takeaway || '综合三阶段自由现金流折现与反向DCF测算，现价内含增长要求清晰可验，为估值锚定提供客观基准。'}
+                    {mDcf?.executive_takeaway || '暂缺完整三表现金流或非公司实体，已诚实隔离 DCF 定价推演。'}
                   </p>
                 </div>
 
@@ -209,12 +286,12 @@ export function QuantMetricsSuiteCard({
                       <span>资本效率与杜邦拆解</span>
                     </span>
                     <span className="text-[10px] font-mono text-[var(--text-secondary)]">
-                      {mDupont?.output_summary?.split('·')?.[0]?.trim() || '高资本回报'}
+                      {mDupont?.status === 'CALCULATED_VERIFIED' ? (mDupont.output_summary?.split('·')?.[0]?.trim() || 'ROE已核验') : mDupont?.status === 'NOT_APPLICABLE_NON_CORPORATE' ? '非企业免测' : '待补三表'}
                     </span>
                   </div>
                   <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
                     {mWacc?.output_summary ? `${mWacc.output_summary}。` : ''}
-                    {mDupont?.executive_takeaway || '杜邦三因子拆解显示，ROE主要由净利率和周转效率驱动，净资产创造力超越加权资本成本。'}
+                    {mDupont?.executive_takeaway || '当前无经审计企业股东权益与净利底账，已隔离杜邦 ROE 拆解。'}
                   </p>
                 </div>
 
@@ -226,12 +303,12 @@ export function QuantMetricsSuiteCard({
                       <span>资产负债结构与偿债分析</span>
                     </span>
                     <span className="text-[10px] font-mono text-[var(--text-secondary)]">
-                      {mAltman?.output_summary?.split('·')?.[1]?.trim() || '安全区间'}
+                      {balanceTile.value}
                     </span>
                   </div>
                   <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
                     {mAltman?.output_summary ? `${mAltman.output_summary}。` : ''}
-                    资产负债表勾稽核对平衡，违约距离处于安全区间，财务结构稳健，短期偿债能力良好。
+                    {balanceTile.reflection}
                   </p>
                 </div>
 
@@ -243,12 +320,12 @@ export function QuantMetricsSuiteCard({
                       <span>自由现金流与盈利质量</span>
                     </span>
                     <span className="text-[10px] font-mono text-[var(--text-secondary)]">
-                      {mBuffett?.output_summary?.split('·')?.[0]?.trim() || '现金造血良好'}
+                      {mBuffett?.status === 'CALCULATED_VERIFIED' ? (mBuffett.output_summary?.split('·')?.[0]?.trim() || '盈余已实算') : mBuffett?.status === 'NOT_APPLICABLE_NON_CORPORATE' ? '非企业免测' : '待补三表'}
                     </span>
                   </div>
                   <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
                     {mBuffett?.output_summary ? `${mBuffett.output_summary}。` : ''}
-                    {mBuffett?.executive_takeaway || '剥离非现金应计与资本开支调整后，股东所有者真实现金流与账面净利润高度拟合，具备可持续造血能力。'}
+                    {mBuffett?.executive_takeaway || '待完整企业净利润、资本开支与自由现金流归档后评估股东真实现金盈余。'}
                   </p>
                 </div>
               </div>
@@ -386,9 +463,31 @@ export function QuantMetricsSuiteCard({
                                 <span className="text-[10px] px-1.5 py-0.2 rounded font-mono text-[var(--text-muted)] bg-[var(--surface-color)] border border-[var(--border-color)]">
                                   {m.execution_ms.toFixed(1)} ms
                                 </span>
-                                <span className="flex items-center gap-0.5 text-[10px] px-1.5 py-0.2 rounded font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/35">
-                                  <CheckIcon className="w-2.5 h-2.5" />
-                                  <span>已核验</span>
+                                <span
+                                  className={`flex items-center gap-0.5 text-[10px] px-1.5 py-0.2 rounded font-semibold border ${
+                                    m.status === 'CALCULATED_VERIFIED'
+                                      ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/35'
+                                      : m.status === 'SINGLE_PERIOD_PARTIAL'
+                                        ? 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-500/35'
+                                        : m.status === 'NOT_APPLICABLE_NON_CORPORATE'
+                                          ? 'bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-500/35'
+                                          : m.status === 'OUTSIDE_BOUNDS'
+                                            ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/35'
+                                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                  }`}
+                                >
+                                  {m.status === 'CALCULATED_VERIFIED' && <CheckIcon className="w-2.5 h-2.5" />}
+                                  <span>
+                                    {m.status === 'CALCULATED_VERIFIED'
+                                      ? '已核验'
+                                      : m.status === 'SINGLE_PERIOD_PARTIAL'
+                                        ? '单期估算'
+                                        : m.status === 'NOT_APPLICABLE_NON_CORPORATE'
+                                          ? '非企业免测'
+                                          : m.status === 'OUTSIDE_BOUNDS'
+                                            ? '超收敛区间'
+                                            : '待补数据'}
+                                  </span>
                                 </span>
                               </div>
                             </div>

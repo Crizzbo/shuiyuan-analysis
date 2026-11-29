@@ -326,17 +326,40 @@ const ENTITY_NAME_TICKER_ALIAS: Record<string, string> = {
   日立: '6501',
 }
 
+const NON_STOCK_ENTITIES = new Set([
+  'FED', 'FOMC', 'ECB', 'BOJ', 'PBOC', 'BOE', 'IMF', 'WTO', 'OECD',
+  'SEC', 'TDNET', 'EDINET', 'EDGAR', 'FRED', 'FINRA', 'CFTC', 'DOJ', 'FTC',
+  'GDP', 'CPI', 'PCE', 'PPI', 'NFP', 'TIPS', 'SOFR', 'EFFR',
+  'US', 'JP', 'EU', 'UK', 'CN', 'ALL', 'NONE', 'UNKNOWN', 'UNKNOWN_CO', 'MACRO',
+])
+
 /**
  * 从实体展示文本（如 "苹果 (AAPL)" 或 "英伟达(NVDA)"）提取规范标的代码
  */
 export function extractCanonicalTicker(raw?: string | null): string {
   const s = String(raw || '').trim()
   if (!s) return ''
-  const parenMatch = s.match(/[（(]([A-Za-z0-9.^_-]{1,12})[)）]/)
+  const parenMatch = s.match(/[（(]([A-Za-z0-9.\-^_]{1,12})[)）]/)
   if (parenMatch && parenMatch[1]) {
     return parenMatch[1].trim().toUpperCase()
   }
   const upper = s.toUpperCase()
-  return ENTITY_NAME_TICKER_ALIAS[s] || ENTITY_NAME_TICKER_ALIAS[upper] || upper
+  if (ENTITY_NAME_TICKER_ALIAS[s] || ENTITY_NAME_TICKER_ALIAS[upper]) {
+    return ENTITY_NAME_TICKER_ALIAS[s] || ENTITY_NAME_TICKER_ALIAS[upper]
+  }
+  if (/^[A-Za-z0-9.\-^]{1,12}$/.test(s)) {
+    return upper
+  }
+  return ''
+}
+
+/**
+ * 判断实体标签是否代表可跳转至个股深度分析页的上市证券/ETF/指数代码
+ */
+export function isLikelyTradableTicker(raw?: string | null): boolean {
+  const canonical = extractCanonicalTicker(raw)
+  if (!canonical) return false
+  if (NON_STOCK_ENTITIES.has(canonical)) return false
+  return /^[A-Z0-9.\-^]{1,12}$/.test(canonical)
 }
 

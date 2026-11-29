@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type {
   AuditRuleResult,
   DataAnomalyItem,
   FullComplianceAuditReport,
+  HealthData,
+  LedgerEntriesData,
   SettingsData,
 } from '../types/api'
 import { api } from '../services/api'
@@ -16,10 +18,15 @@ import {
   ZapIcon,
 } from './common'
 import { AuditDimensionsGrid } from './audit/AuditDimensionsGrid'
-import { AuditRulesAndAnomaliesPanel } from './audit/AuditRulesAndAnomaliesPanel'
+import { AuditRulesAndAnomaliesPanel, type RemediationActionType } from './audit/AuditRulesAndAnomaliesPanel'
 
-export function ComplianceAuditTab() {
+interface ComplianceAuditTabProps {
+  onNavigateToAnalytics?: (ticker: string) => void
+}
+
+export function ComplianceAuditTab({ onNavigateToAnalytics }: ComplianceAuditTabProps = {}) {
   const [settings, setSettings] = useState<SettingsData | null>(null)
+  const [healthData, setHealthData] = useState<HealthData | null>(null)
   const [auditReport, setAuditReport] = useState<FullComplianceAuditReport | null>(null)
   const [loading, setLoading] = useState(true)
   const [runningAudit, setRunningAudit] = useState(false)
@@ -28,20 +35,84 @@ export function ComplianceAuditTab() {
 
   const [selectedDimension, setSelectedDimension] = useState<string>('ALL')
   const [selectedIssueType, setSelectedIssueType] = useState<string>('ALL')
+  const [showResolved, setShowResolved] = useState(true)
   const [searchQuery, setSearchQuery] = useState('')
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null)
+
+  const [ledgerData, setLedgerData] = useState<LedgerEntriesData | null>(null)
+  const [ledgerQuery, setLedgerQuery] = useState('')
+  const [ledgerMarket, setLedgerMarket] = useState<'ALL' | 'US' | 'JP'>('ALL')
+  const [ledgerStatus, setLedgerStatus] = useState<'ALL' | 'ACTIVE' | 'RESOLVED'>('ALL')
+  const [ledgerPage, setLedgerPage] = useState(1)
+  const [ledgerLoading, setLedgerLoading] = useState(false)
+
+  const loadLedger = useCallback(
+    async (signal?: AbortSignal) => {
+      setLedgerLoading(true)
+      try {
+        const res = await api.getLedgerEntries(
+          {
+            q: ledgerQuery.trim() || undefined,
+            market: ledgerMarket !== 'ALL' ? ledgerMarket : undefined,
+            status: ledgerStatus !== 'ALL' ? ledgerStatus : undefined,
+            page: ledgerPage,
+            page_size: 12,
+          },
+          signal
+        )
+        if (!signal?.aborted && res.ok && res.data) {
+          setLedgerData(res.data)
+        }
+      } catch (err) {
+        if (!signal?.aborted) {
+          showToast({ type: 'error', title: '加载决策账本明细失败', message: getErrorMessage(err) })
+        }
+      } finally {
+        if (!signal?.aborted) setLedgerLoading(false)
+      }
+    },
+    [ledgerQuery, ledgerMarket, ledgerStatus, ledgerPage]
+  )
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      void loadLedger(controller.signal)
+    }, 150)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [loadLedger])
+
+  const [auditLoading, setAuditLoading] = useState(true)
 
   useEffect(() => {
     const controller = new AbortController()
     void Promise.all([
       api.getAuditOverview(controller.signal),
-      api.getDataIntegrityAudit(controller.signal),
+      api.getHealth(controller.signal),
     ])
-      .then(([settingsRes, auditRes]) => {
+      .then(([settingsRes, healthRes]) => {
         if (controller.signal.aborted) return
         if (settingsRes.ok && settingsRes.data) {
           setSettings(settingsRes.data)
         }
+        if (healthRes.ok && healthRes.data) {
+          setHealthData(healthRes.data)
+        }
+      })
+      .catch(() => {
+        // 概览失败不阻塞主视图
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
+
+    void api
+      .getDataIntegrityAudit(controller.signal)
+      .then((auditRes) => {
+        if (controller.signal.aborted) return
         if (auditRes.ok && auditRes.data) {
           setAuditReport(auditRes.data)
           setLastAuditTime(formatDeviceTime(auditRes.data.audited_at))
@@ -49,12 +120,13 @@ export function ComplianceAuditTab() {
       })
       .catch((err) => {
         if (!controller.signal.aborted) {
-          showToast({ type: 'error', title: '加载审计报告失败', message: getErrorMessage(err) })
+          showToast({ type: 'error', title: '加载分数据质检报告失败', message: getErrorMessage(err) })
         }
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false)
+        if (!controller.signal.aborted) setAuditLoading(false)
       })
+
     return () => controller.abort()
   }, [])
 
@@ -67,7 +139,7 @@ export function ComplianceAuditTab() {
       message: '正在扫描行情、时序K线、官方财报、宏观指标、突发事件与决策账本...',
     })
     try {
-      const res = await api.getDataIntegrityAudit()
+      const res = await api.getDataIntegrityAudit(undefined, true)
       if (res.ok && res.data) {
         setAuditReport(res.data)
         setLastAuditTime(formatDeviceTime(res.data.audited_at))
@@ -120,7 +192,7 @@ export function ComplianceAuditTab() {
 
   const handleRemediate = async (
     item: DataAnomalyItem,
-    action: 'ENQUEUE_REPLENISH' | 'MARK_VERIFIED' | 'IGNORE'
+    action: RemediationActionType
   ) => {
     setActionLoadingId(item.item_id)
     try {
@@ -129,17 +201,30 @@ export function ComplianceAuditTab() {
         action,
         ticker: item.ticker,
         market: item.market,
+        dimension: item.dimension,
         note: `前台业务处置: ${action}`,
       })
       if (res.ok) {
-        const actionLabel =
-          action === 'ENQUEUE_REPLENISH' ? '已加入补数队列' : action === 'MARK_VERIFIED' ? '已标记为人工核验' : '已标记为忽略'
+        const actionLabelMap: Record<RemediationActionType, string> = {
+          ENQUEUE_REPLENISH: '已加入财报补数队列',
+          RECOLLECT: '已触发后台立即重采任务',
+          MARK_VERIFIED: '已标记为人工核验',
+          IGNORE: '已标记为忽略',
+          RESET: '已撤回并恢复为待处置',
+        }
+        const nextStatusMap: Record<RemediationActionType, string> = {
+          ENQUEUE_REPLENISH: 'RESOLVED',
+          RECOLLECT: 'RESOLVED',
+          MARK_VERIFIED: 'VERIFIED',
+          IGNORE: 'IGNORED',
+          RESET: 'PENDING',
+        }
         showToast({
           type: 'success',
           title: `处置成功: ${item.ticker}`,
-          message: `${item.title} -> ${actionLabel}`,
+          message: `${item.title} -> ${actionLabelMap[action]}`,
         })
-        const nextStatus = action === 'MARK_VERIFIED' ? 'VERIFIED' : action === 'IGNORE' ? 'IGNORED' : 'RESOLVED'
+        const nextStatus = nextStatusMap[action]
         setAuditReport((prev) =>
           prev
             ? {
@@ -167,20 +252,28 @@ export function ComplianceAuditTab() {
     )
   }, [auditReport, selectedDimension])
 
+  const resolvedCount = useMemo(() => {
+    if (!auditReport?.anomalies) return 0
+    return auditReport.anomalies.filter((a) => a.status === 'VERIFIED' || a.status === 'RESOLVED' || a.status === 'IGNORED').length
+  }, [auditReport])
+
   const filteredAnomalies: DataAnomalyItem[] = useMemo(() => {
     if (!auditReport?.anomalies) return []
     const q = searchQuery.trim().toLowerCase()
     return auditReport.anomalies.filter((item) => {
       const matchDim = selectedDimension === 'ALL' || item.dimension === selectedDimension
       const matchIssue = selectedIssueType === 'ALL' || item.issue_type === selectedIssueType
+      const isResolved = item.status === 'VERIFIED' || item.status === 'RESOLVED' || item.status === 'IGNORED'
+      if (!showResolved && isResolved) return false
       const matchQuery =
         !q ||
         item.ticker.toLowerCase().includes(q) ||
         item.title.toLowerCase().includes(q) ||
-        item.description.toLowerCase().includes(q)
+        item.description.toLowerCase().includes(q) ||
+        (item.affected_tickers || []).some((t) => t.toLowerCase().includes(q))
       return matchDim && matchIssue && matchQuery
     })
-  }, [auditReport, selectedDimension, selectedIssueType, searchQuery])
+  }, [auditReport, selectedDimension, selectedIssueType, showResolved, searchQuery])
 
   if (loading && !auditReport && !settings) {
     return (
@@ -226,6 +319,21 @@ export function ComplianceAuditTab() {
           <p className="text-xs text-[var(--text-secondary)]">
             按数据分类实施严格审计：实时行情、历史时序K线、官方财报原档、宏观利率、舆情雷达及密码学决策账本。检查数据错乱、缺失不全、勾稽平衡与时效倒挂，支持前台直接处置流转。
           </p>
+          {healthData && (
+            <div className="flex flex-wrap items-center gap-2 pt-1 text-[10px] font-mono">
+              <span className="px-2 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-secondary)]">
+                运行时长: {Math.round(healthData.uptime_seconds ?? 0)}s
+              </span>
+              {healthData.http_metrics && (
+                <span className="px-2 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-secondary)]">
+                  HTTP吞吐 {healthData.http_metrics.requests_total} · 均耗 {healthData.http_metrics.avg_latency_ms}ms · 5XX {healthData.http_metrics.errors_5xx}
+                </span>
+              )}
+              <span className="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 font-semibold">
+                工作区SQLite {healthData.workspace_db_ok ? '在线' : '离线'} · 调度器 {healthData.scheduler_alive ? '活跃' : '待机'} · SSE {healthData.sse_subscribers ?? 0}
+              </span>
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -328,23 +436,220 @@ export function ComplianceAuditTab() {
         </div>
       </div>
 
-      <AuditDimensionsGrid
-        dimensions={auditReport?.dimensions || {}}
-        selectedDimension={selectedDimension}
-        onSelectDimension={setSelectedDimension}
-      />
+      {auditLoading && !auditReport ? (
+        <div className="ice-panel rounded-2xl p-6 flex items-center justify-center gap-2 text-xs text-[var(--text-muted)]">
+          <div className="w-4 h-4 border-2 border-sky-500 border-t-transparent rounded-full animate-spin" />
+          <span>正在后台扫描全盘 6 大数据维度合规规则与异动项...</span>
+        </div>
+      ) : (
+        <>
+          <AuditDimensionsGrid
+            dimensions={auditReport?.dimensions || {}}
+            selectedDimension={selectedDimension}
+            onSelectDimension={setSelectedDimension}
+          />
 
-      <AuditRulesAndAnomaliesPanel
-        selectedDimension={selectedDimension}
-        selectedIssueType={selectedIssueType}
-        searchQuery={searchQuery}
-        actionLoadingId={actionLoadingId}
-        displayedRules={displayedRules}
-        filteredAnomalies={filteredAnomalies}
-        onSelectIssueType={setSelectedIssueType}
-        onSearchQueryChange={setSearchQuery}
-        onRemediate={(item, action) => void handleRemediate(item, action)}
-      />
+          <AuditRulesAndAnomaliesPanel
+            selectedDimension={selectedDimension}
+            selectedIssueType={selectedIssueType}
+            searchQuery={searchQuery}
+            actionLoadingId={actionLoadingId}
+            displayedRules={displayedRules}
+            filteredAnomalies={filteredAnomalies}
+            resolvedCount={resolvedCount}
+            showResolved={showResolved}
+            onToggleShowResolved={() => setShowResolved((v) => !v)}
+            onSelectIssueType={setSelectedIssueType}
+            onSearchQueryChange={setSearchQuery}
+            onRemediate={(item, action) => void handleRemediate(item, action)}
+            onNavigateToAnalytics={onNavigateToAnalytics}
+          />
+        </>
+      )}
+
+      {/* 六、不可篡改预测存证账本浏览器 (PredictionLedger) */}
+      <div className="ice-panel rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border-color)]">
+          <div>
+            <h2 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
+              <span className="p-1.5 rounded-lg bg-cyan-50 dark:bg-cyan-950/50 text-cyan-600 dark:text-cyan-400 border border-cyan-200/70 dark:border-cyan-500/30">
+                <ShieldCheckIcon className="w-4 h-4" />
+              </span>
+              <span>不可篡改历史研判决策账本 (PredictionLedger SHA-256 链)</span>
+              <span
+                className={`text-[10px] px-2 py-0.5 rounded-full border font-mono font-bold ${
+                  ledgerData?.ledger_valid ?? ledger?.integrity_valid
+                    ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/35'
+                    : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/35'
+                }`}
+              >
+                {ledgerData?.ledger_valid ?? ledger?.integrity_valid ? 'SHA-256 链完整' : '链条校验异常'}
+              </span>
+            </h2>
+            <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+              支持按标的代码/名称、市场、追踪状态检视每一条买方估值存证、目标走廊与真实已兑现收益复盘。
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            {(['ALL', 'US', 'JP'] as const).map((mkt) => (
+              <button
+                key={mkt}
+                type="button"
+                onClick={() => {
+                  setLedgerMarket(mkt)
+                  setLedgerPage(1)
+                }}
+                className={`px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                  ledgerMarket === mkt
+                    ? 'bg-sky-600 text-white'
+                    : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border border-[var(--border-color)]'
+                }`}
+              >
+                {mkt === 'ALL' ? '全市场' : mkt}
+              </button>
+            ))}
+            {(['ALL', 'ACTIVE', 'RESOLVED'] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => {
+                  setLedgerStatus(st)
+                  setLedgerPage(1)
+                }}
+                className={`px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                  ledgerStatus === st
+                    ? 'bg-cyan-600 text-white'
+                    : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border border-[var(--border-color)]'
+                }`}
+              >
+                {st === 'ALL' ? '全部状态' : st === 'ACTIVE' ? '跟踪中 ACTIVE' : '已复盘 RESOLVED'}
+              </button>
+            ))}
+            <input
+              type="text"
+              value={ledgerQuery}
+              onChange={(e) => {
+                setLedgerQuery(e.target.value)
+                setLedgerPage(1)
+              }}
+              placeholder="搜索账本代码 / ID..."
+              className="px-2.5 py-1 text-xs rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] text-[var(--text-primary)] font-mono w-44"
+            />
+          </div>
+        </div>
+
+        <div className="overflow-x-auto rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)]">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="border-b border-[var(--border-color)] bg-sky-50/70 dark:bg-sky-950/40 text-[11px] text-[var(--text-secondary)] font-bold">
+                <th className="py-2 px-3">日期 / ID</th>
+                <th className="py-2 px-3">标的 / 评级</th>
+                <th className="py-2 px-3 text-right">基准价</th>
+                <th className="py-2 px-3 text-right">安全买点 / 悲观 / 中性 / 乐观</th>
+                <th className="py-2 px-3 text-center">状态 / 复盘回报</th>
+                <th className="py-2 px-3 text-right">SHA-256 指纹</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border-color)]/50 font-mono">
+              {ledgerLoading && (!ledgerData?.items || ledgerData.items.length === 0) ? (
+                <tr>
+                  <td colSpan={6} className="py-6 text-center text-[var(--text-muted)] font-sans">
+                    正在校验并读取密码学预测账本...
+                  </td>
+                </tr>
+              ) : !ledgerData?.items || ledgerData.items.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-6 text-center text-[var(--text-muted)] font-sans">
+                    当前筛选条件下暂无存证记录
+                  </td>
+                </tr>
+              ) : (
+                ledgerData.items.map((entry) => (
+                  <tr key={entry.prediction_id} className="hover:bg-sky-50/40 dark:hover:bg-sky-900/20">
+                    <td className="py-2 px-3">
+                      <div className="font-bold text-[var(--text-primary)]">{entry.prediction_date}</div>
+                      <div className="text-[10px] text-[var(--text-muted)] truncate max-w-[140px]" title={entry.prediction_id}>
+                        {entry.prediction_id}
+                      </div>
+                    </td>
+                    <td className="py-2 px-3">
+                      <div className="flex items-center gap-1.5">
+                        {onNavigateToAnalytics ? (
+                          <button
+                            type="button"
+                            onClick={() => onNavigateToAnalytics(entry.ticker)}
+                            className="font-bold text-sky-700 dark:text-sky-300 hover:underline cursor-pointer"
+                          >
+                            {entry.ticker}
+                          </button>
+                        ) : (
+                          <span className="font-bold text-[var(--text-primary)]">{entry.ticker}</span>
+                        )}
+                        <span className="text-[9px] px-1 rounded bg-sky-100 dark:bg-sky-900/50 text-sky-700 dark:text-sky-300 font-sans">
+                          {entry.market}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-[var(--text-muted)] font-sans truncate max-w-[160px]" title={entry.rating || entry.tactical_action}>
+                        {entry.rating} · {entry.tactical_action}
+                      </div>
+                    </td>
+                    <td className="py-2 px-3 text-right font-bold text-[var(--text-primary)]">
+                      {entry.baseline_price?.toFixed(2)}
+                    </td>
+                    <td className="py-2 px-3 text-right text-[11px] text-[var(--text-secondary)]">
+                      {entry.safe_entry_trigger?.toFixed(2)} / {entry.pessimistic_floor?.toFixed(2)} /{' '}
+                      <span className="font-bold text-[var(--text-primary)]">{entry.neutral_fair_value?.toFixed(2)}</span> /{' '}
+                      {entry.optimistic_target?.toFixed(2)}
+                    </td>
+                    <td className="py-2 px-3 text-center font-sans">
+                      <span
+                        className={`text-[10px] px-2 py-0.5 rounded font-bold border ${
+                          entry.status === 'RESOLVED'
+                            ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-500/35'
+                            : 'bg-cyan-50 dark:bg-cyan-950/50 text-cyan-700 dark:text-cyan-300 border-cyan-200 dark:border-cyan-500/35'
+                        }`}
+                      >
+                        {entry.status}
+                        {entry.realized_return_pct != null ? ` (${entry.realized_return_pct >= 0 ? '+' : ''}${entry.realized_return_pct.toFixed(1)}%)` : ''}
+                      </span>
+                    </td>
+                    <td className="py-2 px-3 text-right text-[10px] text-[var(--text-muted)]">
+                      {entry.hash_short}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {(ledgerData?.total_pages ?? 1) > 1 && (
+          <div className="flex items-center justify-between text-xs font-mono text-[var(--text-secondary)]">
+            <span>
+              第 {ledgerPage} / {ledgerData?.total_pages} 页 · 共 {(ledgerData?.total ?? 0).toLocaleString()} 笔存证
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={ledgerPage <= 1}
+                onClick={() => setLedgerPage((p) => Math.max(1, p - 1))}
+                className="px-2.5 py-1 rounded border border-[var(--border-color)] bg-[var(--bg-card)] disabled:opacity-40 cursor-pointer"
+              >
+                上一页
+              </button>
+              <button
+                type="button"
+                disabled={ledgerPage >= (ledgerData?.total_pages ?? 1)}
+                onClick={() => setLedgerPage((p) => Math.min(ledgerData?.total_pages ?? 1, p + 1))}
+                className="px-2.5 py-1 rounded border border-[var(--border-color)] bg-[var(--bg-card)] disabled:opacity-40 cursor-pointer"
+              >
+                下一页
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
 
       {/* 底层工程架构解耦与环境探测留档 */}
       <div className="ice-panel rounded-2xl p-5 space-y-4">
