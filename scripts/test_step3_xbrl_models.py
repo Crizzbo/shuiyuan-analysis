@@ -44,7 +44,7 @@ class TestStep3XbrlAndModels(unittest.TestCase):
     def test_suite_25_models_xbrl_precision_and_reit_gate(self) -> None:
         res = run_all_25_financial_models("NVDA")
         self.assertEqual(res.get("engine_version"), SUITE_ENGINE_VERSION)
-        self.assertEqual(SUITE_ENGINE_VERSION, "2026.11.28-xbrl9")
+        self.assertEqual(SUITE_ENGINE_VERSION, "2026.11.29-xbrl10")
         models = {m["model_id"]: m for m in res.get("models", [])}
 
         # Non-REIT gate

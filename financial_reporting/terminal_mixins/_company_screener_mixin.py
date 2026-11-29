@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import math
 from statistics import fmean
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from financial_core.engines.filing_mapper import OfficialFilingMapper
 from financial_core.engines.multi_asset_screening_engine import AssetClassClassifier
@@ -14,6 +14,10 @@ from financial_reporting.ai_research_agent import AIEngineAdapter, AIResearchAge
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 
 from financial_core.engines.sepa_buy_signal_engine import extract_vcp_contractions
+from financial_reporting.screener_valuation_indexer import (
+    build_screener_valuation_index,
+    load_screener_valuation_index,
+)
 from ._common import TICKER_ZH_FALLBACK, _safe_read_json, _utc_now_iso, resolve_empirical_risk_profile
 
 
@@ -31,7 +35,15 @@ class _CompanyScreenerMixin:
             if getattr(self, "_universe_cache", None) is not None:
                 return self._universe_cache
 
+        def _resolve_usdjpy_fx(qmap: Dict[str, Any]) -> float:
+            q_fx = qmap.get("USDJPY") or {}
+            px = q_fx.get("price") or q_fx.get("raw_price") or q_fx.get("previous_close")
+            if isinstance(px, (int, float)) and not isinstance(px, bool) and math.isfinite(px) and float(px) > 50.0:
+                return float(px)
+            return 155.0
+
         quotes_map, _ = self._read_latest_raw_quotes()
+        fx_usdjpy = _resolve_usdjpy_fx(quotes_map)
         sec_prog = _safe_read_json(self.data_dir / "pipeline_state" / "sec_collection_progress.json", {})
         sec_records = sec_prog.get("records", {}) if isinstance(sec_prog, dict) else {}
         qualified_snap = _safe_read_json(self.data_dir / "screening" / "qualified_candidates.json", {})
@@ -45,7 +57,7 @@ class _CompanyScreenerMixin:
             if rtk:
                 sepa_meta_map[rtk] = {**row, "_stage": "PIVOT_READY"}
 
-        def _enrich_candidate_sepa(tk_key: str, q_obj: Optional[Dict[str, Any]], has_f: bool) -> Dict[str, Any]:
+        def _enrich_candidate_sepa(tk_key: str, mkt: str, q_obj: Optional[Dict[str, Any]], has_f: bool) -> Dict[str, Any]:
             meta = sepa_meta_map.get(tk_key) or {}
             px = q_obj["price"] if (q_obj and q_obj.get("is_valid") and q_obj.get("price")) else None
             scr_px = meta.get("latest_price")
@@ -66,6 +78,9 @@ class _CompanyScreenerMixin:
             )
             raw_chg = q_obj.get("change_percent") if q_obj else meta.get("change_pct")
             chg_val = float(raw_chg) if isinstance(raw_chg, (int, float)) and not isinstance(raw_chg, bool) and math.isfinite(raw_chg) else None
+            unit_lot = 100 if mkt == "JP" else 1
+            jpy_per_share = (float(px) if mkt == "JP" else float(px) * fx_usdjpy) if (isinstance(px, (int, float)) and px > 0) else None
+            min_entry_jpy = round(jpy_per_share * unit_lot, 0) if jpy_per_share is not None else None
             return {
                 "latest_price": px,
                 "change_percent": chg_val,
@@ -77,6 +92,9 @@ class _CompanyScreenerMixin:
                 "pivot_price": round(float(piv), 2) if isinstance(piv, (int, float)) and piv > 0 else None,
                 "dist_to_pivot_pct": dist_piv,
                 "dryup_ratio": meta.get("dryup_ratio"),
+                "avg_vol_50d": meta.get("avg_vol_50d"),
+                "unit_lot_shares": unit_lot,
+                "min_entry_cost_jpy": min_entry_jpy,
                 "readiness_status": readiness,
             }
 
@@ -115,7 +133,7 @@ class _CompanyScreenerMixin:
                         "currency": "USD",
                         "has_sec_filing": has_filing,
                         "priority": priority_order.get(tk, 100),
-                        **_enrich_candidate_sepa(tk, q, has_filing),
+                        **_enrich_candidate_sepa(tk, "US", q, has_filing),
                     })
             except Exception:
                 pass
@@ -143,7 +161,7 @@ class _CompanyScreenerMixin:
                         "currency": "JPY",
                         "has_sec_filing": has_filing,
                         "priority": priority_order.get(code, 100),
-                        **_enrich_candidate_sepa(code, q, has_filing),
+                        **_enrich_candidate_sepa(code, "JP", q, has_filing),
                     })
             except Exception:
                 pass
@@ -171,14 +189,36 @@ class _CompanyScreenerMixin:
                 "currency": curr,
                 "has_sec_filing": has_filing,
                 "priority": priority_order.get(clean_tk, 50),
-                **_enrich_candidate_sepa(clean_tk, q, has_filing),
+                **_enrich_candidate_sepa(clean_tk, mkt, q, has_filing),
             })
 
         # 排序：优先核心旗舰（NVDA, AAPL 等），其余按代码字典序稳定排列
         items.sort(key=lambda x: (x["priority"], x["ticker"]))
         with self._lock:
             self._universe_cache = items
+            self._universe_by_ticker = {it["ticker"]: it for it in items}
+            self._universe_fx_usdjpy = fx_usdjpy
         return items
+
+    def _get_universe_entry(self, ticker: str) -> Optional[Dict[str, Any]]:
+        """O(1) 获取全量索引中的单一标的元数据与 SEPA 初筛记录."""
+        items = self._get_full_universe_index()
+        by_tk = getattr(self, "_universe_by_ticker", None)
+        if by_tk is None or len(by_tk) != len(items):
+            by_tk = {it["ticker"]: it for it in items}
+            with self._lock:
+                self._universe_by_ticker = by_tk
+        return by_tk.get((ticker or "").strip().upper())
+
+    def refresh_screener_valuation_index(self, target_tickers: Optional[List[str]] = None) -> Tuple[int, Dict[str, Any]]:
+        """重建/增量刷新全市场 SEPA 与核心标的 SSOT 估值、ROIC 与安全边际筛选索引."""
+        stats = build_screener_valuation_index(self, target_tickers=target_tickers)
+        return 200, self._envelope(
+            stats,
+            as_of=_utc_now_iso(),
+            source="ScreenerValuationIndexer (SSOT Valuation + SEC EDGAR + AI Synthesis)",
+            status="FRESH",
+        )
 
     def get_analytics_candidates(
         self,
@@ -190,10 +230,14 @@ class _CompanyScreenerMixin:
         q: Optional[str] = None,
         sepa_stage: str = "ALL",
         filings_only: bool = False,
+        value_only: bool = False,
         tickers: Optional[List[str]] = None,
         sort_by: str = "default",
+        max_budget_jpy: Optional[float] = None,
+        include_odd_lot: bool = False,
     ) -> Dict[str, Any]:
         all_items = self._get_full_universe_index()
+        fx_usdjpy = float(getattr(self, "_universe_fx_usdjpy", 155.0) or 155.0)
         m = (market or "ALL").strip().upper()
         cat = (asset_category or "ALL").strip()
         kw = (q or "").strip().lower()
@@ -201,6 +245,15 @@ class _CompanyScreenerMixin:
         ticker_set = {t.strip().upper() for t in tickers if t and t.strip()} if tickers else None
         effective_page_size = page_size or limit or 20
         effective_page = max(1, page)
+        budget_limit = float(max_budget_jpy) if (isinstance(max_budget_jpy, (int, float)) and not isinstance(max_budget_jpy, bool) and math.isfinite(max_budget_jpy) and max_budget_jpy > 0) else None
+
+        def _effective_cost_jpy(item: Dict[str, Any]) -> Optional[float]:
+            px = item.get("latest_price")
+            if not isinstance(px, (int, float)) or px <= 0:
+                return None
+            lot = 1 if (include_odd_lot or item.get("market") != "JP") else int(item.get("unit_lot_shares") or 100)
+            per_share_jpy = float(px) if item.get("market") == "JP" else float(px) * fx_usdjpy
+            return round(per_share_jpy * lot, 0)
 
         filtered = all_items
         if m in ("US", "JP"):
@@ -217,14 +270,67 @@ class _CompanyScreenerMixin:
             filtered = [x for x in filtered if x.get("has_sec_filing")]
         if ticker_set is not None:
             filtered = [x for x in filtered if x["ticker"] in ticker_set]
+        if budget_limit is not None:
+            filtered = [
+                x for x in filtered
+                if (c_jpy := _effective_cost_jpy(x)) is not None and c_jpy <= budget_limit
+            ]
         if kw:
             filtered = [
                 x for x in filtered
                 if kw in x["ticker"].lower() or kw in x["company_name"].lower()
             ]
 
+        val_idx = load_screener_valuation_index(self.data_dir)
+        if val_idx:
+            filtered = [
+                {**x, **val_idx[x["ticker"]]} if x["ticker"] in val_idx else x
+                for x in filtered
+            ]
+
+        def _is_value_quality(item: Dict[str, Any]) -> bool:
+            return bool(
+                item.get("valuation_status") == "OK"
+                and isinstance(item.get("margin_of_safety_pct"), (int, float))
+                and float(item["margin_of_safety_pct"]) > 0.0
+                and item.get("fundamental_rating") in ("买入", "审慎增持")
+                and (item.get("roic_minus_wacc_pct") is None or float(item["roic_minus_wacc_pct"]) > 0.0)
+            )
+
+        if value_only:
+            filtered = [x for x in filtered if _is_value_quality(x)]
+
         if sort_by == "ticker_asc":
             filtered = sorted(filtered, key=lambda x: x["ticker"])
+        elif sort_by == "value_quality":
+            def _vq_sort_key(item: Dict[str, Any]) -> Tuple[int, int, float, float, str]:
+                s_rank = 0 if item.get("sepa_stage") == "PIVOT_READY" else (1 if item.get("sepa_stage") == "WATCHLIST" else 2)
+                vq_rank = 0 if _is_value_quality(item) else (1 if item.get("valuation_status") == "OK" else 2)
+                mos = float(item.get("margin_of_safety_pct") or -999.0)
+                rs = float(item.get("rs_rank") or 0.0)
+                return (s_rank, vq_rank, -mos, -rs, item["ticker"])
+
+            filtered = sorted(filtered, key=_vq_sort_key)
+        elif sort_by == "mos_desc":
+            filtered = sorted(
+                filtered,
+                key=lambda x: (
+                    x.get("valuation_status") != "OK" or x.get("margin_of_safety_pct") is None,
+                    -(float(x.get("margin_of_safety_pct") or -999.0)),
+                    -(float(x.get("rs_rank") or 0.0)),
+                    x["ticker"],
+                ),
+            )
+        elif sort_by == "roic_desc":
+            filtered = sorted(
+                filtered,
+                key=lambda x: (
+                    x.get("roic_pct") is None,
+                    -(float(x.get("roic_pct") or -999.0)),
+                    -(float(x.get("rs_rank") or 0.0)),
+                    x["ticker"],
+                ),
+            )
         elif sort_by == "filing_first":
             filtered = sorted(filtered, key=lambda x: (not bool(x.get("has_sec_filing")), not bool(x.get("has_quote")), x["priority"], x["ticker"]))
         elif sort_by == "quote_first":
@@ -241,6 +347,29 @@ class _CompanyScreenerMixin:
                     x["ticker"],
                 ),
             )
+        elif sort_by == "affordable_vcp":
+            def _affordable_vcp_key(item: Dict[str, Any]) -> Tuple[int, int, int, int, float, float, str]:
+                stage_rank = 0 if item.get("sepa_stage") == "PIVOT_READY" else (1 if item.get("sepa_stage") == "WATCHLIST" else 2)
+                d = item.get("dist_to_pivot_pct")
+                in_sweet_spot = 0 if (isinstance(d, (int, float)) and -6.0 <= float(d) <= 3.5) else 1
+                px_v = float(item.get("latest_price") or 0.0)
+                av_v = float(item.get("avg_vol_50d") or 0.0)
+                adv_val = px_v * av_v
+                min_liq = 5_000_000.0 if item.get("market") == "JP" else 2_000_000.0
+                liq_tier = 0 if adv_val >= min_liq else 1
+                dry = float(item.get("dryup_ratio")) if isinstance(item.get("dryup_ratio"), (int, float)) else 9.9
+                rs = float(item.get("rs_rank") or 0.0)
+                return (
+                    stage_rank,
+                    liq_tier,
+                    in_sweet_spot,
+                    0 if item.get("has_sec_filing") else 1,
+                    round(dry, 3),
+                    -rs,
+                    item["ticker"],
+                )
+
+            filtered = sorted(filtered, key=_affordable_vcp_key)
         elif sort_by == "sepa_pivot_near":
             def _pivot_rank_key(item: Dict[str, Any]) -> Tuple[int, float, float, str]:
                 d = item.get("dist_to_pivot_pct")
@@ -259,13 +388,34 @@ class _CompanyScreenerMixin:
         total_pages = max(1, math.ceil(total / effective_page_size)) if total > 0 else 1
         effective_page = min(effective_page, total_pages)
         start_idx = (effective_page - 1) * effective_page_size
-        paged_candidates = filtered[start_idx : start_idx + effective_page_size]
+        raw_page = filtered[start_idx : start_idx + effective_page_size]
+        paged_candidates = []
+        for item in raw_page:
+            row_copy = dict(item)
+            eff_lot = 1 if (include_odd_lot or row_copy.get("market") != "JP") else int(row_copy.get("unit_lot_shares") or 100)
+            eff_cost = _effective_cost_jpy(row_copy)
+            row_copy["effective_lot_shares"] = eff_lot
+            row_copy["min_entry_cost_jpy"] = eff_cost
+            if budget_limit is not None and eff_cost and eff_cost > 0:
+                row_copy["affordable_shares"] = int(math.floor(budget_limit / eff_cost)) * eff_lot
+            else:
+                row_copy["affordable_shares"] = None
+            paged_candidates.append(row_copy)
 
         tier0_count = sum(1 for x in all_items if x["priority"] < 50)
         ready_count = sum(1 for x in all_items if x["has_quote"])
         sepa_pivot_count = sum(1 for x in all_items if x.get("sepa_stage") == "PIVOT_READY")
         sepa_watchlist_count = sum(1 for x in all_items if x.get("sepa_stage") == "WATCHLIST")
         filings_ready_count = sum(1 for x in all_items if x.get("has_sec_filing"))
+        value_quality_count = sum(
+            1
+            for tk, rec in (val_idx or {}).items()
+            if rec.get("valuation_status") == "OK"
+            and isinstance(rec.get("margin_of_safety_pct"), (int, float))
+            and float(rec["margin_of_safety_pct"]) > 0.0
+            and rec.get("fundamental_rating") in ("买入", "审慎增持")
+            and (rec.get("roic_minus_wacc_pct") is None or float(rec["roic_minus_wacc_pct"]) > 0.0)
+        )
 
         cat_breakdown = {
             "Growth_Equity": sum(1 for x in all_items if x.get("asset_category") == "Growth_Equity"),
@@ -284,12 +434,18 @@ class _CompanyScreenerMixin:
                 "market": m,
                 "asset_category": cat,
                 "sepa_stage": sepa_f,
+                "value_only": value_only,
+                "fx_usdjpy": round(fx_usdjpy, 3),
+                "max_budget_jpy": budget_limit,
+                "include_odd_lot": include_odd_lot,
                 "total_qualified_count": total,
                 "tier0_pivot_ready_count": tier0_count,
                 "tier1_watchlist_count": ready_count,
                 "sepa_pivot_count": sepa_pivot_count,
                 "sepa_watchlist_count": sepa_watchlist_count,
                 "filings_ready_count": filings_ready_count,
+                "value_quality_count": value_quality_count,
+                "value_index_size": len(val_idx or {}),
                 "asset_category_breakdown": cat_breakdown,
                 "candidates": paged_candidates,
             },
@@ -349,8 +505,10 @@ class _CompanyScreenerMixin:
                     a_clean = a.strip()
                     if len(a_clean) < 2 and a_clean.upper() != clean_t:
                         continue
-                    # 严格单词/代码边界匹配，杜绝 "1306" 误命中 SEC CIK "0001661306"
-                    if re.search(rf"(?<![A-Za-z0-9]){re.escape(a_clean)}(?![A-Za-z0-9])", haystack, re.IGNORECASE):
+                    # 短纯字母代码 (如 ALL/IT/NOW) 强制大小写精确匹配，防止小写英文词 ("all-female") 误触发
+                    is_short_word_ticker = a_clean == clean_t and len(a_clean) <= 4 and a_clean.isalpha()
+                    flags = 0 if is_short_word_ticker else re.IGNORECASE
+                    if re.search(rf"(?<![A-Za-z0-9]){re.escape(a_clean)}(?![A-Za-z0-9])", haystack, flags):
                         hit = True
                         break
             if hit:

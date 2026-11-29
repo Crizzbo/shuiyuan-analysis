@@ -21,6 +21,7 @@ from dataclasses import asdict, dataclass, field
 from enum import Enum
 import math
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
+import unicodedata
 
 
 class AssetCategory(str, Enum):
@@ -85,7 +86,7 @@ class AssetClassClassifier:
                 pass
 
         clean_ticker = (ticker or "").strip().upper()
-        clean_name = (company_name or "").strip().upper()
+        clean_name = unicodedata.normalize("NFKC", company_name or "").strip().upper()
         clean_ind = (industry_id or "").strip().lower()
 
         # 1. 精准白名单匹配
@@ -102,8 +103,13 @@ class AssetClassClassifier:
         if clean_ind in ("utilities", "telecom", "consumer_defensive", "consumer_staples"):
             return AssetCategory.DIVIDEND_AND_DEFENSIVE
 
-        # 3. 公司名称关键词启发式推导
-        is_etf_name = any(kw in clean_name for kw in ("ETF", "ISHARES", "SPDR", "VANGUARD INDEX", "INDEX FUND", "TRUST"))
+        # 3. 公司名称关键词启发式推导 (NFKC 兼容东证全角 ＥＴＦ / ｉシェアーズ 等名称)
+        etf_keywords = (
+            "ETF", "ISHARES", "SPDR", "VANGUARD INDEX", "INDEX FUND",
+            "UNIT TRUST", "INVESTMENT TRUST", "TRUST ETF", "PHYSICAL TRUST",
+            "NEXT FUNDS", "MAXIS", "ONE ETF", "上場インデックス", "投資信託",
+        )
+        is_etf_name = any(kw in clean_name for kw in etf_keywords)
         is_gold_name = any(kw in clean_name for kw in ("GOLD", "SILVER", "PRECIOUS METAL", "PHYSICAL GOLD", "BARRICK", "NEWMONT"))
 
         if is_gold_name:
@@ -111,7 +117,7 @@ class AssetClassClassifier:
         if is_etf_name:
             return AssetCategory.BROAD_OR_SECTOR_ETF
 
-        if any(kw in clean_name for kw in ("HIGH DIVIDEND", "DIVIDEND ARISTOCRATS", "ELECTRIC POWER", "GAS SERVICE", "WATER SERVICE")):
+        if any(kw in clean_name for kw in ("HIGH DIVIDEND", "DIVIDEND ARISTOCRATS", "ELECTRIC POWER", "GAS SERVICE", "WATER SERVICE", "高配当")):
             return AssetCategory.DIVIDEND_AND_DEFENSIVE
 
         # 默认归为常规高成长/主线股票 (遵循 SEPA 动量流程)
@@ -121,7 +127,7 @@ class AssetClassClassifier:
     def is_non_corporate_instrument(ticker: str, company_name: str = "") -> bool:
         """判断标的是否为 ETF/贵金属信托/市场指数等非企业经营实体（物理不适用公司法证会计模型）."""
         clean_ticker = (ticker or "").strip().upper()
-        clean_name = (company_name or "").strip().upper()
+        clean_name = unicodedata.normalize("NFKC", company_name or "").strip().upper()
         if not clean_ticker:
             return False
         if clean_ticker.startswith("^") or clean_ticker in NON_CORPORATE_FUND_SYMBOLS:
@@ -131,6 +137,7 @@ class AssetClassClassifier:
             for kw in (
                 "ETF", "ISHARES", "SPDR", "VANGUARD INDEX", "INDEX FUND",
                 "GOLD TRUST", "SILVER TRUST", "EXCHANGE-TRADED", "EXCHANGE TRADED",
+                "NEXT FUNDS", "MAXIS", "ONE ETF", "上場インデックス", "投資信託",
             )
         ):
             return True

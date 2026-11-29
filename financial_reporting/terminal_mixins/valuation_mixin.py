@@ -2,15 +2,25 @@
 """公司估值计算与模型参数推演领域 Mixin."""
 from __future__ import annotations
 
+import json
 from typing import Any, Dict, Optional, Tuple
 
 from financial_core.engines.filing_mapper import OfficialFilingMapper
+from financial_core.engines.industry_taxonomy_bridge import IndustryTaxonomyBridge
 from financial_core.engines.multi_asset_screening_engine import AssetClassClassifier
 from financial_core.engines.prediction_ledger import PredictionLedger
 from finance_tools.governance_and_pipeline.service import calculate
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 
-from ._common import TICKER_ZH_FALLBACK, _safe_read_json, _utc_now_iso, resolve_empirical_risk_profile
+from ._common import (
+    TICKER_ZH_FALLBACK,
+    _safe_read_json,
+    _utc_now_iso,
+    detect_sec_adr_share_mismatch,
+    detect_sec_foreign_filing_currency_mismatch,
+    resolve_empirical_risk_profile,
+    resolve_verified_archive_quote_fallback,
+)
 
 
 
@@ -189,6 +199,13 @@ class TerminalValuationMixin:
         if cur_price is None and quote_info.get("raw_price") and float(quote_info["raw_price"]) > 0:
             cur_price = float(quote_info["raw_price"])
 
+        # 若实时行情缓存未命中且底层 quotes_map 非空（非空载阻断态），安全回退至最新验证过的日线收盘档
+        if (cur_price is None or cur_price <= 0) and bool(quotes_map):
+            arch_quote = resolve_verified_archive_quote_fallback(self, clean_ticker, market, currency, quotes_map)
+            if arch_quote:
+                cur_price = float(arch_quote["price"])
+                quote_info = {**quote_info, **arch_quote}
+
         # 2. 从官方财报底账提取三表事实（非企业实体拦截）
         dossier = UnifiedDataCollectionGateway.load_verified_batch_dossier(clean_ticker)
         raw_table = (dossier or {}).get("raw_financials_table") or {}
@@ -203,15 +220,26 @@ class TerminalValuationMixin:
         if cur_price is None or cur_price <= 0:
             return self.error_envelope("VALUATION_INPUT_BLOCKED", "等待通过时效核验的行情，暂缓自动估值", 422)
 
+        pre_source_filing = str(
+            raw_table.get("source")
+            or raw_table.get("source_filing")
+            or (dossier or {}).get("overview", {}).get("source_filing")
+            or f"{clean_ticker} 官方决算短信/年报归档"
+        )
+        mismatch_ccy = detect_sec_foreign_filing_currency_mismatch(
+            self.data_dir, clean_ticker, currency, pre_source_filing, dossier=dossier, raw_table=raw_table
+        )
+        if mismatch_ccy:
+            return self.error_envelope(
+                "VALUATION_CURRENCY_MISMATCH",
+                f"标的 [{clean_ticker}] 官方 SEC 20-F/40-F 财报披露原币种为 [{mismatch_ccy}]，与盘口计价币种 [{currency}] 不一致；为防 ADR 换股比与跨币种数量级失真，暂不混合测算 {currency} DCF。",
+                422,
+            )
+
         # 财报事实、平账与估值假设分别核对。缺字段时保留原因供个股页展示。
         try:
             cash_val = raw_table["cash"] if raw_table.get("cash") is not None else raw_table.get("cash_and_equivalents")
-            src_val = (
-                raw_table.get("source")
-                or raw_table.get("source_filing")
-                or (dossier or {}).get("overview", {}).get("source_filing")
-                or f"{clean_ticker} 官方决算短信/年报归档"
-            )
+            src_val = pre_source_filing
             period_val = raw_table.get("period") or (dossier or {}).get("overview", {}).get("fiscal_period") or "2026 财年"
             ingestable_table = {
                 **raw_table,
@@ -237,9 +265,30 @@ class TerminalValuationMixin:
                 "cash_and_equivalents", "total_debt", "free_cash_flow"))
             if fcf is None and filing["operating_cash_flow"] is not None and filing["capex"] is not None:
                 fcf = filing["operating_cash_flow"] - abs(filing["capex"])
-            shares = OfficialFilingMapper.parse_optional_financial_number(raw_table.get("shares"), "shares")
+            raw_shares = (
+                raw_table.get("shares")
+                if raw_table.get("shares") is not None
+                else (
+                    raw_table.get("shares_outstanding")
+                    if raw_table.get("shares_outstanding") is not None
+                    else raw_table.get("diluted_shares")
+                )
+            )
+            shares = OfficialFilingMapper.parse_optional_financial_number(raw_shares, "shares")
             if any(value is None for value in (op_inc, net_inc, gross_prof, cash, debt, fcf, shares)) or shares <= 0:
                 raise ValueError("等待补全现金流、资本结构或股本")
+            # 东证已核验 2024 官方拆股公司稀释股本对齐（避免预拆股归档股本与拆股后现价混算引发数倍高估）
+            jp_split_diag: Optional[str] = None
+            jp_2024_splits = {
+                "6501": (5.0, 2_000_000_000, "2024-07-01 东证 5:1 官方拆股"),
+                "6758": (5.0, 2_500_000_000, "2024-10-01 东证 5:1 官方拆股"),
+                "6762": (5.0, 800_000_000, "2024-10-01 东证 5:1 官方拆股"),
+            }
+            if clean_ticker in jp_2024_splits:
+                sp_mult, sh_thresh, sp_label = jp_2024_splits[clean_ticker]
+                if shares < sh_thresh:
+                    shares = round(shares * sp_mult, 0)
+                    jp_split_diag = f"已按 {sp_label} 比例校准稀释股本至拆股后口径 ({shares / 1e9:.2f}B 股)"
             source_filing = filing.get("source_filing") or src_val
             period_end = period_val
             if not source_filing or not period_end:
@@ -251,6 +300,31 @@ class TerminalValuationMixin:
                     raise ValueError(f"预测账本验签失败：{ledger_error}")
         except (ValueError, TypeError, KeyError) as exc:
             return self.error_envelope("VALUATION_INPUT_BLOCKED", f"暂缓自动估值：{exc}", 422)
+
+        adr_share_issue = detect_sec_adr_share_mismatch(
+            source_filing, cur_price * shares, cash, rev, fcf
+        )
+        if adr_share_issue:
+            return self.error_envelope(
+                "VALUATION_ADR_SHARE_MISMATCH",
+                f"标的 [{clean_ticker}] 为跨境 {source_filing} 申报主体，{adr_share_issue}，存在美股 ADR/ADS 换股比错配（如 10:1/20:1），已拦截以防百倍估值失真。",
+                422,
+            )
+
+        is_low_pe_split_drift = (
+            net_inc > 50_000_000
+            and not adjustments
+            and (
+                cur_price * shares < net_inc * 0.65
+                or (equity > 0 and (net_inc / equity) > 0.08 and cur_price * shares < net_inc * 3.5)
+            )
+        )
+        if is_low_pe_split_drift:
+            return self.error_envelope(
+                "VALUATION_INPUT_BLOCKED",
+                "暂缓自动估值：最新股本与总市值数量级严重失真（隐含市盈率畸低，疑似拆股或历史股数未更新），已拦截以防误判",
+                422,
+            )
 
         is_balanced = True
         balance_diff = round(assets - liabilities - equity, 2)
@@ -287,8 +361,17 @@ class TerminalValuationMixin:
 
         vix_quote = quotes_map.get("^VIX") or {}
         raw_vix = float(vix_quote.get("price") or vix_quote.get("raw_price") or 20.0)
-        # 宏观恐慌溢价联动：当 VIX >= 25 时市场风险溢价上调 0.5%，反映买方更高要求之折现率
+        # 宏观恐慌溢价联动 + 中小盘流动性/规模风险溢价
         macro_erp = 0.055 if raw_vix >= 25.0 else 0.050
+        valuation_diagnostics = []
+        if jp_split_diag:
+            valuation_diagnostics.append(jp_split_diag)
+        pre_mcap = cur_price * shares
+        if pre_mcap > 0 and pre_mcap < 1_000_000_000.0 and adjustments.get("discount_rate") is None:
+            macro_erp += 0.010
+            valuation_diagnostics.append("小盘流动性溢价：市值低于 $1B，股权风险溢价额外上调 +1.0%")
+        elif pre_mcap > 0 and pre_mcap < 3_000_000_000.0 and adjustments.get("discount_rate") is None:
+            macro_erp += 0.005
         default_beta = 1.45 if clean_ticker in ("NVDA", "AMD", "PLTR", "TSLA") else 1.20 if clean_ticker in ("AAPL", "MSFT", "GOOGL", "META", "AVGO", "TSM", "8035", "6857") else 1.10
         emp_risk = resolve_empirical_risk_profile(self, clean_ticker, market)
         if adjustments.get("beta") is not None:
@@ -298,7 +381,7 @@ class TerminalValuationMixin:
         elif emp_risk.get("empirical_beta") is not None:
             beta = float(emp_risk["empirical_beta"])
             beta_basis = emp_risk["beta_basis"]
-            beta_basis_zh = f"实测 {emp_risk['matched_days']} 日日线 CAPM 回归 (vs {emp_risk['benchmark_symbol']})"
+            beta_basis_zh = f"实测 {emp_risk['matched_days']} 日 Blume CAPM 回归 (vs {emp_risk['benchmark_symbol']})"
         else:
             beta = default_beta
             beta_basis = "CURATED_HEURISTIC"
@@ -314,6 +397,54 @@ class TerminalValuationMixin:
                 return float(v)
             except (TypeError, ValueError):
                 return None
+
+        raw_depreciation = _raw_opt("depreciation")
+        raw_capex_val = _raw_opt("capex")
+        raw_intang_capex = _raw_opt("intangible_capex")
+        intangible_capex_adjusted = False
+        if (
+            raw_intang_capex is not None
+            and raw_intang_capex > 0
+            and raw_depreciation is not None
+            and raw_depreciation > abs(raw_capex_val or 0.0) * 3.5
+            and fcf > raw_intang_capex
+            and adjustments.get("cash_flow") is None
+        ):
+            fcf = round(fcf - raw_intang_capex, 2)
+            intangible_capex_adjusted = True
+            valuation_diagnostics.append(
+                f"经济自由现金流校准：D&A 远超 PP&E 资本开支，已扣减经常性无形/用户资产新增支出 (${raw_intang_capex / 1e6:.1f}M)"
+            )
+
+        # 单期营运资金剧烈释放防失真（如贵金属批发商/大宗贸易单年库存释放导致 FCF 达净利润 4~15 倍）
+        if (
+            adjustments.get("cash_flow") is None
+            and net_inc > 0
+            and fcf > net_inc * 3.5
+            and (raw_depreciation or 0.0) < fcf * 0.25
+        ):
+            raw_fcf_orig = fcf
+            fcf = round(max(net_inc * 1.25 + max(0.0, (raw_depreciation or 0.0) - abs(raw_capex_val or 0.0)), net_inc * 2.0), 2)
+            valuation_diagnostics.append(
+                f"营运资金异常扰动校准：单期 FCF (${raw_fcf_orig / 1e6:.1f}M) 远超净利润 ({raw_fcf_orig / net_inc:.1f}x) 且非由 D&A 驱动，已按稳态现金转化 (${fcf / 1e6:.1f}M) 收敛"
+            )
+
+        # 真实股东自由现金流 (Owner Earnings) 股权激励 (SBC) 稀释扣减：防止高 SBC 科技/互联网公司虚高 FCF 误导 DCF 估值
+        raw_sbc = _raw_opt("stock_based_compensation")
+        sbc_adjusted = False
+        if (
+            adjustments.get("cash_flow") is None
+            and raw_sbc is not None
+            and raw_sbc > 0
+            and fcf > 0
+            and raw_sbc > fcf * 0.18
+        ):
+            sbc_deduct = min(raw_sbc, fcf * 0.70)
+            fcf = round(fcf - sbc_deduct, 2)
+            sbc_adjusted = True
+            valuation_diagnostics.append(
+                f"真实股东自由现金流 (Owner FCF) 校准：股权激励 (SBC ${raw_sbc / 1e6:.1f}M) 占报表 FCF 偏高，已按实际稀释口径扣减 ${sbc_deduct / 1e6:.1f}M"
+            )
 
         raw_eff_tax = _raw_opt("effective_tax_rate")
         if adjustments.get("tax_rate") is not None:
@@ -352,16 +483,27 @@ class TerminalValuationMixin:
             return self.error_envelope("WACC_CALCULATION_FAILED", f"资本成本计算失败：{exc}", 422)
 
         computed_wacc = float(wacc_calc["result"]["value"])
+        resolved_ind = IndustryTaxonomyBridge().resolve_industry_from_ticker_or_sector(clean_ticker, "")
         base_terminal_growth = float(adjustments.get("terminal_growth") or (0.015 if market == "JP" else 0.025))
-        base_discount_rate = (
-            float(adjustments["discount_rate"])
-            if adjustments.get("discount_rate") is not None
-            else round(max(base_terminal_growth + 0.015, computed_wacc), 4)
-        )
+        if adjustments.get("discount_rate") is not None:
+            base_discount_rate = float(adjustments["discount_rate"])
+        else:
+            asset_spread = (
+                0.030
+                if resolved_ind.industry_id in ("utilities", "equity_reit")
+                else (0.042 if market == "JP" else 0.038)
+            )
+            asset_floor = round(risk_free_rate + asset_spread, 4)
+            base_discount_rate = round(max(base_terminal_growth + 0.015, computed_wacc, asset_floor), 4)
+            if asset_floor > computed_wacc + 0.004:
+                valuation_diagnostics.append(
+                    f"无杠杆资产折现下沿保护：避免低波动或债务税盾将折现率压低至 {asset_floor * 100:.1f}% 以下"
+                )
         raw_growth = adjustments.get("growth_rates")
         growth_basis = "CURATED_TIER_FALLBACK"
         raw_rev_cagr = _raw_opt("revenue_cagr_3y")
         raw_fcf_cagr = _raw_opt("fcf_cagr_3y")
+        is_negative_trend = False
         if isinstance(raw_growth, list) and len(raw_growth) >= 1:
             base_growth_rates = [float(g) for g in raw_growth]
             growth_basis = "USER_CUSTOM"
@@ -369,24 +511,67 @@ class TerminalValuationMixin:
             base_growth_rates = [float(x.strip()) / 100.0 for x in raw_growth.split(",") if x.strip()]
             growth_basis = "USER_CUSTOM"
         elif raw_rev_cagr is not None or raw_fcf_cagr is not None:
+            # 抑制资本开支/营运资金波动导致的单期 FCF 虚高毛刺，保持 5 年渐近收敛周期；允许负增速企业如实衰减
+            eff_fcf_cagr = raw_fcf_cagr
+            if raw_rev_cagr is not None and raw_fcf_cagr is not None:
+                fcf_cap = max(0.12, max(0.0, raw_rev_cagr) * 2.0 + 0.06)
+                eff_fcf_cagr = max(-0.15, min(fcf_cap, raw_fcf_cagr))
             blended_g = (
-                0.6 * raw_rev_cagr + 0.4 * raw_fcf_cagr
-                if (raw_rev_cagr is not None and raw_fcf_cagr is not None)
-                else (raw_rev_cagr if raw_rev_cagr is not None else float(raw_fcf_cagr))
+                0.65 * raw_rev_cagr + 0.35 * eff_fcf_cagr
+                if (raw_rev_cagr is not None and eff_fcf_cagr is not None)
+                else (raw_rev_cagr if raw_rev_cagr is not None else float(eff_fcf_cagr))
             )
-            g1 = round(max(0.02, min(0.28, blended_g)), 4)
-            g2 = round(max(base_terminal_growth + 0.005, g1 * 0.78 + base_terminal_growth * 0.22), 4)
-            g3 = round(max(base_terminal_growth + 0.005, g1 * 0.58 + base_terminal_growth * 0.42), 4)
-            base_growth_rates = [g1, g2, g3]
-            growth_basis = "XBRL_HISTORICAL_CAGR"
-        else:
-            # 根据公司内生特性自动设定基准预测期增长率
-            if clean_ticker in ("NVDA", "AMD", "PLTR", "TSLA"):
-                base_growth_rates = [0.18, 0.14, 0.10]
-            elif clean_ticker in ("AAPL", "MSFT", "GOOGL", "META", "AVGO", "TSM", "8035", "6857"):
-                base_growth_rates = [0.12, 0.09, 0.06]
+            if blended_g < 0.0:
+                is_negative_trend = True
+                g1 = round(max(-0.04, blended_g * 0.6), 4)
+                base_terminal_growth = min(base_terminal_growth, 0.010 if market == "JP" else 0.015)
+                base_growth_rates = [
+                    round(g1 * (1.0 - step * 0.22) + base_terminal_growth * (step * 0.22), 4)
+                    for step in range(5)
+                ]
+                growth_basis = "XBRL_NEGATIVE_TREND_CONSERVATIVE"
+                valuation_diagnostics.append(
+                    f"营收收缩防护：近 3 年复合增速 {blended_g * 100:.1f}%，已解除正增长下限并下调永续增速至 {base_terminal_growth * 100:.1f}%"
+                )
             else:
-                base_growth_rates = [0.08, 0.06, 0.04]
+                g1 = round(max(0.01, min(0.24, blended_g)), 4)
+                ebit_margin_cur = (op_inc / rev) if (rev > 0 and op_inc is not None) else None
+                if (
+                    ebit_margin_cur is not None
+                    and ebit_margin_cur < 0.08
+                    and resolved_ind.industry_id not in ("software", "semiconductors", "biotech", "digital_platforms")
+                    and g1 > 0.15
+                ):
+                    g1 = 0.15
+                    valuation_diagnostics.append(
+                        f"低营业利润率分销/服务约束：实测营业利润率 {ebit_margin_cur * 100:.1f}% (<8%)，5年初始增速封顶 15.0%"
+                    )
+                base_growth_rates = [
+                    round(max(base_terminal_growth + 0.005, g1 * (1.0 - step * 0.18) + base_terminal_growth * (step * 0.18)), 4)
+                    for step in range(5)
+                ]
+                growth_basis = "XBRL_HISTORICAL_CAGR"
+        else:
+            # 根据公司内生特性自动设定 5 年基准预测期增长滑道
+            if clean_ticker in ("NVDA", "AMD", "PLTR", "TSLA"):
+                base_growth_rates = [0.22, 0.18, 0.14, 0.10, 0.06]
+            elif clean_ticker in ("AAPL", "MSFT", "GOOGL", "META", "AVGO", "TSM", "8035", "6857"):
+                base_growth_rates = [0.13, 0.11, 0.09, 0.07, 0.05]
+            elif resolved_ind.industry_id in ("autos", "oil_gas", "metals_mining", "chemicals", "transport_logistics"):
+                base_growth_rates = [0.045, 0.038, 0.032, 0.025, 0.020]
+            else:
+                base_growth_rates = [0.08, 0.07, 0.055, 0.045, 0.035]
+
+        # 高杠杆企业（极端负债率或高债务/EBIT倍）终值防失真保护：严禁高债务税盾降低折现率并高估股权
+        is_extreme_leverage = net_debt > market_equity * 1.0 or (op_inc and op_inc > 0 and net_debt / op_inc > 4.5)
+        is_moderated_stale_leverage = net_debt > market_equity * 0.65 and (raw_rev_cagr is None or raw_rev_cagr < 0.06)
+        if adjustments.get("discount_rate") is None and (is_extreme_leverage or is_moderated_stale_leverage):
+            lev_spread = 0.048 if is_extreme_leverage else 0.035
+            base_discount_rate = round(max(base_discount_rate, risk_free_rate + lev_spread), 4)
+            base_terminal_growth = min(base_terminal_growth, 0.015)
+            valuation_diagnostics.append(
+                f"高杠杆保守校准：净负债/市值比 {(net_debt / max(market_equity, 1.0)) * 100:.0f}% 偏高，下调永续增速并设定风险折现率 {base_discount_rate * 100:.1f}%"
+            )
 
         # 确保永续增长率低于折现率
         if base_terminal_growth >= base_discount_rate:
@@ -395,30 +580,81 @@ class TerminalValuationMixin:
         # 悲观情景参数
         cons_discount_rate = min(0.16, base_discount_rate + 0.015)
         cons_terminal_growth = max(0.008 if market == "JP" else 0.01, base_terminal_growth - 0.01)
-        cons_growth_rates = [max(0.02, g * 0.45) for g in base_growth_rates]
+        cons_growth_rates = (
+            [round(min(g - 0.005, g * 0.5 - 0.005), 4) for g in base_growth_rates]
+            if is_negative_trend
+            else [max(0.005, round(g * 0.45, 4)) for g in base_growth_rates]
+        )
 
         # 乐观情景参数
         opt_discount_rate = max(base_terminal_growth + 0.015, min(0.15, base_discount_rate - 0.01))
         opt_terminal_growth = min(0.035, base_terminal_growth + 0.005)
-        opt_growth_rates = [g * 1.55 for g in base_growth_rates]
+        opt_growth_rates = [min(0.35, round(g * 1.45, 4)) for g in base_growth_rates]
 
-        # 5. 执行多阶段 DCF 估值走廊计算
+        # 5. 行业模型分流：银行/保险因浮存金与资本监管特征严禁混用工业 FCFF，改用剩余收益 (P/B-ROE) 模型
+        use_residual_income = (
+            resolved_ind.industry_id in ("banks", "insurance")
+            and adjustments.get("growth_rates") is None
+            and equity > 0
+            and shares > 0
+        )
+
+        valuation_model = "RESIDUAL_INCOME_PB_ROE" if use_residual_income else "MULTISTAGE_FCFF_DCF"
+        valuation_model_zh = (
+            "剩余收益超额回报模型 (Residual Income / P/B-ROE · 适用银行与保险)"
+            if use_residual_income
+            else "多阶段企业自由现金流折现模型 (Multistage FCFF DCF)"
+        )
+
         try:
-            dcf_base = calculate("multistage_dcf", {
-                "cash_flow": fcf, "growth_rates": base_growth_rates,
-                "discount_rate": base_discount_rate, "terminal_growth": base_terminal_growth,
-                "shares": shares, "net_debt": net_debt, "scope": "FCFF",
-            })
-            dcf_cons = calculate("multistage_dcf", {
-                "cash_flow": fcf, "growth_rates": cons_growth_rates,
-                "discount_rate": cons_discount_rate, "terminal_growth": cons_terminal_growth,
-                "shares": shares, "net_debt": net_debt, "scope": "FCFF",
-            })
-            dcf_opt = calculate("multistage_dcf", {
-                "cash_flow": fcf, "growth_rates": opt_growth_rates,
-                "discount_rate": opt_discount_rate, "terminal_growth": opt_terminal_growth,
-                "shares": shares, "net_debt": net_debt, "scope": "FCFF",
-            })
+            if use_residual_income:
+                ke = max(base_terminal_growth + 0.015, float(wacc_calc["result"]["cost_of_equity"]))
+                bvps = equity / shares
+                trailing_roe = max(0.06, min(0.24, net_inc / equity)) if equity > 0 else 0.11
+                base_term_roe = round(min(0.145, max(ke + 0.005, trailing_roe * 0.45 + ke * 0.55)), 4)
+                base_roes = [round(trailing_roe * (1.0 - 0.18 * s) + base_term_roe * (0.18 * s), 4) for s in range(5)]
+                retention = [0.65] * 5
+
+                cons_ke = min(0.16, ke + 0.015)
+                cons_term_roe = round(max(0.05, base_term_roe * 0.72), 4)
+                cons_roes = [round(max(0.04, r * 0.78), 4) for r in base_roes]
+
+                opt_ke = max(opt_terminal_growth + 0.015, ke - 0.008)
+                opt_term_roe = round(min(0.22, base_term_roe * 1.18), 4)
+                opt_roes = [round(min(0.32, r * 1.15), 4) for r in base_roes]
+
+                dcf_base = calculate("residual_income", {
+                    "book_value_per_share": bvps, "roe_rates": base_roes, "retention_rates": retention,
+                    "cost_of_equity": ke, "terminal_roe": base_term_roe, "terminal_growth": base_terminal_growth,
+                })
+                dcf_cons = calculate("residual_income", {
+                    "book_value_per_share": bvps, "roe_rates": cons_roes, "retention_rates": retention,
+                    "cost_of_equity": cons_ke, "terminal_roe": cons_term_roe, "terminal_growth": cons_terminal_growth,
+                })
+                dcf_opt = calculate("residual_income", {
+                    "book_value_per_share": bvps, "roe_rates": opt_roes, "retention_rates": retention,
+                    "cost_of_equity": opt_ke, "terminal_roe": opt_term_roe, "terminal_growth": opt_terminal_growth,
+                })
+                base_discount_rate = ke
+                cons_discount_rate = cons_ke
+                opt_discount_rate = opt_ke
+                growth_basis = "FINANCIAL_RESIDUAL_INCOME_ROE"
+            else:
+                dcf_base = calculate("multistage_dcf", {
+                    "cash_flow": fcf, "growth_rates": base_growth_rates,
+                    "discount_rate": base_discount_rate, "terminal_growth": base_terminal_growth,
+                    "shares": shares, "net_debt": net_debt, "scope": "FCFF",
+                })
+                dcf_cons = calculate("multistage_dcf", {
+                    "cash_flow": fcf, "growth_rates": cons_growth_rates,
+                    "discount_rate": cons_discount_rate, "terminal_growth": cons_terminal_growth,
+                    "shares": shares, "net_debt": net_debt, "scope": "FCFF",
+                })
+                dcf_opt = calculate("multistage_dcf", {
+                    "cash_flow": fcf, "growth_rates": opt_growth_rates,
+                    "discount_rate": opt_discount_rate, "terminal_growth": opt_terminal_growth,
+                    "shares": shares, "net_debt": net_debt, "scope": "FCFF",
+                })
         except Exception as exc:
             return self.error_envelope("DCF_CALCULATION_FAILED", f"多阶段 DCF 估值计算失败: {exc}", 400)
 
@@ -442,15 +678,21 @@ class TerminalValuationMixin:
         except Exception:
             pass
 
-        # 8. 估值走廊与安全边际商业研判 (通俗自然语言汇报，符合用户偏好)
-        fair_val = round(dcf_base["result"]["value_per_share"], 2)
-        floor_val = round(dcf_cons["result"]["value_per_share"], 2)
-        target_val = round(dcf_opt["result"]["value_per_share"], 2)
+        # 8. 估值走廊与安全边际商业研判（受股东有限责任下界保护，股权内在价值不低于 $0）
+        fair_val = max(0.0, round(float(dcf_base["result"]["value_per_share"]), 2))
+        floor_val = max(0.0, round(float(dcf_cons["result"]["value_per_share"]), 2))
+        target_val = max(0.0, round(float(dcf_opt["result"]["value_per_share"]), 2))
 
-        margin_of_safety_pct = round(((fair_val - cur_price) / fair_val) * 100.0, 2) if fair_val > 0 else 0.0
+        margin_of_safety_pct = round(((fair_val - cur_price) / fair_val) * 100.0, 2) if fair_val > 0 else -100.0
 
         currency_symbol = "$" if currency == "USD" else "¥"
-        if cur_price < floor_val:
+        if fair_val <= 0.0:
+            valuation_verdict = (
+                f"债务重压预警 · 当前净负债高于保守现金流折现企业价值（股东权益受有限责任保护计 {currency_symbol}0.00），"
+                "单期自由现金流偏弱不足以覆盖债务本息，需核验非经常性资本开支或盈利修复拐点。"
+            )
+            verdict_grade = "OVERVALUED"
+        elif cur_price < floor_val:
             valuation_verdict = f"深度低估 · 当前市价 ({currency_symbol}{cur_price:.2f}) 已跌破保守底线估值 ({currency_symbol}{floor_val:.2f})，拥有高达 {margin_of_safety_pct}% 的安全边际，内生自由现金流对企业市值提供强劲支撑。"
             verdict_grade = "DEEPLY_UNDERVALUED"
         elif floor_val <= cur_price <= fair_val:
@@ -471,11 +713,16 @@ class TerminalValuationMixin:
             "market": market,
             "currency": currency,
             "currency_symbol": currency_symbol,
+            "valuation_model": valuation_model,
+            "valuation_model_zh": valuation_model_zh,
+            "industry_id": resolved_ind.industry_id,
+            "industry_name_zh": resolved_ind.industry_name_zh,
             "current_price": cur_price,
             "quote_timestamp": quote_info.get("timestamp_iso", as_of_iso),
             "underlying_facts": {
                 "source_filing": source_filing,
                 "period_end": period_end,
+                "revenue_cagr_3y": raw_rev_cagr,
                 "free_cash_flow": fcf,
                 "free_cash_flow_formatted": f"{currency_symbol}{fcf / 1e9:.2f} B" if fcf >= 1e9 else f"{currency_symbol}{fcf / 1e6:.2f} M",
                 "diluted_shares": shares,
@@ -503,40 +750,40 @@ class TerminalValuationMixin:
             "valuation_corridor": {
                 "conservative_floor": {
                     "value_per_share": floor_val,
-                    "equity_value": dcf_cons["result"].get("equity_value"),
+                    "equity_value": dcf_cons["result"].get("equity_value", round(floor_val * shares, 2)),
                     "enterprise_value": dcf_cons["result"].get("enterprise_value"),
                     "discount_rate_pct": round(cons_discount_rate * 100, 1),
                     "terminal_growth_pct": round(cons_terminal_growth * 100, 1),
-                    "growth_rates_pct": [round(g * 100, 1) for g in cons_growth_rates],
+                    "growth_rates_pct": [round(r * 100, 1) for r in (cons_roes if use_residual_income else cons_growth_rates)],
                     "label": "保守底价",
                     "scenario_status": "DEFENSIVE_FLOOR",
                     "scenario_tag": "严苛防御",
-                    "description": "严苛折现与保守增长情景下的价值底线",
+                    "description": "严苛股权成本与保守 ROE 下的价值底线" if use_residual_income else "严苛折现与保守增长情景下的价值底线",
                 },
                 "base_fair_value": {
                     "value_per_share": fair_val,
-                    "equity_value": dcf_base["result"].get("equity_value"),
+                    "equity_value": dcf_base["result"].get("equity_value", round(fair_val * shares, 2)),
                     "enterprise_value": dcf_base["result"].get("enterprise_value"),
                     "discount_rate_pct": round(base_discount_rate * 100, 1),
                     "terminal_growth_pct": round(base_terminal_growth * 100, 1),
-                    "growth_rates_pct": [round(g * 100, 1) for g in base_growth_rates],
+                    "growth_rates_pct": [round(r * 100, 1) for r in (base_roes if use_residual_income else base_growth_rates)],
                     "forecast": dcf_base["result"].get("forecast", []),
                     "label": "中性公允价",
                     "scenario_status": "FAIR_VALUE_ANCHOR",
                     "scenario_tag": "公允基准",
-                    "description": "基于真实自由现金流与 WACC 资本成本的内在价值",
+                    "description": "基于账面净资产与超额回报 (ROE - Ke) 剩余收益内在价值" if use_residual_income else "基于真实自由现金流与 WACC 资本成本的内在价值",
                 },
                 "optimistic_target": {
                     "value_per_share": target_val,
-                    "equity_value": dcf_opt["result"].get("equity_value"),
+                    "equity_value": dcf_opt["result"].get("equity_value", round(target_val * shares, 2)),
                     "enterprise_value": dcf_opt["result"].get("enterprise_value"),
                     "discount_rate_pct": round(opt_discount_rate * 100, 1),
                     "terminal_growth_pct": round(opt_terminal_growth * 100, 1),
-                    "growth_rates_pct": [round(g * 100, 1) for g in opt_growth_rates],
+                    "growth_rates_pct": [round(r * 100, 1) for r in (opt_roes if use_residual_income else opt_growth_rates)],
                     "label": "乐观靶心价",
                     "scenario_status": "GROWTH_TARGET",
                     "scenario_tag": "景气爆发",
-                    "description": "高景气爆发与成长溢价情景下的远期靶心",
+                    "description": "高 ROE 与有利利率环境下的金融估值上限" if use_residual_income else "高景气爆发与成长溢价情景下的远期靶心",
                 },
                 "current_price": cur_price,
                 "margin_of_safety_pct": margin_of_safety_pct,
@@ -561,6 +808,30 @@ class TerminalValuationMixin:
                 "discount_rate_used_pct": round(base_discount_rate * 100.0, 2),
             },
             "profitability_ratios": ratios_dict,
+            "valuation_multiples": {
+                "enterprise_value": round(max(0.0, market_equity + net_debt), 2),
+                "ev_to_ebit": round(max(0.0, market_equity + net_debt) / op_inc, 2) if (op_inc and op_inc > 0) else None,
+                "ev_to_fcf": round(max(0.0, market_equity + net_debt) / fcf, 2) if (fcf and fcf > 0) else None,
+                "fcf_yield_pct": round((fcf / market_equity) * 100.0, 2) if (market_equity > 0) else None,
+                "roic_pct": (
+                    round((op_inc * (1.0 - tax_rate) / (equity + net_debt)) * 100.0, 2)
+                    if (op_inc is not None and (equity + net_debt) > 1e6)
+                    else None
+                ),
+                "roic_minus_wacc_pct": (
+                    round(
+                        ((op_inc * (1.0 - tax_rate) / (equity + net_debt)) - float(wacc_calc["result"]["value"])) * 100.0,
+                        2,
+                    )
+                    if (op_inc is not None and (equity + net_debt) > 1e6)
+                    else None
+                ),
+                "net_debt_to_ebit": round(net_debt / op_inc, 2) if (op_inc and op_inc > 0) else None,
+                "intangible_capex_adjusted": intangible_capex_adjusted,
+                "sbc_adjusted": sbc_adjusted,
+                "stock_based_compensation": raw_sbc,
+            },
+            "valuation_diagnostics": valuation_diagnostics,
             "calculation_provenance": {
                 "method_version": dcf_base.get("method_version"),
                 "input_sha256": dcf_base.get("input_sha256"),

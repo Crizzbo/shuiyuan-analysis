@@ -28,7 +28,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 
-SUITE_ENGINE_VERSION = "2026.11.28-xbrl9"
+SUITE_ENGINE_VERSION = "2026.11.29-xbrl10"
 
 
 def _utc_now_iso() -> str:
@@ -89,13 +89,18 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
     from financial_core.engines.filing_mapper import OfficialFilingMapper
     from financial_core.engines.multi_asset_screening_engine import AssetClassClassifier
     from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
-    from financial_reporting.terminal_mixins._common import TICKER_ZH_FALLBACK, resolve_empirical_risk_profile
+    from financial_reporting.terminal_mixins._common import (
+        TICKER_ZH_FALLBACK,
+        detect_sec_foreign_filing_currency_mismatch,
+        resolve_empirical_risk_profile,
+        resolve_verified_archive_quote_fallback,
+    )
     from financial_reporting.watersource_terminal_service import WatersourceTerminalService
 
     clean_ticker = (ticker or "NVDA").strip().upper()
     is_valid_ticker = bool(
         re.fullmatch(r"[A-Z0-9.\-\^]{1,12}", clean_ticker)
-        and clean_ticker not in ("UNKNOWN", "UNKNOWN_CO", "US_JP_UNIVERSE", "ALL", "NONE")
+        and clean_ticker not in ("UNKNOWN", "UNKNOWN_CO", "US_JP_UNIVERSE", "NONE")
     )
     is_jp = clean_ticker.isdigit() or clean_ticker in ("1306", "^N225", "^N225VI")
     currency_symbol = "¥" if is_jp else "$"
@@ -116,6 +121,11 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
                 price = cand_p
         except (TypeError, ValueError):
             price = None
+    expected_currency = "JPY" if is_jp else "USD"
+    if (price is None or price <= 0) and is_valid_ticker and bool(quotes_map):
+        arch_q = resolve_verified_archive_quote_fallback(svc, clean_ticker, market, expected_currency, quotes_map)
+        if arch_q:
+            price = float(arch_q["price"])
     has_real_price = is_valid_ticker and price is not None and price > 0
 
     ohlcv_entry = svc._load_single_ticker_ohlcv(clean_ticker)
@@ -172,8 +182,16 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
     if fcf is None or shares is None or shares <= 0:
         missing_reasons.append("自由现金流或稀释总股本")
 
+    source_filing_str = str(raw_table.get("source") or raw_table.get("source_filing") or overview.get("source_filing") or "")
+    mismatch_ccy = detect_sec_foreign_filing_currency_mismatch(
+        svc.data_dir, clean_ticker, expected_currency, source_filing_str, dossier=dossier, raw_table=raw_table
+    )
+    if mismatch_ccy:
+        missing_reasons.append(f"SEC 20-F/40-F 财报原币种 [{mismatch_ccy}] 与交易币种 [{expected_currency}] 不一致，已拦截混合测算")
+
     has_real_filings = (
         is_valid_ticker
+        and not mismatch_ccy
         and rev is not None and op_inc is not None and net_inc is not None and fcf is not None
         and assets is not None and assets > 0 and equity is not None and liabilities is not None
         and cash is not None and debt is not None and shares is not None and shares > 0

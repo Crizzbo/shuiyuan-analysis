@@ -14,7 +14,7 @@ from financial_reporting.ai_research_agent import AIEngineAdapter, AIResearchAge
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 
 from financial_core.engines.sepa_buy_signal_engine import extract_vcp_contractions
-from ._common import TICKER_ZH_FALLBACK, _safe_read_json, _utc_now_iso, resolve_empirical_risk_profile
+from ._common import TICKER_ZH_FALLBACK, _safe_read_json, _utc_now_iso, load_sec_history_and_quarter, resolve_empirical_risk_profile
 
 from ._company_screener_mixin import _CompanyScreenerMixin, _extract_real_contractions
 
@@ -69,6 +69,7 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
             )
 
         sepa_record = None  # 仅可接入经过真实 OHLCV 验证的批次
+        universe_entry = self._get_universe_entry(clean_ticker) if hasattr(self, "_get_universe_entry") else None
 
         # 2. 检索真实官方 SEC/批次财报底账
         sec_prog = _safe_read_json(self.data_dir / "pipeline_state" / "sec_collection_progress.json", {})
@@ -76,13 +77,13 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
 
         market = (
             (quote_info or {}).get("market")
-            or (sepa_record or {}).get("market")
+            or (universe_entry or {}).get("market")
             or ((dossier or {}).get("overview", {}) or {}).get("market")
             or ("JP" if clean_ticker.isdigit() else "US")
         )
         company_name = (
             (quote_info or {}).get("company_name")
-            or (sepa_record or {}).get("company_name")
+            or (universe_entry or {}).get("company_name")
             or ((dossier or {}).get("overview", {}) or {}).get("company_name")
             or (sec_rec or {}).get("company_name")
             or TICKER_ZH_FALLBACK.get(clean_ticker, clean_ticker)
@@ -185,6 +186,13 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
             "raw_table": raw_table,
         }
         financial_probe["metrics"] = metrics_dict
+        sec_hist, sec_q = (
+            load_sec_history_and_quarter(self.data_dir, clean_ticker, max_years=4)
+            if (market == "US" and financial_probe["has_audited_statement"])
+            else ([], None)
+        )
+        financial_probe["historical_series"] = sec_hist
+        financial_probe["latest_quarter"] = sec_q
         scheduler = getattr(self, "scheduler", None)
         if scheduler is not None:
             financial_probe["scheduled_calculation"] = scheduler.latest_company_financial_metric(clean_ticker)
@@ -193,8 +201,52 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
         is_non_corp = AssetClassClassifier.is_non_corporate_instrument(clean_ticker, company_name)
         arch_entry = self._load_single_ticker_ohlcv(clean_ticker)
 
-        # 5. KMV-Merton 信用违约探针（非企业实体拦截 + 实测 60D 日线波动率注入 + 同币种无风险利率）
+        # 若标的未列入 raw 报价切片，但历史日线归档已存在最新收盘基准且通过交易日时效验证，则诚实注入 PREVIOUS_CLOSE
         cur_price = quote_info["price"] if quote_info and quote_info["is_valid"] else None
+        archive_quote_fallback: Optional[Dict[str, Any]] = None
+        if cur_price is None and quote_info is None and arch_entry and arch_entry[0] == "daily_archive":
+            arch_bars_preview = arch_entry[1] or []
+            if arch_bars_preview:
+                last_bar = arch_bars_preview[-1]
+                prev_bar = arch_bars_preview[-2] if len(arch_bars_preview) >= 2 else None
+                last_close = float(last_bar.get("close") or 0.0)
+                last_dt = str(last_bar.get("date") or "")[:10]
+                if last_close > 0 and last_dt:
+                    from datetime import datetime, timezone
+                    ts_suffix = "T06:30:00Z" if market == "JP" else "T21:00:00Z"
+                    arch_ts_iso = f"{last_dt}{ts_suffix}"
+                    is_wknd = datetime.now(timezone.utc).weekday() in (5, 6)
+                    ver = UnifiedDataCollectionGateway.verify_and_prepare_quote(
+                        clean_ticker,
+                        market,
+                        last_close,
+                        arch_ts_iso,
+                        "JPY" if market == "JP" else "USD",
+                        max_staleness_hours=96.0 if is_wknd else None,
+                    )
+                    if ver.get("is_valid"):
+                        cur_price = round(last_close, 4)
+                        prev_cl = float(prev_bar["close"]) if (prev_bar and prev_bar.get("close")) else None
+                        chg = round(last_close - prev_cl, 4) if (prev_cl and prev_cl > 0) else None
+                        chg_pct = round(((last_close - prev_cl) / prev_cl) * 100.0, 2) if (prev_cl and prev_cl > 0) else None
+                        archive_quote_fallback = {
+                            "ticker": clean_ticker,
+                            "market": market,
+                            "company_name": company_name,
+                            "price": cur_price,
+                            "previous_close": prev_cl,
+                            "change": chg,
+                            "change_percent": chg_pct,
+                            "currency": "JPY" if market == "JP" else "USD",
+                            "data_status": "PREVIOUS_CLOSE",
+                            "session_type": "previous_close_baseline",
+                            "is_valid": True,
+                            "timestamp_iso": arch_ts_iso,
+                            "timestamp_formatted": f"{last_dt} 收盘基准 (OHLCV归档)",
+                            "source": "Yahoo Finance 历史归档日线 (前收盘基准)",
+                        }
+
+        # 5. KMV-Merton 信用违约探针（非企业实体拦截 + 实测 60D 日线波动率注入 + 同币种无风险利率）
         credit_probe: Dict[str, Any]
         if is_non_corp:
             credit_probe = {
@@ -263,6 +315,7 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
         # 6. 调用 AI 投研适配器产出纯商业语言质性研判（显式剥离机械打分字段）
         audited_facts_for_ai = {
             "revenue": rev,
+            "gross_profit": gp,
             "operating_income": ebit,
             "net_income": ni,
             "free_cash_flow": fcf,
@@ -271,6 +324,13 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
             "stockholders_equity": eq,
             "cash": cash,
             "total_debt": debt,
+            "gross_margin_pct": metrics_dict.get("gross_margin_pct"),
+            "roe_pct": metrics_dict.get("roe_pct"),
+            "fcf_conversion_pct": metrics_dict.get("fcf_conversion_pct"),
+            "revenue_cagr_3y": raw_table.get("revenue_cagr_3y") or (sec_rec or {}).get("revenue_cagr_3y"),
+            "source_filing": financial_probe.get("source_filing"),
+            "period": financial_probe.get("period"),
+            "currency": financial_probe.get("currency"),
         }
         ai_raw = AIEngineAdapter.get_analysis(
             ticker=clean_ticker,
@@ -279,6 +339,7 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
             industry_name=ind_rep.industry_name_zh,
             audited_facts=audited_facts_for_ai,
             live_mode=False,
+            industry_id=ind_rep.industry_id,
         )
         # 严格过滤机械分数字段，保证完全按用户要求输出文字分析与商业逻辑
         ai_qualitative = {k: v for k, v in ai_raw.items() if k != "qualitative_scores"}
@@ -401,7 +462,13 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
                     ma200_prev = round(fmean(closes_all[-220:-20]), 2) if len(closes_all) >= 220 else ma200
                     high_52w = round(max(b["high"] for b in arch_bars[-250:]), 2)
                     low_52w = round(min(b["low"] for b in arch_bars[-250:]), 2)
-                    pivot_px = round(max(b["high"] for b in arch_bars[-60:]), 2)
+                    raw_60d_piv = round(max(b["high"] for b in arch_bars[-60:]), 2)
+                    scr_piv = (universe_entry or {}).get("pivot_price")
+                    scr_rs = (universe_entry or {}).get("rs_rank")
+                    if isinstance(scr_piv, (int, float)) and scr_piv > 0 and 0.4 <= (last_c / float(scr_piv)) <= 2.5:
+                        pivot_px = round(float(scr_piv), 2)
+                    else:
+                        pivot_px = raw_60d_piv
                     is_stage2 = bool(
                         len(closes_all) >= 150
                         and last_c > ma50
@@ -434,6 +501,7 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
                         "currency": "JPY" if market == "JP" else "USD",
                         "current_price": round(last_c, 2),
                         "pivot_price": pivot_px,
+                        "rs_rank": float(scr_rs) if isinstance(scr_rs, (int, float)) else None,
                         "ma_50": ma50,
                         "ma_150": ma150,
                         "ma_200": ma200,
@@ -727,6 +795,22 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
             else None
         )
         trader_position_context = self._build_trader_position_context(clean_ticker, cur_price) if hasattr(self, "_build_trader_position_context") else None
+        from ._common import build_industry_peers_and_benchmark
+
+        num_cogs_eff = _safe_parse_num(raw_table.get("cost_of_revenue") or raw_table.get("cogs"))
+        if num_cogs_eff is None and num_rev is not None and num_gp is not None:
+            num_cogs_eff = max(0.0, float(num_rev) - float(num_gp))
+        actual_dio_val = inventory_probe.get("estimated_dio_days") if isinstance(inventory_probe, dict) else None
+        industry_peers, company_vs_industry = build_industry_peers_and_benchmark(
+            self,
+            clean_ticker,
+            market,
+            ind_rep,
+            num_rev,
+            num_cogs_eff,
+            float(actual_dio_val) if isinstance(actual_dio_val, (int, float)) else None,
+            limit=8,
+        )
         return self._envelope(
             {
                 "ticker": clean_ticker,
@@ -736,6 +820,7 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
                 "multi_asset_profile": multi_asset_profile,
                 "scoring_disabled": True,
                 "quote": quote_info
+                or archive_quote_fallback
                 or {
                     "ticker": clean_ticker,
                     "market": market,
@@ -750,6 +835,7 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
                     "industry_id": ind_rep.industry_id,
                     "industry_name_zh": ind_rep.industry_name_zh,
                     "sector_name_zh": ind_rep.sector_name_zh,
+                    "macro_sector_id": ind_rep.macro_sector_id,
                     "macro_sector_name_zh": ind_rep.macro_sector_name_zh,
                     "description": ind_rep.description,
                     "key_drivers": ind_rep.key_drivers,
@@ -757,7 +843,17 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
                     "moat_types": ind_rep.moat_types,
                     "risk_factors": ind_rep.risk_factors,
                     "causal_sensitivities": ind_rep.causal_sensitivities,
+                    "representative_tickers": ind_rep.representative_tickers,
+                    "economic_structure": ind_rep.economic_structure,
+                    "supply_chain_dynamics": ind_rep.supply_chain_dynamics,
+                    "financial_guardrails": ind_rep.financial_guardrails,
+                    "forensic_audit_rules": ind_rep.forensic_audit_rules,
+                    "causal_scenarios": ind_rep.causal_scenarios,
+                    "sec_sic": getattr(ind_rep, "sec_sic", None),
+                    "sec_sic_desc": getattr(ind_rep, "sec_sic_desc", None),
+                    "company_vs_industry": company_vs_industry,
                 },
+                "industry_peers": industry_peers,
                 "knowledge_context": knowledge_context,
                 "trading_execution_plan": trading_execution_plan,
                 "trader_position_context": trader_position_context,

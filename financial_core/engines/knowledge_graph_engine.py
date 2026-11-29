@@ -234,9 +234,9 @@ class KnowledgeGraphEngine(_KnowledgeGraphSpecMixin):
         "packaged_foods_and_beverages": "food_beverage",
         "consumer_staples": "household_personal",
 
-        # 商业服务与综合通用
-        "general": "business_services",
-        "general_corporate": "business_services",
+        # 商业服务与交通物流（绝不将未知一般企业映射到固废垃圾填埋行业）
+        "general": "general_corporate",
+        "general_corporate": "general_corporate",
         "commercial_services": "business_services",
         "professional_services": "business_services",
         "railway_transportation": "transport_logistics",

@@ -14,6 +14,7 @@ import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
+import math
 import mimetypes
 from pathlib import Path
 import queue
@@ -442,6 +443,15 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
                 raw_tickers = self._q1(qs, "tickers") or ""
                 tickers_filter = [t.strip().upper() for t in raw_tickers.split(",") if t.strip()] if raw_tickers else None
                 filings_only = (self._q1(qs, "filings_only", "false") or "false").lower() in ("true", "1")
+                value_only = (self._q1(qs, "value_only", "false") or "false").lower() in ("true", "1")
+                include_odd_lot = (self._q1(qs, "include_odd_lot", "false") or "false").lower() in ("true", "1")
+                raw_budget = (self._q1(qs, "max_budget_jpy") or "").strip()
+                try:
+                    max_budget_jpy = float(raw_budget) if raw_budget else None
+                    if max_budget_jpy is not None and (not math.isfinite(max_budget_jpy) or max_budget_jpy <= 0):
+                        max_budget_jpy = None
+                except ValueError:
+                    max_budget_jpy = None
                 self._send_json(200, svc.get_analytics_candidates(
                     market=(self._q1(qs, "market", "ALL") or "ALL").upper(),
                     asset_category=self._q1(qs, "asset_category", "ALL") or "ALL",
@@ -451,8 +461,11 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
                     q=(self._q1(qs, "q") or "").strip(),
                     sepa_stage=(self._q1(qs, "sepa_stage", "ALL") or "ALL").upper(),
                     filings_only=filings_only,
+                    value_only=value_only,
                     tickers=tickers_filter,
                     sort_by=(self._q1(qs, "sort_by", "default") or "default").lower(),
+                    max_budget_jpy=max_budget_jpy,
+                    include_odd_lot=include_odd_lot,
                 ))
                 return
             if path == "/api/logs":
@@ -593,6 +606,11 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
             if path in direct_post:
                 self._send_json(*direct_post[path]())
                 return
+            if path == "/api/pipeline/refresh-value-index":
+                raw_t = body.get("tickers")
+                t_list = [str(x).strip().upper() for x in raw_t if str(x).strip()] if isinstance(raw_t, list) else None
+                self._send_json(*svc.refresh_screener_valuation_index(target_tickers=t_list))
+                return
 
             if path == "/api/finance/auto-calculate":
                 ticker = str(body.get("ticker") or "").strip()
@@ -628,6 +646,9 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
             if path == "/api/pipeline/start":
                 accepted, res = svc.start_pipeline(mode=str(body.get("mode") or "local_audit_sync"), market=str(body.get("market") or "ALL"))
                 self._send_json(200 if accepted else 409, res)
+                return
+            if path == "/api/pipeline/ensure-daily-analysis":
+                self._send_json(*svc.ensure_daily_full_market_analysis(force=bool(body.get("force", False))))
                 return
             if path == "/api/pipeline/stop":
                 run_id = body.get("run_id")

@@ -14,8 +14,10 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 import uuid
+from zoneinfo import ZoneInfo
 
 from financial_core.engines.data_lifecycle_engine import LifecyclePolicyConfig
+from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 from financial_core.engines.prediction_ledger import PredictionLedger
 
 from ._common import ROOT, _safe_read_json, _utc_now_iso
@@ -241,6 +243,88 @@ class TerminalPipelineMixin(_PipelineAuditMixin):
             source="pipeline_orchestrator",
             status="FRESH",
             run_id=run_id,
+        )
+
+    def ensure_daily_full_market_analysis(self, *, force: bool = False) -> Tuple[int, Dict[str, Any]]:
+        """前端首屏加载或用户触发时，核验当日闭市全市场初筛是否就绪，缺失/过期则自动后台全量分析."""
+        now_utc = datetime.now(timezone.utc)
+        target_us = ExchangeCalendarEngine.resolve_target_trading_day("US", now_utc.astimezone(ZoneInfo("America/New_York")))
+        target_jp = ExchangeCalendarEngine.resolve_target_trading_day("JP", now_utc.astimezone(ZoneInfo("Asia/Tokyo")))
+        target_us_str = target_us.isoformat()
+        target_jp_str = target_jp.isoformat()
+        sync_slot = f"sync:{target_us_str}_{target_jp_str}"
+
+        qc_path = self.data_dir / "screening" / "qualified_candidates.json"
+        qc_data = _safe_read_json(qc_path, {}) if qc_path.is_file() else {}
+        last_screened_at = str(qc_data.get("updated_at") or "")
+        scanned_count = int(qc_data.get("scanned_universe_count") or 0)
+
+        # 判断现有全市场扫描是否覆盖当前目标美/日闭市交易日（US 美东 16:00 ET 收盘 = 21:00 UTC；JP 东证 15:30 JST = 06:30 UTC）
+        us_close_utc = datetime(target_us.year, target_us.month, target_us.day, 21, 0, tzinfo=timezone.utc)
+        jp_close_utc = datetime(target_jp.year, target_jp.month, target_jp.day, 6, 30, tzinfo=timezone.utc)
+        latest_close_utc = max(us_close_utc, jp_close_utc)
+
+        is_up_to_date = False
+        if not force and last_screened_at and scanned_count >= 1000:
+            try:
+                parsed_ts = datetime.fromisoformat(last_screened_at.replace("Z", "+00:00"))
+                if parsed_ts.tzinfo is None:
+                    parsed_ts = parsed_ts.replace(tzinfo=timezone.utc)
+                is_up_to_date = parsed_ts >= latest_close_utc
+            except ValueError:
+                is_up_to_date = False
+
+        scheduler = getattr(self, "scheduler", None)
+        active_tasks: List[str] = []
+        run_ids: Dict[str, str] = {}
+        if scheduler is not None:
+            snap = scheduler.snapshot()
+            for row in snap.get("runs", []):
+                if row.get("status") in ("QUEUED", "RUNNING") and row.get("task") in ("US_DAILY", "JP_DAILY", "QUOTE_COLLECT", "STOCK_SCREENING"):
+                    active_tasks.append(str(row["task"]))
+
+            if not is_up_to_date or force:
+                manual_tag = f"manual:{now_utc.strftime('%Y%m%dT%H%M%SZ')}" if force else None
+                tasks_to_submit = [
+                    ("US_DAILY", manual_tag or f"sync:{target_us_str}"),
+                    ("JP_DAILY", manual_tag or f"sync:{target_jp_str}"),
+                    ("QUOTE_COLLECT", manual_tag or f"sync:{now_utc.astimezone(ZoneInfo('Asia/Tokyo')).strftime('%Y-%m-%dT%H')}"),
+                    ("STOCK_SCREENING", manual_tag or sync_slot),
+                ]
+                for task_id, slot in tasks_to_submit:
+                    if task_id in getattr(scheduler, "handlers", {}):
+                        rid = scheduler.submit(task_id, slot)
+                        if rid:
+                            run_ids[task_id] = rid
+
+        triggered = bool(run_ids)
+        status_code = 202 if triggered else 200
+        state = "TRIGGERED" if triggered else ("RUNNING" if active_tasks else ("UP_TO_DATE" if is_up_to_date else "NEEDS_SCHEDULER"))
+        msg = (
+            f"已自动触发当日全市场数据与 SEPA/VCP 初筛 ({target_us_str} / {target_jp_str})"
+            if triggered
+            else (
+                f"当日全市场分析任务正在后台运行中 ({', '.join(active_tasks)})"
+                if active_tasks
+                else f"当前全市场分析已是最新闭市基准 ({target_us_str} / {target_jp_str}，已扫 {scanned_count} 只)"
+            )
+        )
+        return status_code, self._envelope(
+            {
+                "status": state,
+                "triggered": triggered,
+                "up_to_date": is_up_to_date and not triggered,
+                "active_tasks": active_tasks,
+                "run_ids": run_ids,
+                "target_us_day": target_us_str,
+                "target_jp_day": target_jp_str,
+                "last_screened_at": last_screened_at,
+                "scanned_universe_count": scanned_count,
+                "message": msg,
+            },
+            as_of=_utc_now_iso(),
+            source="ensure_daily_full_market_analysis",
+            status="FRESH" if state == "UP_TO_DATE" else state,
         )
 
     def stop_pipeline(self, run_id: Optional[str] = None) -> Dict[str, Any]:
@@ -558,6 +642,9 @@ class TerminalPipelineMixin(_PipelineAuditMixin):
         valuation_msg = "动态 DCF 估值走廊与 SEPA 状态重算完成"
         try:
             self.get_dashboard_summary()
+            from financial_reporting.screener_valuation_indexer import build_screener_valuation_index
+            idx_res = build_screener_valuation_index(self)
+            valuation_msg = f"动态 DCF 估值走廊重算完成 · 优选估值索引已更新 ({idx_res.get('total_indexed', 0)} 档)"
         except Exception as e:
             valuation_msg = f"估值计算提示: {e}"
 

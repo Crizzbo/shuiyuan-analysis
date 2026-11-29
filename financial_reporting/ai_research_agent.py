@@ -268,6 +268,45 @@ class AIResearchAgent:
 class AIEngineAdapter:
     """AI 推理引擎适配器 (支持 Live 实时调用与离线确定性回放)."""
 
+    @staticmethod
+    def _resolve_industry_profile(
+        industry_id: Optional[str],
+        industry_name: str,
+        ticker: str,
+        company_name: str,
+        market: str,
+    ) -> Any:
+        """从核心知识图谱获取匹配度最高的行业经济与产业链画像."""
+        try:
+            from financial_core.engines.industry_knowledge_manager import IndustryKnowledgeManager
+            from financial_core.engines.industry_taxonomy_bridge import IndustryTaxonomyBridge
+
+            resolved_id = industry_id
+            if not resolved_id:
+                rec = IndustryTaxonomyBridge().resolve_industry_from_ticker_or_sector(
+                    ticker=ticker,
+                    sector=industry_name,
+                    raw_industry=company_name,
+                )
+                resolved_id = rec.industry_id
+            return IndustryKnowledgeManager.get_instance().get_profile(resolved_id)
+        except Exception:
+            return None
+
+    @staticmethod
+    def _format_compact_currency(val: Optional[float], currency: str = "USD") -> str:
+        """将绝对金额紧凑格式化为 Billion/Million 文本，杜绝科学计数法噪点."""
+        if val is None or not math.isfinite(val):
+            return "—"
+        sym = "¥" if str(currency).upper() == "JPY" else "$"
+        sign = "-" if val < 0 else ""
+        abs_v = abs(val)
+        if abs_v >= 1e9:
+            return f"{sign}{sym}{abs_v / 1e9:.2f}B"
+        if abs_v >= 1e6:
+            return f"{sign}{sym}{abs_v / 1e6:.1f}M"
+        return f"{sign}{sym}{abs_v:,.0f}"
+
     @classmethod
     def get_analysis(
         cls,
@@ -278,6 +317,7 @@ class AIEngineAdapter:
         audited_facts: Dict[str, Any],
         live_mode: bool = False,
         custom_llm_caller: Optional[Callable[[str], str]] = None,
+        industry_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """获取结构化 AI 投研分析结论.
 
@@ -290,7 +330,18 @@ class AIEngineAdapter:
         from .data_collection_gateway import UnifiedDataCollectionGateway
         verified_dossier = UnifiedDataCollectionGateway.load_verified_batch_dossier(ticker)
 
-        if verified_dossier:
+        # 仅当存在真实撰写的商业/护城河/供应链深度研报内容时走精选档案回放；
+        # 批处理空壳档案（仅有 overview 基础元数据与财务表）自动下沉至官方三表+行业图谱合成链路。
+        has_bespoke_qualitative = bool(
+            verified_dossier
+            and (
+                verified_dossier.get("moat_analysis")
+                or verified_dossier.get("supply_chain_analysis")
+                or (verified_dossier.get("overview") or {}).get("business_model")
+            )
+        )
+
+        if has_bespoke_qualitative:
             ov = verified_dossier.get("overview", {})
             f_deep = verified_dossier.get("financial_statement_deep_dive", {})
             moat = verified_dossier.get("moat_analysis", {})
@@ -345,6 +396,37 @@ class AIEngineAdapter:
                     "supply_chain_risk_level": "LOW",
                 },
             }
+            # 现期官方财报与历史精选档案交叉校验：若最新 10-K 出现营业亏损/净亏损或净债务过高，实时纠偏评级与负债描述
+            def _opt_f(k: str) -> Optional[float]:
+                v = (audited_facts or {}).get(k)
+                return float(v) if isinstance(v, (int, float)) and math.isfinite(v) else None
+
+            cur_ebit = _opt_f("operating_income")
+            cur_ni = _opt_f("net_income")
+            cur_cash = _opt_f("cash")
+            cur_debt = _opt_f("total_debt")
+            cur_ccy = str((audited_facts or {}).get("currency") or ("JPY" if str(market).upper() == "JP" else "USD"))
+            cur_period = str((audited_facts or {}).get("period") or "最新完整财年")
+            if (cur_ebit is not None and cur_ebit < 0) or (cur_ni is not None and cur_ni < 0):
+                raw_analysis["rating"] = "谨慎观察"
+                raw_analysis["stance"] = "精选档案 · 最新年报现亏损纠偏"
+                raw_analysis["tactical_action"] = (
+                    f"纠偏纪律：历史档案长期看多，但最新财报（{cur_period}）录得 GAAP 亏损，"
+                    "建议核查商誉减值/主营毛利下滑及现金流可持续性后再决定仓位。"
+                )
+                prof_txt = raw_analysis["financial_statement_deep_dive"].get("profitability_quality", "")
+                raw_analysis["financial_statement_deep_dive"]["profitability_quality"] = (
+                    f"【最新年报纠偏 ({cur_period})】实证录得营业利润 {cls._format_compact_currency(cur_ebit, cur_ccy)} / 净利润 {cls._format_compact_currency(cur_ni, cur_ccy)}，"
+                    f"与早期档案存在景气度背离，需严格审视减值与成本拐点。{prof_txt}"
+                )
+                raw_analysis["kill_switch_risks"] = [
+                    f"最新已审计年报 ({cur_period}) 录得会计亏损，若营收延续下滑将侵蚀长期假设"
+                ] + list(raw_analysis.get("kill_switch_risks") or [])
+            if cur_debt is not None and cur_cash is not None and cur_debt > cur_cash * 2.0:
+                raw_analysis["financial_statement_deep_dive"]["net_cash_status"] = (
+                    f"最新实证现金 {cls._format_compact_currency(cur_cash, cur_ccy)} vs 有息负债 {cls._format_compact_currency(cur_debt, cur_ccy)}（净负债结构），"
+                    "需跟踪去杠杆进度与再融资利息成本。"
+                )
             return AIResearchAgent.sanitize_ai_response(raw_analysis)
 
         # 2. 若启用 live_mode 并且传入了调用函数
@@ -475,79 +557,178 @@ class AIEngineAdapter:
             return None
 
         num_rev = _num_fact(rev) or 0.0
+        gp = _num_fact(audited_facts.get("gross_profit"))
         ebit = _num_fact(audited_facts.get("operating_income"))
         ni = _num_fact(audited_facts.get("net_income"))
         fcf = _num_fact(audited_facts.get("free_cash_flow"))
         cash = _num_fact(audited_facts.get("cash"))
         debt = _num_fact(audited_facts.get("total_debt"))
+        roe_pct = _num_fact(audited_facts.get("roe_pct"))
+        fcf_conv = _num_fact(audited_facts.get("fcf_conversion_pct"))
+        currency = str(audited_facts.get("currency") or ("JPY" if str(market).upper() == "JP" else "USD"))
+        source_filing = str(audited_facts.get("source_filing") or "官方已审计三表底账")
+        period_str = str(audited_facts.get("period") or "最新完整财年")
 
+        gm_pct = _num_fact(audited_facts.get("gross_margin_pct"))
+        if gm_pct is None and gp is not None and num_rev > 0:
+            gm_pct = (gp / num_rev) * 100.0
         op_margin = (ebit / num_rev * 100.0) if (ebit is not None and num_rev > 0) else None
         is_profitable = (ebit is not None and ebit > 0) and (ni is None or ni > 0)
+        is_fcf_pos = fcf is not None and fcf > 0
+        rev_cagr_3y = _num_fact(audited_facts.get("revenue_cagr_3y"))
+        is_rev_contracting = rev_cagr_3y is not None and rev_cagr_3y < -0.02
         is_net_cash = (cash is not None and debt is not None and cash >= debt)
 
+        rev_str = cls._format_compact_currency(num_rev, currency)
+        fcf_str = cls._format_compact_currency(fcf, currency)
+        cash_str = cls._format_compact_currency(cash, currency)
+        debt_str = cls._format_compact_currency(debt, currency)
+        prof = cls._resolve_industry_profile(industry_id, industry_name, ticker, company_name, market)
+
+        gm_range = getattr(prof, "typical_gross_margin_range", None) if prof else None
+        gm_benchmark_note = ""
+        if gm_pct is not None and isinstance(gm_range, (tuple, list)) and len(gm_range) == 2:
+            lo_pct, hi_pct = float(gm_range[0]) * 100.0, float(gm_range[1]) * 100.0
+            if gm_pct > hi_pct:
+                gm_benchmark_note = f"实测毛利率 {gm_pct:.1f}% 显著优于 {industry_name} 参考中枢 ({lo_pct:.0f}%~{hi_pct:.0f}%)，具备高毛利定价溢价特征"
+            elif gm_pct >= lo_pct:
+                gm_benchmark_note = f"实测毛利率 {gm_pct:.1f}% 处于 {industry_name} 合意区间 ({lo_pct:.0f}%~{hi_pct:.0f}%)"
+            else:
+                gm_benchmark_note = f"实测毛利率 {gm_pct:.1f}% 低于行业中枢下沿 ({lo_pct:.0f}%)，需核查成本端承压或商业化规模爬坡进度"
+        elif gm_pct is not None:
+            gm_benchmark_note = f"实测毛利率 {gm_pct:.1f}%"
+
+        upstream_items = list(getattr(prof, "upstream_bottlenecks", ()) or ()) if prof else []
+        upstream_text = " · ".join(str(x) for x in upstream_items[:3]) if upstream_items else f"{industry_name} 核心设备、原材料或技术授权供给"
+        downstream_text = str(getattr(prof, "downstream_profile", "") or f"{industry_name} 下游企业级或终端消费客户")
+        pricing_verdict = str(getattr(prof, "pricing_power_verdict", "") or f"定价权取决于 {industry_name} 供需格局与产品差异化程度")
+        markup_ratio = getattr(prof, "typical_markup_ratio", None) if prof else None
+        capex_lvl = getattr(prof, "capex_intensity", "中等") if prof else "中等"
+        op_lev = getattr(prof, "operating_leverage_exposure", "中等经营杠杆") if prof else "中等经营杠杆"
+        dio_healthy = getattr(prof, "dio_healthy_days", None) if prof else None
+        dio_warn = getattr(prof, "dio_warning_days", None) if prof else None
+        conc_redline = getattr(prof, "top_customer_concentration_redline", None) if prof else None
+        bull_triggers = list(getattr(prof, "leading_bull_triggers", ()) or ()) if prof else []
+        bear_defenses = list(getattr(prof, "leading_bear_defenses", ()) or ()) if prof else []
+        red_flags = list(getattr(prof, "red_flag_rules", ()) or ()) if prof else []
+
         profit_desc = (
-            f"营业利润率 {op_margin:.1f}%，主营业务实现正向营业盈利{'且自由现金流为正' if (fcf or 0) > 0 else '（现金流创造尚待观察）'}"
+            f"{gm_benchmark_note + '；' if gm_benchmark_note else ''}"
+            f"营业利润率 {op_margin:.1f}%，实现正向主营盈利"
+            f"{f'且自由现金流 {fcf_str}' if fcf is not None else ''}"
+            f"{f' (现金转化率 {fcf_conv:.1f}%)' if fcf_conv is not None else ''}"
             if (op_margin is not None and is_profitable)
             else (
-                f"营业利润率 {op_margin:.1f}%（仍处于投入或亏损期），需严密跟踪现金消耗速率与扭亏节点"
+                f"{gm_benchmark_note + '；' if gm_benchmark_note else ''}"
+                f"营业利润率 {op_margin:.1f}%（当前仍处亏损或战略投入期，FCF {fcf_str}），需严密跟踪费效比收敛与盈利拐点"
                 if op_margin is not None
-                else "暂缺营业利润明细披露，盈利质量有待完整利润表归档核验"
+                else f"{gm_benchmark_note + '；' if gm_benchmark_note else ''}暂缺营业利润细项披露，盈利质量需结合完整利润表附注核验"
             )
         )
+        net_cash_val = (cash - debt) if (cash is not None and debt is not None) else None
         cash_desc = (
-            "账面现金储备高于有息负债（净现金结构），短期偿债安全垫扎实"
+            f"账面现金 {cash_str} 高于有息负债 {debt_str}（净现金 {cls._format_compact_currency(net_cash_val, currency)}），偿债与再投资安全垫扎实"
             if is_net_cash
             else (
-                "带息负债超过账面现金（净负债结构），需重点评估自由现金流利息覆盖倍数"
+                f"有息负债 {debt_str} 超过账面现金 {cash_str}（净负债 {cls._format_compact_currency(abs(net_cash_val or 0.0), currency)}），需密切评估自由现金流利息覆盖能力"
                 if (cash is not None and debt is not None)
-                else "现金与有息负债结构尚待完整资产负债表核验"
+                else "现金与有息债务净额尚待完整资产负债表附注核验"
             )
         )
+        dio_guide = (
+            f"行业基准健康周转 <= {dio_healthy:.0f} 天（警戒线 {dio_warn:.0f} 天）"
+            if (dio_healthy and dio_warn and dio_healthy > 0)
+            else "轻存货或金融/无实物库存商业模式"
+        )
+        moat_score = 6.5 if (is_profitable and is_fcf_pos and gm_pct is not None and isinstance(gm_range, (tuple, list)) and len(gm_range) == 2 and gm_pct >= float(gm_range[0]) * 100.0) else (5.0 if is_profitable else 3.5)
 
         default_analysis = {
-            "business_model": f"{company_name} 主营业务立足于 {industry_name} 赛道（详情研报待AI深度撰写），已接入官方营业收入与核心三表事实。",
-            "revenue_mix": f"官方归档营业收入 {rev}{' · 营业利润率 ' + f'{op_margin:.1f}%' if op_margin is not None else ''}；业务分部明细待补齐完整年报附注。",
-            "winner_factor": f"{industry_name} 赛道竞争关键在于核心研发护城河、商业化兑现与资本效率。",
-            "market_share_and_crn": "具体市占率与客户集中度尚待该标的完整研报批次与附注录入。",
-            "tam_and_cagr": "行业空间与长期增速有待纳入专项研究后量化评估。",
+            "business_model": (
+                f"{company_name} 立足于【{industry_name}】赛道。已核验 {source_filing}（{period_str}）官方三表底账："
+                f"年营业收入 {rev_str}，自由现金流 {fcf_str}。{getattr(prof, 'description_zh', '') or ''}"
+            ).strip(),
+            "revenue_mix": (
+                f"官方平账营业收入 {rev_str}"
+                f"{f' · 毛利率 {gm_pct:.1f}%' if gm_pct is not None else ''}"
+                f"{f' · 营业利润率 {op_margin:.1f}%' if op_margin is not None else ''}"
+                f"{f' · ROE {roe_pct:.1f}%' if roe_pct is not None else ''}；"
+                "具体分产品线与区域营收占比尚待 10-K/年报附注人工精读补全（严禁推测未披露比例）。"
+            ),
+            "winner_factor": (
+                f"【{industry_name}胜负手】{pricing_verdict}"
+                f"{f'（行业典型 Hall 加价倍数约 {markup_ratio:.2f}x · 资本开支强度：{capex_lvl} · {op_lev}）' if markup_ratio else ''}。"
+            ),
+            "market_share_and_crn": (
+                f"单公司实证体量营收 {rev_str}（对应行业基准毛利率中枢 "
+                f"{f'{float(gm_range[0])*100:.0f}%~{float(gm_range[1])*100:.0f}%' if isinstance(gm_range, (tuple, list)) and len(gm_range) == 2 else '—'}）；"
+                "精确行业 CRn 与市占率排位需配合第三方行业格局报告上传后量化对账。"
+            ),
+            "tam_and_cagr": (
+                f"所处 {industry_name} 赛道的资本开支属性为【{capex_lvl}】、盈利弹性属性为【{op_lev}】；"
+                "远期细分市场规模 (TAM) 有待专项研究文档入库后建立定量渗透率模型。"
+            ),
             "moat_analysis": {
-                "network_effects": "已采集官方基础三表，细分网络效应护城河待深度附注拆解",
-                "switching_costs": "需结合公司主要客户合同周期与续约率附注评估",
-                "cost_advantage_and_scale": "需结合毛利率趋势与资本开支效率进一步核验",
-                "intangible_assets": "待结合 10-K/年报知识产权与监管牌照章节核验",
-                "reinvestment_efficiency": "待对比历史 ROIC 与 WACC 差额持续性",
+                "network_effects": f"所属 {industry_name} 赛道网络/双边效应强度需结合公司用户与渠道规模附注进一步判别",
+                "switching_costs": pricing_verdict,
+                "cost_advantage_and_scale": gm_benchmark_note or f"需结合毛利率曲线与 {capex_lvl} 下的产能规模摊薄效率核验",
+                "intangible_assets": f"已接入 {source_filing} 实证财务结果；专利壁垒、监管牌照及商誉减值风险待审阅年报 Risk Factors 附注",
+                "reinvestment_efficiency": (
+                    f"资本再投资质量参考实证 ROE {roe_pct:.1f}% 与自由现金流 {fcf_str}（持续创造超额资本回报方构成真护城河）"
+                    if roe_pct is not None
+                    else f"资本效率与盈利释放节奏受【{op_lev}】及【{capex_lvl}】约束"
+                ),
             },
             "supply_chain_analysis": {
                 "upstream_suppliers": {
-                    "core_suppliers": "官方供应链前五大供应商明细待补全深度附注",
-                    "supplier_concentration": "需审阅年报 Risk Factors 供应链依赖披露",
-                    "supply_chain_risks": "待核验核心原材料库存周转天数与双源采购比重",
+                    "core_suppliers": f"{upstream_text}（以上为 {industry_name} 共性上游供给节点；{ticker} 具名前五大供应商明细待 10-K 原文补齐核验）",
+                    "supplier_concentration": f"库存与上游议价监控：{dio_guide}；当前红线排查规则：{red_flags[0] if red_flags else '重点跟踪应付/库存与营收增速偏离度'}",
+                    "supply_chain_risks": f"上游供应约束主要来自：{upstream_items[0] if upstream_items else '核心原材料、产能瓶颈及关键交付周期波动'}",
                 },
                 "downstream_customers": {
-                    "customer_structure": "官方主要下游客户构成待补全深度附注",
-                    "top5_customer_concentration": "待核验单一客户营收占比是否超过 10% 披露线",
-                    "default_and_churn_risks": "待结合应收账款账龄结构评估坏账风险",
+                    "customer_structure": downstream_text,
+                    "top5_customer_concentration": (
+                        f"SEC 单一客户披露红线参考 {float(conc_redline)*100:.0f}%（行业经验阈值），具体前五大客户占收比尚待 10-K 附注核验"
+                        if isinstance(conc_redline, (int, float))
+                        else "待核验年报附注中单一客户营收占比是否触及 10% 披露线"
+                    ),
+                    "default_and_churn_risks": f"{pricing_verdict}；需同步监测下游回款账龄（DSO）与续约滞后风险",
                 },
             },
             "financial_statement_deep_dive": {
                 "profitability_quality": profit_desc,
                 "net_cash_status": cash_desc,
-                "inventory_cycle_position": "存货周转情况请参考上方定量探针 DIO 实测或年报附注",
+                "inventory_cycle_position": f"{dio_guide}；个股最新实测存货周转天数与预警状态请对照上方【供应链与存货周期探针】。",
             },
-            "catalysts": [
-                f"{company_name} 后续官方季报营收与现金流验证",
-                f"{industry_name} 景气度与订单兑现情况",
+            "catalysts": (bull_triggers[:2] if bull_triggers else [f"{industry_name} 需求复苏与毛利中枢修复"])
+            + [f"{company_name}（{source_filing}）后续季度营收延续性与自由现金流放量验证"],
+            "kill_switch_risks": (
+                [f"近 3 年营收复合增速 {rev_cagr_3y * 100:.1f}% 呈持续收缩趋势，需核查需求见顶或市场份额流失"] if is_rev_contracting else []
+            ) + (bear_defenses[:2] if bear_defenses else [f"{industry_name} 下游景气回落或竞争恶化冲击毛利率"])
+            + [
+                "净利润/营业利润尚未转正且若现金消耗持续，存在股权稀释与融资风险"
+                if not is_profitable
+                else ("有息债务大于现金储备，利率高位或现金流走弱将放大财务杠杆压力" if (not is_net_cash and cash is not None and debt is not None) else "上游关键瓶颈交付延迟或主要客户订单集中度风险")
             ],
-            "kill_switch_risks": [
-                "尚未盈利或现金流转负风险需持续跟踪" if not is_profitable else "宏观需求放缓引发营收或利润率低于预期",
-                "有息债务高于现金带来的再融资与利率敏感性风险" if (not is_net_cash and cash is not None and debt is not None) else "供应链成本或客户集中度超预期波动",
-            ],
-            "rating": "审慎增持" if is_profitable else "谨慎防守",
-            "stance": "具备基本面底账 (待深度研判)" if is_profitable else "盈利/现金流待改善 (谨慎)",
-            "tactical_action": "战术纪律：当前基于财报底稿自动化生成基础框架，建仓前请核对上方 DCF 估值走廊、SEPA 买点与 KMV 信用探针。",
+            "rating": (
+                "中性观察" if (is_profitable and is_rev_contracting)
+                else ("审慎增持" if (is_profitable and (fcf is None or is_fcf_pos)) else ("中性观察" if is_profitable else "谨慎防守"))
+            ),
+            "stance": (
+                f"SEC/官方三表已平账 · 营收承压收缩 ({rev_cagr_3y * 100:.1f}% CAGR)"
+                if (is_profitable and is_rev_contracting and rev_cagr_3y is not None)
+                else (
+                    f"SEC/官方三表已平账 · {industry_name}正向现金流标的"
+                    if (is_profitable and is_fcf_pos)
+                    else ("SEC/官方三表已平账 · 具备盈利基础" if is_profitable else "SEC/官方三表已平账 · 亏损/现金流承压防守")
+                )
+            ),
+            "tactical_action": (
+                f"买方纪律：本研判由【{source_filing}】实证财报与【{industry_name}】产业图谱联合生成；"
+                "建仓前请交叉核对上方 DCF 估值边际、SEPA 第二阶段突破枢轴及 KMV 信用安全边际。"
+            ),
             "qualitative_scores": {
-                "moat_score": 5.0 if is_profitable else 3.0,
-                "supply_chain_risk_level": "UNKNOWN",
+                "moat_score": moat_score,
+                "supply_chain_risk_level": "MEDIUM" if is_profitable else "HIGH",
             },
         }
 

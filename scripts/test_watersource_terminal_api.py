@@ -1358,6 +1358,210 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
             finally:
                 sched_tmp.close()
 
+    def test_budget_screener_jp_etf_nfkc_and_vcp_pivot_parity(self) -> None:
+        """验证日元起购预算筛选、NFKC 全角东证 ETF 分类与 SEPA 右侧 VCP 枢轴对齐."""
+        from financial_core.engines.multi_asset_screening_engine import AssetCategory, AssetClassClassifier
+
+        self.assertEqual(
+            AssetClassClassifier.classify("2013", "ｉシェアーズ　米国高配当株　ＥＴＦ"),
+            AssetCategory.BROAD_OR_SECTOR_ETF,
+        )
+        self.assertTrue(AssetClassClassifier.is_non_corporate_instrument("2013", "ｉシェアーズ　米国高配当株　ＥＴＦ"))
+
+        code, res = self._http_json(
+            "/api/analytics/candidates?sepa_stage=PIVOT_READY&max_budget_jpy=50000&sort_by=affordable_vcp&page_size=25"
+        )
+        self.assertEqual(code, 200)
+        data = res["data"]
+        self.assertEqual(data["max_budget_jpy"], 50000.0)
+        self.assertFalse(data["include_odd_lot"])
+        self.assertGreater(len(data["candidates"]), 0)
+        for item in data["candidates"]:
+            self.assertIsNotNone(item.get("min_entry_cost_jpy"))
+            self.assertLessEqual(float(item["min_entry_cost_jpy"]), 50000.0)
+            if item["market"] == "JP":
+                self.assertEqual(item.get("effective_lot_shares"), 100)
+
+        code_odd, res_odd = self._http_json(
+            "/api/analytics/candidates?market=JP&sepa_stage=PIVOT_READY&max_budget_jpy=50000&include_odd_lot=true&page_size=25"
+        )
+        self.assertEqual(code_odd, 200)
+        self.assertGreaterEqual(res_odd["data"]["total"], len([c for c in data["candidates"] if c["market"] == "JP"]))
+        for item in res_odd["data"]["candidates"]:
+            self.assertEqual(item.get("effective_lot_shares"), 1)
+            self.assertLessEqual(float(item["min_entry_cost_jpy"]), 50000.0)
+
+        code_jp, jp_res = self._http_json("/api/analytics/company?ticker=3187")
+        self.assertEqual(code_jp, 200)
+        jp_d = jp_res["data"]
+        self.assertEqual(jp_d["quote"]["data_status"], "PREVIOUS_CLOSE")
+        self.assertGreater(float(jp_d["quote"]["price"] or 0), 0.0)
+        te = jp_d.get("trading_execution_plan") or {}
+        if te.get("status") == "READY":
+            self.assertGreater(float(te.get("rs_rank") or 0), 80.0)
+            self.assertLess(float((te.get("price_levels") or {}).get("pivot_price") or 9999), 470.0)
+
+    def test_valuation_archive_fallback_industry_taxonomy_residual_income_and_daily_ensure(self) -> None:
+        """验证 SEC 档案行情回退估值、行业映射、保险剩余收益模型、20-F 币种拦截与每日自动全市场接口."""
+        from datetime import datetime
+        from finance_tools.governance_and_pipeline.financial_analysis_gateway import FinancialAnalysisGateway
+        from scripts._scheduler_config import TOKYO, catchup_daily_slots
+
+        gw = FinancialAnalysisGateway()
+        expected_ind = {
+            "CL": "household_personal",
+            "GILD": "biotech",
+            "ALL": "insurance",
+            "PTC": "software",
+            "CDW": "it_services",
+            "MAS": "housing_durables",
+            "DRI": "restaurants",
+            "HST": "equity_reit",
+            "CSX": "transport_logistics",
+            "BAX": "medical_devices",
+            "VTRS": "pharma",
+            "8035": "semi_equipment",
+        }
+        for sym, ind_id in expected_ind.items():
+            self.assertEqual(gw.analyze_industry(sym).industry_id, ind_id, sym)
+
+        for arch_sym in ("PTC", "VTRS", "HST", "CDW"):
+            c_val, d_val = self._http_json(f"/api/finance/auto-calculate?ticker={arch_sym}")
+            self.assertEqual(c_val, 200, arch_sym)
+            self.assertEqual(d_val["data"]["valuation_model"], "MULTISTAGE_FCFF_DCF", arch_sym)
+            self.assertGreater(float(d_val["data"]["valuation_corridor"]["base_fair_value"]["value_per_share"]), 0.0)
+
+        c_all, d_all = self._http_json("/api/finance/auto-calculate?ticker=ALL")
+        self.assertEqual(c_all, 200)
+        self.assertEqual(d_all["data"]["valuation_model"], "RESIDUAL_INCOME_PB_ROE")
+        self.assertLess(float(d_all["data"]["valuation_corridor"]["base_fair_value"]["value_per_share"]), 600.0)
+
+        c_sony, d_sony = self._http_json("/api/finance/auto-calculate?ticker=SONY")
+        self.assertEqual(c_sony, 422)
+        self.assertEqual(d_sony["error"]["code"], "VALUATION_CURRENCY_MISMATCH")
+
+        c_nvda, d_nvda = self._http_json("/api/finance/auto-calculate?ticker=NVDA")
+        self.assertEqual(c_nvda, 200)
+        self.assertLessEqual(float(d_nvda["data"]["capital_cost_wacc"]["beta"]), 1.95)
+        c_8035, d_8035 = self._http_json("/api/finance/auto-calculate?ticker=8035")
+        self.assertEqual(c_8035, 200)
+        self.assertEqual(d_8035["data"]["capital_cost_wacc"]["beta_basis"], "EMPIRICAL_CAPM_VS_N225")
+        self.assertGreater(float(d_8035["data"]["capital_cost_wacc"]["beta"]), 1.0)
+
+        c_ens, d_ens = self._http_json("/api/pipeline/ensure-daily-analysis", method="POST", body={"force": False})
+        self.assertIn(c_ens, (200, 202))
+        self.assertTrue(d_ens["ok"])
+        self.assertIn("target_us_day", d_ens["data"])
+        self.assertIn("target_jp_day", d_ens["data"])
+        slots = dict(catchup_daily_slots(datetime(2026, 11, 29, 10, 0, tzinfo=TOKYO)))
+        self.assertIn("STOCK_SCREENING", slots)
+
+        # 验证 25 项模型套件对齐：VTRS 收盘回退有报价、ALL 不被当占位符、SONY 拦截 20-F 日元混算、ALL 不误匹配小写 all-female
+        c_mv, d_mv = self._http_json("/api/finance/models?ticker=VTRS")
+        self.assertEqual(c_mv, 200)
+        self.assertEqual(d_mv["data"].get("suite_status"), "CALCULATED_VERIFIED")
+        self.assertGreaterEqual(int(d_mv["data"].get("verified_count", 0)), 18)
+
+        c_ma, d_ma = self._http_json("/api/finance/models?ticker=ALL")
+        self.assertEqual(c_ma, 200)
+        self.assertEqual(d_ma["data"].get("suite_status"), "CALCULATED_VERIFIED")
+        self.assertGreaterEqual(int(d_ma["data"].get("verified_count", 0)), 18)
+
+        c_ms, d_ms = self._http_json("/api/finance/models?ticker=SONY")
+        self.assertEqual(c_ms, 200)
+        sony_dcf = next(m for m in d_ms["data"].get("models", []) if m.get("model_id") == "multistage_dcf")
+        self.assertEqual(sony_dcf.get("status"), "REQUIRES_FILING_DATA")
+        self.assertTrue(any("原币种 [JPY]" in str(r) for r in (sony_dcf.get("details") or {}).get("missing_reasons", [])))
+
+        ev_all = self.service.get_company_events("ALL", "ALLSTATE CORP")
+        for ev in ev_all.get("recent_events", []):
+            self.assertNotIn("all-female", (ev.get("title") or "").lower())
+
+        # 验证产业链上下游深度、行业经济结构基准、法证红线及同赛道竞对返回
+        c_vtrs, d_vtrs = self._http_json("/api/analytics/company?ticker=VTRS")
+        self.assertEqual(c_vtrs, 200)
+        ip = d_vtrs["data"]["industry_profile"]
+        self.assertTrue((ip.get("supply_chain_dynamics") or {}).get("upstream_bottlenecks"))
+        self.assertTrue((ip.get("supply_chain_dynamics") or {}).get("pricing_power_verdict"))
+        self.assertIsInstance((ip.get("economic_structure") or {}).get("typical_markup_ratio"), float)
+        self.assertTrue((ip.get("forensic_audit_rules") or {}).get("red_flag_rules"))
+        self.assertIsNotNone(ip.get("company_vs_industry"))
+        peers = d_vtrs["data"].get("industry_peers") or []
+        self.assertGreater(len(peers), 0)
+        self.assertEqual(peers[0]["market"], "US")
+        self.assertIn("JNJ", {p["ticker"] for p in peers})
+        self.assertEqual(gw.analyze_industry("SGRY").industry_id, "health_services")
+
+        # 验证 Tier-2 空壳档不误入通用假模板，且新入库 SEC 突破股 SGRY/AMRX 融合真实三表与行业供应链约束
+        from financial_reporting.ai_research_agent import AIEngineAdapter
+        from scripts.run_multi_thousand_sec_collection import _resolve_us_pivot_ready_targets
+        from financial_core.engines.tiered_universe_manager import TieredUniverseManager
+
+        for newly_sec_ticker, exp_ind in (("SGRY", "health_services"), ("AMRX", "pharma")):
+            c_new, d_new = self._http_json(f"/api/analytics/company?ticker={newly_sec_ticker}")
+            self.assertEqual(c_new, 200, newly_sec_ticker)
+            data_new = d_new["data"]
+            self.assertEqual(data_new["industry_profile"]["industry_id"], exp_ind, newly_sec_ticker)
+            fa_new = data_new["quantitative_probes"]["financial_audit"]
+            self.assertTrue(fa_new["has_audited_statement"], newly_sec_ticker)
+            self.assertTrue(fa_new["balance_sheet_balanced"], newly_sec_ticker)
+            upstream_ai = data_new["ai_qualitative_analysis"]["supply_chain_analysis"]["upstream_suppliers"]["core_suppliers"]
+            self.assertNotIn("全球头部高精度供应商协同网络", upstream_ai)
+            self.assertIn("10-K", upstream_ai)
+
+        ai_sgry = AIEngineAdapter.get_analysis(
+            ticker="SGRY",
+            market="US",
+            company_name="Surgery Partners, Inc.",
+            industry_name="医疗服务与医药商业分销",
+            audited_facts={
+                "revenue": 3308700000.0,
+                "gross_profit": 1900000000.0,
+                "operating_income": 280000000.0,
+                "net_income": 50000000.0,
+                "free_cash_flow": 120000000.0,
+                "cash": 250000000.0,
+                "total_debt": 2800000000.0,
+                "source_filing": "SEC EDGAR 10-K",
+                "period": "2025-12-31",
+                "currency": "USD",
+            },
+            industry_id="health_services",
+        )
+        self.assertIn("医药冷链", ai_sgry["supply_chain_analysis"]["upstream_suppliers"]["core_suppliers"])
+
+        u_mgr = TieredUniverseManager.get_instance()
+        u_mgr.load_universe()
+        pivot_targets = _resolve_us_pivot_ready_targets(u_mgr)
+        self.assertGreaterEqual(len(pivot_targets), 200)
+        self.assertTrue(all(rec.cik for rec in pivot_targets))
+
+        # 验证权威 SEC SIC 行业分类精度、中立一般企业兜底、20-F ADR 股本比拦截、ADT 无形支出口径校准、VTRS 负增速与亏损纠偏、以及多年 SEC 演进
+        for tk, exp_ind in (("AVPT", "software"), ("TENB", "software"), ("RGR", "capital_goods"), ("CRCT", "capital_goods")):
+            c_ind, d_ind = self._http_json(f"/api/analytics/company?ticker={tk}")
+            self.assertEqual(c_ind, 200, tk)
+            self.assertEqual(d_ind["data"]["industry_profile"]["industry_id"], exp_ind, tk)
+            self.assertTrue(d_ind["data"]["industry_profile"].get("sec_sic"), tk)
+        self.assertEqual(gw.analyze_industry("ZZUNCLASSIFIED99").industry_id, "general_corporate")
+
+        c_ddi, d_ddi = self._http_json("/api/finance/auto-calculate?ticker=DDI")
+        self.assertEqual(c_ddi, 422)
+        self.assertEqual(d_ddi["error"]["code"], "VALUATION_ADR_SHARE_MISMATCH")
+
+        c_adt, d_adt = self._http_json("/api/finance/auto-calculate?ticker=ADT")
+        self.assertEqual(c_adt, 200)
+        self.assertTrue(d_adt["data"]["valuation_multiples"]["intangible_capex_adjusted"])
+        self.assertLess(float(d_adt["data"]["valuation_corridor"]["base_fair_value"]["value_per_share"]), 25.0)
+        self.assertGreater(float(d_adt["data"]["valuation_multiples"]["ev_to_ebit"]), 0.0)
+
+        c_v2, d_v2 = self._http_json("/api/analytics/company?ticker=VTRS")
+        self.assertEqual(c_v2, 200)
+        v_data = d_v2["data"]
+        self.assertEqual(v_data["ai_qualitative_analysis"]["rating"], "谨慎观察")
+        self.assertLess(float(v_data["automated_valuation"]["valuation_corridor"]["base_fair_value"]["value_per_share"]), 22.0)
+        hist_v = v_data["quantitative_probes"]["financial_audit"].get("historical_series") or []
+        self.assertGreaterEqual(len(hist_v), 3)
+        self.assertIn("roic_pct", hist_v[-1])
 
 
 if __name__ == "__main__":

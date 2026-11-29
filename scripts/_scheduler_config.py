@@ -179,10 +179,13 @@ def due_slots(now):
 
 def catchup_daily_slots(now):
     """跨时段自动补偿归档：服务在任意时间运行，只要最新闭市交易日未补齐核心日线即自动入队。"""
+    target_days = {}
     for market, (zone, _start, _end) in MARKET_SESSIONS.items():
         session = now.astimezone(zone)
         target_day = ExchangeCalendarEngine.resolve_target_trading_day(market, session).isoformat()
+        target_days[market] = target_day
         yield f"{market}_DAILY", f"sync:{target_day}"
     yield "QUOTE_COLLECT", f"sync:{now.astimezone(TOKYO).strftime('%Y-%m-%dT%H')}"
+    yield "STOCK_SCREENING", f"sync:{target_days.get('US', '')}_{target_days.get('JP', '')}"
 
 

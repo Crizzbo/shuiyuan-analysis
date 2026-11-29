@@ -123,6 +123,32 @@ class SecCollectionProgressManager:
         self.data["summary"]["total_attempted"] = len(self.data["records"])
 
 
+def _resolve_us_pivot_ready_targets(universe_mgr: TieredUniverseManager) -> List[UniverseCompanyRecord]:
+    """解析实时全市场筛选出的美股 SEPA 第二阶段突破 (PIVOT_READY) 标的列表."""
+    from financial_reporting.watersource_terminal_service import WatersourceTerminalService
+
+    svc = WatersourceTerminalService()
+    res = svc.get_analytics_candidates(market="US", sepa_stage="PIVOT_READY", page_size=5000)
+    candidates = res.get("data", {}).get("candidates", []) or []
+    sorted_cands = sorted(
+        candidates,
+        key=lambda c: (
+            0 if 0 < float(c.get("latest_price") or c.get("current_price") or 0) < 65.0 else 1,
+            float(c.get("latest_price") or c.get("current_price") or 999999.0),
+            str(c.get("ticker", "")).upper(),
+        ),
+    )
+    records: List[UniverseCompanyRecord] = []
+    for item in sorted_cands:
+        t = str(item.get("ticker", "")).strip().upper()
+        if not t:
+            continue
+        rec = universe_mgr.lookup(t, "US")
+        if rec and rec.cik:
+            records.append(rec)
+    return records
+
+
 def run_collection_pipeline(
     target_group: str = "missing_tier1",
     tickers_override: Optional[List[str]] = None,
@@ -170,6 +196,8 @@ def run_collection_pipeline(
                 target_candidates.append(rec)
     elif target_group == "sp500":
         target_candidates = universe_mgr.get_sp500_priority_collection_list(unarchived_only=False)
+    elif target_group == "us_pivot_ready":
+        target_candidates = _resolve_us_pivot_ready_targets(universe_mgr)
     else:  # all_sec
         # 优先聚焦普通股经营实体，剔除优先股与债权衍生细分代码 (含短横线如 BAC-PB)
         target_candidates = [c for c in universe_mgr._us_companies.values() if "-" not in c.ticker]
@@ -281,13 +309,103 @@ def run_collection_pipeline(
     return summary_res
 
 
+DEFAULT_SIC_REGISTRY_PATH = ROOT / "data" / "universe" / "sec_sic_registry.json"
+
+
+def sync_sec_sic_registry(
+    target_group: str = "us_pivot_ready",
+    tickers_override: Optional[List[str]] = None,
+    limit: Optional[int] = None,
+    delay_sec: float = 0.12,
+    resume: bool = True,
+    dry_run: bool = False,
+) -> Dict[str, Any]:
+    """同步 SEC EDGAR 官方 Submissions 权威 SIC 行业分类到底账 data/universe/sec_sic_registry.json."""
+    universe_mgr = TieredUniverseManager.get_instance()
+    universe_mgr.load_universe()
+
+    registry: Dict[str, Any] = {"version": "1.0.0", "updated_at": "", "count": 0, "records": {}}
+    if DEFAULT_SIC_REGISTRY_PATH.exists():
+        try:
+            loaded = json.loads(DEFAULT_SIC_REGISTRY_PATH.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict) and isinstance(loaded.get("records"), dict):
+                registry = loaded
+        except Exception:
+            pass
+    records: Dict[str, Any] = registry.setdefault("records", {})
+
+    targets: List[UniverseCompanyRecord] = []
+    if tickers_override:
+        for t in tickers_override:
+            rec = universe_mgr.lookup(t, "US")
+            if rec and rec.cik:
+                targets.append(rec)
+    elif target_group == "sec_completed":
+        prog = SecCollectionProgressManager(DEFAULT_PROGRESS_PATH).data.get("records", {})
+        for t, r in sorted(prog.items()):
+            if r.get("status") == "COMPLETED":
+                rec = universe_mgr.lookup(t, "US")
+                if rec and rec.cik:
+                    targets.append(rec)
+    elif target_group == "us_pivot_ready":
+        targets = _resolve_us_pivot_ready_targets(universe_mgr)
+    elif target_group == "sp500":
+        targets = universe_mgr.get_sp500_priority_collection_list(unarchived_only=False)
+    else:
+        targets = [c for c in universe_mgr._us_companies.values() if c.cik and "-" not in c.ticker]
+
+    if resume:
+        pending = [c for c in targets if not (records.get(c.ticker) or {}).get("sic")]
+    else:
+        pending = targets
+    if limit is not None and limit > 0:
+        pending = pending[:limit]
+
+    print(f"[SEC SIC Sync] 目标={len(targets)}, 待同步={len(pending)}, 已缓存={len(records)}")
+    if dry_run:
+        return {"status": "DRY_RUN", "pending_count": len(pending), "cached_count": len(records)}
+
+    synced = 0
+    errors = 0
+    DEFAULT_SIC_REGISTRY_PATH.parent.mkdir(parents=True, exist_ok=True)
+    for idx, rec in enumerate(pending, 1):
+        try:
+            meta = OfficialSecEdgarCollector.fetch_company_submission_metadata(rec.cik, timeout=15.0)
+            records[rec.ticker] = {
+                "cik": meta["cik"],
+                "sic": meta["sic"],
+                "sic_desc": meta["sic_desc"],
+                "exchanges": meta.get("exchanges", []),
+                "fye": meta.get("fye", ""),
+            }
+            synced += 1
+            if idx % 25 == 0 or idx <= 5:
+                print(f"  [{idx}/{len(pending)}] {rec.ticker:5s} -> SIC={meta['sic']} ({meta['sic_desc']})")
+        except Exception as exc:
+            errors += 1
+            print(f"  [WARN] {rec.ticker:5s} ({rec.cik}): {exc}")
+
+        if idx % 25 == 0 or idx == len(pending):
+            registry["updated_at"] = datetime.now(timezone.utc).isoformat()
+            registry["count"] = len(records)
+            tmp = DEFAULT_SIC_REGISTRY_PATH.with_suffix(".tmp")
+            tmp.write_text(json.dumps(registry, indent=2, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(DEFAULT_SIC_REGISTRY_PATH)
+
+        if delay_sec > 0 and idx < len(pending):
+            time.sleep(delay_sec)
+
+    print(f"[SEC SIC Sync] 完成: 新增 {synced} 家, 失败 {errors} 家, 总计 {len(records)} 家已建档 SIC。")
+    return {"status": "COMPLETED", "synced": synced, "errors": errors, "total_cached": len(records)}
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="全盘数千家美股官方数据批量收集与平账管道")
     parser.add_argument(
         "--target-group",
-        choices=["missing_tier1", "sp500", "all_sec"],
+        choices=["missing_tier1", "sp500", "us_pivot_ready", "sec_completed", "all_sec"],
         default="missing_tier1",
-        help="目标群体类型: missing_tier1 (优先填补缺表企业), sp500 (标普500核心池), all_sec (全市场数千家)",
+        help="目标群体类型: missing_tier1, sp500, us_pivot_ready (美股SEPA突破), sec_completed (已平账全量), all_sec",
     )
     parser.add_argument("--tickers", type=str, default="", help="指定个股代码逗号分隔列表")
     parser.add_argument("--limit", type=int, default=None, help="本次抓取最大企业上限")
@@ -295,16 +413,27 @@ if __name__ == "__main__":
     parser.add_argument("--delay-sec", type=float, default=0.15, help="请求间隔节流秒数")
     parser.add_argument("--no-resume", action="store_true", help="禁用断点续传重新扫描")
     parser.add_argument("--dry-run", action="store_true", help="试运行预览，不发起真实网络请求")
+    parser.add_argument("--sync-sic", action="store_true", help="同步 SEC EDGAR Submissions 官方权威 SIC 行业分类到底账")
 
     args = parser.parse_args()
     tickers_list = [x.strip().upper() for x in args.tickers.split(",") if x.strip()] if args.tickers else None
 
-    run_collection_pipeline(
-        target_group=args.target_group,
-        tickers_override=tickers_list,
-        limit=args.limit,
-        batch_size=args.batch_size,
-        delay_sec=args.delay_sec,
-        resume=not args.no_resume,
-        dry_run=args.dry_run,
-    )
+    if args.sync_sic:
+        sync_sec_sic_registry(
+            target_group=args.target_group,
+            tickers_override=tickers_list,
+            limit=args.limit,
+            delay_sec=args.delay_sec,
+            resume=not args.no_resume,
+            dry_run=args.dry_run,
+        )
+    else:
+        run_collection_pipeline(
+            target_group=args.target_group,
+            tickers_override=tickers_list,
+            limit=args.limit,
+            batch_size=args.batch_size,
+            delay_sec=args.delay_sec,
+            resume=not args.no_resume,
+            dry_run=args.dry_run,
+        )
