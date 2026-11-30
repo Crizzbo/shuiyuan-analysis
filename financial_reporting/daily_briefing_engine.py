@@ -642,6 +642,20 @@ class DailyBriefingEngine:
 
         lines.append("## 四、AI 顶层决策研判")
         lines.append(briefing_data.get("ai_executive_summary", "待 AI 策略汇总"))
+        hs = briefing_data.get("holistic_synthesis")
+        if isinstance(hs, dict) and hs.get("pillars"):
+            lines.append("")
+            lines.append(f"### 全盘六维协同研判：{hs.get('overall_stance_zh', '')} (置信分 {hs.get('composite_score', 0):+.2f})")
+            lines.append(
+                f"- **路由组合模型**: {hs.get('recommended_strategy_model', '')} | "
+                f"**建议权益上限**: {hs.get('suggested_equity_exposure_pct', 0)}% | "
+                f"**风控纪律**: {hs.get('stop_loss_policy_zh', '')}"
+            )
+            lines.append(f"- **协同总论**: {hs.get('executive_thesis_zh', '')}")
+            for p in hs.get("pillars", []):
+                lines.append(f"  - `{p.get('name_zh', '')}` ({p.get('score', 0):+.2f}): {p.get('summary_zh', '')}")
+            for div in hs.get("divergences", []) or []:
+                lines.append(f"- ⚠️ **跨支柱背离**: {div}")
         lines.append("")
 
         lines.append("## 五、重点推荐标的与三态估值推演卡片")

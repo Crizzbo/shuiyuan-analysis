@@ -12,6 +12,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from financial_core.engines.holistic_market_synthesis_engine import synthesize_holistic_market_thinking
+from financial_reporting.daily_briefing_engine import DailyBriefingEngine
 from financial_reporting.watersource_terminal_service import WatersourceTerminalService
 
 
@@ -136,6 +137,20 @@ class TestHolisticMarketSynthesis(unittest.TestCase):
         self.assertIsInstance(budget, dict)
         self.assertIn("suggested_equity_exposure_pct", budget)
         self.assertIn("regime_equity_cap_amount", budget)
+
+        # 3. 每日投委会晨报渲染支持六维协同研判输出
+        hs = svc.get_dashboard_summary()["data"]["holistic_synthesis"]
+        memo = DailyBriefingEngine().render_committee_memo_markdown({
+            "header": {"report_date": "2026-11-30", "market_name_zh": "美股"},
+            "macro_and_liquidity": {},
+            "market_sentiment_and_options": {},
+            "market_moving_news": [],
+            "ai_executive_summary": "测试总论",
+            "holistic_synthesis": hs,
+            "recommended_stocks": [],
+        })
+        self.assertIn("全盘六维协同研判", memo)
+        self.assertIn(hs["recommended_strategy_model"], memo)
 
 
 if __name__ == "__main__":
