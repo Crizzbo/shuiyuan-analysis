@@ -261,8 +261,8 @@ class DailyBriefingEngine:
 
         news_html = "".join([f"""
         <div style="background: #f7fafc; border-left: 3px solid {accent_color}; padding: 6px 10px; margin-bottom: 6px; border-radius: 2px;">
-          <div style="font-weight: 700; color: #2d3748; font-size: 11.5px;">【重大要闻】{item['headline']}</div>
-          <div style="font-size: 11px; color: #4a5568; margin-top: 2px;"><strong>【盘面影响】</strong>{item['impact_analysis']}</div>
+          <div style="font-weight: 700; color: #2d3748; font-size: 11.5px;">【重大要闻】{item.get('headline') or item.get('title') or ''}</div>
+          <div style="font-size: 11px; color: #4a5568; margin-top: 2px;"><strong>【盘面影响】</strong>{item.get('impact_analysis') or item.get('impact') or ''}</div>
         </div>
         """ for item in news])
 

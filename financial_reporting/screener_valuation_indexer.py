@@ -185,21 +185,28 @@ def build_screener_valuation_index(
     all_items = svc._get_full_universe_index() or []
     t_set = {t.strip().upper() for t in target_tickers if t and t.strip()} if target_tickers else None
 
+    existing = dict(load_screener_valuation_index(svc.data_dir))
     targets: List[Dict[str, Any]] = []
     as_of = datetime.now(timezone.utc)
     session_days = {market: ExchangeCalendarEngine.resolve_target_trading_day(market, as_of).isoformat() for market in ("US", "JP")}
     for it in all_items:
         tk = str(it.get("ticker") or "").upper()
         mkt = it.get("market")
-        if (
-            tk and (t_set is None or tk in t_set) and it.get("sepa_stage") == "PIVOT_READY"
+        if not tk:
+            continue
+        if t_set is not None:
+            if tk in t_set and (it.get("has_sec_filing") or it.get("has_quote")):
+                targets.append(it)
+            continue
+        is_pivot_fresh = (
+            it.get("sepa_stage") == "PIVOT_READY"
             and it.get("has_sec_filing") and it.get("sepa_screening_run_id")
             and mkt in session_days and it.get("sepa_input_last_date") == session_days[mkt]
-        ):
+        )
+        if is_pivot_fresh:
             targets.append(it)
 
     quotes_map, as_of_iso = svc._read_latest_raw_quotes()
-    existing = dict(load_screener_valuation_index(svc.data_dir))
     updated = 0
     total_targets = len(targets)
     for it in targets:

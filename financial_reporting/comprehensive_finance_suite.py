@@ -455,6 +455,7 @@ def run_all_25_financial_models(ticker: str = "NVDA", svc: Optional[Any] = None)
             "multistage_dcf", "reverse_dcf", "residual_income", "wacc",
             "fixed_dcf", "nav", "multiple_valuation", "three_statement_identity",
             "buffett_owner_earnings", "reit_bridge", "cashflow_irr", "dated_cashflow_xirr",
+            "monte_carlo_var",
         }
         models_results = [
             _non_corporate_model_entry(

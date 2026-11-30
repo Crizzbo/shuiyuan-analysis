@@ -228,12 +228,12 @@ def compute_quant_and_timing_models(
             "待补全真实 25 日以上连续日线序列", ["连续日线 OHLCV 归档"], flag_key="requires_ohlcv_data",
         ))
 
-    # [模型 19] Black-Litterman 贝叶斯收缩资产配置模型
-    if can_calc_filings:
+    # [模型 19] Black-Litterman 贝叶斯收缩资产配置模型（仅需真实报价与对齐日线 OHLCV，适用于个股与 ETF/黄金信托）
+    if facts["has_real_price"] and (len(real_returns) >= 30 or can_calc_filings):
         t0 = time.perf_counter()
         bl_engine = BlackLittermanShrinkageEngine(default_risk_aversion=3.0, max_single_weight=0.60)
         b_alt = ("6857" if clean_ticker != "6857" else "8035") if facts["is_jp"] else ("AAPL" if clean_ticker != "AAPL" else "MSFT")
-        b_idx = "1306" if facts["is_jp"] else "SPY"
+        b_idx = ("1306" if clean_ticker != "1306" else "8035") if facts["is_jp"] else ("SPY" if clean_ticker != "SPY" else "QQQ")
         bl_tickers = [clean_ticker, b_alt, b_idx]
 
         # 从真实日线 OHLCV 计算对齐收益率矩阵与 Ledoit-Wolf 收缩协方差矩阵
