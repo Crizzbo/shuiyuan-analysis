@@ -200,6 +200,32 @@ class TestBusinessCorrectnessPstack(unittest.TestCase):
         )
         self.assertIn("剩余收益", ri_corr["valuation_verdict"])
 
+        # 负增长衰退标的：乐观增长率必须严格高于基准，保守增长率必须严格低于基准（严禁对负增速乘 1.45 倒挂）
+        neg_sc = build_growth_and_discount_scenarios(
+            clean_ticker="DECLINE",
+            market="US",
+            industry_id="general",
+            rev=1_000_000_000.0,
+            op_inc=100_000_000.0,
+            net_debt=0.0,
+            market_equity=2_000_000_000.0,
+            risk_free_rate=0.04,
+            computed_wacc=0.09,
+            raw_growth=None,
+            raw_rev_cagr=-0.08,
+            raw_fcf_cagr=-0.08,
+            adj_discount_rate=None,
+            adj_terminal_growth=None,
+            diagnostics=[],
+        )
+        for c_g, b_g, o_g in zip(
+            neg_sc["cons_growth_rates"],
+            neg_sc["base_growth_rates"],
+            neg_sc["opt_growth_rates"],
+        ):
+            self.assertLess(c_g, b_g)
+            self.assertGreater(o_g, b_g)
+
     def test_03_adr_fx_normalization_handles_weekend_raw_price_and_blocks_ratio_mismatch(self) -> None:
         """不变量 3: 20-F ADR 周末汇率回退折算与跨币种百倍量级熔断守卫."""
         with tempfile.TemporaryDirectory() as tmpdir:

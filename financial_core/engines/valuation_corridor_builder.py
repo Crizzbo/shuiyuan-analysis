@@ -201,7 +201,10 @@ def build_growth_and_discount_scenarios(
     )
     opt_term_g = min(0.035, base_term_g + 0.005)
     opt_r = max(opt_term_g + 0.015, min(0.15, base_r - 0.01))
-    opt_rates = [min(0.35, round(g * 1.45, 4)) for g in base_rates]
+    opt_rates = [
+        min(0.35, round((g * 1.45) if g >= 0 else max(g * 0.55, g + 0.02), 4))
+        for g in base_rates
+    ]
 
     return {
         "growth_basis": growth_basis,
