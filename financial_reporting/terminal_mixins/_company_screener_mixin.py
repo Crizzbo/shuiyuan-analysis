@@ -330,9 +330,17 @@ class _CompanyScreenerMixin:
             ]
 
         val_idx = load_screener_valuation_index(self.data_dir)
+        def _merge_val_with_live_price(item: Dict[str, Any], rec: Dict[str, Any]) -> Dict[str, Any]:
+            merged = {**item, **rec}
+            fv = merged.get("fair_value")
+            px = item.get("latest_price")
+            if isinstance(fv, (int, float)) and fv > 0 and isinstance(px, (int, float)) and px > 0:
+                merged["margin_of_safety_pct"] = round(((float(fv) - float(px)) / float(fv)) * 100.0, 1)
+            return merged
+
         if val_idx:
             filtered = [
-                {**x, **val_idx[x["ticker"]]} if x["ticker"] in val_idx else x
+                _merge_val_with_live_price(x, val_idx[x["ticker"]]) if x["ticker"] in val_idx else x
                 for x in filtered
             ]
 
@@ -471,14 +479,11 @@ class _CompanyScreenerMixin:
         sepa_pivot_count = sum(1 for x in all_items if x.get("sepa_stage") == "PIVOT_READY")
         sepa_watchlist_count = sum(1 for x in all_items if x.get("sepa_stage") == "WATCHLIST")
         filings_ready_count = sum(1 for x in all_items if x.get("has_sec_filing"))
+        live_px_by_tk = {x["ticker"]: x.get("latest_price") for x in all_items}
         value_quality_count = sum(
             1
             for tk, rec in (val_idx or {}).items()
-            if rec.get("valuation_status") == "OK"
-            and isinstance(rec.get("margin_of_safety_pct"), (int, float))
-            and float(rec["margin_of_safety_pct"]) > 0.0
-            and rec.get("fundamental_rating") in ("买入", "审慎增持")
-            and (rec.get("roic_minus_wacc_pct") is None or float(rec["roic_minus_wacc_pct"]) > 0.0)
+            if _is_value_quality(_merge_val_with_live_price({"latest_price": live_px_by_tk.get(tk)}, rec))
         )
         q_yoy_accelerated_count = sum(
             1

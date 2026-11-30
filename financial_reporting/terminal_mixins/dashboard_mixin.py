@@ -530,6 +530,7 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
         self,
         market_stats: Optional[Dict[str, Any]] = None,
         quotes_map: Optional[Dict[str, Dict[str, Any]]] = None,
+        holistic_synthesis: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         ms = market_stats or {}
         adv_dec = ms.get("advance_decline") or {}
@@ -549,24 +550,52 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
         jp_ad = jp_b.get("ad_ratio", 1.0)
         us_med = us_b.get("median_return_pct", "+0.00%")
         jp_med = jp_b.get("median_return_pct", "+0.00%")
+
+        hs = holistic_synthesis or {}
+        hs_stance = str(hs.get("overall_stance") or "")
+        hs_stance_zh = str(hs.get("overall_stance_zh") or "")
+        hs_exposure = hs.get("suggested_equity_exposure_pct")
+        vix_tag = f"VIX {vix_num:.2f}" if vix_num is not None else "VIX 待同步"
+
+        if hs_stance == "CRISIS_CAPITAL_PRESERVATION":
+            regime_title = hs_stance_zh or "危机防线 · 现金为王 / 暂停新开仓"
+            regime_status = "CRISIS_DEFENSE"
+            regime_status_zh = f"危机防线 ({vix_tag})"
+            regime_tone = "critical"
+            exp_txt = f"权益总仓位上限 {hs_exposure}%；" if hs_exposure is not None else ""
+            strategy_guidance = (
+                f"当前美股涨跌比 {us_ad}、日股 {jp_ad}；全盘六维合成处于危机防线，{exp_txt}"
+                f"暂停追高新开仓，严格执行 2.5×ATR 自适应止损与现金防御。"
+            )
+        elif hs_stance == "DEFENSIVE_CASH_RESERVE" or (vix_num is not None and vix_num >= 22.0):
+            regime_title = hs_stance_zh or "高波动风险警戒 · 防御精选控仓"
+            regime_status = "VOLATILITY_ALERT"
+            regime_status_zh = f"防御警戒 ({vix_tag})"
+            regime_tone = "warning"
+            exp_txt = f"建议权益仓位上限 {hs_exposure}%；" if hs_exposure is not None else ""
+            strategy_guidance = (
+                f"当前美股涨跌比 {us_ad}、日股 {jp_ad}；{exp_txt}"
+                f"波动率与广度信号偏谨慎，严控仓位与止损边界，仅精选高安全边际标的。"
+            )
+        elif vix_num is None:
+            regime_title = "VIX 数据待拉取 · 仅基于全盘广度监测"
+            regime_status = "PENDING_VIX"
+            regime_status_zh = "VIX 待同步"
+            regime_tone = "accent"
+            strategy_guidance = f"当前美股涨跌比 {us_ad}、日股 {jp_ad}；暂无实时 VIX 快照，顺应广度筛选枢轴形态。"
+        else:
+            regime_title = hs_stance_zh or "流动性常态运行 · 主升浪动量拓展"
+            regime_status = "NORMAL"
+            regime_status_zh = f"平稳运行 ({vix_tag})"
+            regime_tone = "good"
+            strategy_guidance = f"当前美股涨跌比 {us_ad}、日股 {jp_ad}；市场环境稳健，顺应 SEPA 第二阶段主升浪筛选枢轴买点。"
+
         return {
-            "regime_title": (
-                "VIX 数据待拉取 · 仅基于全盘广度监测"
-                if vix_num is None
-                else ("高波动风险警戒 · 结构性主升浪分化筛选" if vix_num >= 22.0 else "流动性常态运行 · 主升浪动量拓展")
-            ),
-            "regime_status": "PENDING_VIX" if vix_num is None else ("VOLATILITY_ALERT" if vix_num >= 25.0 else "NORMAL"),
-            "regime_status_zh": (
-                "VIX 待同步"
-                if vix_num is None
-                else f"{'波动警戒' if vix_num >= 25.0 else '平稳运行'} (VIX {vix_num:.2f})"
-            ),
-            "regime_tone": "accent" if vix_num is None else ("warning" if vix_num >= 25.0 else "good"),
-            "strategy_guidance": (
-                f"当前美股涨跌比 {us_ad}、日股 {jp_ad}；暂无实时 VIX 快照，顺应广度筛选枢轴形态。"
-                if vix_num is None
-                else f"当前美股涨跌比 {us_ad}、日股 {jp_ad}；{'波动率偏高期严控仓位与止损边界，聚焦 VCP 紧绷收缩标的。' if vix_num >= 25.0 else '市场环境稳健，顺应 SEPA 第二阶段主升浪筛选枢轴买点。'}"
-            ),
+            "regime_title": regime_title,
+            "regime_status": regime_status,
+            "regime_status_zh": regime_status_zh,
+            "regime_tone": regime_tone,
+            "strategy_guidance": strategy_guidance,
             "adr_us": f"{us_ad} (中位数 {us_med})",
             "adr_jp": f"{jp_ad} (中位数 {jp_med})",
             "net_highs_52w": f"{'+' if net_exp >= 0 else ''}{net_exp} 席",
@@ -638,7 +667,6 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
         macro_multi_assets = self._build_macro_multi_assets(q_data.get("all_quotes", []))
         macro_gauges = self._build_macro_gauges(ind_list, quotes_map)
         trading_sessions = self._build_trading_sessions(col_data.get("readiness", {}))
-        market_regime = self._build_market_regime(market_stats, quotes_map)
 
         qualified_meta = _safe_read_json(self.data_dir / "screening" / "qualified_candidates.json", {})
         cutoff_7d = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%d")
@@ -668,6 +696,7 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             qualified_meta=qualified_meta,
             events_summary=events_summary_payload,
         )
+        market_regime = self._build_market_regime(market_stats, quotes_map, holistic_synthesis=holistic_synthesis)
         sepa_total = qualified_meta.get("total_qualified_count")
         sepa_val = f"{sepa_total}" if isinstance(sepa_total, int) and sepa_total > 0 else "待核验"
         sepa_unit = "只" if isinstance(sepa_total, int) and sepa_total > 0 else ""

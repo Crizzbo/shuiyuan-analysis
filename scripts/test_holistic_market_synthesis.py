@@ -138,8 +138,13 @@ class TestHolisticMarketSynthesis(unittest.TestCase):
         self.assertIn("suggested_equity_exposure_pct", budget)
         self.assertIn("regime_equity_cap_amount", budget)
 
-        # 3. 每日投委会晨报渲染支持六维协同研判输出
-        hs = svc.get_dashboard_summary()["data"]["holistic_synthesis"]
+        # 3. 每日投委会晨报渲染支持六维协同研判输出，且仪表盘 market_regime 与之同向无矛盾
+        dash = svc.get_dashboard_summary()["data"]
+        hs = dash["holistic_synthesis"]
+        mr = dash["market_regime"]
+        if hs.get("overall_stance") in ("CRISIS_CAPITAL_PRESERVATION", "DEFENSIVE_CASH_RESERVE"):
+            self.assertEqual(mr.get("regime_tone"), hs.get("stance_tone"))
+            self.assertNotEqual(mr.get("regime_status"), "NORMAL")
         memo = DailyBriefingEngine().render_committee_memo_markdown({
             "header": {"report_date": "2026-11-30", "market_name_zh": "美股"},
             "macro_and_liquidity": {},

@@ -23,8 +23,29 @@ def compute_valuation_and_credit_models(
     from financial_core.engines.merton_default_engine import MertonStructuralDefaultEngine
     from financial_core.engines.credit_risk_engine import CreditRiskAndSolvencyEngine
 
-    # [模型 1] 多阶段现金流折现估值走廊
-    if can_calc_capm and facts["fcf_m"] > 0:
+    anchor = facts.get("corridor_dcf_anchor")
+    # [模型 1] 多阶段现金流折现估值走廊（优先严格复用左侧 ValuationCorridor 同源 SSOT）
+    if can_calc_capm and anchor:
+        t0 = time.perf_counter()
+        dcf_details = {
+            "scope": "FCFF",
+            "forecast": anchor["forecast_m"],
+            "enterprise_value": anchor["enterprise_value_m"],
+            "equity_value": anchor["equity_value_m"],
+            "value_per_share": anchor["value_per_share"],
+            "ssot_aligned": True,
+        }
+        models_results.append({
+            "model_id": "multistage_dcf",
+            "name_zh": "多阶段 FCFF 现金流折现估值走廊",
+            "category": "估值走廊模型群",
+            "status": "CALCULATED_VERIFIED",
+            "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
+            "theory_origin": "Damodaran (2012) 三阶段内生自由现金流贴现模型",
+            "output_summary": f"每股公允价值 {sym}{anchor['value_per_share']:.2f} · 企业价值 {sym}{anchor['enterprise_value_m']/1e3:.1f}B",
+            "details": dcf_details,
+        })
+    elif can_calc_capm and facts["fcf_m"] > 0:
         t0 = time.perf_counter()
         m1 = calculate("multistage_dcf", {
             "cash_flow": facts["fcf_m"],
@@ -53,15 +74,18 @@ def compute_valuation_and_credit_models(
         ))
 
     # [模型 2] 市场反向推演 DCF (Reverse DCF Implied Growth)
-    if can_calc_capm and facts["fcf_m"] > 0:
+    rev_cf = anchor["owner_fcf_m"] if (anchor and anchor.get("owner_fcf_m", 0) > 0) else facts["fcf_m"]
+    rev_disc = anchor["discount_rate"] if anchor else base_wacc
+    rev_tg = anchor["terminal_growth"] if anchor else t_growth
+    if can_calc_capm and rev_cf > 0:
         t0 = time.perf_counter()
         try:
             m2 = calculate("reverse_dcf", {
                 "target_price": facts["price"],
-                "cash_flow": facts["fcf_m"],
+                "cash_flow": rev_cf,
                 "years": 5,
-                "discount_rate": base_wacc,
-                "terminal_growth": t_growth,
+                "discount_rate": rev_disc,
+                "terminal_growth": rev_tg,
                 "shares": facts["shares_m"],
                 "scope": "FCFF",
                 "net_debt": facts["net_debt_m"],

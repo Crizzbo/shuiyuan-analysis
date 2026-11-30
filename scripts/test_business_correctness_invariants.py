@@ -378,6 +378,30 @@ class TestBusinessCorrectnessPstack(unittest.TestCase):
         with self.assertRaises(ValueError):
             engine.calculate_sepa_price_boundaries(val_pivot_price=100.0, val_current_price=-1.0)
 
+    def test_07_cross_module_dcf_ssot_and_screener_live_mos_parity(self) -> None:
+        """不变量 7: Suite-25 多阶段 DCF 与左侧估值走廊 100% 同源，且选股池 MoS 实时对齐最新报价."""
+        from financial_reporting.watersource_terminal_service import WatersourceTerminalService
+        from financial_reporting.comprehensive_finance_suite import run_all_25_financial_models
+
+        svc = WatersourceTerminalService(PROJECT_ROOT)
+        ca = svc.get_company_analysis("ADT").get("data", {})
+        corridor_fv = ((ca.get("automated_valuation") or {}).get("valuation_corridor") or {}).get("base_fair_value", {}).get("value_per_share")
+        s25 = run_all_25_financial_models("ADT", svc=svc)
+        s25_dcf = next(m for m in s25.get("models", []) if m.get("model_id") == "multistage_dcf")
+        s25_fv = (s25_dcf.get("details") or {}).get("value_per_share")
+        self.assertIsNotNone(corridor_fv)
+        self.assertIsNotNone(s25_fv)
+        self.assertAlmostEqual(float(s25_fv), float(corridor_fv), places=2)
+
+        cands = svc.get_analytics_candidates(tickers=["NVDA", "ADT"], page_size=10).get("data", {}).get("candidates", [])
+        for c in cands:
+            fv = c.get("fair_value")
+            px = c.get("latest_price")
+            mos = c.get("margin_of_safety_pct")
+            if isinstance(fv, (int, float)) and fv > 0 and isinstance(px, (int, float)) and px > 0 and mos is not None:
+                expected_mos = round(((float(fv) - float(px)) / float(fv)) * 100.0, 1)
+                self.assertAlmostEqual(float(mos), expected_mos, places=1)
+
 
 if __name__ == "__main__":
     unittest.main()
