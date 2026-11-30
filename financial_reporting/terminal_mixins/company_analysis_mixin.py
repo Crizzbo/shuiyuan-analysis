@@ -526,6 +526,20 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
                 target_price=target_price,
                 profile=profile,
             )
+            if hasattr(self, "get_dashboard_summary"):
+                try:
+                    hs = (self.get_dashboard_summary().get("data") or {}).get("holistic_synthesis")
+                    if isinstance(hs, dict) and hs.get("suggested_equity_exposure_pct") is not None:
+                        exp_pct = float(hs["suggested_equity_exposure_pct"])
+                        plan["holistic_regime_budget"] = {
+                            "overall_stance": hs.get("overall_stance"),
+                            "overall_stance_zh": hs.get("overall_stance_zh"),
+                            "recommended_strategy_model": hs.get("recommended_strategy_model"),
+                            "suggested_equity_exposure_pct": exp_pct,
+                            "regime_equity_cap_amount": round(account_capital * (exp_pct / 100.0), 2),
+                        }
+                except Exception:
+                    pass
             return 200, self._envelope(
                 plan,
                 as_of=_utc_now_iso(),

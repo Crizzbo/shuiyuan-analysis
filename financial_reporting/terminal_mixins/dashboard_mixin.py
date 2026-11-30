@@ -2,7 +2,7 @@
 """大盘统计、宏观仪表盘雷达与核心资产卡片领域 Mixin."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import math
 import re
 import threading
@@ -641,9 +641,22 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
         market_regime = self._build_market_regime(market_stats, quotes_map)
 
         qualified_meta = _safe_read_json(self.data_dir / "screening" / "qualified_candidates.json", {})
+        cutoff_7d = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%d")
+        recent_7d_p0 = 0
+        recent_7d_p1 = 0
+        for ev in ev_data.get("events", []):
+            ev_dt = str(ev.get("published_at_iso") or ev.get("collected_at") or "")[:10]
+            if ev_dt >= cutoff_7d:
+                ev_sev = str(ev.get("severity") or "").upper()
+                if ev_sev == "P0":
+                    recent_7d_p0 += 1
+                elif ev_sev == "P1":
+                    recent_7d_p1 += 1
         events_summary_payload = {
             "total_events": ev_data.get("total_events", 0),
             "severity_counts": sev,
+            "recent_7d_p0_count": recent_7d_p0,
+            "recent_7d_p1_count": recent_7d_p1,
             "verification_counts": ev_data.get("verification_counts", {}),
             "top_events": ev_data.get("events", [])[:5],
         }

@@ -274,8 +274,9 @@ def _evaluate_funnel_pillar(
 def _evaluate_event_pillar(events_summary: Dict[str, Any]) -> Dict[str, Any]:
     sev = (events_summary or {}).get("severity_counts") or {}
     ver = (events_summary or {}).get("verification_counts") or {}
-    p0 = int(sev.get("P0", 0) or 0)
-    p1 = int(sev.get("P1", 0) or 0)
+    has_recent = "recent_7d_p0_count" in (events_summary or {})
+    p0 = int(events_summary.get("recent_7d_p0_count") or 0) if has_recent else int(sev.get("P0", 0) or 0)
+    p1 = int(events_summary.get("recent_7d_p1_count") or 0) if has_recent else int(sev.get("P1", 0) or 0)
     rumor = int(ver.get("Unverified_Rumor", 0) or 0)
     total = int((events_summary or {}).get("total_events") or 0)
 
@@ -288,6 +289,7 @@ def _evaluate_event_pillar(events_summary: Dict[str, Any]) -> Dict[str, Any]:
     else:
         score = 0.0
     status, tone = _status_from_score(score, total > 0)
+    window_label = "近7日活跃" if has_recent else "累计"
     return {
         "id": "event_radar",
         "name_zh": "事件雷达与尾部冲击",
@@ -297,7 +299,7 @@ def _evaluate_event_pillar(events_summary: Dict[str, Any]) -> Dict[str, Any]:
         "score": score,
         "p0_count": p0,
         "p1_count": p1,
-        "summary_zh": f"总事件 {total} 条 · P0={p0} / P1={p1} · 传闻隔离 {rumor} 条",
+        "summary_zh": f"{window_label} P0={p0} / P1={p1}（总归档 {total} 条 · 传闻隔离 {rumor} 条）",
     }
 
 

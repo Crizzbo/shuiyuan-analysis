@@ -279,7 +279,8 @@ def resolve_verified_archive_quote_fallback(
         session_day = date.fromisoformat(bar_date)
     except ValueError:
         return None
-    if session_day != ExchangeCalendarEngine.resolve_target_trading_day(market):
+    target_day = ExchangeCalendarEngine.resolve_target_trading_day(market)
+    if session_day > target_day or (target_day - session_day).days > 4:
         return None
     close_clock = ExchangeCalendarEngine.regular_close_clock(market, session_day)
     close_iso = datetime.combine(
@@ -287,7 +288,7 @@ def resolve_verified_archive_quote_fallback(
         ExchangeCalendarEngine.get_market_tz(market),
     ).isoformat()
     verified = UnifiedDataCollectionGateway.verify_and_prepare_quote(
-        clean_ticker, market, bar_close, close_iso, currency=currency
+        clean_ticker, market, bar_close, close_iso, currency=currency, max_staleness_hours=96.0
     )
     if not (verified.get("is_valid") and verified.get("price")):
         return None

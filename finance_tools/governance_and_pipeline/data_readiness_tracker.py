@@ -120,8 +120,11 @@ class DataReadinessTracker:
             ticker = match.group(1).upper()
             try:
                 payload = json.loads(path.read_text(encoding="utf-8"))
-                if (payload.get("source") not in ("google_finance_verified_quote", "verified_market_quote_ingestion")
-                        or is_excluded_quote(path, payload)):
+                if (payload.get("source") not in (
+                        "google_finance_verified_quote",
+                        "verified_market_quote_ingestion",
+                        "google_sheets_concurrent_collector",
+                ) or is_excluded_quote(path, payload)):
                     continue
                 quote = payload.get("quotes", {}).get(ticker)
                 if not isinstance(quote, dict) or quote.get("ticker") != ticker or quote.get("is_valid") is not True:

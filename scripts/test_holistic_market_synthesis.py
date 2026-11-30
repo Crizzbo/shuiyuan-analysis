@@ -99,6 +99,44 @@ class TestHolisticMarketSynthesis(unittest.TestCase):
         self.assertLessEqual(hs["suggested_equity_exposure_pct"], 95)
         self.assertTrue(hs.get("executive_thesis_zh"))
 
+    def test_recent_7d_event_window_and_position_budget_coupling(self) -> None:
+        # 1. 历史 P0 累计 30 条但近 7 日活跃 P0=0 时，不应永久锁定 -0.75 极危惩罚
+        calm_ev = synthesize_holistic_market_thinking(
+            macro_gauges=[{"id": "^VIX", "value": "16.0"}, {"id": "^TNX", "value": "4.0"}],
+            benchmark_indices=[{"ticker": "SPY", "is_up": True}],
+            macro_multi_assets=[{"ticker": "SPY", "above_ma50": True}],
+            market_stats={
+                "advance_decline": {"us": {"ad_ratio": 1.6}},
+                "ma_penetration": {"above_50d_pct": 62.0, "high_low": {"net_expansion": 80}},
+                "sepa_funnel": {"total_screened": 10000, "stage_4_vcp_candidates": 15},
+            },
+            qualified_meta={"tier0_pivot_ready_count": 12, "tier1_watchlist_count": 20},
+            events_summary={
+                "total_events": 600,
+                "severity_counts": {"P0": 30, "P1": 200},
+                "recent_7d_p0_count": 0,
+                "recent_7d_p1_count": 2,
+                "verification_counts": {},
+            },
+        )
+        ev_pillar = next(p for p in calm_ev["pillars"] if p["id"] == "event_radar")
+        self.assertGreater(ev_pillar["score"], 0.0)
+
+        # 2. 单股仓位接口自动携带全盘协同仓位上限预算
+        svc = WatersourceTerminalService(PROJECT_ROOT)
+        code, resp = svc.calculate_position_size_api({
+            "account_capital": 100000,
+            "risk_budget_pct": 1.0,
+            "entry_price": 100.0,
+            "stop_price": 93.0,
+            "market": "US",
+        })
+        self.assertEqual(code, 200)
+        budget = resp["data"].get("holistic_regime_budget")
+        self.assertIsInstance(budget, dict)
+        self.assertIn("suggested_equity_exposure_pct", budget)
+        self.assertIn("regime_equity_cap_amount", budget)
+
 
 if __name__ == "__main__":
     unittest.main()

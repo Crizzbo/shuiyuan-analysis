@@ -499,6 +499,25 @@ const TradeExecutionPlannerBody: React.FC<{
                 </div>
               )}
 
+              {sizingResult.holistic_regime_budget && (
+                <div className="p-2.5 rounded-lg bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-800/60 text-[11px] text-[var(--text-secondary)] flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="font-bold text-[var(--text-primary)]">全盘六维仓位预算约束：</span>
+                    <span>
+                      {sizingResult.holistic_regime_budget.overall_stance_zh || sizingResult.holistic_regime_budget.overall_stance}
+                      {' · '}模型 <span className="font-mono font-semibold">{sizingResult.holistic_regime_budget.recommended_strategy_model}</span>
+                      {' · '}建议全盘权益上限 <span className="font-mono font-bold text-sky-700 dark:text-sky-300">{sizingResult.holistic_regime_budget.suggested_equity_exposure_pct}%</span>
+                      （约 {fmtMoney(sizingResult.holistic_regime_budget.regime_equity_cap_amount, sym, isJp)}）
+                    </span>
+                  </div>
+                  {sizingResult.position_weight_pct > sizingResult.holistic_regime_budget.suggested_equity_exposure_pct && (
+                    <span className="text-[10px] px-2 py-0.5 rounded font-semibold bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                      单笔仓位 ({sizingResult.position_weight_pct}%) 超出全盘上限，建议缩减手数
+                    </span>
+                  )}
+                </div>
+              )}
+
               {sizingResult.tranches && sizingResult.tranches.length > 0 && (
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
                   <div className="flex flex-wrap items-center gap-2">

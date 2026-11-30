@@ -481,6 +481,13 @@ export interface PositionSizingPlan {
     trigger_price: number
     shares: number
   }>
+  holistic_regime_budget?: {
+    overall_stance?: string
+    overall_stance_zh?: string
+    recommended_strategy_model?: string
+    suggested_equity_exposure_pct: number
+    regime_equity_cap_amount: number
+  }
 }
 
 export interface TradingExecutionPlanData {
