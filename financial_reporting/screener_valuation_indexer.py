@@ -144,6 +144,7 @@ def _extract_index_record(
         }
 
     err_code = (val_resp.get("error") or {}).get("code") or "UNAVAILABLE"
+    is_non_corp_err = err_code == "VALUATION_NOT_APPLICABLE_NON_CORPORATE"
     return tk, {
         "valuation_status": err_code,
         "valuation_mode": None,
@@ -168,9 +169,9 @@ def _extract_index_record(
         "sbc_adjusted": False,
         "gross_margin_pct": None,
         "operating_margin_pct": None,
-        "latest_quarter_frame": q_frame,
-        "latest_quarter_yoy_pct": q_yoy,
-        "latest_quarter_op_margin_pct": q_op_m,
+        "latest_quarter_frame": None if is_non_corp_err else q_frame,
+        "latest_quarter_yoy_pct": None if is_non_corp_err else q_yoy,
+        "latest_quarter_op_margin_pct": None if is_non_corp_err else q_op_m,
         "fundamental_rating": None,
         "fundamental_stance": (val_resp.get("error") or {}).get("message"),
     }

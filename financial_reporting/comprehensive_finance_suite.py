@@ -450,6 +450,20 @@ def run_all_25_financial_models(ticker: str = "NVDA", svc: Optional[Any] = None)
         _pending_model_entry, _non_corporate_model_entry, _utc_now_iso,
     )
     models_results = models_part1 + models_part2
+    if facts.get("is_non_corporate"):
+        _non_corp_corp_only_ids = {
+            "multistage_dcf", "reverse_dcf", "residual_income", "wacc",
+            "fixed_dcf", "nav", "multiple_valuation", "three_statement_identity",
+            "buffett_owner_earnings", "reit_bridge", "cashflow_irr", "dated_cashflow_xirr",
+        }
+        models_results = [
+            _non_corporate_model_entry(
+                m["model_id"], m["name_zh"], m["category"], m.get("theory_origin", ""), ticker=clean_ticker
+            )
+            if (m.get("status") == "REQUIRES_FILING_DATA" and m.get("model_id") in _non_corp_corp_only_ids)
+            else m
+            for m in models_results
+        ]
 
     total_time_ms = round((time.perf_counter() - start_time) * 1000, 2)
     as_of = _utc_now_iso()

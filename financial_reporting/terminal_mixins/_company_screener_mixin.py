@@ -358,7 +358,8 @@ class _CompanyScreenerMixin:
         if q_yoy_only:
             filtered = [
                 x for x in filtered
-                if isinstance(x.get("latest_quarter_yoy_pct"), (int, float))
+                if x.get("valuation_status") != "VALUATION_NOT_APPLICABLE_NON_CORPORATE"
+                and isinstance(x.get("latest_quarter_yoy_pct"), (int, float))
                 and float(x["latest_quarter_yoy_pct"]) >= 10.0
             ]
 
@@ -488,7 +489,8 @@ class _CompanyScreenerMixin:
         q_yoy_accelerated_count = sum(
             1
             for rec in (val_idx or {}).values()
-            if isinstance(rec.get("latest_quarter_yoy_pct"), (int, float))
+            if rec.get("valuation_status") != "VALUATION_NOT_APPLICABLE_NON_CORPORATE"
+            and isinstance(rec.get("latest_quarter_yoy_pct"), (int, float))
             and float(rec["latest_quarter_yoy_pct"]) >= 10.0
         )
 

@@ -724,7 +724,10 @@ class _QuotesOhlcvMixin:
             raw_fv = vrec.get("fair_value")
             fair_val = round(float(raw_fv), 2) if isinstance(raw_fv, (int, float)) and raw_fv > 0 else None
             raw_mos = vrec.get("margin_of_safety_pct")
-            mos_pct = round(float(raw_mos), 1) if isinstance(raw_mos, (int, float)) and math.isfinite(raw_mos) else None
+            if fair_val is not None and fair_val > 0 and cur_px is not None and cur_px > 0:
+                mos_pct: Optional[float] = round(((fair_val - float(cur_px)) / fair_val) * 100.0, 1)
+            else:
+                mos_pct = round(float(raw_mos), 1) if isinstance(raw_mos, (int, float)) and math.isfinite(raw_mos) else None
             raw_roic = vrec.get("roic_pct")
             roic_pct = round(float(raw_roic), 1) if isinstance(raw_roic, (int, float)) and math.isfinite(raw_roic) else None
             fund_rating = vrec.get("fundamental_rating")

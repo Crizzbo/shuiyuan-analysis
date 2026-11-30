@@ -402,6 +402,25 @@ class TestBusinessCorrectnessPstack(unittest.TestCase):
                 expected_mos = round(((float(fv) - float(px)) / float(fv)) * 100.0, 1)
                 self.assertAlmostEqual(float(mos), expected_mos, places=1)
 
+    def test_08_watchlist_live_mos_and_non_corporate_guard(self) -> None:
+        """不变量 8: 自选盯盘实时重算安全边际，且非企业实体(GLD)不误报待补公司财报."""
+        from financial_reporting.watersource_terminal_service import WatersourceTerminalService
+        from financial_reporting.comprehensive_finance_suite import run_all_25_financial_models
+
+        svc = WatersourceTerminalService(PROJECT_ROOT)
+        wl_items = svc.get_watchlist_monitor().get("data", {}).get("items", [])
+        for it in wl_items:
+            fv = it.get("fair_value")
+            px = it.get("price")
+            mos = it.get("margin_of_safety_pct")
+            if isinstance(fv, (int, float)) and fv > 0 and isinstance(px, (int, float)) and px > 0 and mos is not None:
+                expected_mos = round(((float(fv) - float(px)) / float(fv)) * 100.0, 1)
+                self.assertAlmostEqual(float(mos), expected_mos, places=1)
+
+        gld_s25 = run_all_25_financial_models("GLD", svc=svc)
+        gld_dcf = next(m for m in gld_s25.get("models", []) if m.get("model_id") == "multistage_dcf")
+        self.assertEqual(gld_dcf.get("status"), "NOT_APPLICABLE_NON_CORPORATE")
+
 
 if __name__ == "__main__":
     unittest.main()
