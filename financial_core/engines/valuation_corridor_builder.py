@@ -259,11 +259,17 @@ def execute_corridor_valuation(
 
         cons_r = min(0.16, ke + 0.015)
         cons_term_roe = round(max(0.01, base_term_roe * 0.72), 4)
-        cons_roes = [round(max(-0.18, r * 0.78), 4) for r in base_roes]
+        cons_roes = [
+            round(max(-0.22, (r * 0.78) if r >= 0 else (r * 1.22)), 4)
+            for r in base_roes
+        ]
 
         opt_r = max(opt_tg + 0.015, ke - 0.008)
         opt_term_roe = round(min(0.24, max(0.04, base_term_roe * 1.18)), 4)
-        opt_roes = [round(min(0.35, r * 1.15), 4) for r in base_roes]
+        opt_roes = [
+            round(min(0.35, (r * 1.15) if r >= 0 else (r * 0.85)), 4)
+            for r in base_roes
+        ]
         base_r = ke
         if growth_basis != "USER_CUSTOM":
             growth_basis = "FINANCIAL_RESIDUAL_INCOME_ROE"
@@ -298,14 +304,19 @@ def execute_corridor_valuation(
         sc_cons_g, sc_base_g, sc_opt_g = cons_g, base_g, opt_g
 
     fair_val = max(0.0, round(float(dcf_base["result"]["value_per_share"]), 2))
-    floor_val = max(0.0, round(float(dcf_cons["result"]["value_per_share"]), 2))
-    target_val = max(0.0, round(float(dcf_opt["result"]["value_per_share"]), 2))
+    floor_val = min(fair_val, max(0.0, round(float(dcf_cons["result"]["value_per_share"]), 2)))
+    target_val = max(fair_val, max(0.0, round(float(dcf_opt["result"]["value_per_share"]), 2)))
     mos_pct = round(((fair_val - cur_price) / fair_val) * 100.0, 2) if fair_val > 0 else -100.0
 
     if fair_val <= 0.0:
         verdict = (
-            f"债务重压预警 · 当前净负债高于保守现金流折现企业价值（股东权益受有限责任保护计 {currency_symbol}0.00），"
-            "单期自由现金流偏弱不足以覆盖债务本息，需核验非经常性资本开支或盈利修复拐点。"
+            f"超额回报侵蚀预警 · 当前净资产回报率 (ROE) 显著低于股权资本成本 (Ke={base_r * 100:.1f}%)，"
+            f"剩余收益折现净值低于账面净资产缓冲（股东权益受有限责任保护计 {currency_symbol}0.00），需核验盈利修复拐点。"
+            if use_residual_income
+            else (
+                f"债务重压预警 · 当前净负债高于保守现金流折现企业价值（股东权益受有限责任保护计 {currency_symbol}0.00），"
+                "单期自由现金流偏弱不足以覆盖债务本息，需核验非经常性资本开支或盈利修复拐点。"
+            )
         )
         grade = "OVERVALUED"
     elif cur_price < floor_val:

@@ -174,6 +174,32 @@ class TestBusinessCorrectnessPstack(unittest.TestCase):
         self.assertEqual(res_insolvent["corridor_block"]["base_fair_value"]["value_per_share"], 0.0)
         self.assertEqual(res_insolvent["corridor_block"]["verdict_grade"], "OVERVALUED")
 
+        # 负 ROE 剩余收益模型严禁出现 保守底价 > 中性公允价 的倒挂，且文案必须匹配剩余收益语境
+        res_neg_ri = execute_corridor_valuation(
+            calculate,
+            use_residual_income=True,
+            cur_price=30.0,
+            currency_symbol="$",
+            shares=100_000_000.0,
+            equity=500_000_000.0,
+            net_inc=-60_000_000.0,  # trailing ROE = -12% < Ke
+            fcf=10_000_000.0,
+            net_debt=None,
+            ke_val_dec=0.10,
+            adj_discount_rate=None,
+            scenarios=scenarios,
+        )
+        ri_corr = res_neg_ri["corridor_block"]
+        self.assertLessEqual(
+            ri_corr["conservative_floor"]["value_per_share"],
+            ri_corr["base_fair_value"]["value_per_share"],
+        )
+        self.assertLessEqual(
+            ri_corr["base_fair_value"]["value_per_share"],
+            ri_corr["optimistic_target"]["value_per_share"],
+        )
+        self.assertIn("剩余收益", ri_corr["valuation_verdict"])
+
     def test_03_adr_fx_normalization_handles_weekend_raw_price_and_blocks_ratio_mismatch(self) -> None:
         """不变量 3: 20-F ADR 周末汇率回退折算与跨币种百倍量级熔断守卫."""
         with tempfile.TemporaryDirectory() as tmpdir:
