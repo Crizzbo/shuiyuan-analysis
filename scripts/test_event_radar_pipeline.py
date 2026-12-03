@@ -31,6 +31,7 @@ from scripts.confirm_event_verification import (
     validate_evidence_path,
     compute_file_sha256,
 )
+from scripts.test_support.fixtures import project_temp
 
 
 class TestNetworkHealthWatchdog(unittest.TestCase):
@@ -598,10 +599,10 @@ class TestConfirmEventVerificationFlow(unittest.TestCase):
 
     def test_confirm_event_verification_end_to_end(self):
         """测试法定信源核验闭环：状态提升、权威度提级、熔断解除与存证入库."""
-        # 在项目根目录内创建一个合法的临时相对测试证据文件
-        test_evidence_rel = Path("data_sources") / "test_official_evidence_sample.txt"
-        test_evidence_abs = Path(__file__).resolve().parent.parent / test_evidence_rel
-        test_evidence_abs.parent.mkdir(parents=True, exist_ok=True)
+        # 证据文件放在项目内的临时目录（.cache 下，测试结束自动清理），不得写入正式资料目录 data_sources/
+        project_root = Path(__file__).resolve().parent.parent
+        test_evidence_abs = project_temp(self, "test-radar-evidence-") / "test_official_evidence_sample.txt"
+        test_evidence_rel = test_evidence_abs.relative_to(project_root)
         test_evidence_abs.write_text("Official Regulatory Gazette 2026: Confirmed item.", encoding="utf-8")
 
         try:

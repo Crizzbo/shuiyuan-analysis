@@ -33,6 +33,7 @@ REACT_DIST_DIR = PROJECT_ROOT / "web" / "dist"
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from finance_tools.logging import setup_terminal_logging
 from financial_reporting.watersource_terminal_service import WatersourceTerminalService
 from scripts import env_discovery
 from scripts.terminal_scheduler import AUTOMATIC_TASKS, TASKS, TerminalScheduler
@@ -712,6 +713,8 @@ def main() -> None:
     args = parser.parse_args()
 
     server = create_terminal_server(host=args.host, port=args.port)
+    # 进程入口唯一挂载正式物理日志文件（data/logs/*.log）；服务构造本身不再写文件
+    setup_terminal_logging(service_callback=server.service._append_log, log_dir=PROJECT_ROOT / "data" / "logs")
 
     last_snap_broadcast = 0.0
 

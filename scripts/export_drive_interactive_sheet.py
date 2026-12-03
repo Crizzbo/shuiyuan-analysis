@@ -13,7 +13,7 @@ import os
 from pathlib import Path
 import re
 import sys
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import openpyxl
 from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
@@ -556,8 +556,11 @@ def build_ledger_sheet(ws):
     auto_fit_columns(ws, min_width=14, max_width=35)
 
 
-def generate_and_upload_living_sheet() -> Dict[str, Any]:
-    """主函数：生成 Excel 并上传转换成 Google 原生在线表格。"""
+def generate_and_upload_living_sheet(export_dir: Optional[Path] = None) -> Dict[str, Any]:
+    """主函数：生成 Excel 并上传转换成 Google 原生在线表格。
+
+    export_dir 默认为正式目录 reports/living_sheets；测试必须传入临时目录，避免覆盖正式报告。
+    """
     print("\n" + "="*80)
     print("[活体看板] 启动买方原生动态交互投研看板生产与云端同步")
     print("="*80)
@@ -584,7 +587,7 @@ def generate_and_upload_living_sheet() -> Dict[str, Any]:
     wb.remove(default_ws)
 
     # 保存本地
-    export_dir = ROOT / "reports" / "living_sheets"
+    export_dir = Path(export_dir) if export_dir else ROOT / "reports" / "living_sheets"
     export_dir.mkdir(parents=True, exist_ok=True)
     local_path = export_dir / "2026-10-16_全球核心标的买方动态投研看板.xlsx"
     wb.save(local_path)

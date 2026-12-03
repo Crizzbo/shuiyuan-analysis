@@ -92,10 +92,12 @@ class WatersourceTerminalService(
         self._subscribers: List[queue.Queue] = []
         self._universe_cache: Optional[List[Dict[str, Any]]] = None
 
-        # 初始化工程专属物理日志落盘与 Python 日志桥接中枢 (RotatingFileHandler + SSE 实时推流)
+        # 只挂载 Python 日志 → 终端 SSE 桥接；物理日志文件由进程入口挂载（见 serve_watersource_terminal.main），
+        # 避免测试或库调用构造服务时把日志写进正式 data/logs。
         self.logging_manager = setup_terminal_logging(
             service_callback=self._append_log,
             log_dir=self.data_dir / "logs",
+            attach_files=False,
         )
         self._sub_runs: Dict[str, Dict[str, Any]] = {
             "local_audit_sync": {

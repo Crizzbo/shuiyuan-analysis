@@ -155,55 +155,50 @@ class TerminalLoggingManager:
         service_callback: Optional[Callable[..., Any]] = None,
         max_bytes: int = 10 * 1024 * 1024,
         backup_count: int = 5,
+        attach_files: bool = True,
     ) -> None:
-        """初始化物理专属日志文件与前端 SSE 桥接器。"""
-        if self._is_initialized:
-            # 若重复调用且传入了新回调，更新桥接器
-            if service_callback and self.bridge_handler:
-                self.bridge_handler.append_callback = service_callback
-            return
+        """挂载前端 SSE 桥接器；attach_files=True 时再挂载物理日志文件。
 
+        物理日志文件只应由进程入口（终端服务、批处理脚本的 main）挂载一次。
+        库代码与测试构造服务时传 attach_files=False，避免把日志写进正式 data/logs。
+        桥接器与文件挂载各自幂等，可分两次调用。
+        """
+        root_logger = logging.getLogger()
+        root_logger.setLevel(logging.INFO)
+
+        # 1. 前端 UI 环形缓冲与 SSE 实时广播桥接器（重复调用时只更新回调）
+        if service_callback:
+            if self.bridge_handler:
+                self.bridge_handler.append_callback = service_callback
+            else:
+                self.bridge_handler = TerminalLogBridgeHandler(service_callback)
+                root_logger.addHandler(self.bridge_handler)
+
+        # 2. 物理日志文件
+        if attach_files and not self.file_handlers:
+            self._attach_file_handlers(root_logger, max_bytes, backup_count)
+
+        self._is_initialized = True
+
+    def _attach_file_handlers(self, root_logger: logging.Logger, max_bytes: int, backup_count: int) -> None:
         formatter = logging.Formatter(
             fmt="%(asctime)s [%(levelname)s] [%(name)s] %(message)s",
             datefmt="%Y-%m-%d %H:%M:%S",
         )
-
-        root_logger = logging.getLogger()
-        root_logger.setLevel(logging.INFO)
-
-        # 1. 挂载全局系统汇总日志 (system.log)
-        sys_log_path = self.log_dir / "system.log"
-        sys_handler = RotatingFileHandler(
-            sys_log_path,
-            maxBytes=max_bytes,
-            backupCount=backup_count,
-            encoding="utf-8",
-        )
-        sys_handler.setFormatter(formatter)
-        sys_handler.addFilter(DedicatedModuleFilter(allow_all=True))
-        root_logger.addHandler(sys_handler)
-        self.file_handlers["system.log"] = sys_handler
-
-        # 2. 分流挂载各个业务线的专属日志文件
-        for log_filename, modules in DEDICATED_LOG_ROUTING.items():
-            log_path = self.log_dir / log_filename
+        # 全局系统汇总日志 (system.log) + 各业务线专属日志
+        routes = [("system.log", DedicatedModuleFilter(allow_all=True))]
+        routes += [(name, DedicatedModuleFilter(allowed_modules=modules)) for name, modules in DEDICATED_LOG_ROUTING.items()]
+        for log_filename, log_filter in routes:
             handler = RotatingFileHandler(
-                log_path,
+                self.log_dir / log_filename,
                 maxBytes=max_bytes,
                 backupCount=backup_count,
                 encoding="utf-8",
             )
             handler.setFormatter(formatter)
-            handler.addFilter(DedicatedModuleFilter(allowed_modules=modules))
+            handler.addFilter(log_filter)
             root_logger.addHandler(handler)
             self.file_handlers[log_filename] = handler
-
-        # 3. 挂载前端 UI 环形缓冲与 SSE 实时广播桥接器
-        if service_callback:
-            self.bridge_handler = TerminalLogBridgeHandler(service_callback)
-            root_logger.addHandler(self.bridge_handler)
-
-        self._is_initialized = True
 
     def get_log_files_overview(self) -> List[Dict[str, Any]]:
         """列出所有专属日志文件的当前状态、文件大小与最后更新时间。"""
@@ -231,8 +226,9 @@ class TerminalLoggingManager:
 def setup_terminal_logging(
     service_callback: Optional[Callable[..., Any]] = None,
     log_dir: Optional[Path] = None,
+    attach_files: bool = True,
 ) -> TerminalLoggingManager:
-    """快速初始化或获取全工程日志中枢单例。"""
+    """快速初始化或获取全工程日志中枢单例。进程入口用默认值挂载日志文件；库代码传 attach_files=False。"""
     mgr = TerminalLoggingManager.get_instance(log_dir)
-    mgr.initialize(service_callback=service_callback)
+    mgr.initialize(service_callback=service_callback, attach_files=attach_files)
     return mgr

@@ -113,11 +113,13 @@ class TestExportDriveInteractiveSheet(unittest.TestCase):
         mock_run_cmd.return_value = mock_proc
 
         with patch("scripts.export_drive_interactive_sheet.Path.exists", return_value=True):
-            result = generate_and_upload_living_sheet()
+            result = generate_and_upload_living_sheet(export_dir=temp_dir)
 
         self.assertEqual(result["status"], "success")
         self.assertEqual(result["file_id"], "1a2b3c4d5e6f7g8h9i0j")
         self.assertTrue(Path(result["local_path"]).exists())
+        # 产物必须落在临时目录，不得覆盖正式 reports/living_sheets
+        self.assertEqual(Path(result["local_path"]).parent.resolve(), temp_dir.resolve())
 
 
 if __name__ == "__main__":
