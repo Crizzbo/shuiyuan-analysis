@@ -196,7 +196,7 @@ def catchup_daily_slots(now):
         target_day = ExchangeCalendarEngine.resolve_target_trading_day(market, session).isoformat()
         target_days[market] = target_day
         yield f"{market}_DAILY", f"sync:{target_day}"
-    yield "QUOTE_COLLECT", f"sync:{now.astimezone(TOKYO).strftime('%Y-%m-%dT%H')}"
+    # 每小时行情由 due_slots 的整点槽负责（服务运行时每小时无条件入队），此处不再重复生成 sync 槽，避免每小时双触发、消耗双倍额度
     yield "STOCK_SCREENING", f"sync:{target_days.get('US', '')}_{target_days.get('JP', '')}"
 
 

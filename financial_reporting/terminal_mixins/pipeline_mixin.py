@@ -288,7 +288,8 @@ class TerminalPipelineMixin(_PipelineAuditMixin):
                 tasks_to_submit = [
                     ("US_DAILY", manual_tag or f"sync:{target_us_str}"),
                     ("JP_DAILY", manual_tag or f"sync:{target_jp_str}"),
-                    ("QUOTE_COLLECT", manual_tag or f"sync:{now_utc.astimezone(ZoneInfo('Asia/Tokyo')).strftime('%Y-%m-%dT%H')}"),
+                    # 与调度器整点槽（due_slots）同键：同一小时已排队/已执行则被 UNIQUE(task, slot) 去重，不再重复拉行情
+                    ("QUOTE_COLLECT", manual_tag or now_utc.astimezone(ZoneInfo('Asia/Tokyo')).strftime('%Y-%m-%dT%H')),
                     ("STOCK_SCREENING", manual_tag or sync_slot),
                 ]
                 for task_id, slot in tasks_to_submit:

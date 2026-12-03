@@ -175,6 +175,13 @@ class TerminalSchedulerTest(unittest.TestCase):
             self.assertTrue(all(runs[row["run_id"]] == "QUEUED" for row in batch["runs"]))
             self.assertTrue(all(reopened.logs("ALL", row["run_id"], 10) for row in batch["runs"]))
 
+    def test_hourly_quote_collect_enqueued_once_per_hour(self):
+        """每小时行情只能有一个槽位：整点槽与补偿槽不得同时生成 QUOTE_COLLECT（曾导致每小时双触发）。"""
+        for hour in range(24):
+            now = datetime(2026, 11, 30, hour, 15, tzinfo=TOKYO)
+            quote_slots = [slot for task, slot in (*due_slots(now), *catchup_daily_slots(now)) if task == "QUOTE_COLLECT"]
+            self.assertEqual(len(quote_slots), 1, f"{hour}:15 JST 生成了 {quote_slots}")
+
     def test_catchup_slots_and_core_priority_reconciliation(self):
         # 1. 在任意非早盘窗口（例如 01:30 JST）仍应自动推导出最近闭市日的 sync 补偿槽位
         midnight_jst = datetime(2026, 11, 26, 1, 30, tzinfo=TOKYO)
