@@ -834,6 +834,9 @@ def execute_batch_collection_pipeline(
 
 
 if __name__ == "__main__":
+    # 零配置政策（2026-12-03）：SEC 在线拉取已停用，本脚本的唯一用途是在线批量采集，直接拒绝运行，
+    # 避免把数千只未归档标的批量记为“异常”。缺原件的标的改走 AI 浏览器补数。
+    raise SystemExit("已停用：零配置政策下不在线访问 SEC。请改用 AI 浏览器补数导入官方原件。")
     parser = argparse.ArgumentParser(description="美股万家公司官方数据批量收集与格式化归档调度器")
     parser.add_argument("--target-dir", type=str, default="D:/美股分析", help="目标外部存储目录 (默认: D:/美股分析)")
     parser.add_argument("--target-group", choices=["sp500", "all_sec"], default="sp500", help="收集标的群体")

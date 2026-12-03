@@ -40,6 +40,7 @@ from .reconciliation_state_lock import (
 from .sec_edgar_collector import (
     OfficialSecEdgarCollector,
     SecExtractedFinancialFacts,
+    SecOnlineAccessDisabledError,
 )
 from .tiered_universe_manager import (
     TieredUniverseManager,
@@ -534,6 +535,11 @@ class NormalizedReconciliationEngine:
             except FileNotFoundError as e:
                 # 404 表明确无 XBRL 数据，直接阻断
                 raise e
+            except SecOnlineAccessDisabledError as e:
+                # 本地无原件且零配置政策禁止在线拉取：不重试，转入 AI 浏览器补数
+                raise IncompleteFilingFactError(
+                    f"标的 [{ticker}] 本地暂无 SEC 官方原件，零配置政策下不在线拉取，需转入 AI 浏览器补数。"
+                ) from e
             except Exception as e:
                 last_exc = e
                 if attempt < max_retries:

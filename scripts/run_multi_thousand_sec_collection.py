@@ -400,6 +400,9 @@ def sync_sec_sic_registry(
 
 
 if __name__ == "__main__":
+    # 零配置政策（2026-12-03）：SEC 在线拉取已停用，本脚本的唯一用途是在线批量采集，直接拒绝运行，
+    # 避免把数千只未归档标的批量记为“异常”。缺原件的标的改走 AI 浏览器补数。
+    raise SystemExit("已停用：零配置政策下不在线访问 SEC。请改用 AI 浏览器补数导入官方原件。")
     parser = argparse.ArgumentParser(description="全盘数千家美股官方数据批量收集与平账管道")
     parser.add_argument(
         "--target-group",

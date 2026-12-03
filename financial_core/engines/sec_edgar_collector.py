@@ -17,8 +17,6 @@ import re
 import sys
 import time
 from typing import Any, Dict, List, Optional, Tuple, Union
-import urllib.request
-import urllib.error
 
 from .filing_mapper import (
     OfficialFilingMapper,
@@ -29,7 +27,16 @@ from . import sec_xbrl_tags as _tags
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CACHE_DIR = ROOT / "data" / "official_filings" / "sec"
-DEFAULT_USER_AGENT = "ShuiyuanResearch/1.0 (investment-research@shuiyuan.local)"
+# deprecated（2026-12-03）：原值为虚构联系邮箱，不符合 SEC 访问规范；在线拉取已停用，仅保留参数签名兼容。
+DEFAULT_USER_AGENT = ""
+
+
+class SecOnlineAccessDisabledError(RuntimeError):
+    """零配置政策（2026-12-03 用户确认）：不在线访问 SEC EDGAR。
+
+    SEC 要求自动化访问声明真实联系身份，属于“身份配置”，与零配置政策冲突。
+    已归档在 data/official_filings/sec/ 的原件仍可只读解析；缺原件的标的转入 AI 浏览器补数。
+    """
 
 
 @dataclass
@@ -132,28 +139,14 @@ class OfficialSecEdgarCollector:
         timeout: float = 15.0,
         cik_label: str = "",
     ) -> Dict[str, Any]:
-        """统一执行 SEC EDGAR 官方公开 JSON 接口请求与 gzip 自动解压."""
-        req = urllib.request.Request(
-            url,
-            headers={
-                "User-Agent": user_agent,
-                "Accept-Encoding": "gzip, deflate",
-                "Host": "data.sec.gov",
-            },
+        """deprecated（2026-12-03）：零配置政策下停用在线请求，直接抛出 SecOnlineAccessDisabledError。
+
+        原实现（urllib 直连 data.sec.gov + gzip 解压）见 Git 历史提交 7c635ad9。
+        """
+        raise SecOnlineAccessDisabledError(
+            f"零配置政策：已停用 SEC 在线拉取（CIK={cik_label or '-'}）。"
+            "请经 AI 浏览器下载官方原件并导入 data/official_filings/sec/ 后再解析。"
         )
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                import gzip
-                raw_bytes = resp.read()
-                if resp.info().get("Content-Encoding") == "gzip" or raw_bytes[:2] == b"\x1f\x8b":
-                    raw_bytes = gzip.decompress(raw_bytes)
-                return json.loads(raw_bytes.decode("utf-8", errors="replace"))
-        except urllib.error.HTTPError as e:
-            if e.code == 404:
-                raise FileNotFoundError(f"SEC EDGAR 未找到 CIK={cik_label} 的官方档案 (404 Not Found)")
-            raise RuntimeError(f"SEC EDGAR 请求失败 (HTTP {e.code}): {e.reason}")
-        except Exception as e:
-            raise RuntimeError(f"获取 SEC CIK={cik_label} 失败: {str(e)}")
 
     @classmethod
     def fetch_company_facts_by_cik(

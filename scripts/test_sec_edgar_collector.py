@@ -8,8 +8,11 @@
 """
 
 from pathlib import Path
+import json
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -18,6 +21,7 @@ if str(ROOT) not in sys.path:
 from financial_core.engines.sec_edgar_collector import (
     OfficialSecEdgarCollector,
     SecExtractedFinancialFacts,
+    SecOnlineAccessDisabledError,
 )
 from financial_core.engines.filing_mapper import (
     OfficialFilingMapper,
@@ -353,6 +357,28 @@ class TestSecEdgarCollector(unittest.TestCase):
         self.assertEqual(facts.stockholders_equity, 4279271600000.0)
         self.assertEqual(facts.revenue, 2894307700000.0)
         self.assertEqual(facts.free_cash_flow, 1690170000000.0 - 820000000000.0)
+
+
+class TestSecZeroConfigPolicy(unittest.TestCase):
+    """零配置政策（2026-12-03）：SEC 只读本地原件，不在线拉取。"""
+
+    def test_online_fetch_is_disabled_without_network(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("urllib.request.urlopen") as urlopen:
+            with self.assertRaises(SecOnlineAccessDisabledError):
+                OfficialSecEdgarCollector.fetch_company_facts_by_cik(cik=320193, cache_dir=Path(tmp))
+            with self.assertRaises(SecOnlineAccessDisabledError):
+                OfficialSecEdgarCollector.fetch_company_submission_metadata(320193)
+            urlopen.assert_not_called()
+
+    def test_local_archive_still_readable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archived = {"cik": 320193, "entityName": "Apple Inc.", "facts": {}}
+            (Path(tmp) / "CIK0000320193.json").write_text(json.dumps(archived), encoding="utf-8")
+            self.assertEqual(OfficialSecEdgarCollector.fetch_company_facts_by_cik(cik=320193, cache_dir=Path(tmp)), archived)
+
+    def test_no_fabricated_contact_identity(self):
+        from financial_core.engines import sec_edgar_collector
+        self.assertNotIn("@", sec_edgar_collector.DEFAULT_USER_AGENT)
 
 
 if __name__ == "__main__":
