@@ -1,5 +1,6 @@
 import type { AutomatedValuationData, CompanyAnalysisData } from '../../types/api'
 import { currencyCodeToSymbol } from './statementUtils'
+import { trendText } from '../../utils/marketTone'
 
 function fmtMoneyCompact(val: number | null | undefined, sym: string): string {
   if (val == null || !Number.isFinite(val)) return '—'
@@ -46,7 +47,7 @@ export function FinancialHistoryAndMultiplesSection({ analysis, activeValuation,
             <span>
               单季营收 <strong className="text-[var(--text-primary)]">{fmtMoneyCompact(latestQ.revenue, qSym)}</strong>
               {latestQ.revenue_yoy_pct != null && (
-                <span className={`ml-1.5 font-bold ${latestQ.revenue_yoy_pct >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                <span className={`ml-1.5 font-bold ${trendText(latestQ.revenue_yoy_pct)}`}>
                   YoY {fmtSignedPct(latestQ.revenue_yoy_pct)}
                 </span>
               )}
@@ -204,9 +205,7 @@ export function FinancialHistoryAndMultiplesSection({ analysis, activeValuation,
                       <span>{fmtMoneyCompact(row.revenue, histSym)}</span>
                       {row.revenue_yoy_pct != null && (
                         <span
-                          className={`ml-1.5 text-[10px] ${
-                            row.revenue_yoy_pct >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
-                          }`}
+                          className={`ml-1.5 text-[10px] ${trendText(row.revenue_yoy_pct)}`}
                         >
                           ({fmtSignedPct(row.revenue_yoy_pct)})
                         </span>

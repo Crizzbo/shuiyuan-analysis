@@ -1,6 +1,7 @@
 import type { FormEvent } from 'react'
 import type { CandidatesData } from '../../types/api'
 import { Pagination } from '../Pagination'
+import { mosBadge, trendBadge } from '../../utils/marketTone'
 
 interface CandidateListSidebarProps {
   candidatesData: CandidatesData | null
@@ -415,7 +416,7 @@ export function CandidateListSidebar({
                       <span
                         className={`px-1.5 py-0.2 rounded font-bold border ${
                           item.margin_of_safety_pct > 0
-                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                            ? mosBadge(item.margin_of_safety_pct)
                             : item.margin_of_safety_pct > -20
                             ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'
                             : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
@@ -430,7 +431,7 @@ export function CandidateListSidebar({
                         title={item.latest_quarter_frame ? `10-Q ${item.latest_quarter_frame}` : undefined}
                         className={`px-1.5 py-0.2 rounded border ${
                           item.latest_quarter_yoy_pct >= 10
-                            ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200'
+                            ? trendBadge(item.latest_quarter_yoy_pct)
                             : 'bg-[var(--bg-card)] text-[var(--text-muted)] border-[var(--border-color)]'
                         }`}
                       >

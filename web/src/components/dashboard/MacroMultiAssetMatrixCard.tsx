@@ -1,6 +1,7 @@
 import React from 'react'
 import type { MacroMultiAssetItem } from '../../types/api'
 import { Sparkline } from '../common'
+import { trendText } from '../../utils/marketTone'
 
 interface MacroMultiAssetMatrixCardProps {
   items?: MacroMultiAssetItem[]
@@ -39,18 +40,8 @@ export const MacroMultiAssetMatrixCard: React.FC<MacroMultiAssetMatrixCardProps>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
         {items.map((row) => {
           const isMissing = row.price == null
-          const chgTone =
-            row.change_pct == null
-              ? 'text-[var(--text-muted)]'
-              : row.change_pct >= 0
-                ? 'text-emerald-600 dark:text-emerald-400'
-                : 'text-rose-600 dark:text-rose-400'
-          const momTone =
-            row.momentum_20d_pct == null
-              ? 'text-[var(--text-muted)]'
-              : row.momentum_20d_pct >= 0
-                ? 'text-emerald-600 dark:text-emerald-400'
-                : 'text-rose-600 dark:text-rose-400'
+          const chgTone = trendText(row.change_pct)
+          const momTone = trendText(row.momentum_20d_pct)
 
           return (
             <button

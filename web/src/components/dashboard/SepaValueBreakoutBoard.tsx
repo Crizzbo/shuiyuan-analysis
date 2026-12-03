@@ -3,6 +3,7 @@ import { api } from '../../services/api'
 import type { CandidatesData } from '../../types/api'
 import type { AnalyticsFilterPreset } from '../../App'
 import { getErrorMessage, showToast } from '../../utils/toast'
+import { mosText, trendText } from '../../utils/marketTone'
 
 interface SepaValueBreakoutBoardProps {
   refreshKey?: number
@@ -244,7 +245,7 @@ export function SepaValueBreakoutBoard({
                     <td className="py-2 px-2 text-right font-mono font-semibold text-teal-700 dark:text-teal-300">
                       {item.fair_value != null ? `${sym}${Number(item.fair_value).toLocaleString(undefined, { maximumFractionDigits: 2 })}` : '—'}
                     </td>
-                    <td className={`py-2 px-2 text-right font-mono font-bold ${mos != null && mos > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                    <td className={`py-2 px-2 text-right font-mono font-bold ${mosText(mos)}`}>
                       {mos != null ? `${mos >= 0 ? '+' : ''}${mos.toFixed(1)}%` : '—'}
                     </td>
                     <td className="py-2 px-2 text-right font-mono text-[var(--text-secondary)]">
@@ -259,9 +260,9 @@ export function SepaValueBreakoutBoard({
                           title={item.latest_quarter_frame ? `10-Q ${item.latest_quarter_frame}` : undefined}
                           className={
                             item.latest_quarter_yoy_pct >= 10
-                              ? 'text-emerald-600 dark:text-emerald-400 font-bold'
+                              ? `${trendText(item.latest_quarter_yoy_pct)} font-bold`
                               : item.latest_quarter_yoy_pct < 0
-                                ? 'text-rose-600 dark:text-rose-400'
+                                ? trendText(item.latest_quarter_yoy_pct)
                                 : 'text-[var(--text-secondary)]'
                           }
                         >

@@ -1,5 +1,6 @@
 import type { CompanyKnowledgeContext } from '../../types/api'
 import type { CompanyAnalysisData, IndustryPeerItem } from '../../types/analytics'
+import { trendText } from '../../utils/marketTone'
 
 interface IndustrySupplyChainCardProps {
   ticker: string
@@ -284,7 +285,7 @@ export function IndustrySupplyChainCard({
                       {peer.latest_price != null ? `${pSym}${peer.latest_price.toFixed(peer.currency === 'JPY' ? 0 : 2)}` : '—'}
                     </span>
                     {chg != null && (
-                      <span className={chg >= 0 ? 'text-emerald-600 dark:text-emerald-400 text-[10px]' : 'text-rose-600 dark:text-rose-400 text-[10px]'}>
+                      <span className={`${trendText(chg)} text-[10px]`}>
                         {chg >= 0 ? `+${chg.toFixed(1)}%` : `${chg.toFixed(1)}%`}
                       </span>
                     )}

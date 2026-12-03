@@ -3,6 +3,7 @@ import { api } from '../../services/api'
 import type { TradePositionItem, TraderWorkspaceSummary, WatchlistMonitorItem } from '../../types/api'
 import { getErrorMessage, showToast } from '../../utils/toast'
 import { Sparkline } from '../common'
+import { mosBadge } from '../../utils/marketTone'
 
 interface WatchlistMonitorCardProps {
   watchlist: string[]
@@ -425,10 +426,8 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                           <span
                             title={`估值基准 ${row.fair_value ?? '—'} · ROIC ${row.roic_pct != null ? `${row.roic_pct.toFixed(1)}%` : '—'}`}
                             className={`text-[9px] font-mono px-1 py-0.2 rounded border ${
-                              row.margin_of_safety_pct >= 15
-                                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
-                                : row.margin_of_safety_pct < -15
-                                  ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                              row.margin_of_safety_pct >= 15 || row.margin_of_safety_pct < -15
+                                ? mosBadge(row.margin_of_safety_pct)
                                   : 'bg-slate-50 dark:bg-slate-800/70 text-[var(--text-muted)] border-[var(--border-color)]'
                             }`}
                           >

@@ -3,6 +3,7 @@ import type { AutomatedValuationData, CompanyAnalysisData, ComprehensiveFinanceS
 import { formatDeviceTime, toChinese } from '../../utils/format'
 import { showToast } from '../../utils/toast'
 import { InfoTooltip, RefreshIcon, Sparkline } from '../common'
+import { mosText } from '../../utils/marketTone'
 
 interface CompanyHeaderCardProps {
   analysis: CompanyAnalysisData
@@ -483,12 +484,12 @@ export function CompanyHeaderCard({
           {dcfFair !== null && (
             <span className="text-[var(--text-secondary)]">
               DCF公允:{' '}
-              <strong className={dcfMos !== null && dcfMos > 0 ? 'text-emerald-700 dark:text-emerald-300' : 'text-[var(--text-primary)]'}>
+              <strong className={dcfMos !== null && dcfMos > 0 ? mosText(dcfMos) : 'text-[var(--text-primary)]'}>
                 {sym}
                 {dcfFair.toFixed(2)}
               </strong>
               {dcfMos !== null && (
-                <span className={dcfMos >= 0 ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-amber-600 dark:text-amber-400 font-bold'}>
+                <span className={`${mosText(dcfMos)} font-bold`}>
                   {' '}
                   ({dcfMos >= 0 ? `安全边际 +${dcfMos.toFixed(1)}%` : `溢价 ${Math.abs(dcfMos).toFixed(1)}%`})
                 </span>

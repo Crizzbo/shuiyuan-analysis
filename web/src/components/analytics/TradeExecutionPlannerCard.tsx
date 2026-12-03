@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { api } from '../../services/api'
 import type { AutomatedValuationData, PositionSizingPlan, TradingExecutionPlanData } from '../../types/api'
+import { mosText } from '../../utils/marketTone'
 
 interface TradeExecutionPlannerCardProps {
   ticker: string
@@ -184,7 +185,7 @@ const TradeExecutionPlannerBody: React.FC<{
                     </span>
                     <span className="font-mono text-[11px] text-[var(--text-secondary)]">
                       中性锚 {fmtMoney(fv, sym, isJp)} · 底线 {fmtMoney(floorV, sym, isJp)} · MoS{' '}
-                      <strong className={mosV >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}>
+                      <strong className={mosText(mosV)}>
                         {mosV >= 0 ? '+' : ''}{mosV.toFixed(1)}%
                       </strong>
                     </span>
