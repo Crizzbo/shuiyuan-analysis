@@ -1,19 +1,18 @@
 {
-  "version": "2026-12-04.1",
+  "version": "2026-12-04.2",
   "说明": "个股现金流折现估值的全部假设参数（单一来源）。由 financial_core/engines/valuation_params.py 读取；估值结果与每日分析快照都记录本版本号。修改任何数值都必须同时升版本号。",
-  "calibration_status": "未校准：本版数值原样沿用 2026-12-04 之前写在代码里的经验值，尚未用复盘样本校准（截至 2026-12-04 可核实的复盘仅 32 条）。",
-  "forecast_years": 5,
+  "calibration_status": "部分校准（2026-12-04.2）：中性公允价的风险溢价改由每日全市场价格反推（见 market_implied）；预测期、贝塔收缩、成熟期折现为方法修正；其余数值仍为旧经验值，未经回测拟合。",
+  "forecast_years": 10,
   "discount": {
-    "说明": "折现率与永续增速。折现率取 max(永续增速+最小间隔, 加权资本成本, 无风险利率+资产风险溢价)。",
+    "说明": "折现率与永续增速。中性情景折现率 = max(永续增速+最小间隔, 市场隐含回报下的加权资本成本)；保守情景另受“无风险利率+资产风险溢价”下限约束。",
     "terminal_growth": {"US": 0.025, "JP": 0.015},
     "min_gap_over_terminal_growth": 0.015,
     "asset_risk_spread": {"US": 0.038, "JP": 0.042},
     "low_risk_industries": ["utilities", "equity_reit"],
-    "low_risk_asset_spread": 0.030,
-    "floor_protection_notice_margin": 0.004
+    "low_risk_asset_spread": 0.030
   },
   "growth": {
-    "说明": "五年增长路径：优先用户输入，其次按近三年营收与现金流复合增速推算，都没有时用下方兜底路径。",
+    "说明": "预测期增长路径：优先用户输入，其次按近三年营收与现金流复合增速推算，都没有时用下方兜底路径（不足预测期的年份按直线过渡到永续增速）。",
     "blend_weight": {"revenue": 0.65, "fcf": 0.35},
     "fcf_cagr_floor": -0.15,
     "fcf_cagr_cap": {"min": 0.12, "revenue_multiple": 2.0, "add": 0.06},
@@ -26,7 +25,7 @@
     "positive_trend": {
       "first_year_min": 0.01,
       "first_year_max": 0.24,
-      "fade_per_year": 0.18,
+      "fade_per_year": 0.10,
       "min_spread_over_terminal_growth": 0.005
     },
     "low_margin_cap": {
@@ -75,8 +74,18 @@
     }
   },
   "cost_of_capital": {
-    "说明": "加权资本成本的输入假设：股权风险溢价、小盘溢价、缺省贝塔、税率与债务成本。",
-    "equity_risk_premium": {"normal": 0.050, "high_vix": 0.055, "high_vix_threshold": 25.0},
+    "说明": "加权资本成本的输入假设：长期常规股权风险溢价、小盘溢价、贝塔收缩、税率与债务成本。",
+    "equity_risk_premium": {"说明": "长期常规风险溢价：用于保守底价，以及当日无法反推市场隐含回报时的中性价。", "normal": 0.050, "high_vix": 0.055, "high_vix_threshold": 25.0},
+    "mature_beta": 1.0,
+    "beta_shrinkage": {
+      "说明": "个股一年日线回归贝塔先按可信度向行业平均收缩（行业成员不足时向全市场），再按 mean_reversion_weight 向 1 回归（一年期贝塔受短期行情结构影响大，长期会向 1 靠拢），最后限定在 final_bounds。default_prior_variance 仅在当日尚无市场校准时使用。",
+      "industry_min_members": 5,
+      "market_mean": 1.0,
+      "min_prior_variance": 0.01,
+      "default_prior_variance": 0.16,
+      "mean_reversion_weight": 0.33,
+      "final_bounds": [0.5, 2.0]
+    },
     "vix_when_missing": 20.0,
     "small_cap_premium": [
       {"market_cap_usd_below": 1000000000.0, "add": 0.010, "notice": true},
@@ -84,11 +93,6 @@
     ],
     "usdjpy_when_missing": 155.0,
     "usdjpy_sanity_min": 50.0,
-    "fallback_beta": [
-      {"tickers": ["NVDA", "AMD", "PLTR", "TSLA"], "beta": 1.45},
-      {"tickers": ["AAPL", "MSFT", "GOOGL", "META", "AVGO", "TSM", "8035", "6857"], "beta": 1.20},
-      {"beta": 1.10}
-    ],
     "statutory_tax_rate": {"US": 0.21, "JP": 0.30},
     "effective_tax_rate_bounds": [0.05, 0.45],
     "cost_of_debt": {
@@ -97,5 +101,12 @@
       "fallback_spread_over_risk_free": 0.010,
       "fallback_floor": {"US": 0.050, "JP": 0.025}
     }
+  },
+  "market_implied": {
+    "说明": "每日用全市场成分股的预测现金流与当前企业价值，反推市场整体要求的回报率；减去无风险利率即中性价使用的风险溢价。",
+    "min_constituents": 30,
+    "solve_bounds": [0.02, 0.30],
+    "erp_bounds": [0.005, 0.10],
+    "max_age_days": 7
   }
 }

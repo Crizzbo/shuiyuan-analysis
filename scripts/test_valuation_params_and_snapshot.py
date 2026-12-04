@@ -28,7 +28,8 @@ from scripts.test_support.fixtures import project_temp  # noqa: E402
 
 SCENARIO_ARGS = dict(
     clean_ticker="ZZZ", market="US", industry_id="retail", rev=1e9, op_inc=2e8, net_debt=None,
-    market_equity=5e9, risk_free_rate=0.04, computed_wacc=0.09, raw_growth=None,
+    market_equity=5e9, risk_free_rate=0.04, base_wacc=0.07, long_run_wacc=0.09, base_terminal_wacc=0.075,
+    long_run_terminal_wacc=0.09, raw_growth=None,
     raw_rev_cagr=None, raw_fcf_cagr=None, adj_discount_rate=None, adj_terminal_growth=None,
 )
 
@@ -38,7 +39,9 @@ class TestValuationParams(unittest.TestCase):
         self.assertTrue(valuation_params_version())
         base = vcb.build_growth_and_discount_scenarios(**SCENARIO_ARGS, diagnostics=[])
         self.assertEqual(base["params_version"], valuation_params_version())
-        self.assertEqual(base["base_growth_rates"], load_valuation_params()["growth"]["fallback_paths"][-1]["rates"])
+        fallback = load_valuation_params()["growth"]["fallback_paths"][-1]["rates"]
+        self.assertEqual(base["base_growth_rates"][: len(fallback)], fallback)
+        self.assertEqual(len(base["base_growth_rates"]), load_valuation_params()["forecast_years"])
 
         changed = copy.deepcopy(load_valuation_params())
         changed["version"] = "test"

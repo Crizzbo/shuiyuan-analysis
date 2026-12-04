@@ -92,6 +92,19 @@ def compute_profitability_ratios(
     return ratios
 
 
+def _fade_weight(step: int, fade_per_year: float) -> float:
+    """第 step 年向永续增速过渡的比例，最多 100%（之后保持永续增速，不越过）。"""
+    return min(1.0, step * fade_per_year)
+
+
+def _extend_to_horizon(rates: List[float], horizon: int, terminal_growth: float) -> List[float]:
+    """兜底路径不足预测期时，剩余年份从最后一年直线过渡到永续增速。"""
+    if len(rates) >= horizon:
+        return list(rates[:horizon])
+    last, remaining = rates[-1], horizon - len(rates)
+    return list(rates) + [round(last + (terminal_growth - last) * k / remaining, 4) for k in range(1, remaining + 1)]
+
+
 def build_growth_and_discount_scenarios(
     *,
     clean_ticker: str,
@@ -102,7 +115,10 @@ def build_growth_and_discount_scenarios(
     net_debt: Optional[float],
     market_equity: float,
     risk_free_rate: float,
-    computed_wacc: float,
+    base_wacc: float,
+    long_run_wacc: float,
+    base_terminal_wacc: float,
+    long_run_terminal_wacc: float,
     raw_growth: Any,
     raw_rev_cagr: Optional[float],
     raw_fcf_cagr: Optional[float],
@@ -110,23 +126,26 @@ def build_growth_and_discount_scenarios(
     adj_terminal_growth: Optional[float],
     diagnostics: List[str],
 ) -> Dict[str, Any]:
-    """构建保守/基准/乐观三态增长曲线与风险调节后折现参数（全部假设取自 config/valuation_params.json）."""
+    """构建保守/基准/乐观三态增长曲线与折现参数（全部假设取自 config/valuation_params.json）.
+
+    双轨折现：中性（基准）情景用“市场隐含回报”下的资本成本 base_wacc，衡量相对市场的贵贱；
+    保守情景用“长期常规回报”下的资本成本 long_run_wacc，并受资产风险下限约束。
+    预测期用各自的资本成本；永续阶段用贝塔回归成熟水平后的资本成本（*_terminal_wacc）。
+    """
     params = load_valuation_params()
     years = range(params["forecast_years"])
     disc, grow, lev = params["discount"], params["growth"], params["leverage"]
     gap = disc["min_gap_over_terminal_growth"]
+    spread = disc["low_risk_asset_spread"] if industry_id in disc["low_risk_industries"] else disc["asset_risk_spread"][market]
+    asset_floor = round(risk_free_rate + spread, 4)
 
     base_term_g = adj_terminal_growth if adj_terminal_growth is not None else disc["terminal_growth"][market]
     if adj_discount_rate is not None:
         base_r = adj_discount_rate
+        base_terminal_r = adj_discount_rate
     else:
-        spread = disc["low_risk_asset_spread"] if industry_id in disc["low_risk_industries"] else disc["asset_risk_spread"][market]
-        asset_floor = round(risk_free_rate + spread, 4)
-        base_r = round(max(base_term_g + gap, computed_wacc, asset_floor), 4)
-        if asset_floor > computed_wacc + disc["floor_protection_notice_margin"]:
-            diagnostics.append(
-                f"无杠杆资产折现下沿保护：避免低波动或债务税盾将折现率压低至 {asset_floor * 100:.1f}% 以下"
-            )
+        base_r = round(max(base_term_g + gap, base_wacc), 4)
+        base_terminal_r = round(max(base_term_g + gap, base_terminal_wacc), 4)
 
     growth_basis = "CURATED_TIER_FALLBACK"
     is_neg_trend = False
@@ -158,7 +177,7 @@ def build_growth_and_discount_scenarios(
             g1 = round(max(neg["first_year_floor"], blended * neg["first_year_factor"]), 4)
             base_term_g = min(base_term_g, neg["terminal_growth_cap"][market])
             fade = neg["fade_per_year"]
-            base_rates = [round(g1 * (1.0 - s * fade) + base_term_g * (s * fade), 4) for s in years]
+            base_rates = [round(g1 * (1.0 - _fade_weight(s, fade)) + base_term_g * _fade_weight(s, fade), 4) for s in years]
             growth_basis = "XBRL_NEGATIVE_TREND_CONSERVATIVE"
             diagnostics.append(
                 f"营收收缩防护：近 3 年复合增速 {blended * 100:.1f}%，已解除正增长下限并下调永续增速至 {base_term_g * 100:.1f}%"
@@ -180,12 +199,16 @@ def build_growth_and_discount_scenarios(
                 )
             fade = pos["fade_per_year"]
             base_rates = [
-                round(max(base_term_g + pos["min_spread_over_terminal_growth"], g1 * (1.0 - s * fade) + base_term_g * (s * fade)), 4)
+                round(max(base_term_g + pos["min_spread_over_terminal_growth"], g1 * (1.0 - _fade_weight(s, fade)) + base_term_g * _fade_weight(s, fade)), 4)
                 for s in years
             ]
             growth_basis = "XBRL_HISTORICAL_CAGR"
     else:
-        base_rates = list(pick_by_membership(grow["fallback_paths"], ticker=clean_ticker, industry=industry_id)["rates"])
+        base_rates = _extend_to_horizon(
+            list(pick_by_membership(grow["fallback_paths"], ticker=clean_ticker, industry=industry_id)["rates"]),
+            params["forecast_years"],
+            base_term_g,
+        )
 
     is_extreme_lev = net_debt is not None and (
         net_debt > market_equity * lev["extreme_net_debt_to_market_cap"]
@@ -197,17 +220,23 @@ def build_growth_and_discount_scenarios(
     if adj_discount_rate is None and (is_extreme_lev or is_mod_lev):
         lev_spread = lev["extreme_spread"] if is_extreme_lev else lev["moderate_spread"]
         base_r = round(max(base_r, risk_free_rate + lev_spread), 4)
+        base_terminal_r = round(max(base_terminal_r, risk_free_rate + lev_spread), 4)
         base_term_g = min(base_term_g, lev["terminal_growth_cap"])
         diagnostics.append(
             f"高杠杆保守校准：净负债/市值比 {(float(net_debt or 0.0) / max(market_equity, 1.0)) * 100:.0f}% 偏高，下调永续增速并设定风险折现率 {base_r * 100:.1f}%"
         )
 
-    if base_term_g >= base_r:
-        base_term_g = round(base_r - gap, 3)
+    if base_term_g >= min(base_r, base_terminal_r):
+        base_term_g = round(min(base_r, base_terminal_r) - gap, 3)
 
     cons, opt = params["scenarios"]["conservative"], params["scenarios"]["optimistic"]
-    cons_r = min(cons["discount_cap"], base_r + cons["discount_add"])
     cons_term_g = max(cons["terminal_growth_floor"][market], base_term_g - cons["terminal_growth_cut"])
+    if adj_discount_rate is not None:
+        cons_r = min(cons["discount_cap"], base_r + cons["discount_add"])
+        cons_terminal_r = cons_r
+    else:
+        cons_r = round(min(cons["discount_cap"], max(base_r + cons["discount_add"], long_run_wacc, asset_floor)), 4)
+        cons_terminal_r = round(min(cons["discount_cap"], max(cons_term_g + gap, base_terminal_r, long_run_terminal_wacc, asset_floor)), 4)
     cons_rates = (
         [round(min(g - cons["negative_growth_cut"], g * cons["negative_growth_factor"] - cons["negative_growth_cut"]), 4) for g in base_rates]
         if is_neg_trend
@@ -215,6 +244,7 @@ def build_growth_and_discount_scenarios(
     )
     opt_term_g = min(opt["terminal_growth_cap"], base_term_g + opt["terminal_growth_add"])
     opt_r = max(opt_term_g + gap, min(opt["discount_cap"], base_r - opt["discount_cut"]))
+    opt_terminal_r = opt_r if adj_discount_rate is not None else max(opt_term_g + gap, base_terminal_r - opt["discount_cut"])
     opt_rates = [
         min(opt["growth_cap"], round((g * opt["growth_factor"]) if g >= 0 else max(g * opt["negative_growth_factor"], g + opt["negative_growth_add"]), 4))
         for g in base_rates
@@ -223,12 +253,15 @@ def build_growth_and_discount_scenarios(
     return {
         "growth_basis": growth_basis,
         "base_discount_rate": base_r,
+        "base_terminal_discount_rate": base_terminal_r,
         "base_terminal_growth": base_term_g,
         "base_growth_rates": base_rates,
         "cons_discount_rate": cons_r,
+        "cons_terminal_discount_rate": cons_terminal_r,
         "cons_terminal_growth": cons_term_g,
         "cons_growth_rates": cons_rates,
         "opt_discount_rate": opt_r,
+        "opt_terminal_discount_rate": opt_terminal_r,
         "opt_terminal_growth": opt_term_g,
         "opt_growth_rates": opt_rates,
         "params_version": params["version"],
@@ -309,14 +342,17 @@ def execute_corridor_valuation(
         fcff_net_debt = float(net_debt or 0.0)
         dcf_base = calc_fn("multistage_dcf", {
             "cash_flow": fcf, "growth_rates": base_g, "discount_rate": base_r,
+            "terminal_discount_rate": scenarios["base_terminal_discount_rate"],
             "terminal_growth": base_tg, "shares": shares, "net_debt": fcff_net_debt, "scope": "FCFF",
         })
         dcf_cons = calc_fn("multistage_dcf", {
             "cash_flow": fcf, "growth_rates": cons_g, "discount_rate": cons_r,
+            "terminal_discount_rate": scenarios["cons_terminal_discount_rate"],
             "terminal_growth": cons_tg, "shares": shares, "net_debt": fcff_net_debt, "scope": "FCFF",
         })
         dcf_opt = calc_fn("multistage_dcf", {
             "cash_flow": fcf, "growth_rates": opt_g, "discount_rate": opt_r,
+            "terminal_discount_rate": scenarios["opt_terminal_discount_rate"],
             "terminal_growth": opt_tg, "shares": shares, "net_debt": fcff_net_debt, "scope": "FCFF",
         })
         sc_cons_g, sc_base_g, sc_opt_g = cons_g, base_g, opt_g
@@ -356,6 +392,7 @@ def execute_corridor_valuation(
             "equity_value": dcf_cons["result"].get("equity_value", round(floor_val * shares, 2)),
             "enterprise_value": dcf_cons["result"].get("enterprise_value"),
             "discount_rate_pct": round(cons_r * 100, 1),
+            "terminal_discount_rate_pct": round(scenarios["cons_terminal_discount_rate"] * 100, 1) if not use_residual_income else None,
             "terminal_growth_pct": round(cons_tg * 100, 1),
             "growth_rates_pct": [round(r * 100, 1) for r in sc_cons_g],
             "label": "保守底价",
@@ -368,6 +405,7 @@ def execute_corridor_valuation(
             "equity_value": dcf_base["result"].get("equity_value", round(fair_val * shares, 2)),
             "enterprise_value": dcf_base["result"].get("enterprise_value"),
             "discount_rate_pct": round(base_r * 100, 1),
+            "terminal_discount_rate_pct": round(scenarios["base_terminal_discount_rate"] * 100, 1) if not use_residual_income else None,
             "terminal_growth_pct": round(base_tg * 100, 1),
             "growth_rates_pct": [round(r * 100, 1) for r in sc_base_g],
             "forecast": dcf_base["result"].get("forecast", []),
@@ -381,6 +419,7 @@ def execute_corridor_valuation(
             "equity_value": dcf_opt["result"].get("equity_value", round(target_val * shares, 2)),
             "enterprise_value": dcf_opt["result"].get("enterprise_value"),
             "discount_rate_pct": round(opt_r * 100, 1),
+            "terminal_discount_rate_pct": round(scenarios["opt_terminal_discount_rate"] * 100, 1) if not use_residual_income else None,
             "terminal_growth_pct": round(opt_tg * 100, 1),
             "growth_rates_pct": [round(r * 100, 1) for r in sc_opt_g],
             "label": "乐观靶心价",

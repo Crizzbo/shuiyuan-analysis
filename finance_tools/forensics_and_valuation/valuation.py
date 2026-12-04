@@ -4,8 +4,12 @@ from finance_tools.validation import number, rate, sequence, finite_output
 
 
 def multistage_dcf(cash_flow, growth_rates, discount_rate, terminal_growth,
-                   shares, scope, net_debt=0.0):
-    """年度年末折现。FCFF 用 WACC 并扣净债务；FCFE 用股权成本。"""
+                   shares, scope, net_debt=0.0, terminal_discount_rate=None):
+    """年度年末折现。FCFF 用 WACC 并扣净债务；FCFE 用股权成本。
+
+    terminal_discount_rate：永续阶段（企业成熟后）的折现率，用于计算终值；
+    终值再按预测期折现率折回今天。不传时与预测期折现率相同。
+    """
     cash_flow = number(cash_flow, "cash_flow")
     growth_rates = sequence(growth_rates, "growth_rates", rates=True)
     discount_rate = rate(discount_rate, "discount_rate", discount=True)
@@ -16,7 +20,9 @@ def multistage_dcf(cash_flow, growth_rates, discount_rate, terminal_growth,
         raise ValueError("scope 必须明确为 FCFF 或 FCFE")
     if scope == "FCFE" and net_debt != 0:
         raise ValueError("FCFE 已归属于股东，不得再次扣净债务")
-    if terminal_growth >= discount_rate:
+    terminal_rate = discount_rate if terminal_discount_rate is None else rate(
+        terminal_discount_rate, "terminal_discount_rate", discount=True)
+    if terminal_growth >= terminal_rate:
         raise ValueError("永续增长率必须低于折现率")
     rows = []
     for year, growth in enumerate(growth_rates, 1):
@@ -25,7 +31,7 @@ def multistage_dcf(cash_flow, growth_rates, discount_rate, terminal_growth,
         rows.append({"year": year, "cash_flow": cash_flow, "present_value": pv})
     if cash_flow <= 0:
         raise ValueError("Gordon 终值要求最后预测年现金流为正，需改用其他终值模型")
-    terminal_value = cash_flow * (1 + terminal_growth) / (discount_rate - terminal_growth)
+    terminal_value = cash_flow * (1 + terminal_growth) / (terminal_rate - terminal_growth)
     terminal_pv = terminal_value / (1 + discount_rate) ** len(rows)
     discounted_value = sum(row["present_value"] for row in rows) + terminal_pv
     equity = discounted_value - net_debt if scope == "FCFF" else discounted_value

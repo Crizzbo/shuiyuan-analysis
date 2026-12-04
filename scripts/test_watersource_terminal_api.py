@@ -1467,7 +1467,9 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
         self.assertLessEqual(float(d_nvda["data"]["capital_cost_wacc"]["beta"]), 1.95)
         c_8035, d_8035 = self._http_json("/api/finance/auto-calculate?ticker=8035")
         self.assertEqual(c_8035, 200)
-        self.assertEqual(d_8035["data"]["capital_cost_wacc"]["beta_basis"], "EMPIRICAL_CAPM_VS_N225")
+        # 贝塔相对日经 225 实测回归后向行业收缩（2026-12-04.2 起不再直接使用单只股票回归值）
+        self.assertTrue(d_8035["data"]["capital_cost_wacc"]["beta_basis"].startswith("SHRUNK_TO_"))
+        self.assertIn("N225", d_8035["data"]["capital_cost_wacc"]["beta_basis_zh"])
         self.assertGreater(float(d_8035["data"]["capital_cost_wacc"]["beta"]), 1.0)
 
         c_ens, d_ens = self._http_json("/api/pipeline/ensure-daily-analysis", method="POST", body={"force": False})

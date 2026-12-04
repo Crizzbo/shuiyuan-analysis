@@ -213,13 +213,17 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
 
     vix_q = quotes_map.get("^VIX") or {}
     raw_vix = float(vix_q.get("price") or vix_q.get("raw_price") or 20.0)
-    macro_erp = 0.055 if raw_vix >= 25.0 else 0.050
     comp_name_resolved = TICKER_ZH_FALLBACK.get(clean_ticker) or quote.get("company_name") or overview.get("company_name") or clean_ticker
     is_non_corp = AssetClassClassifier.is_non_corporate_instrument(clean_ticker, comp_name_resolved)
     emp_risk = resolve_empirical_risk_profile(svc, clean_ticker, market, preloaded_bars=ohlcv_bars)
-    fallback_beta = 1.45 if clean_ticker in ("NVDA", "AMD", "PLTR", "TSLA") else 1.20 if clean_ticker in ("AAPL", "MSFT", "GOOGL", "META", "AVGO", "TSM", "8035", "6857") else 1.10
-    beta = float(emp_risk["empirical_beta"]) if emp_risk.get("empirical_beta") is not None else fallback_beta
-    beta_basis = str(emp_risk.get("beta_basis") or "CURATED_HEURISTIC")
+    # 贝塔与风险溢价与个股估值同一取值规则（行业收缩贝塔；中性用市场隐含风险溢价）
+    from financial_reporting.market_calibration import resolve_cost_of_capital_choice
+
+    choice = resolve_cost_of_capital_choice(
+        svc, ticker=clean_ticker, market=market, industry_id=industry_id, quote=quote, raw_vix=raw_vix,
+        preloaded_bars=ohlcv_bars,
+    )
+    beta, beta_basis, macro_erp = choice.beta, choice.beta_basis, choice.base_erp
     realized_vol_pct = emp_risk.get("realized_vol_60d_pct")
 
     raw_eff_tax = nf.effective_tax_rate

@@ -101,7 +101,10 @@ class TestBusinessCorrectnessPstack(unittest.TestCase):
             net_debt=-2_000_000_000.0,  # 净现金 20 亿
             market_equity=50_000_000_000.0,
             risk_free_rate=0.045,
-            computed_wacc=0.06,  # 低于 Rf + 3.8% = 8.3%，应被安全底线抬升
+            base_wacc=0.06,  # 市场隐含回报下的资本成本：中性价不受资产风险下限约束
+            long_run_wacc=0.07,  # 长期常规回报下仍低于 Rf + 3.8% = 8.3%，保守价应被安全底线抬升
+            base_terminal_wacc=0.065,
+            long_run_terminal_wacc=0.075,
             raw_growth=None,
             raw_rev_cagr=0.15,
             raw_fcf_cagr=0.16,
@@ -109,12 +112,15 @@ class TestBusinessCorrectnessPstack(unittest.TestCase):
             adj_terminal_growth=None,
             diagnostics=diag,
         )
-        # 折现率必须守住 Rf + 3.8% 安全底线，且高于永续增速至少 150bps
-        self.assertGreaterEqual(scenarios["base_discount_rate"], 0.083)
-        self.assertGreaterEqual(
-            scenarios["base_discount_rate"] - scenarios["base_terminal_growth"],
-            0.015 - 1e-9,
-        )
+        # 双轨：中性用市场隐含资本成本；保守守住 Rf + 3.8% 安全底线且不低于中性 + 1.5%；
+        # 各情景（含成熟期）折现率都高于永续增速至少 150bps
+        self.assertEqual(scenarios["base_discount_rate"], 0.06)
+        self.assertGreaterEqual(scenarios["cons_discount_rate"], 0.083)
+        self.assertGreaterEqual(scenarios["cons_discount_rate"], scenarios["base_discount_rate"] + 0.015 - 1e-9)
+        self.assertGreaterEqual(scenarios["cons_terminal_discount_rate"], scenarios["base_terminal_discount_rate"])
+        for prefix in ("base", "cons", "opt"):
+            for key in (f"{prefix}_discount_rate", f"{prefix}_terminal_discount_rate"):
+                self.assertGreaterEqual(scenarios[key] - scenarios[f"{prefix}_terminal_growth"], 0.015 - 1e-9, key)
 
         res_net_cash = execute_corridor_valuation(
             calculate,
@@ -212,7 +218,10 @@ class TestBusinessCorrectnessPstack(unittest.TestCase):
             net_debt=0.0,
             market_equity=2_000_000_000.0,
             risk_free_rate=0.04,
-            computed_wacc=0.09,
+            base_wacc=0.09,
+            long_run_wacc=0.10,
+            base_terminal_wacc=0.085,
+            long_run_terminal_wacc=0.095,
             raw_growth=None,
             raw_rev_cagr=-0.08,
             raw_fcf_cagr=-0.08,

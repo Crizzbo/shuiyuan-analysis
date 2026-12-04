@@ -18,7 +18,7 @@ from financial_core.engines.reit_and_relative_valuation import (
     build_relative_multiples_fallback,
     compute_reit_ffo_valuation,
 )
-from financial_core.engines.valuation_params import load_valuation_params, pick_by_membership
+from financial_core.engines.valuation_params import load_valuation_params
 from financial_core.engines.valuation_corridor_builder import (
     build_growth_and_discount_scenarios,
     calibrate_owner_fcf,
@@ -27,6 +27,7 @@ from financial_core.engines.valuation_corridor_builder import (
 )
 from finance_tools.governance_and_pipeline.service import calculate
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
+from financial_reporting.market_calibration import resolve_cost_of_capital_choice
 
 from ._common import (
     TICKER_ZH_FALLBACK,
@@ -379,8 +380,7 @@ class TerminalValuationMixin:
         vix_quote = quotes_map.get("^VIX") or {}
         raw_vix = float(vix_quote.get("price") or vix_quote.get("raw_price") or coc["vix_when_missing"])
         currency_symbol = "$" if currency == "USD" else "¥"
-        erp = coc["equity_risk_premium"]
-        macro_erp = erp["high_vix"] if raw_vix >= erp["high_vix_threshold"] else erp["normal"]
+        small_cap_add = 0.0
         valuation_diagnostics = []
         if adr_fx_diag:
             valuation_diagnostics.append(adr_fx_diag)
@@ -399,27 +399,22 @@ class TerminalValuationMixin:
         if pre_mcap_usd > 0 and adj_discount_rate is None:
             for tier in coc["small_cap_premium"]:  # 由小到大，命中第一档即止
                 if pre_mcap_usd < tier["market_cap_usd_below"]:
-                    macro_erp += tier["add"]
+                    small_cap_add = tier["add"]
                     if tier["notice"]:
                         valuation_diagnostics.append(
                             f"小盘流动性溢价：美元折算市值低于 ${tier['market_cap_usd_below'] / 1e9:.0f}B，"
                             f"股权风险溢价额外上调 +{tier['add'] * 100:.1f}%"
                         )
                     break
-        default_beta = pick_by_membership(coc["fallback_beta"], ticker=clean_ticker)["beta"]
+        # 贝塔（向行业收缩）与双轨风险溢价：与模型套件共用同一取值规则
+        choice = resolve_cost_of_capital_choice(
+            self, ticker=clean_ticker, market=market, industry_id=resolved_ind.industry_id, quote=quote_info,
+            raw_vix=raw_vix, small_cap_add=small_cap_add, adj_beta=adj_beta,
+        )
+        valuation_diagnostics.extend(choice.notices)
+        beta, beta_basis, beta_basis_zh = choice.beta, choice.beta_basis, choice.beta_basis_zh
+        base_erp, long_run_erp_total, calibration = choice.base_erp, choice.long_run_erp, choice.calibration
         emp_risk = resolve_empirical_risk_profile(self, clean_ticker, market)
-        if adj_beta is not None:
-            beta = adj_beta
-            beta_basis = "USER_CUSTOM_BETA"
-            beta_basis_zh = "用户自定义压力测试 Beta"
-        elif emp_risk.get("empirical_beta") is not None:
-            beta = float(emp_risk["empirical_beta"])
-            beta_basis = emp_risk["beta_basis"]
-            beta_basis_zh = f"实测 {emp_risk['matched_days']} 日 Blume CAPM 回归 (vs {emp_risk['benchmark_symbol']})"
-        else:
-            beta = default_beta
-            beta_basis = "CURATED_HEURISTIC"
-            beta_basis_zh = "日线重合样本不足 30 日 · 启用行业分层 Beta 基准"
         market_equity = cur_price * shares
         market_debt = max(0.0, debt or 0.0)
 
@@ -449,7 +444,6 @@ class TerminalValuationMixin:
             tax_rate = coc["statutory_tax_rate"][market]
             tax_basis = "STATUTORY_FALLBACK"
 
-        market_return = round(risk_free_rate + macro_erp, 5)
         raw_int_exp = nf.interest_expense
         if adj_cost_of_debt is not None:
             cost_of_debt = adj_cost_of_debt
@@ -464,20 +458,26 @@ class TerminalValuationMixin:
             cost_of_debt = round(max(risk_free_rate + kd["fallback_spread_over_risk_free"], kd["fallback_floor"][market]), 5)
             kd_basis = "HEURISTIC_SPREAD"
 
-        try:
-            wacc_calc = calculate("wacc", {
+        def _wacc(beta_value: float, premium: float) -> Dict[str, Any]:
+            return calculate("wacc", {
                 "market_equity": market_equity,
                 "market_debt": market_debt,
                 "risk_free_rate": risk_free_rate,
-                "beta": beta,
-                "market_return": market_return,
+                "beta": beta_value,
+                "market_return": round(risk_free_rate + premium, 5),
                 "cost_of_debt": cost_of_debt,
                 "tax_rate": tax_rate,
             })
+
+        mature_beta = coc["mature_beta"]
+        try:
+            wacc_calc = _wacc(beta, base_erp)  # 中性：本股贝塔 × 市场隐含风险溢价
+            long_run_wacc = float(_wacc(beta, long_run_erp_total)["result"]["value"])
+            base_terminal_wacc = float(_wacc(mature_beta, base_erp)["result"]["value"])
+            long_run_terminal_wacc = float(_wacc(mature_beta, long_run_erp_total)["result"]["value"])
         except (ValueError, TypeError, ArithmeticError) as exc:
             return self.error_envelope("WACC_CALCULATION_FAILED", f"资本成本计算失败：{exc}", 422)
 
-        computed_wacc = float(wacc_calc["result"]["value"])
         raw_rev_cagr = nf.revenue_cagr_3y
         try:
             scenario_params = build_growth_and_discount_scenarios(
@@ -489,7 +489,10 @@ class TerminalValuationMixin:
                 net_debt=net_debt,
                 market_equity=market_equity,
                 risk_free_rate=risk_free_rate,
-                computed_wacc=computed_wacc,
+                base_wacc=float(wacc_calc["result"]["value"]),
+                long_run_wacc=long_run_wacc,
+                base_terminal_wacc=base_terminal_wacc,
+                long_run_terminal_wacc=long_run_terminal_wacc,
                 raw_growth=adjustments.get("growth_rates"),
                 raw_rev_cagr=raw_rev_cagr,
                 raw_fcf_cagr=nf.fcf_cagr_3y,
@@ -591,6 +594,14 @@ class TerminalValuationMixin:
             "kd_basis": kd_basis,
             "growth_basis": growth_basis,
             "discount_rate_used_pct": round(base_discount_rate * 100.0, 2),
+            "terminal_discount_rate_pct": round(scenario_params["base_terminal_discount_rate"] * 100.0, 2),
+            "equity_risk_premium_pct": round(base_erp * 100.0, 2),
+            "erp_basis": choice.erp_basis,
+            "erp_basis_zh": choice.erp_basis_zh,
+            "long_run_equity_risk_premium_pct": round(long_run_erp_total * 100.0, 2),
+            "long_run_wacc_pct": round(long_run_wacc * 100.0, 2),
+            "market_premium_over_long_run_pct": (calibration or {}).get("market_premium_over_long_run_pct"),
+            "market_calibration_file": (calibration or {}).get("calibration_file"),
         }
         rf_src_note = "MOF JGB 10Y" if market == "JP" else "US Treasury DGS10 / ^TNX"
 

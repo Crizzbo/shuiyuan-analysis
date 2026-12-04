@@ -109,7 +109,7 @@ const SCENARIO_THEMES: readonly ScenarioCardTheme[] = [
     tagCls: 'bg-blue-50 dark:bg-sky-950/50 text-blue-600 dark:text-sky-300 border-blue-200 dark:border-blue-500/35',
     priceCls: 'text-[var(--text-primary)]',
     rationale: (sc) =>
-      `折现率设定为 ${sc.discount_rate_pct}% 与永续增长率设定为 ${sc.terminal_growth_pct}%，反映宏观紧缩与资本开支收缩下的压力测试支撑底价。`,
+      `折现率 ${sc.discount_rate_pct}% 按长期常规回报要求计算，永续增长率 ${sc.terminal_growth_pct}%，叠加保守增长假设，即使按长期标准也站得住的价值底线。`,
   },
   {
     key: 'base_fair_value',
@@ -123,7 +123,7 @@ const SCENARIO_THEMES: readonly ScenarioCardTheme[] = [
     tagCls: 'bg-sky-50/90 dark:bg-slate-800/90 text-sky-700 dark:text-sky-300 border-sky-200/80 dark:border-slate-700',
     priceCls: 'text-[var(--text-primary)]',
     rationale: (sc) =>
-      `基准折现率 ${sc.discount_rate_pct}% 对应标准资本成本，永续增速 ${sc.terminal_growth_pct}% 锚定长期名义经济中枢，反映基于三表底账的内生公允价值。`,
+      `折现率 ${sc.discount_rate_pct}% 按当日市场整体隐含回报计算（衡量相对市场的贵贱），企业成熟后按 ${sc.terminal_discount_rate_pct ?? sc.discount_rate_pct}% 折现，永续增速 ${sc.terminal_growth_pct}%。`,
   },
   {
     key: 'optimistic_target',
@@ -450,6 +450,9 @@ export function DcfValuationCorridorCard({
 
               <div className="mt-3 pt-2.5 border-t border-[var(--border-color)] text-[11px] text-[var(--text-secondary)] space-y-0.5">
                 <div>{isResidualIncome ? 'Ke 股权成本' : '折现率'}：{scenario.discount_rate_pct}%</div>
+                {scenario.terminal_discount_rate_pct != null && (
+                  <div>成熟期折现率：{scenario.terminal_discount_rate_pct}%</div>
+                )}
                 <div>永续增长率：{scenario.terminal_growth_pct}%</div>
                 <div>{isResidualIncome ? '预测 ROE' : '预测增长'}：{scenario.growth_rates_pct.join('%, ')}%</div>
                 {theme.key === 'base_fair_value' && scenario.forecast && scenario.forecast.length > 0 && (
@@ -547,7 +550,7 @@ export function DcfValuationCorridorCard({
               className="text-[10px] px-1.5 py-0.5 rounded font-mono bg-sky-50/90 dark:bg-slate-800/90 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-slate-700"
               title={wacc?.beta_basis_zh || 'CAPM 模型'}
             >
-              {wacc?.beta_basis?.startsWith('EMPIRICAL_CAPM') ? `实证 Beta ${wacc.beta}` : `CAPM Beta ${wacc?.beta ?? '—'}`}
+              {wacc?.beta_basis?.startsWith('SHRUNK') ? `行业校准 Beta ${wacc.beta}` : `CAPM Beta ${wacc?.beta ?? '—'}`}
             </span>
           </div>
           <div className="space-y-2 text-xs">
@@ -567,6 +570,26 @@ export function DcfValuationCorridorCard({
               <span className="text-[var(--text-secondary)]">股权 / 债务权重</span>
               <span className="font-mono">{wacc?.equity_weight_pct}% / {wacc?.debt_weight_pct}%</span>
             </div>
+            {wacc?.equity_risk_premium_pct != null && (
+              <div className="flex items-center justify-between" title={wacc.erp_basis_zh}>
+                <span className="text-[var(--text-secondary)]">
+                  风险溢价（{wacc.erp_basis === 'MARKET_IMPLIED' ? '市场隐含' : '长期常规'}）
+                </span>
+                <span className="font-mono">{wacc.equity_risk_premium_pct}%</span>
+              </div>
+            )}
+            {wacc?.long_run_wacc_pct != null && (
+              <div className="flex items-center justify-between">
+                <span className="text-[var(--text-secondary)]">长期常规资本成本（保守底价用）</span>
+                <span className="font-mono">{wacc.long_run_wacc_pct}%</span>
+              </div>
+            )}
+            {wacc?.market_premium_over_long_run_pct != null && (
+              <div className="pt-1.5 border-t border-[var(--border-color)]/50 text-[10px] text-[var(--text-muted)]">
+                按长期常规回报衡量，全市场整体{wacc.market_premium_over_long_run_pct >= 0 ? '偏贵' : '偏便宜'}{' '}
+                {Math.abs(wacc.market_premium_over_long_run_pct)}%；中性价衡量的是相对市场的贵贱。
+              </div>
+            )}
             {wacc?.beta_basis_zh && (
               <div className="pt-1.5 border-t border-[var(--border-color)]/50 text-[10px] text-[var(--text-muted)] flex items-center justify-between gap-2">
                 <span className="truncate">{wacc.beta_basis_zh}</span>

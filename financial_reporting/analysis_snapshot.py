@@ -71,23 +71,29 @@ def build_snapshot(svc: Any, ticker: str) -> Dict[str, Any]:
     return snapshot
 
 
+def write_append_only(root: Path, day: str, name: str, payload: Dict[str, Any]) -> Path:
+    """按 <root>/<day>/<name>__<生成时间>.json 只追加写入；同日最新一份内容相同则不重复写，返回已有文件。"""
+    payload["content_sha256"] = _content_hash(payload)
+    day_dir = Path(root) / day
+    day_dir.mkdir(parents=True, exist_ok=True)
+    existing = sorted(day_dir.glob(f"{name}__*.json"))
+    if existing:
+        last = json.loads(existing[-1].read_text(encoding="utf-8"))
+        if last.get("content_sha256") == payload["content_sha256"]:
+            return existing[-1]
+    stamp = datetime.fromisoformat(payload["generated_at"]).astimezone(timezone.utc).strftime("%Y%m%dT%H%M%S_%fZ")
+    path = day_dir / f"{name}__{stamp}.json"
+    if path.exists():
+        raise FileExistsError(f"文件已存在，拒绝覆盖：{path.name}")
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    return path
+
+
 def write_snapshot(data_dir: Path, snapshot: Dict[str, Any]) -> Path:
     """只追加写入；同一交易日最新快照内容相同则不重复写，返回已有文件。"""
     if not snapshot.get("trading_date"):
         raise ValueError(f"{snapshot['ticker']} 缺少有效行情交易日，不生成快照")
-    day_dir = snapshot_root(data_dir) / snapshot["trading_date"]
-    day_dir.mkdir(parents=True, exist_ok=True)
-    existing = sorted(day_dir.glob(f"{snapshot['ticker']}__*.json"))
-    if existing:
-        last = json.loads(existing[-1].read_text(encoding="utf-8"))
-        if last.get("content_sha256") == snapshot["content_sha256"]:
-            return existing[-1]
-    stamp = datetime.fromisoformat(snapshot["generated_at"]).astimezone(timezone.utc).strftime("%Y%m%dT%H%M%S_%fZ")
-    path = day_dir / f"{snapshot['ticker']}__{stamp}.json"
-    if path.exists():
-        raise FileExistsError(f"快照文件已存在，拒绝覆盖：{path.name}")
-    path.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8")
-    return path
+    return write_append_only(snapshot_root(data_dir), snapshot["trading_date"], snapshot["ticker"], snapshot)
 
 
 def read_latest_snapshot(data_dir: Path, ticker: str) -> Optional[Dict[str, Any]]:

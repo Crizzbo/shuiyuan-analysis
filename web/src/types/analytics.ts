@@ -593,6 +593,8 @@ export interface ValuationScenarioItem {
   equity_value?: number
   enterprise_value?: number | null
   discount_rate_pct: number
+  /** 永续阶段（企业成熟后）折现率；剩余收益模型为 null */
+  terminal_discount_rate_pct?: number | null
   terminal_growth_pct: number
   growth_rates_pct: number[]
   forecast?: ValuationForecastRow[]
@@ -675,6 +677,16 @@ export interface AutomatedValuationData {
     beta_basis_zh?: string
     realized_vol_60d_pct?: number | null
     tax_rate_pct: number
+    /** 中性价使用的股权风险溢价及来源：市场隐含（MARKET_IMPLIED）或长期常规（LONG_RUN） */
+    equity_risk_premium_pct?: number
+    erp_basis?: 'MARKET_IMPLIED' | 'LONG_RUN'
+    erp_basis_zh?: string
+    long_run_equity_risk_premium_pct?: number
+    long_run_wacc_pct?: number
+    terminal_discount_rate_pct?: number
+    /** 按长期常规回报衡量，全市场整体偏贵的幅度（%） */
+    market_premium_over_long_run_pct?: number | null
+    market_calibration_file?: string | null
   }
   profitability_ratios: {
     roe_pct?: number

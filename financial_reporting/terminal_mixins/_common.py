@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from financial_core.engines.market_calibration_math import ols_beta  # noqa: E402
+
 PIPELINE_STATES = (
     "IDLE",
     "QUEUED",
@@ -174,6 +176,7 @@ def compute_empirical_beta_and_vol(
     realized_vol = compute_realized_volatility_pct(closes, window=eff_vol_window) if len(closes) >= 22 else None
 
     empirical_beta: Optional[float] = None
+    estimate = None
     matched_days = 0
     if benchmark_bars:
         asset_map = {
@@ -200,21 +203,18 @@ def compute_empirical_beta_and_vol(
                     r_i.append(ri)
                     r_m.append(rm)
             matched_days = len(r_m)
-            if matched_days >= 30:
-                mean_i = sum(r_i) / matched_days
-                mean_m = sum(r_m) / matched_days
-                var_m = sum((x - mean_m) ** 2 for x in r_m)
-                if var_m > 1e-12:
-                    cov_im = sum((r_i[j] - mean_i) * (r_m[j] - mean_m) for j in range(matched_days))
-                    raw_beta = cov_im / var_m
-                    if math.isfinite(raw_beta):
-                        # 机构 Blume 均值回归调整: 0.67 * OLS + 0.33 * 1.0，缓解短窗单事件偏移
-                        blume_beta = 0.67 * max(0.0, raw_beta) + 0.33 * 1.0
-                        empirical_beta = round(max(0.55, min(1.95, blume_beta)), 2)
+            estimate = ols_beta(r_i, r_m)
+            if estimate is not None:
+                # 行情展示用的 Blume 调整贝塔（0.67 × 回归值 + 0.33 × 1.0）；
+                # 估值改用 raw_beta + raw_beta_se 向行业收缩，见 market_calibration_math.shrink_beta
+                blume_beta = 0.67 * max(0.0, estimate.raw) + 0.33 * 1.0
+                empirical_beta = round(max(0.55, min(1.95, blume_beta)), 2)
 
     return {
         "realized_vol_60d_pct": realized_vol,
         "empirical_beta": empirical_beta,
+        "raw_beta": round(estimate.raw, 4) if estimate else None,
+        "raw_beta_se": round(estimate.standard_error, 4) if estimate else None,
         "matched_days": matched_days,
         "volatility_basis": "REALIZED_60D_OHLCV" if realized_vol is not None else "DEFAULT_35PCT_NO_OHLCV",
     }
