@@ -15,6 +15,7 @@ import math
 from typing import Dict, Any, List, Optional
 
 from ..engines.prediction_ledger import PredictionLedger, HistoricalPredictionSnapshot
+from ..engines.prediction_contract import require_rating
 from ..engines.macro_shock_transmission_engine import MacroShockTransmissionEngine, MacroShockInput
 from ..engines.volatility_surface_engine import VolatilitySurfaceGreeksEngine
 from ..engines.quote_freshness_gateway import QuoteFreshnessGateway
@@ -44,6 +45,7 @@ class CanyonStationInput:
     quote_timestamp: str = ""                    # 精确到分钟与时区 (如 "2026-10-14 15:45:00 EDT")
     market_session: str = "regular_trading"      # "regular_trading", "pre_market", "after_hours", "closed"
     baseline_reference_price: float = 0.0
+    quote_source_path: str = ""                  # 报价所在归档行情文件（项目内相对路径）；为空则研判不入预测账本
 
     # 2. 官方经审计财报底账 (SEC 10-K/Q 或 JPX 决算短信)
     reported_cash: float = 0.0
@@ -121,7 +123,8 @@ class CanyonDecisionCard:
     options_timing_verdict: str                  # 期权时间衰减与结构评语
 
     # 密码学不可篡改审计指纹
-    ledger_hash: str                             # SHA-256 区块链时间链条指纹
+    ledger_hash: str                             # SHA-256 区块链时间链条指纹（未入账为空串）
+    ledger_note: str = ""                        # 未入账原因
     created_at_utc: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
@@ -473,7 +476,7 @@ class CanyonLinearPipeline:
             ticker=inp.ticker,
             company_name=inp.company_name,
             baseline_price=inp.current_price,
-            rating=strike_out["zone_status"],
+            rating=require_rating(strike_out["zone_status"]),
             safe_entry_trigger=strike_out["strike_price"],
             pessimistic_floor=val_out["pessimistic_floor"],
             pessimistic_event=val_out["pessimistic_event"],
@@ -491,9 +494,13 @@ class CanyonLinearPipeline:
             liquidity_profile="HIGH_LIQUIDITY" if macro_out["atm_effect_warning"] else "NORMAL",
             counterparty_type="INSTITUTIONAL_BUY_SIDE",
             second_order_thesis=f"单向 6 工位线性流水线驱动 [{asset_label}]：弹性安全边际 {macro_out['elastic_mos_pct']:.1f}%",
+            baseline_source=inp.quote_source_path,
         )
 
-        ledger_hash = self.ledger.record_prediction(snapshot)
+        # 只有能指明归档行情出处的研判才入账，避免模型输入价冒充当日真实买入价
+        ledger_hash, ledger_note = "", "未入账：报价未引用归档行情文件"
+        if inp.quote_source_path:
+            ledger_hash, ledger_note = self.ledger.record_prediction(snapshot), ""
 
         return CanyonDecisionCard(
             ticker=inp.ticker,
@@ -518,6 +525,7 @@ class CanyonLinearPipeline:
             liquidity_atm_warning=macro_out["atm_effect_warning"],
             options_timing_verdict=options_verdict,
             ledger_hash=ledger_hash,
+            ledger_note=ledger_note,
         )
 
     # -------------------------------------------------------------

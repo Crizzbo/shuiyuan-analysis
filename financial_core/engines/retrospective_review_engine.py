@@ -48,6 +48,7 @@ class HistoricalPredictionSnapshot:
     liquidity_profile: str = ""    # 流动性与做市商特征
     counterparty_type: str = ""    # 主导对手盘类型
     second_order_thesis: str = ""  # 二阶反身性推演
+    baseline_source: str = ""      # 买入价出处：项目内归档行情文件相对路径（入账必填）
 
 
 @dataclass

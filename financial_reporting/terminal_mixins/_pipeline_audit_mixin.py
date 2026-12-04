@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import uuid
 
 from financial_core.engines.data_lifecycle_engine import LifecyclePolicyConfig
+from financial_core.engines.prediction_contract import RATING_LABELS_ZH, build_review_scorecard, normalize_rating
 from financial_core.engines.prediction_ledger import PredictionLedger
 
 from ._common import ROOT, _safe_read_json, _utc_now_iso
@@ -719,6 +720,19 @@ class _PipelineAuditMixin:
         self.update_collection_item_status({"target": "replenishment", "ticker": ticker, "market": market, "status": "VERIFIED"})
         return 200, self._envelope({"ticker": ticker, "saved_path": f"data/official_filings/manual/{ticker}_verified_filing.json", "balance_sheet_status": ingested.get("balance_sheet_status")}, as_of=_utc_now_iso(), source="UnifiedDataCollectionGateway", status="VERIFIED")
 
+    def ledger_reference_close(self):
+        """返回 (代码, 市场, 日期) -> 当日或之前最近一根归档日线收盘价 的查询函数，供复盘核对买入价。"""
+        index = self._load_ohlcv_archive_index()
+
+        def reference_close(ticker: str, market: str, day: str) -> Optional[float]:
+            tk = str(ticker or "").strip().upper()
+            entry = index.get(tk) or (index.get(f"{tk}.T") if market == "JP" else None)
+            closes = [b.get("close") for b in (entry[1] if entry else []) if str(b.get("date", ""))[:10] <= day[:10]]
+            closes = [float(c) for c in closes if c]
+            return closes[-1] if closes else None
+
+        return reference_close
+
     def get_ledger_entries(
         self,
         *,
@@ -775,6 +789,7 @@ class _PipelineAuditMixin:
                     for r in conn.execute(sql, [*params, ps, offset]).fetchall():
                         d = dict(r)
                         d["hash_short"] = (d.get("hash") or "")[:14]
+                        d["rating_zh"] = RATING_LABELS_ZH.get(normalize_rating(d.get("rating")) or "", "未定档")
                         rows.append(d)
             except Exception:
                 pass
@@ -789,6 +804,7 @@ class _PipelineAuditMixin:
                 "ledger_valid": ledger_valid,
                 "ledger_error": ledger_err,
                 "stats": stats,
+                "scorecard": build_review_scorecard(ledger.get_review_rows(), self.ledger_reference_close()),
             },
             as_of=_utc_now_iso(),
             source="PredictionLedger.sqlite3",

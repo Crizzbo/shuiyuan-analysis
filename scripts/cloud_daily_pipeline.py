@@ -39,6 +39,7 @@ if str(ROOT) not in sys.path:
 import jsonschema
 
 from financial_reporting.quote_freshness_gateway import QuoteFreshnessGateway
+from financial_core.engines.prediction_contract import require_rating
 from financial_core.engines.prediction_ledger import PredictionLedger
 from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 from financial_core.engines.retrospective_review_engine import HistoricalPredictionSnapshot
@@ -452,7 +453,7 @@ def run_pipeline(market: str = "ALL", as_of_date: Optional[str] = None, render_p
             snapshots.append(HistoricalPredictionSnapshot(
                 prediction_id=f"PRED-{today_str.replace('-', '')}-{mkt}-{s['ticker']}",
                 prediction_date=today_str, market=mkt, ticker=s["ticker"],
-                company_name=s["company_name"], baseline_price=base_price, rating=s["rating"],
+                company_name=s["company_name"], baseline_price=base_price, rating=require_rating(s["rating"]),
                 safe_entry_trigger=_read_price(s["margin_of_safety_trigger"], mkt),
                 pessimistic_floor=_read_price(s["pessimistic_deduction"]["implied_price"], mkt),
                 pessimistic_event=s["pessimistic_deduction"]["trigger_event"],
@@ -460,6 +461,7 @@ def run_pipeline(market: str = "ALL", as_of_date: Optional[str] = None, render_p
                 optimistic_target=_read_price(s["optimistic_deduction"]["implied_price"], mkt),
                 optimistic_event=s["optimistic_deduction"]["trigger_event"],
                 tactical_action=s["tactical_action"],
+                baseline_source=s["quote_source_path"],
             ))
         prepared.append((mkt, data, snapshots))
 

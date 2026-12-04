@@ -1,5 +1,6 @@
 """旧回归和新测试共享的项目内临时目录与账本注入。"""
 
+import json
 from pathlib import Path
 from datetime import datetime, timezone
 from tempfile import TemporaryDirectory
@@ -15,6 +16,17 @@ def project_temp(test, prefix):
     directory = TemporaryDirectory(prefix=prefix, dir=parent)
     test.addCleanup(directory.cleanup)
     return Path(directory.name)
+
+
+def archived_quote(directory: Path, ticker: str, price: float) -> str:
+    """在项目内临时目录写一份最小归档行情文件，返回项目内相对路径。
+
+    预测入账要求买入价引用归档行情文件且价格一致；测试用它代替正式行情归档。
+    """
+    path = Path(directory) / f"{ticker}_market_quote.json"
+    payload = {"quotes": {ticker: {"ticker": ticker, "current_price": price, "is_valid": True}}}
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return path.resolve().relative_to(ROOT).as_posix()
 
 
 def isolated_facade_ledger(test, ledger):

@@ -19,6 +19,7 @@ import {
 } from './common'
 import { AuditDimensionsGrid } from './audit/AuditDimensionsGrid'
 import { AuditRulesAndAnomaliesPanel, type RemediationActionType } from './audit/AuditRulesAndAnomaliesPanel'
+import { LedgerScorecardStrip } from './audit/LedgerScorecardStrip'
 
 interface ComplianceAuditTabProps {
   onNavigateToAnalytics?: (ticker: string) => void
@@ -553,6 +554,8 @@ export function ComplianceAuditTab({ onNavigateToAnalytics }: ComplianceAuditTab
           </div>
         </div>
 
+        {ledgerData?.scorecard && <LedgerScorecardStrip scorecard={ledgerData.scorecard} />}
+
         <div className="overflow-x-auto rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)]">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
@@ -604,8 +607,8 @@ export function ComplianceAuditTab({ onNavigateToAnalytics }: ComplianceAuditTab
                           {entry.market}
                         </span>
                       </div>
-                      <div className="text-[10px] text-[var(--text-muted)] font-sans truncate max-w-[160px]" title={entry.rating || entry.tactical_action}>
-                        {entry.rating} · {entry.tactical_action}
+                      <div className="text-[10px] text-[var(--text-muted)] font-sans truncate max-w-[160px]" title={`${entry.rating} · ${entry.tactical_action}`}>
+                        {entry.rating_zh ?? entry.rating} · {entry.tactical_action}
                       </div>
                     </td>
                     <td className="py-2 px-3 text-right font-bold text-[var(--text-primary)]">

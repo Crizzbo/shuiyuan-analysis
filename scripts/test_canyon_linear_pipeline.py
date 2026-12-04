@@ -21,7 +21,7 @@ from financial_core.pipeline.canyon_linear_pipeline import (
     BalanceSheetInvariantError,
 )
 from financial_core.engines.prediction_ledger import PredictionLedger
-from scripts.test_support.fixtures import isolated_facade_ledger, project_temp, freeze_quote_clock
+from scripts.test_support.fixtures import archived_quote, isolated_facade_ledger, project_temp, freeze_quote_clock
 
 
 class TestCanyonLinearPipeline(unittest.TestCase):
@@ -45,6 +45,7 @@ class TestCanyonLinearPipeline(unittest.TestCase):
             sector="TechHardware",
             current_price=180.0,
             quote_timestamp=self.fresh_ts,
+            quote_source_path=archived_quote(self.temp_dir, "AAPL", 180.0),
             market_session="regular_trading",
             baseline_reference_price=175.0,
             reported_cash=30000.0,
@@ -343,6 +344,7 @@ class TestCanyonLinearPipeline(unittest.TestCase):
                 company_name=f"{t} Corporation",
                 current_price=150.0,
                 quote_timestamp=self.fresh_ts,
+                quote_source_path=archived_quote(self.temp_dir, t, 150.0),
                 total_assets=100.0,
                 total_liabilities=60.0,
                 stockholders_equity=40.0,
@@ -432,6 +434,7 @@ class TestCanyonLinearPipeline(unittest.TestCase):
                 sector="TechHardware",
                 current_price=extracted.extracted_price,
                 quote_timestamp=self.fresh_ts,
+                quote_source_path=archived_quote(self.temp_dir, "NVDA", extracted.extracted_price),
                 market_session="regular_trading",
                 total_assets=206800.0,
                 total_liabilities=49510.0,

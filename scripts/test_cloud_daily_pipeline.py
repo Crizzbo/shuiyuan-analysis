@@ -177,6 +177,8 @@ class CloudDailyPipelineTests(unittest.TestCase):
         self.assertEqual(ledger.get_stats()["total_predictions"], 1)
         prediction = ledger.get_prediction("PRED-20261016-US-NVDA")
         self.assertEqual(prediction.baseline_price, 132.80)
+        self.assertEqual(prediction.rating, "STRONG_BUY")  # 卡片“强烈推荐买入 (Strong Buy)”折算为五档
+        self.assertEqual(prediction.baseline_source, card["quote_source_path"])  # 买入价引用归档行情文件
 
 
 if __name__ == "__main__":

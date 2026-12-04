@@ -34,6 +34,7 @@ from financial_core.engines.retrospective_review_engine import (
     HistoricalPredictionSnapshot,
     ActualMarketOutcome,
 )
+from financial_core.engines.prediction_contract import baseline_matches_reference
 from financial_core.engines.prediction_ledger import PredictionLedger
 from financial_reporting.quote_freshness_gateway import QuoteFreshnessGateway
 
@@ -625,6 +626,7 @@ def reconcile_mature_ledger_predictions(min_age_days: int = 1) -> dict:
     reconciled = 0
     skipped_unsettled = 0
     skipped_scale_mismatch = 0
+    skipped_baseline_mismatch = 0
     for row in rows:
         pred = ledger._row_to_prediction(row)
         p_dt = str(pred.prediction_date)[:10]
@@ -655,7 +657,11 @@ def reconcile_mature_ledger_predictions(min_age_days: int = 1) -> dict:
 
         b0_close = float(before[-1]["close"])
         out_px = round(float(out_bar["close"]), 4)
-        if not (0.65 <= (b0_close / pred.baseline_price) <= 1.55 and 0.40 <= (out_px / pred.baseline_price) <= 2.50):
+        # 买入价须与预测当日归档收盘价一致（与复盘成绩统计同一口径），否则不复盘、不计成绩
+        if not baseline_matches_reference(pred.baseline_price, b0_close):
+            skipped_baseline_mismatch += 1
+            continue
+        if not 0.40 <= (out_px / pred.baseline_price) <= 2.50:  # 期间疑似拆并股，价格不同量纲
             skipped_scale_mismatch += 1
             continue
 
@@ -690,6 +696,7 @@ def reconcile_mature_ledger_predictions(min_age_days: int = 1) -> dict:
         "reconciled_count": reconciled,
         "skipped_unsettled": skipped_unsettled,
         "skipped_scale_mismatch": skipped_scale_mismatch,
+        "skipped_baseline_mismatch": skipped_baseline_mismatch,
         "integrity_valid": bool(integrity.is_valid),
         "integrity_error": integrity.error,
         "ledger_stats": stats,

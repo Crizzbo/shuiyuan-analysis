@@ -17,7 +17,7 @@ from financial_core.pipeline.canyon_linear_pipeline import (
 )
 from financial_core.engines.prediction_ledger import PredictionLedger
 from financial_core import FinancialAnalysisSystem
-from scripts.test_support.fixtures import isolated_facade_ledger, project_temp, freeze_quote_clock
+from scripts.test_support.fixtures import archived_quote, isolated_facade_ledger, project_temp, freeze_quote_clock
 
 
 class TestCanyonMultiAssetPipeline(unittest.TestCase):
@@ -43,6 +43,7 @@ class TestCanyonMultiAssetPipeline(unittest.TestCase):
             asset_type="ETF",
             current_price=570.0,
             quote_timestamp=now_fresh_ts,
+            quote_source_path=archived_quote(self.temp_dir, "SPY", 570.0),
             market_session="regular_trading",
             etf_expense_ratio=0.000945,  # 0.0945% 费率
             etf_aum_billion=550.0,
@@ -64,6 +65,7 @@ class TestCanyonMultiAssetPipeline(unittest.TestCase):
             asset_type="COMMODITY_GOLD",
             current_price=245.50,
             quote_timestamp=now_fresh_ts,
+            quote_source_path=archived_quote(self.temp_dir, "GLD", 245.50),
             market_session="regular_trading",
             gold_tips_10y_real_yield=0.0185,  # 1.85% TIPS 实际利率
             gold_breakeven_inflation=0.0235,

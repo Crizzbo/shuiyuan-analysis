@@ -24,6 +24,7 @@ from typing import Any, Dict, Generator, List, Optional, Tuple
 # (纯标准库依赖，保持密码学账本零外部二进制污染)
 
 # 3. 内部核心库 (纯相对导入，符合 Google Python 规范与单向依赖铁律)
+from .prediction_contract import RATING_CODES, ReviewRow, verify_baseline_evidence
 from .retrospective_review_engine import (
     ActualMarketOutcome,
     HistoricalPredictionSnapshot,
@@ -82,15 +83,17 @@ class PredictionLedger:
 
     _global_lock = threading.RLock()
 
-    def __init__(self, db_path: Optional[Path] = None) -> None:
+    def __init__(self, db_path: Optional[Path] = None, evidence_root: Optional[Path] = None) -> None:
         """初始化不可篡改密码学预测账本.
 
         Args:
             db_path: 账本 SQLite 数据库文件物理路径 (留空则默认落地在 data/ledger/ 底账).
+            evidence_root: 解析买入价行情出处的项目根目录 (留空为本项目根目录).
         """
         self._lock = self._global_lock
+        root = Path(__file__).resolve().parents[2]
+        self.evidence_root = Path(evidence_root) if evidence_root is not None else root
         if db_path is None:
-            root = Path(__file__).resolve().parents[2]
             ledger_dir = root / "data" / "ledger"
             ledger_dir.mkdir(parents=True, exist_ok=True)
             self.db_path = ledger_dir / "predictions_ledger.sqlite3"
@@ -165,6 +168,11 @@ class PredictionLedger:
                 cursor.execute("ALTER TABLE outcomes ADD COLUMN hash TEXT")
             except Exception:
                 pass
+            # 买入价行情出处（2026-12 起必填）；旧记录为空串，不影响其原有签名
+            try:
+                cursor.execute("ALTER TABLE predictions ADD COLUMN baseline_source TEXT NOT NULL DEFAULT ''")
+            except sqlite3.OperationalError:
+                pass
             cursor.execute(
                 """
                 CREATE TABLE IF NOT EXISTS retrospective_reviews (
@@ -236,6 +244,8 @@ class PredictionLedger:
             f"{snapshot.tactical_action}|"
             f"{snapshot.kelly_fraction:.6f}|{snapshot.options_warning}"
         )
+        if snapshot.baseline_source:  # 出处纳入签名；旧记录无出处，签名保持原样
+            canonical_str += f"|{snapshot.baseline_source}"
         return hashlib.sha256(canonical_str.encode("utf-8")).hexdigest()
 
     @staticmethod
@@ -273,8 +283,12 @@ class PredictionLedger:
             当前区块计算出的唯一 SHA-256 哈希值.
 
         Raises:
-            ValueError: 当相同 prediction_id 传入了冲突的不同载荷时抛出.
+            ValueError: 评级不在五档内、买入价无法对上所引用的归档行情，
+                或相同 prediction_id 传入了冲突的不同载荷时抛出.
         """
+        if snapshot.rating not in RATING_CODES:
+            raise ValueError(f"【入账拦截】评级必须是五档代码之一 {sorted(RATING_CODES)}，收到 {snapshot.rating!r}")
+        verify_baseline_evidence(self.evidence_root, snapshot.baseline_source, snapshot.ticker, snapshot.baseline_price)
         with self._lock:
             with self._connection() as conn:
                 cursor = conn.cursor()
@@ -318,8 +332,8 @@ class PredictionLedger:
                         pessimistic_floor, pessimistic_event, neutral_fair_value,
                         optimistic_target, optimistic_event, tactical_action, kelly_fraction,
                         options_warning, falsification_signals_json, liquidity_profile,
-                        counterparty_type, second_order_thesis, status, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        counterparty_type, second_order_thesis, status, created_at, baseline_source
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         snapshot.prediction_id,
@@ -348,6 +362,7 @@ class PredictionLedger:
                         snapshot.second_order_thesis,
                         "ACTIVE",
                         now_iso,
+                        snapshot.baseline_source,
                     ),
                 )
                 conn.commit()
@@ -620,6 +635,28 @@ class PredictionLedger:
             inserted += 1
         return inserted
 
+    def get_review_rows(self) -> List[ReviewRow]:
+        """读取全部已复盘预测，供复盘口径 (prediction_contract.build_review_scorecard) 统计."""
+        with self._connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT p.prediction_id, p.ticker, p.market, p.prediction_date, p.baseline_price,
+                       p.rating, r.realized_return_pct, r.excess_alpha_pct, r.corridor_hit
+                FROM retrospective_reviews r
+                JOIN predictions p ON p.prediction_id = r.prediction_id
+                ORDER BY r.id ASC
+                """
+            ).fetchall()
+        return [
+            ReviewRow(
+                prediction_id=r["prediction_id"], ticker=r["ticker"], market=r["market"],
+                prediction_date=r["prediction_date"], baseline_price=float(r["baseline_price"]),
+                rating=r["rating"], realized_return_pct=float(r["realized_return_pct"]),
+                excess_alpha_pct=float(r["excess_alpha_pct"]), corridor_hit=bool(r["corridor_hit"]),
+            )
+            for r in rows
+        ]
+
     def get_stats(self) -> Dict[str, Any]:
         """获取账本统计底账.
 
@@ -693,6 +730,7 @@ class PredictionLedger:
                 if "second_order_thesis" in keys
                 else ""
             ),
+            baseline_source=(r["baseline_source"] or "") if "baseline_source" in keys else "",
         )
 
     @staticmethod

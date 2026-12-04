@@ -42,7 +42,6 @@ from scripts.env_discovery import get_gdrive_executable, get_edge_executable, ru
 from financial_reporting.quote_freshness_gateway import QuoteFreshnessGateway
 from finance_tools.data_readiness_tracker import DataReadinessTracker
 from financial_core.engines.prediction_ledger import PredictionLedger
-from financial_core.engines.retrospective_review_engine import HistoricalPredictionSnapshot
 from financial_reporting.deep_pdf_renderer import render_deep_dossier_pdf_html
 from scripts.convert_html_to_pdf import convert_html_to_pdf
 
@@ -699,83 +698,10 @@ def main():
     # -------------------------------------------------------------
     print("\n[密码学账本] 【阶段 4/5】登记不可篡改密码学预测账本并归档审计收据...")
 
-    # 1. 登记不可篡改 PredictionLedger
+    # 预测账本唯一写入口为 scripts/cloud_daily_pipeline.py（定时收盘日报）：它逐张核对推荐卡与归档行情文件。
+    # 本脚本的推荐卡为静态样例，买入价来自样例或日线临时取值，无法引用归档行情文件，故不再写入预测账本。
     ledger = PredictionLedger()
-    print(f"  [写入账本] 正在将今日推荐标的研判快照写入不可篡改密码学账本 ({ledger.db_path})...")
-
-    def _extract_num(text: str, default: float) -> float:
-        m = re.search(r"[\d,]+(?:\.\d+)?", str(text))
-        return float(m.group(0).replace(",", "")) if m else default
-
-    kelly_map = {
-        "NVDA": (0.18, "VIX升温至28.29，守安全买入线分批低吸"),
-        "PLTR": (0.08, "软件逆势抗跌，控制高估值回撤风险"),
-        "STX": (0.08, "存储高位震荡，严禁追高"),
-        "RXRX": (0.06, "高波动小盘生物科技，严守凯利仓位上限"),
-        "LLY": (0.10, "抗周期现金流基石，波动率平稳"),
-        "AVGO": (0.10, "软硬双轮驱动，长线多头结构稳固"),
-        "TSM": (0.15, "先进制程底座，逢回踩战略增配"),
-        "8035": (0.08, "2026-11-26温和企稳，守7,000円安全买入线不追高"),
-        "6857": (0.08, "2026-11-26反弹+4.57%，短线振幅仍大，严控追高"),
-        "7203": (0.10, "小幅整固高分红防守，USD/JPY 159支撑海外盈利"),
-        "9984": (0.05, "2026-11-26高弹性修复+7.32%，严格控制仓位上限"),
-        "6501": (0.10, "重电电网低相关性压舱石，站回5,012円"),
-        "7974": (0.08, "纯现金流防御与IP周期龙头，续涨突破9,082円"),
-    }
-
-    session_suffix = now_jst.strftime("%H%M") + "JST"
-    predictions_to_record = []
-    for ds in datasets:
-        mkt = ds["header"]["market"]
-        for st in ds["recommended_stocks"]:
-            tkr = st["ticker"]
-            base_px = verified_px_map.get(tkr, _extract_num(st["current_price"], 100.0))
-            kelly, opt_warn = kelly_map.get(tkr, (0.08, "严守安全边际纪律"))
-            predictions_to_record.append(
-                HistoricalPredictionSnapshot(
-                    prediction_id=f"PRED-{report_date.replace('-', '')}-{tkr}",
-                    prediction_date=report_date,
-                    market=mkt,
-                    ticker=tkr,
-                    company_name=st["company_name"],
-                    baseline_price=base_px,
-                    rating=st["rating"],
-                    safe_entry_trigger=_extract_num(st["margin_of_safety_trigger"], base_px * 0.88),
-                    pessimistic_floor=_extract_num(st["pessimistic_deduction"]["implied_price"], base_px * 0.78),
-                    pessimistic_event=st["pessimistic_deduction"]["trigger_event"],
-                    neutral_fair_value=_extract_num(st["neutral_deduction"]["implied_price"], base_px * 1.15),
-                    optimistic_target=_extract_num(st["optimistic_deduction"]["implied_price"], base_px * 1.35),
-                    optimistic_event=st["optimistic_deduction"]["trigger_event"],
-                    tactical_action=st["tactical_action"],
-                    kelly_fraction=kelly,
-                    options_warning=opt_warn,
-                )
-            )
-
-    for snap in predictions_to_record:
-        try:
-            h = ledger.record_prediction(snap)
-        except ValueError:
-            snap = HistoricalPredictionSnapshot(
-                prediction_id=f"PRED-{report_date.replace('-', '')}-{session_suffix}-{snap.ticker}",
-                prediction_date=snap.prediction_date,
-                market=snap.market,
-                ticker=snap.ticker,
-                company_name=snap.company_name,
-                baseline_price=snap.baseline_price,
-                rating=snap.rating,
-                safe_entry_trigger=snap.safe_entry_trigger,
-                pessimistic_floor=snap.pessimistic_floor,
-                pessimistic_event=snap.pessimistic_event,
-                neutral_fair_value=snap.neutral_fair_value,
-                optimistic_target=snap.optimistic_target,
-                optimistic_event=snap.optimistic_event,
-                tactical_action=snap.tactical_action,
-                kelly_fraction=snap.kelly_fraction,
-                options_warning=snap.options_warning,
-            )
-            h = ledger.record_prediction(snap)
-        print(f"    [SHA-256存证] {snap.ticker}: ID={snap.prediction_id} -> Hash={h[:16]}...")
+    print("  [预测账本] 本流水线不写入预测账本（推荐卡无归档行情出处）；预测入账由定时收盘日报负责。")
 
     # 验签账本完整性
     is_valid, err_msg = ledger.verify_integrity()
