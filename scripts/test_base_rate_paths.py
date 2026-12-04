@@ -1,0 +1,142 @@
+"""历史规律路径回归：规律表结构、营收增速插值无断崖、现金转化率回归、三情景分位、营收下滑折扣、统计脚本。
+
+全部离线：只读 config/valuation_base_rates.json；统计脚本用合成年报走势，不读 data/。
+"""
+
+from pathlib import Path
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from financial_core.engines import base_rate_paths as brp  # noqa: E402
+from financial_core.engines import valuation_corridor_builder as vcb  # noqa: E402
+from scripts import calibrate_growth_base_rates as cal  # noqa: E402
+
+
+def _scenarios(market="US", rev_cagr=0.10, start_conversion=None, raw_growth=None, diagnostics=None):
+    return vcb.build_growth_and_discount_scenarios(
+        clean_ticker="TEST", market=market, industry_id="general", rev=1e9, op_inc=2e8, net_debt=0.0,
+        market_equity=3e9, risk_free_rate=0.04, base_wacc=0.08, long_run_wacc=0.09, base_terminal_wacc=0.08,
+        long_run_terminal_wacc=0.09, raw_growth=raw_growth, raw_rev_cagr=rev_cagr, raw_fcf_cagr=None,
+        adj_discount_rate=None, adj_terminal_growth=None, diagnostics=diagnostics if diagnostics is not None else [],
+        start_conversion=start_conversion,
+    )
+
+
+class TestBaseRateTable(unittest.TestCase):
+    def test_table_is_versioned_and_quantiles_ordered(self):
+        table = brp.load_base_rates()
+        self.assertTrue(table["version"])
+        rows = table["revenue_growth"]["next_5y_cagr"]
+        self.assertEqual(len(rows), len(table["revenue_growth"]["trailing_cagr_edges"]) + 1)
+        self.assertEqual([r["trailing"] for r in rows], sorted(r["trailing"] for r in rows))
+        for row in rows + table["fcf_conversion"]["paths"]:
+            p25, p50, p75 = (row[q] if isinstance(row[q], list) else [row[q]] for q in ("p25", "p50", "p75"))
+            self.assertTrue(all(a <= b <= c for a, b, c in zip(p25, p50, p75)))
+        self.assertIn("survivorship_note", table)
+        self.assertIn("old_rule", table["holdout_check"])
+
+
+class TestRevenueGrowthPath(unittest.TestCase):
+    def test_no_cliff_at_group_boundaries(self):
+        for edge in brp.load_base_rates()["revenue_growth"]["trailing_cagr_edges"]:
+            below = brp.revenue_growth_path(edge - 0.001, "p50", 0.025, 10)[0]
+            above = brp.revenue_growth_path(edge + 0.001, "p50", 0.025, 10)[0]
+            self.assertLess(abs(above - below), 0.002, msg=f"边界 {edge} 处跳变")
+
+    def test_five_explicit_years_then_linear_to_terminal(self):
+        path = brp.revenue_growth_path(0.15, "p50", 0.025, 10)
+        self.assertEqual(len(set(path[:5])), 1)
+        self.assertAlmostEqual(path[-1], 0.025)
+        self.assertEqual(path[4:], sorted(path[4:], reverse=True))
+
+    def test_weighted_quantiles_average(self):
+        mid = brp.revenue_growth_path(-0.05, {"p25": 0.5, "p50": 0.5}, 0.025, 10)[0]
+        lo, hi = (brp.revenue_growth_path(-0.05, q, 0.025, 10)[0] for q in ("p25", "p50"))
+        self.assertAlmostEqual(mid, (lo + hi) / 2)
+
+
+class TestConversionPath(unittest.TestCase):
+    def test_conversion_applies_only_with_reliable_base(self):
+        self.assertAlmostEqual(brp.nopat_conversion(60.0, 100.0, 1000.0), 60.0 / 79.0)
+        self.assertIsNone(brp.nopat_conversion(-5.0, 100.0, 1000.0))  # 自由现金流为负
+        self.assertIsNone(brp.nopat_conversion(60.0, 40.0, 1000.0))  # 营业利润率 4%
+        self.assertIsNone(brp.nopat_conversion(10.0, 100.0, 1000.0))  # 转化率 0.13 低于门槛
+
+    def test_low_conversion_recovers_gradually_and_holds(self):
+        path = brp.conversion_path(0.45, "p50", 10)
+        self.assertGreater(path[0], 0.45)
+        self.assertEqual(path[:8], sorted(path[:8]))
+        self.assertEqual(path[-1], path[-2])  # 最后一个期间后保持
+
+    def test_cash_flow_growth_combines_revenue_and_conversion(self):
+        rates = brp.cash_flow_growth_rates([0.10, 0.10], [0.55, 0.60], 0.50)
+        self.assertEqual(rates, [round(1.1 * 1.1 - 1, 4), round(1.1 * 0.60 / 0.55 - 1, 4)])
+        self.assertEqual(brp.cash_flow_growth_rates([0.05], None, None), [0.05])
+
+
+class TestScenarioBuilder(unittest.TestCase):
+    def test_us_uses_base_rates_with_quantile_ordered_scenarios(self):
+        out = _scenarios(start_conversion=0.5)
+        self.assertEqual(out["growth_basis"], "OFFICIAL_BASE_RATES")
+        self.assertTrue(out["base_rates_version"])
+        drivers = out["growth_drivers"]
+        cons, base, opt = (drivers[s]["revenue_growth"][0] for s in ("conservative", "base", "optimistic"))
+        self.assertLess(cons, base)
+        self.assertLess(base, opt)
+        self.assertIsNotNone(drivers["base"]["fcf_conversion"])
+        self.assertGreater(out["base_growth_rates"][0], drivers["base"]["revenue_growth"][0])  # 转化率回升抬高现金流增速
+
+    def test_declining_company_gets_survivorship_discount(self):
+        notes = []
+        out = _scenarios(rev_cagr=-0.04, diagnostics=notes)
+        undiscounted = brp.revenue_growth_path(-0.04, "p50", out["base_terminal_growth"], 10)[0]
+        self.assertLess(out["growth_drivers"]["base"]["revenue_growth"][0], undiscounted)
+        self.assertTrue(any("幸存者偏差折扣" in n for n in notes))
+        growing = []
+        _scenarios(rev_cagr=0.04, diagnostics=growing)
+        self.assertFalse(any("幸存者偏差折扣" in n for n in growing))
+
+    def test_japan_and_user_input_keep_existing_rules(self):
+        self.assertEqual(_scenarios(market="JP")["growth_basis"], "XBRL_HISTORICAL_CAGR")
+        user = _scenarios(raw_growth=[0.05] * 10)
+        self.assertEqual((user["growth_basis"], user["growth_drivers"]), ("USER_CUSTOM", {}))
+
+    def test_corridor_exposes_drivers(self):
+        fields = vcb._driver_fields({"revenue_growth": [0.091, 0.05], "fcf_conversion": [0.7, 0.8]})
+        self.assertEqual(fields, {"revenue_growth_pct": [9.1, 5.0], "fcf_conversion_path": [0.7, 0.8]})
+        self.assertEqual(vcb._driver_fields(None), {})
+
+
+def _history(growth, years=12, margin_pct=20.0, fcf_margin_pct=12.0):
+    revenue, rows = 1000.0, []
+    for i in range(years):
+        rows.append({"fiscal_year": 2010 + i, "revenue": revenue, "operating_margin_pct": margin_pct,
+                     "fcf_margin_pct": fcf_margin_pct, "free_cash_flow": revenue * fcf_margin_pct / 100})
+        revenue *= 1 + growth
+    return rows
+
+
+class TestCalibrationScript(unittest.TestCase):
+    def test_pairs_and_conversion_from_synthetic_history(self):
+        pairs = cal.revenue_pairs([_history(0.10)])
+        self.assertEqual(len(pairs), 12 - 8)
+        for _, trailing, realized, fcf_trailing in pairs:
+            self.assertAlmostEqual(trailing, 0.10)
+            self.assertAlmostEqual(realized, 0.10)
+            self.assertAlmostEqual(fcf_trailing, 0.10)
+        paths = cal.conversion_paths([_history(0.05)])
+        self.assertTrue(paths)
+        start, later = paths[0]
+        self.assertAlmostEqual(start, 12.0 / (20.0 * 0.79))
+        self.assertTrue(all(abs(v - start) < 1e-9 for v in later))  # 利润率与现金率不变，转化率不变
+
+    def test_low_margin_years_excluded_from_conversion(self):
+        self.assertEqual(cal.conversion_paths([_history(0.05, margin_pct=4.0)]), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

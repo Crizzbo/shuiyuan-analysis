@@ -94,7 +94,7 @@ class TestStep3XbrlAndModels(unittest.TestCase):
         self.assertEqual(status, 200)
         wacc = val["data"]["capital_cost_wacc"]
         self.assertEqual(wacc["tax_basis"], "XBRL_EFFECTIVE")
-        self.assertIn(wacc["growth_basis"], ("XBRL_HISTORICAL_CAGR", "USER_CUSTOM", "CURATED_TIER_FALLBACK"))
+        self.assertIn(wacc["growth_basis"], ("OFFICIAL_BASE_RATES", "XBRL_HISTORICAL_CAGR", "USER_CUSTOM", "CURATED_TIER_FALLBACK"))
 
 
 if __name__ == "__main__":

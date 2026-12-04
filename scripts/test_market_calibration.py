@@ -100,8 +100,9 @@ class TestTerminalPhaseDiscount(unittest.TestCase):
 
 class TestTenYearGrowthPath(unittest.TestCase):
     def test_declining_company_converges_to_terminal_growth_without_overshoot(self):
+        # 日股仍用经验规则（美股改用历史规律路径，见 test_base_rate_paths.py）
         out = vcb.build_growth_and_discount_scenarios(
-            clean_ticker="DECLINE", market="US", industry_id="general", rev=1e9, op_inc=1e8, net_debt=0.0,
+            clean_ticker="DECLINE", market="JP", industry_id="general", rev=1e9, op_inc=1e8, net_debt=0.0,
             market_equity=2e9, risk_free_rate=0.04, base_wacc=0.08, long_run_wacc=0.09, base_terminal_wacc=0.08,
             long_run_terminal_wacc=0.09, raw_growth=None, raw_rev_cagr=-0.10, raw_fcf_cagr=-0.10,
             adj_discount_rate=None, adj_terminal_growth=None, diagnostics=[],

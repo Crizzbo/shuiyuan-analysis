@@ -9,6 +9,13 @@ from __future__ import annotations
 import math
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from .base_rate_paths import (
+    SCENARIO_QUANTILE,
+    base_rates_version,
+    cash_flow_growth_rates,
+    conversion_path,
+    revenue_growth_path,
+)
 from .valuation_params import load_valuation_params, pick_by_membership
 
 
@@ -125,8 +132,13 @@ def build_growth_and_discount_scenarios(
     adj_discount_rate: Optional[float],
     adj_terminal_growth: Optional[float],
     diagnostics: List[str],
+    start_conversion: Optional[float] = None,
 ) -> Dict[str, Any]:
     """构建保守/基准/乐观三态增长曲线与折现参数（全部假设取自 config/valuation_params.json）.
+
+    美股有近 3 年营收增速时，增长路径按历史规律表（config/valuation_base_rates.json）：
+    三种情景分别取同类公司之后实际表现的 25%/50%/75% 分位；start_conversion（当年现金转化率）
+    可用时，现金流再随转化率向同类公司的历史水平逐年过渡。日股与用户自定义增速沿用下方规则。
 
     双轨折现：中性（基准）情景用“市场隐含回报”下的资本成本 base_wacc，衡量相对市场的贵贱；
     保守情景用“长期常规回报”下的资本成本 long_run_wacc，并受资产风险下限约束。
@@ -149,6 +161,7 @@ def build_growth_and_discount_scenarios(
 
     growth_basis = "CURATED_TIER_FALLBACK"
     is_neg_trend = False
+    use_base_rates = False
     if isinstance(raw_growth, list) and len(raw_growth) >= 1:
         base_rates = [float(g) for g in raw_growth]
         if not all(math.isfinite(g) for g in base_rates):
@@ -159,6 +172,11 @@ def build_growth_and_discount_scenarios(
         if not base_rates or not all(math.isfinite(g) for g in base_rates):
             raise ValueError("growth_rates 解析失败")
         growth_basis = "USER_CUSTOM"
+    elif market == "US" and raw_rev_cagr is not None:
+        # 三种情景的路径在永续增速最终确定后计算（见函数末尾）
+        use_base_rates = True
+        growth_basis = "OFFICIAL_BASE_RATES"
+        base_rates = []
     elif raw_rev_cagr is not None or raw_fcf_cagr is not None:
         eff_fcf = raw_fcf_cagr
         if raw_rev_cagr is not None and raw_fcf_cagr is not None:
@@ -231,24 +249,52 @@ def build_growth_and_discount_scenarios(
 
     cons, opt = params["scenarios"]["conservative"], params["scenarios"]["optimistic"]
     cons_term_g = max(cons["terminal_growth_floor"][market], base_term_g - cons["terminal_growth_cut"])
+    opt_term_g = min(opt["terminal_growth_cap"], base_term_g + opt["terminal_growth_add"])
     if adj_discount_rate is not None:
         cons_r = min(cons["discount_cap"], base_r + cons["discount_add"])
         cons_terminal_r = cons_r
     else:
         cons_r = round(min(cons["discount_cap"], max(base_r + cons["discount_add"], long_run_wacc, asset_floor)), 4)
         cons_terminal_r = round(min(cons["discount_cap"], max(cons_term_g + gap, base_terminal_r, long_run_terminal_wacc, asset_floor)), 4)
-    cons_rates = (
-        [round(min(g - cons["negative_growth_cut"], g * cons["negative_growth_factor"] - cons["negative_growth_cut"]), 4) for g in base_rates]
-        if is_neg_trend
-        else [max(cons["growth_floor"], round(g * cons["growth_factor"], 4)) for g in base_rates]
-    )
-    opt_term_g = min(opt["terminal_growth_cap"], base_term_g + opt["terminal_growth_add"])
     opt_r = max(opt_term_g + gap, min(opt["discount_cap"], base_r - opt["discount_cut"]))
     opt_terminal_r = opt_r if adj_discount_rate is not None else max(opt_term_g + gap, base_terminal_r - opt["discount_cut"])
-    opt_rates = [
-        min(opt["growth_cap"], round((g * opt["growth_factor"]) if g >= 0 else max(g * opt["negative_growth_factor"], g + opt["negative_growth_add"]), 4))
-        for g in base_rates
-    ]
+    drivers: Dict[str, Any] = {}
+    if use_base_rates:
+        terminal = {"conservative": cons_term_g, "base": base_term_g, "optimistic": opt_term_g}
+        revenue_quantile: Dict[str, Any] = dict(SCENARIO_QUANTILE)
+        decline = grow["declining_survivorship_discount"]
+        if raw_rev_cagr < decline["trailing_cagr_below"]:
+            revenue_quantile["base"] = decline["base_revenue_quantile_weights"]
+        paths = {s: _base_rate_scenario(raw_rev_cagr, start_conversion, revenue_quantile[s], SCENARIO_QUANTILE[s],
+                                        terminal[s], params["forecast_years"])
+                 for s in SCENARIO_QUANTILE}
+        cons_rates, base_rates, opt_rates = (paths[s]["cash_flow_growth"] for s in ("conservative", "base", "optimistic"))
+        drivers = {s: {k: v for k, v in p.items() if k != "cash_flow_growth"} for s, p in paths.items()}
+        base_path = drivers["base"]
+        diagnostics.append(
+            f"增长路径按官方年报历史规律：近 3 年营收增速 {raw_rev_cagr * 100:.1f}% 的同类公司，之后 5 年营收增速中位 "
+            f"{base_path['revenue_growth'][0] * 100:.1f}%（保守 {drivers['conservative']['revenue_growth'][0] * 100:.1f}% / "
+            f"乐观 {drivers['optimistic']['revenue_growth'][0] * 100:.1f}%）"
+            + (
+                f"；现金转化率由当年 {start_conversion:.2f} 逐年过渡到第 10 年 {base_path['fcf_conversion'][-1]:.2f}"
+                if base_path["fcf_conversion"] else "；当年现金转化率不适用回归（自由现金流基数过低或营业利润率过低），现金流随营收增长"
+            )
+        )
+        if revenue_quantile["base"] is not SCENARIO_QUANTILE["base"]:
+            diagnostics.append(
+                f"营收下滑公司的幸存者偏差折扣：历史样本不含下滑后退市的公司，“恢复”统计偏乐观；"
+                f"中性情景营收增速改取 25% 与 50% 分位的中点 {base_path['revenue_growth'][0] * 100:.1f}%（主观折扣，非统计结果）"
+            )
+    else:
+        cons_rates = (
+            [round(min(g - cons["negative_growth_cut"], g * cons["negative_growth_factor"] - cons["negative_growth_cut"]), 4) for g in base_rates]
+            if is_neg_trend
+            else [max(cons["growth_floor"], round(g * cons["growth_factor"], 4)) for g in base_rates]
+        )
+        opt_rates = [
+            min(opt["growth_cap"], round((g * opt["growth_factor"]) if g >= 0 else max(g * opt["negative_growth_factor"], g + opt["negative_growth_add"]), 4))
+            for g in base_rates
+        ]
 
     return {
         "growth_basis": growth_basis,
@@ -264,7 +310,43 @@ def build_growth_and_discount_scenarios(
         "opt_terminal_discount_rate": opt_terminal_r,
         "opt_terminal_growth": opt_term_g,
         "opt_growth_rates": opt_rates,
+        "growth_drivers": drivers,
         "params_version": params["version"],
+        "base_rates_version": base_rates_version() if use_base_rates else None,
+    }
+
+
+def _base_rate_scenario(
+    trailing_cagr: float,
+    start_conversion: Optional[float],
+    revenue_quantile: Any,
+    conversion_quantile: str,
+    terminal_growth: float,
+    horizon: int,
+) -> Dict[str, Any]:
+    """一个情景的营收增速、现金转化率与合成后的现金流增速。
+
+    转化率路径使某年现金流增速超出计算器允许范围（±95%）时，该情景不做转化率回归。
+    """
+    revenue = revenue_growth_path(trailing_cagr, revenue_quantile, terminal_growth, horizon)
+    conversions = conversion_path(start_conversion, conversion_quantile, horizon) if start_conversion is not None else None
+    growth = cash_flow_growth_rates(revenue, conversions, start_conversion)
+    if conversions is not None and any(not -0.95 < g < 0.95 for g in growth):
+        conversions, growth = None, cash_flow_growth_rates(revenue, None, None)
+    return {
+        "revenue_growth": [round(g, 4) for g in revenue],
+        "fcf_conversion": [round(c, 4) for c in conversions] if conversions else None,
+        "cash_flow_growth": growth,
+    }
+
+
+def _driver_fields(driver: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """历史规律路径的两项驱动（营收增速、现金转化率）；growth_rates_pct 为两者合成后的现金流增速。"""
+    if not driver:
+        return {}
+    return {
+        "revenue_growth_pct": [round(g * 100, 1) for g in driver["revenue_growth"]],
+        "fcf_conversion_path": driver["fcf_conversion"],
     }
 
 
@@ -386,6 +468,7 @@ def execute_corridor_valuation(
         verdict = f"估值透支 · 股价已超越乐观成长靶心 ({currency_symbol}{target_val:.2f})，充分反映甚至透支了未来数年的高景气预期，短期需警惕估值压缩与市场情绪波动风险。"
         grade = "OVERVALUED"
 
+    drivers = scenarios.get("growth_drivers") or {}
     corridor_block = {
         "conservative_floor": {
             "value_per_share": floor_val,
@@ -395,6 +478,7 @@ def execute_corridor_valuation(
             "terminal_discount_rate_pct": round(scenarios["cons_terminal_discount_rate"] * 100, 1) if not use_residual_income else None,
             "terminal_growth_pct": round(cons_tg * 100, 1),
             "growth_rates_pct": [round(r * 100, 1) for r in sc_cons_g],
+            **_driver_fields(drivers.get("conservative")),
             "label": "保守底价",
             "scenario_status": "DEFENSIVE_FLOOR",
             "scenario_tag": "严苛防御",
@@ -408,6 +492,7 @@ def execute_corridor_valuation(
             "terminal_discount_rate_pct": round(scenarios["base_terminal_discount_rate"] * 100, 1) if not use_residual_income else None,
             "terminal_growth_pct": round(base_tg * 100, 1),
             "growth_rates_pct": [round(r * 100, 1) for r in sc_base_g],
+            **_driver_fields(drivers.get("base")),
             "forecast": dcf_base["result"].get("forecast", []),
             "label": "中性公允价",
             "scenario_status": "FAIR_VALUE_ANCHOR",
@@ -422,6 +507,7 @@ def execute_corridor_valuation(
             "terminal_discount_rate_pct": round(scenarios["opt_terminal_discount_rate"] * 100, 1) if not use_residual_income else None,
             "terminal_growth_pct": round(opt_tg * 100, 1),
             "growth_rates_pct": [round(r * 100, 1) for r in sc_opt_g],
+            **_driver_fields(drivers.get("optimistic")),
             "label": "乐观靶心价",
             "scenario_status": "GROWTH_TARGET",
             "scenario_tag": "景气爆发",

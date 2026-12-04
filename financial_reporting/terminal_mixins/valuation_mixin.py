@@ -18,6 +18,7 @@ from financial_core.engines.reit_and_relative_valuation import (
     build_relative_multiples_fallback,
     compute_reit_ffo_valuation,
 )
+from financial_core.engines.base_rate_paths import nopat_conversion
 from financial_core.engines.valuation_params import load_valuation_params
 from financial_core.engines.valuation_corridor_builder import (
     build_growth_and_discount_scenarios,
@@ -420,6 +421,8 @@ class TerminalValuationMixin:
 
         raw_depreciation = nf.depreciation
         raw_capex_val = nf.capex
+        # 当年现金转化率按报表自由现金流计算（与历史规律表同口径），再作用于下方校准后的股东自由现金流
+        start_conversion = None if adj_cash_flow is not None else nopat_conversion(fcf, op_inc, rev)
         fcf, intangible_capex_adjusted, sbc_adjusted = calibrate_owner_fcf(
             fcf=fcf,
             net_inc=net_inc,
@@ -499,6 +502,7 @@ class TerminalValuationMixin:
                 adj_discount_rate=adj_discount_rate,
                 adj_terminal_growth=adj_terminal_growth,
                 diagnostics=valuation_diagnostics,
+                start_conversion=start_conversion,
             )
         except (TypeError, ValueError) as exc:
             return self.error_envelope("INVALID_VALUATION_ADJUSTMENT", f"调整参数 growth_rates 非法: {exc}", 400)
@@ -595,6 +599,7 @@ class TerminalValuationMixin:
             "pretax_cost_of_debt_pct": round(cost_of_debt * 100.0, 2),
             "kd_basis": kd_basis,
             "growth_basis": growth_basis,
+            "base_rates_version": scenario_params["base_rates_version"],
             "discount_rate_used_pct": round(base_discount_rate * 100.0, 2),
             "terminal_discount_rate_pct": round(scenario_params["base_terminal_discount_rate"] * 100.0, 2),
             "equity_risk_premium_pct": round(base_erp * 100.0, 2),

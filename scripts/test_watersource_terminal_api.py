@@ -1587,7 +1587,19 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
         self.assertEqual(c_v2, 200)
         v_data = d_v2["data"]
         self.assertEqual(v_data["ai_qualitative_analysis"]["rating"], "谨慎观察")
-        self.assertLess(float(v_data["automated_valuation"]["valuation_corridor"]["base_fair_value"]["value_per_share"]), 22.0)
+        # 营收连年下滑：中性情景营收增速取历史规律 25% 与 50% 分位的中点（幸存者偏差折扣），而非 50% 分位
+        from financial_core.engines.base_rate_paths import revenue_growth_path
+        from financial_core.engines.valuation_params import load_valuation_params
+
+        v_corr = v_data["automated_valuation"]["valuation_corridor"]
+        v_cagr = v_data["automated_valuation"]["underlying_facts"]["revenue_cagr_3y"]
+        self.assertLess(v_cagr, 0.0)
+        weights = load_valuation_params()["growth"]["declining_survivorship_discount"]["base_revenue_quantile_weights"]
+        self.assertAlmostEqual(v_corr["base_fair_value"]["revenue_growth_pct"][0],
+                               round(revenue_growth_path(v_cagr, weights, 0.025, 10)[0] * 100, 1), places=1)
+        self.assertLess(v_corr["base_fair_value"]["revenue_growth_pct"][0],
+                        round(revenue_growth_path(v_cagr, "p50", 0.025, 10)[0] * 100, 1))
+        self.assertLessEqual(v_corr["conservative_floor"]["value_per_share"], v_corr["base_fair_value"]["value_per_share"])
         hist_v = v_data["quantitative_probes"]["financial_audit"].get("historical_series") or []
         self.assertGreaterEqual(len(hist_v), 3)
         self.assertIn("roic_pct", hist_v[-1])
