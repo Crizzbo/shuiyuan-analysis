@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
-"""收盘后流水线：全名录收盘价采集 → 市场校准 → 核心名单估值快照。
+"""收盘后流水线：全名录收盘价采集 → 市场校准 → 核心名单估值快照 → 并入日线归档。
 
 由定时任务 US_CLOSE / JP_CLOSE 调用：收盘 30 分钟后起每个整点尝试一次，直到当日完成。
 - 完成 = 市场校准已生成（运行状态 SUCCESS）；调度器据此不再为该交易日排队；
 - 收盘价尚未公布或被限流：本次不校准，下个整点重试；
 - 收盘汇总已完整、只差校准与快照：跳过采集，直接校准；
-- 个别股票未生成快照（缺有效行情等数据问题，重试无益）：仍算完成，在结果中列出。
+- 个别股票未生成快照（缺有效行情等数据问题，重试无益）：仍算完成，在结果中列出；
+- 日线归档并入（scripts/daily_archive_merge.py）不影响运行状态：被限流时剩余量价刷新留到下次收盘后。
 所有结果只追加写入 data/，不覆盖历史文件。
 """
 
@@ -73,6 +74,7 @@ def run_close_pipeline(
     collect: Optional[Callable[..., Tuple[Dict[str, Any], Path]]] = None,
     rebuild: Optional[Callable[..., Dict[str, Any]]] = None,
     service_factory: Optional[Callable[[], Any]] = None,
+    merge_archive: Optional[Callable[..., Dict[str, Any]]] = None,
     progress: Callable[[str], None] = lambda _msg: None,
 ) -> Tuple[str, Dict[str, Any]]:
     """返回 (运行状态, 结果)；运行状态为 SUCCESS / PARTIAL_SUCCESS / BLOCKED。"""
@@ -84,6 +86,8 @@ def run_close_pipeline(
         from scripts.build_analysis_snapshots import rebuild_market as rebuild
     if service_factory is None:
         from financial_reporting.watersource_terminal_service import WatersourceTerminalService as service_factory
+    if merge_archive is None:
+        from scripts.daily_archive_merge import merge_close_into_archive as merge_archive
 
     day = ExchangeCalendarEngine.get_session_status(market, now).target_trading_day
     result: Dict[str, Any] = {"market": market, "trading_date": day}
@@ -103,17 +107,24 @@ def run_close_pipeline(
         collected_msg = f"收盘价 {payload['collected']}/{payload['requested']} 只"
     else:
         collected_msg = "收盘汇总已存在，跳过采集"
+        payload = json.loads(close_path.read_text(encoding="utf-8"))
     result["close_file"] = close_path.name
 
     summary = rebuild(service_factory(), market, snapshot_tickers(market), progress=progress)
     cal = summary["calibration"]
     result.update(calibration=cal, snapshots=len(summary["snapshots"]), snapshot_failed=summary["failed"])
+
+    from scripts.daily_archive_merge import archive_message
+
+    archive = merge_archive(market, payload, progress=progress)
+    result["daily_archive"] = archive
     if cal is None:
-        return "PARTIAL_SUCCESS", {**result, "message": f"{market} {day} {collected_msg}；市场校准未生成，下个整点重试"}
+        return "PARTIAL_SUCCESS", {**result, "message": f"{market} {day} {collected_msg}；市场校准未生成，下个整点重试；{archive_message(archive)}"}
     return "SUCCESS", {
         **result,
         "message": (
             f"{market} {day} {collected_msg}；市场校准 {cal['status']}（官方财报成分股 {cal['constituents']} 家）；"
             f"估值快照 {len(summary['snapshots'])} 只" + (f"，未生成 {len(summary['failed'])} 只" if summary["failed"] else "")
+            + f"；{archive_message(archive)}"
         ),
     }

@@ -378,7 +378,8 @@ class _SchedulerScreeningMixin:
                 "ORDER BY finished_at DESC, rowid DESC LIMIT 1", (task, daily),
             ).fetchone()
         run_rowid = row["rowid"] if row else None
-        cache_key = (task, len(market_items), run_rowid)
+        # 归档行被原地替换时行数不变，须带上归档版本号，否则同一进程会继续读旧日线
+        cache_key = (task, len(market_items), run_rowid, getattr(self, "_archive_version", 0))
         cache_store = getattr(self, "_archived_records_mem_cache", None)
         if cache_store is None:
             cache_store = {}

@@ -719,11 +719,18 @@ class _SchedulerExecutionMixin:
             self._log(conn, run["task"], status, message, run["run_id"])
 
     def _execute_market_close(self, run):
-        """收盘后流水线：全名录收盘价 → 市场校准 → 核心个股估值快照（见 scripts/market_close_pipeline.py）。"""
+        """收盘后流水线：全名录收盘价 → 市场校准 → 核心个股估值快照 → 并入日线归档（见 scripts/market_close_pipeline.py）。"""
+        from scripts.daily_archive_merge import merge_close_into_archive
         from scripts.market_close_pipeline import run_close_pipeline
 
+        def merge_archive(market, payload, progress):
+            try:
+                return merge_close_into_archive(market, payload, db_path=self.path, progress=progress)
+            finally:
+                self._invalidate_caches(archive_changed=True)
+
         return run_close_pipeline(
-            run["task"][:2], data_dir=PROJECT_ROOT / "data",
+            run["task"][:2], data_dir=PROJECT_ROOT / "data", merge_archive=merge_archive,
             progress=lambda message: self._record_item(run, "RUNNING", message),
         )
 

@@ -47,6 +47,7 @@ class _Pipeline(unittest.TestCase):
     def setUp(self):
         self.data_dir = project_temp(self, "close-pipeline-") / "data"
         self.rebuild_calls = []
+        self.merge_calls = []
 
     def _close(self, generated_at, stop_reason=None):
         payload = {"market": "JP", "trading_date": "2026-12-04", "generated_at": generated_at,
@@ -60,9 +61,14 @@ class _Pipeline(unittest.TestCase):
             return {"calibration": cal, "snapshots": [{"ticker": t} for t in tickers], "failed": list(failed)}
         return rebuild
 
+    def _merge(self, market, payload, progress):
+        self.merge_calls.append((market, payload["generated_at"]))
+        return {"appended": 5, "refetched": 1, "ohlcv_refreshed": 2, "ohlcv_pending": 3, "stop_reason": "rate_limited"}
+
     def _run(self, collect, **rebuild_kw):
         return mcp.run_close_pipeline("JP", data_dir=self.data_dir, now=AFTER_JP_CLOSE, collect=collect,
-                                      rebuild=self._rebuild(**rebuild_kw), service_factory=object)
+                                      rebuild=self._rebuild(**rebuild_kw), service_factory=object,
+                                      merge_archive=self._merge)
 
 
 class TestCompleteCloseFile(_Pipeline):
@@ -82,12 +88,14 @@ class TestRunClosePipeline(_Pipeline):
         self.assertEqual(status, "BLOCKED")
         self.assertIn("下个整点重试", result["message"])
         self.assertEqual(self.rebuild_calls, [])
+        self.assertEqual(self.merge_calls, [])
 
     def test_interrupted_collection_does_not_calibrate(self):
         status, result = self._run(lambda *_a, **_k: self._close("2026-12-04T07:05:00+00:00", stop_reason="rate_limited"))
         self.assertEqual(status, "PARTIAL_SUCCESS")
         self.assertIn("rate_limited", result["message"])
         self.assertEqual(self.rebuild_calls, [])
+        self.assertEqual(self.merge_calls, [])  # 收盘汇总不完整，不并入日线
 
     def test_collects_then_calibrates_and_snapshots_core_stocks(self):
         status, result = self._run(lambda *_a, **_k: self._close("2026-12-04T07:05:00+00:00"))
@@ -95,6 +103,9 @@ class TestRunClosePipeline(_Pipeline):
         self.assertEqual(self.rebuild_calls, [("JP", mcp.snapshot_tickers("JP"))])
         self.assertEqual((result["trading_date"], result["collected"]), ("2026-12-04", 2))
         self.assertIn("收盘价 2/3 只", result["message"])
+        self.assertEqual(self.merge_calls, [("JP", "2026-12-04T07:05:00+00:00")])
+        self.assertIn("日线归档接上 5 只", result["message"])
+        self.assertIn("余 3 只量价下次收盘后续刷", result["message"])  # 限流不影响完成状态
 
     def test_existing_complete_close_skips_collection(self):
         self._close("2026-12-04T07:01:00+00:00")
@@ -104,6 +115,7 @@ class TestRunClosePipeline(_Pipeline):
         status, result = self._run(collect)
         self.assertEqual(status, "SUCCESS")
         self.assertIn("跳过采集", result["message"])
+        self.assertEqual(self.merge_calls, [("JP", "2026-12-04T07:01:00+00:00")])  # 用已存在的收盘汇总并入
 
     def test_missing_calibration_retries_but_single_snapshot_failure_does_not(self):
         self._close("2026-12-04T07:01:00+00:00")
