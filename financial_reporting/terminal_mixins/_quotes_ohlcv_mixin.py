@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from financial_core.pipeline.information_pipeline_board_engine import MACRO_INDICATORS_TEMPLATE_SPECS
 from finance_tools.governance_and_pipeline.data_readiness_tracker import is_excluded_quote
+from finance_tools.governance_and_pipeline.market_close_store import close_quotes, close_root, load_latest_market_close
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 
 from ._common import (
@@ -414,6 +415,10 @@ class _QuotesOhlcvMixin:
             dir_mtime = raw_dir.stat().st_mtime
         except OSError:
             dir_mtime = 0.0
+        # 全盘收盘汇总按交易日分目录，新文件只改变当日目录的修改时间，缓存签名需一并纳入
+        close_dir = close_root(self.data_dir)
+        close_sig = max((d.stat().st_mtime for d in close_dir.iterdir() if d.is_dir()), default=0.0) if close_dir.is_dir() else 0.0
+        dir_mtime = (dir_mtime, close_sig)
 
         now_epoch = time.time()
         cache = getattr(self, "_raw_quotes_cache", None)
@@ -477,6 +482,24 @@ class _QuotesOhlcvMixin:
                     item["_acquired_at"] = acquired_at
                     latest_by_ticker[ticker] = (ts_prefix, item, acquired_at)
 
+        # 合并全盘收盘汇总（每市场每日一个文件）：同一标的按采集时间较新者为准
+        now_for_close = datetime.now(timezone.utc)
+        for close_market in ("US", "JP"):
+            close_payload = load_latest_market_close(self.data_dir, close_market, now_for_close)
+            if not close_payload:
+                continue
+            stamp = close_payload["file_stamp"]
+            latest_batch_iso = max(latest_batch_iso, stamp)
+            for ticker, q_obj in close_quotes(close_payload):
+                prev = latest_by_ticker.get(ticker)
+                if prev is None or stamp >= prev[0]:
+                    item = dict(q_obj)
+                    item["_file_ts_prefix"] = stamp
+                    item["_file_name"] = close_payload["close_file"]
+                    item["_source"] = "market_close_summary"
+                    item["_acquired_at"] = close_payload["generated_at"]
+                    latest_by_ticker[ticker] = (stamp, item, close_payload["generated_at"])
+
         now_utc = datetime.now(timezone.utc)
         is_weekend = now_utc.weekday() in (5, 6)
         now_iso_cur = now_utc.isoformat()
@@ -484,7 +507,7 @@ class _QuotesOhlcvMixin:
 
         formatted_quotes: Dict[str, Dict[str, Any]] = {}
         for ticker, (_, obj, acq) in latest_by_ticker.items():
-            market = QuoteFreshnessGateway.market_of_ticker(ticker)
+            market = obj.get("market") or QuoteFreshnessGateway.market_of_ticker(ticker)
             currency = obj.get("currency", "JPY" if market == "JP" else "USD")
             timestamp = str(obj.get("timestamp_iso") or "")
             price = obj.get("current_price")

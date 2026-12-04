@@ -423,21 +423,30 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
         except Exception:
             return None
 
+    # 数据源收盘价定稿需要时间（实测东证收盘集合竞价约 15:30 后十几分钟才出现在公开接口）
+    CLOSE_SETTLE_MINUTES = 30
+
     @staticmethod
     def daily_bar_quote_time(market: str, bar_date: str, now_utc: datetime) -> str:
-        """日线价格对应的真实行情时刻：该交易日的常规收盘时刻；盘中（收盘时刻晚于采集时刻）取采集时刻。
+        """日线价格对应的真实行情时刻：收盘定稿后为该交易日的常规收盘时刻；盘中或收盘后未定稿时取采集时刻。
 
-        不再用“推断出的当前时段”时间戳，避免把前一交易日收盘价标成今天、或把盘后价标成收盘价。
+        不再用“推断出的当前时段”时间戳，避免把前一交易日收盘价标成今天、把盘后价或未定稿价格标成收盘价。
         """
+        close_utc = ConcurrentSheetsQuoteCollector.session_close_utc(market, bar_date)
+        settled = now_utc >= close_utc + timedelta(minutes=ConcurrentSheetsQuoteCollector.CLOSE_SETTLE_MINUTES)
+        return (close_utc if settled else now_utc).isoformat().replace("+00:00", "Z")
+
+    @staticmethod
+    def session_close_utc(market: str, day_iso: str) -> datetime:
+        """该交易日常规收盘时刻（UTC，按交易所日历含提前收盘日）。"""
         from datetime import date as _date
 
         from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 
-        day = _date.fromisoformat(bar_date)
+        day = _date.fromisoformat(day_iso)
         hhmm = ExchangeCalendarEngine.regular_close_clock(market, day)
         tz = ExchangeCalendarEngine.get_market_tz(market)
-        close_utc = datetime(day.year, day.month, day.day, hhmm // 100, hhmm % 100, tzinfo=tz).astimezone(timezone.utc)
-        return min(close_utc, now_utc).isoformat().replace("+00:00", "Z")
+        return datetime(day.year, day.month, day.day, hhmm // 100, hhmm % 100, tzinfo=tz).astimezone(timezone.utc)
 
     def _fetch_via_yahoo_spark_batch(
         self,

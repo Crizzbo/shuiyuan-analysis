@@ -125,6 +125,22 @@ def fetch_yahoo_spark_batch(symbols, range_str="1y", timeout=12, _depth=0):
     return results
 
 
+def fetch_yahoo_regular_market_time(symbol, timeout=12):
+    """单只标的常规时段最新成交时刻（UTC 秒）与价格，用于判断数据源是否已公布当日收盘价。"""
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(symbol, safe='^.=_-')}?range=1d&interval=1d"
+    req = urllib.request.Request(url, headers=_yahoo_headers())
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            meta = json_response(resp.read())["chart"]["result"][0]["meta"]
+    except urllib.error.HTTPError as exc:
+        raise IngestionError("rate_limited" if exc.code == 429 else "upstream_error", f"Yahoo 行情接口返回 HTTP {exc.code}") from None
+    except (KeyError, IndexError, TypeError):
+        raise IngestionError("no_data", f"{symbol} 未返回常规时段成交时间") from None
+    except Exception:
+        raise IngestionError("upstream_error", "Yahoo 行情接口请求失败") from None
+    return {"time": meta["regularMarketTime"], "price": meta.get("regularMarketPrice")}
+
+
 def token(value, pattern, label):
     value = str(value)
     if not re.fullmatch(pattern, value):
@@ -523,7 +539,9 @@ class Providers:
             if not 1 <= len(symbols) <= YAHOO_SPARK_MAX_SYMBOLS:
                 raise IngestionError("invalid_request", f"spark_batch 单批须为 1~{YAHOO_SPARK_MAX_SYMBOLS} 只标的")
             range_str = str(args.get("range", "1y") or "1y").strip()
-            identity = encode(["yfinance", "spark_batch", sorted(symbols), range_str])
+            # 收盘采集带上目标交易日：缓存只在同一交易日内复用，避免 24 小时缓存把前一天的价格当作今天返回
+            as_of = iso_date(args["as_of"]) if args.get("as_of") else None
+            identity = encode(["yfinance", "spark_batch", sorted(symbols), range_str] + ([as_of] if as_of else []))
             import hashlib
             request_id = hashlib.sha256(identity).hexdigest()
             config = self.http.sources["yfinance"]

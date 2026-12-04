@@ -28,6 +28,9 @@ except Exception:
     SHA_TZ = None
 
 
+_JP_ALNUM_CODE = re.compile(r"\d[0-9A-Z]{3}")
+
+
 @dataclass(frozen=True)
 class MarketSessionInfo:
     """动态判定的最新市场交易会话信息 (消除静态硬编码)."""
@@ -73,9 +76,12 @@ class QuoteFreshnessGateway:
 
     @classmethod
     def market_of_ticker(cls, ticker: str) -> str:
-        """标的所属交易时段：日股代码（纯数字或 .T 结尾）与东京时段报价的指数/汇率为 JP，其余为 US。"""
+        """标的所属交易时段：日股代码与东京时段报价的指数/汇率为 JP，其余为 US。
+
+        日股代码为四位数字，或东证 2024 年起的新式代码（首位数字、其余含字母，如 130A）；美股代码不以数字开头。
+        """
         t = ticker.strip().upper()
-        return "JP" if (t.isdigit() or t.endswith(".T") or t in cls.JP_SESSION_SYMBOLS) else "US"
+        return "JP" if (t.isdigit() or _JP_ALNUM_CODE.fullmatch(t) or t.endswith(".T") or t in cls.JP_SESSION_SYMBOLS) else "US"
 
     @classmethod
     def get_current_system_date(cls, now_dt: Optional[datetime] = None) -> str:

@@ -26,7 +26,8 @@ from financial_core.engines.market_calibration_math import (
     solve_implied_return,
 )
 from financial_core.engines.valuation_params import load_valuation_params, valuation_params_version
-from financial_reporting.analysis_snapshot import quote_trading_date, write_append_only
+from finance_tools.governance_and_pipeline.append_only_store import write_append_only
+from financial_reporting.analysis_snapshot import quote_trading_date
 
 SCHEMA = "market_calibration.v1"
 

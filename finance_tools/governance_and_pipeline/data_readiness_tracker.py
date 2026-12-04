@@ -133,6 +133,7 @@ class DataReadinessTracker:
             return cached["snapshot"]
 
         newest_by_ticker = self._scan_newest_valid_quotes(now)
+        self._merge_market_close(newest_by_ticker, now)
 
         if not newest_by_ticker:
             snap = DataReadinessSnapshot(
@@ -207,6 +208,20 @@ class DataReadinessTracker:
                 newest[ticker] = observed
         return newest
 
+    def _merge_market_close(self, newest: Dict[str, datetime], now: datetime) -> None:
+        """并入全盘收盘汇总（每市场每日一个文件）：收录标的的观测时间为该交易日收盘时刻。"""
+        from finance_tools.governance_and_pipeline.market_close_store import load_latest_market_close
+
+        data_dir = self.raw_dir.parents[1]
+        for market in ("US", "JP"):
+            payload = load_latest_market_close(data_dir, market, now)
+            if not payload:
+                continue
+            observed, _ = QuoteFreshnessGateway.parse_iso_or_tz_timestamp(payload["close_time_utc"])
+            for ticker in payload["closes"]:
+                if ticker not in newest or observed > newest[ticker]:
+                    newest[ticker] = observed
+
     @staticmethod
     def _summarize_markets(newest_by_ticker: Dict[str, datetime], now: datetime) -> Dict[str, Dict[str, Any]]:
         """按市场汇总：最新报价日期、此刻应有的最新交易日、已到最新日期与落后待补数的标的。"""
@@ -276,7 +291,7 @@ class DataReadinessTracker:
         return (
             f"📊 **【最新数据拉取完成度与时效底账前置提醒】**\n"
             f"- **探测最新基准日期**：`{latest_date}`（行情采样时间：`{timestamp_utc}`）\n"
-            f"- **已归档行情的标的**：共计 **{len(macro_indices) + len(equities)}** 只资产标的已完全落盘至 `data/google-finance/raw/`\n"
+            f"- **已归档行情的标的**：共计 **{len(macro_indices) + len(equities)}** 只资产标的已落盘（逐只报价 `data/google-finance/raw/`，全盘收盘汇总 `data/market_close/`）\n"
             f"  • **宏观与指数（{len(macro_indices)}只）**：{macro_str}\n"
             f"  • **核心美日个股（{len(equities)}只）**：{equities_str}\n"
             f"- **分市场时效**（美股、日股收盘时间不同，分别判定）：\n"

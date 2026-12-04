@@ -11,12 +11,13 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-import hashlib
 import json
 from pathlib import Path
 from typing import Any, Dict, Optional
 from zoneinfo import ZoneInfo
 
+from finance_tools.governance_and_pipeline.append_only_store import content_hash as _content_hash
+from finance_tools.governance_and_pipeline.append_only_store import write_append_only
 from financial_core.engines.valuation_params import valuation_params_version
 
 SCHEMA = "analysis_snapshot.v1"
@@ -39,11 +40,6 @@ def quote_trading_date(quote: Dict[str, Any], market: str) -> Optional[str]:
     if instant.tzinfo is None:
         instant = instant.replace(tzinfo=timezone.utc)
     return instant.astimezone(MARKET_TZ.get(market, timezone.utc)).date().isoformat()
-
-
-def _content_hash(snapshot: Dict[str, Any]) -> str:
-    body = {k: v for k, v in snapshot.items() if k not in ("generated_at", "content_sha256")}
-    return hashlib.sha256(json.dumps(body, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
 
 
 def build_snapshot(svc: Any, ticker: str) -> Dict[str, Any]:
@@ -69,24 +65,6 @@ def build_snapshot(svc: Any, ticker: str) -> Dict[str, Any]:
     }
     snapshot["content_sha256"] = _content_hash(snapshot)
     return snapshot
-
-
-def write_append_only(root: Path, day: str, name: str, payload: Dict[str, Any]) -> Path:
-    """按 <root>/<day>/<name>__<生成时间>.json 只追加写入；同日最新一份内容相同则不重复写，返回已有文件。"""
-    payload["content_sha256"] = _content_hash(payload)
-    day_dir = Path(root) / day
-    day_dir.mkdir(parents=True, exist_ok=True)
-    existing = sorted(day_dir.glob(f"{name}__*.json"))
-    if existing:
-        last = json.loads(existing[-1].read_text(encoding="utf-8"))
-        if last.get("content_sha256") == payload["content_sha256"]:
-            return existing[-1]
-    stamp = datetime.fromisoformat(payload["generated_at"]).astimezone(timezone.utc).strftime("%Y%m%dT%H%M%S_%fZ")
-    path = day_dir / f"{name}__{stamp}.json"
-    if path.exists():
-        raise FileExistsError(f"文件已存在，拒绝覆盖：{path.name}")
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    return path
 
 
 def write_snapshot(data_dir: Path, snapshot: Dict[str, Any]) -> Path:
