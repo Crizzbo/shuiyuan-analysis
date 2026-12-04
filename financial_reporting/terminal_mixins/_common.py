@@ -267,20 +267,24 @@ def resolve_verified_archive_quote_fallback(
     hist_entry = svc._load_single_ticker_ohlcv(clean_ticker)
     if not hist_entry or not hist_entry[1]:
         return None
-    last_bar = hist_entry[1][-1]
+    from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
+    from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
+
+    # 只取“目标交易日（最近一个已收盘交易日）及以前”的最后一根日线：
+    # 晚于目标日的K线是尚未收盘的当日数据，或按历史时点回看时的未来数据，都不能当收盘价用
+    target_day = ExchangeCalendarEngine.resolve_target_trading_day(market)
+    last_bar = next((b for b in reversed(hist_entry[1]) if str(b.get("date") or "")[:10] <= target_day.isoformat()), None)
+    if last_bar is None:
+        return None
     bar_close = float(last_bar.get("close") or 0.0)
     bar_date = str(last_bar.get("date") or "")[:10]
     if bar_close <= 0 or not bar_date:
         return None
-    from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
-    from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
-
     try:
         session_day = date.fromisoformat(bar_date)
     except ValueError:
         return None
-    target_day = ExchangeCalendarEngine.resolve_target_trading_day(market)
-    if session_day > target_day or (target_day - session_day).days > 4:
+    if (target_day - session_day).days > 4:
         return None
     close_clock = ExchangeCalendarEngine.regular_close_clock(market, session_day)
     close_iso = datetime.combine(

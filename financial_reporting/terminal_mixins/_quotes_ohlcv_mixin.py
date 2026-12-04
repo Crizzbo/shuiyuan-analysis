@@ -424,6 +424,8 @@ class _QuotesOhlcvMixin:
         candidate_files_by_ticker: Dict[str, Tuple[str, Path]] = {}
         latest_batch_iso = ""
         pattern = re.compile(r"^(\d{8}T\d{6})_\d+Z_(.+?)(?:_v\d+)?_market_quote\.json$")
+        # 批次时间晚于当前时间的文件不可能是已发生的行情（时钟回拨或按历史时点回看时出现），一律不读
+        now_prefix = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
 
         with os.scandir(raw_dir) as it:
             for entry in it:
@@ -433,6 +435,8 @@ class _QuotesOhlcvMixin:
                 if not m:
                     continue
                 ts_prefix, tk_hint = m.group(1), m.group(2)
+                if ts_prefix > now_prefix:
+                    continue
                 if ts_prefix in _LEGACY_EXCLUDED_BATCH_PREFIXES:
                     p = Path(entry.path)
                     try:

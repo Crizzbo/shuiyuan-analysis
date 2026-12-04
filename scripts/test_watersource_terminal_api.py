@@ -32,7 +32,7 @@ from scripts.serve_watersource_terminal import (
     _inspect_env,
     create_terminal_server,
 )
-from scripts.test_support.frozen_clock import pinned_to_quote_archive
+from scripts.test_support.frozen_clock import OUT_OF_UNIVERSE_BATCH, pinned_to_quote_archive
 
 
 def _is_socket_monkeypatched() -> bool:
@@ -91,7 +91,7 @@ class _InProcessDispatcher:
         return _parse_http_raw(mem_sock.get_response_bytes())
 
 
-@pinned_to_quote_archive
+@pinned_to_quote_archive(batch=OUT_OF_UNIVERSE_BATCH)
 class TestWatersourceTerminalAPI(unittest.TestCase):
     """水源分析终端聚合层与 HTTP+SSE 网关全链路契约测试."""
 

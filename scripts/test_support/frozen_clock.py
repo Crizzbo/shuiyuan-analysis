@@ -29,6 +29,7 @@ CLOCK_MODULES = (
     "financial_reporting.terminal_mixins._common",
     "financial_reporting.data_collection_gateway",
     "finance_tools.governance_and_pipeline.data_readiness_tracker",
+    "finance_tools.governance_and_pipeline.market_quote_verifier",
 )
 
 
@@ -69,33 +70,52 @@ def frozen_market_clock(instant_iso: str) -> Iterator[datetime]:
 
 _BATCH_NAME = re.compile(r"^(\d{8}T\d{6})_")
 
+# 采集范围外股票（EXR、CAH、PTC、CLMB、7309 等）的日线停在 2026-11-27，之后不再更新。
+# 依赖它们的用例固定到这批归档之后：那一刻它们仍是前一交易日收盘价，可通过时效核验。
+OUT_OF_UNIVERSE_BATCH = "20261130T124906"
 
-def latest_quote_batch_instant(raw_quote_dir: Path = RAW_QUOTE_DIR, settle_minutes: int = 10) -> Optional[str]:
-    """本地最新一批行情归档时间 + settle_minutes，作为测试的固定“当前时间”。
 
-    锚定在归档自身的时间上，而不是写死某一天：之后采集到新行情，基准随之前移，
-    既不会因时间流逝变“过期”，也不会把新行情当成“未来报价”。无归档时返回 None。
+def latest_quote_batch_instant(
+    raw_quote_dir: Path = RAW_QUOTE_DIR, settle_minutes: int = 10, batch: Optional[str] = None
+) -> Optional[str]:
+    """本地行情归档批次时间 + settle_minutes，作为测试的固定“当前时间”。
+
+    batch 为空时取最新一批：之后采集到新行情，基准随之前移，不会因时间流逝变“过期”。
+    batch 指定某个历史批次（如 "20261130T124906"）时固定到那一刻：归档只追加不删改，
+    该时点能看到的数据永远不变；读取端会跳过晚于“当前时间”的批次，结果可长期复现。
+    指定批次或任何归档都不存在时返回 None。
     """
-    stamps = [m.group(1) for p in Path(raw_quote_dir).glob("*_market_quote.json") if (m := _BATCH_NAME.match(p.name))]
-    if not stamps:
+    stamps = {m.group(1) for p in Path(raw_quote_dir).glob("*_market_quote.json") if (m := _BATCH_NAME.match(p.name))}
+    if not stamps or (batch is not None and batch not in stamps):
         return None
-    latest = datetime.strptime(max(stamps), "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc)
-    return (latest + timedelta(minutes=settle_minutes)).isoformat().replace("+00:00", "Z")
+    chosen = batch or max(stamps)
+    instant = datetime.strptime(chosen, "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc)
+    return (instant + timedelta(minutes=settle_minutes)).isoformat().replace("+00:00", "Z")
 
 
-def pinned_to_quote_archive(cls: type) -> type:
-    """TestCase 类装饰器：整类运行在本地最新行情批次之后 10 分钟。
+def pinned_to_quote_archive(cls: Optional[type] = None, *, batch: Optional[str] = None):
+    """TestCase 类装饰器：整类运行在某一批行情归档之后 10 分钟。
 
     这些用例验证的是估值/报价逻辑本身，不应因为距离上次采集过了几天、
-    行情被时效门禁判为过期（正确行为）而失败。无本地行情归档时整类跳过。
+    行情被时效门禁判为过期（正确行为）而失败。
+    - @pinned_to_quote_archive：固定到最新一批；
+    - @pinned_to_quote_archive(batch="20261130T124906")：固定到指定历史批次，
+      用于依赖“采集范围外、不再更新”的股票（日线停在旧日期）的用例。
+    无对应归档时整类跳过。
     """
+    if cls is None:
+        return lambda klass: _pin_class(klass, batch)
+    return _pin_class(cls, batch)
+
+
+def _pin_class(cls: type, batch: Optional[str]) -> type:
     original_setup = cls.setUpClass
     original_teardown = cls.tearDownClass
 
     def setUpClass(klass) -> None:
-        instant = latest_quote_batch_instant()
+        instant = latest_quote_batch_instant(batch=batch)
         if instant is None:
-            raise unittest.SkipTest("本地无行情归档，跳过依赖行情的用例")
+            raise unittest.SkipTest(f"本地无行情归档{('批次 ' + batch) if batch else ''}，跳过依赖行情的用例")
         stack = ExitStack()
         stack.enter_context(frozen_market_clock(instant))
         klass._frozen_clock_stack = stack
