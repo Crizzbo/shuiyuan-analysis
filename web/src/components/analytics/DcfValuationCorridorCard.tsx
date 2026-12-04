@@ -5,6 +5,24 @@ import { DcfManualCalculatorForm } from './DcfManualCalculatorForm'
 import { FinancialStatementsSection } from './FinancialStatementsCard'
 import { ValuationRangeRuler } from './ValuationRangeRuler'
 
+/** 标明估值来自哪里：当日分析快照、实时试算，或用户调整参数后的试算 */
+function ValuationSourceBadge({ analysis, isOverride }: { analysis: CompanyAnalysisData; isOverride: boolean }) {
+  const src = analysis.valuation_source
+  const [text, title] = isOverride
+    ? ['调整参数试算', '按你输入的参数临时计算，不写入分析快照']
+    : src?.kind === 'SNAPSHOT'
+      ? [`分析快照 ${src.trading_date}`, `收盘后生成的当日估值，同一交易日内不再变化 · 参数版本 ${src.valuation_params_version}`]
+      : ['实时试算', src?.stale_snapshot_date ? `最近快照为 ${src.stale_snapshot_date}，与当前行情交易日不符` : '该股票尚无分析快照']
+  return (
+    <span
+      title={title}
+      className="text-[10px] px-2 py-0.5 rounded bg-[var(--bg-card)] text-[var(--text-secondary)] border border-[var(--border-color)] font-medium"
+    >
+      {text}
+    </span>
+  )
+}
+
 interface DcfValuationCorridorCardProps {
   activeValuation: AutomatedValuationData | null | undefined
   analysis: CompanyAnalysisData
@@ -339,6 +357,7 @@ export function DcfValuationCorridorCard({
                 ? `REIT P/FFO ${facts?.p_to_ffo ?? '—'}x · Cap Rate ${facts?.implied_cap_rate_pct ?? '—'}%`
                 : '官方财报数据代入'}
             </span>
+            <ValuationSourceBadge analysis={analysis} isOverride={activeValuation !== analysis.automated_valuation} />
           </h3>
           <p className="text-xs text-[var(--text-muted)] mt-0.5">
             基于 {analysis.market === 'JP' ? 'JPX/EDINET' : 'SEC EDGAR'} 官方三表现金流、WACC 资本成本与{' '}

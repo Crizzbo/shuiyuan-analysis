@@ -18,6 +18,7 @@ from financial_core.engines.reit_and_relative_valuation import (
     build_relative_multiples_fallback,
     compute_reit_ffo_valuation,
 )
+from financial_core.engines.valuation_params import load_valuation_params, pick_by_membership
 from financial_core.engines.valuation_corridor_builder import (
     build_growth_and_discount_scenarios,
     calibrate_owner_fcf,
@@ -374,10 +375,12 @@ class TerminalValuationMixin:
                 422,
             )
 
+        coc = load_valuation_params()["cost_of_capital"]  # 资本成本假设（config/valuation_params.json）
         vix_quote = quotes_map.get("^VIX") or {}
-        raw_vix = float(vix_quote.get("price") or vix_quote.get("raw_price") or 20.0)
+        raw_vix = float(vix_quote.get("price") or vix_quote.get("raw_price") or coc["vix_when_missing"])
         currency_symbol = "$" if currency == "USD" else "¥"
-        macro_erp = 0.055 if raw_vix >= 25.0 else 0.050
+        erp = coc["equity_risk_premium"]
+        macro_erp = erp["high_vix"] if raw_vix >= erp["high_vix_threshold"] else erp["normal"]
         valuation_diagnostics = []
         if adr_fx_diag:
             valuation_diagnostics.append(adr_fx_diag)
@@ -387,18 +390,23 @@ class TerminalValuationMixin:
             valuation_diagnostics.append(jp_split_diag)
         pre_mcap = cur_price * shares
         fx_q = quotes_map.get("USDJPY") or {}
-        usdjpy_px = fx_q.get("price") or fx_q.get("raw_price") or 155.0
+        usdjpy_px = fx_q.get("price") or fx_q.get("raw_price") or coc["usdjpy_when_missing"]
         try:
-            usdjpy_val = float(usdjpy_px) if float(usdjpy_px) > 50.0 else 155.0
+            usdjpy_val = float(usdjpy_px) if float(usdjpy_px) > coc["usdjpy_sanity_min"] else coc["usdjpy_when_missing"]
         except (TypeError, ValueError):
-            usdjpy_val = 155.0
+            usdjpy_val = coc["usdjpy_when_missing"]
         pre_mcap_usd = pre_mcap / usdjpy_val if market == "JP" else pre_mcap
-        if pre_mcap_usd > 0 and pre_mcap_usd < 1_000_000_000.0 and adj_discount_rate is None:
-            macro_erp += 0.010
-            valuation_diagnostics.append("小盘流动性溢价：美元折算市值低于 $1B，股权风险溢价额外上调 +1.0%")
-        elif pre_mcap_usd > 0 and pre_mcap_usd < 3_000_000_000.0 and adj_discount_rate is None:
-            macro_erp += 0.005
-        default_beta = 1.45 if clean_ticker in ("NVDA", "AMD", "PLTR", "TSLA") else 1.20 if clean_ticker in ("AAPL", "MSFT", "GOOGL", "META", "AVGO", "TSM", "8035", "6857") else 1.10
+        if pre_mcap_usd > 0 and adj_discount_rate is None:
+            for tier in coc["small_cap_premium"]:  # 由小到大，命中第一档即止
+                if pre_mcap_usd < tier["market_cap_usd_below"]:
+                    macro_erp += tier["add"]
+                    if tier["notice"]:
+                        valuation_diagnostics.append(
+                            f"小盘流动性溢价：美元折算市值低于 ${tier['market_cap_usd_below'] / 1e9:.0f}B，"
+                            f"股权风险溢价额外上调 +{tier['add'] * 100:.1f}%"
+                        )
+                    break
+        default_beta = pick_by_membership(coc["fallback_beta"], ticker=clean_ticker)["beta"]
         emp_risk = resolve_empirical_risk_profile(self, clean_ticker, market)
         if adj_beta is not None:
             beta = adj_beta
@@ -434,10 +442,11 @@ class TerminalValuationMixin:
             tax_rate = adj_tax_rate
             tax_basis = "USER_CUSTOM"
         elif raw_eff_tax is not None:
-            tax_rate = round(max(0.05, min(0.45, raw_eff_tax)), 4)
+            tax_lo, tax_hi = coc["effective_tax_rate_bounds"]
+            tax_rate = round(max(tax_lo, min(tax_hi, raw_eff_tax)), 4)
             tax_basis = "XBRL_EFFECTIVE"
         else:
-            tax_rate = 0.30 if market == "JP" else 0.21
+            tax_rate = coc["statutory_tax_rate"][market]
             tax_basis = "STATUTORY_FALLBACK"
 
         market_return = round(risk_free_rate + macro_erp, 5)
@@ -446,10 +455,13 @@ class TerminalValuationMixin:
             cost_of_debt = adj_cost_of_debt
             kd_basis = "USER_CUSTOM"
         elif raw_int_exp is not None and raw_int_exp >= 0 and debt is not None and debt > 0:
-            cost_of_debt = round(max(risk_free_rate + 0.005, min(risk_free_rate + 0.08, raw_int_exp / debt)), 5)
+            kd = coc["cost_of_debt"]
+            cost_of_debt = round(max(risk_free_rate + kd["min_spread_over_risk_free"],
+                                     min(risk_free_rate + kd["max_spread_over_risk_free"], raw_int_exp / debt)), 5)
             kd_basis = "XBRL_INTEREST_IMPLIED"
         else:
-            cost_of_debt = round(max(risk_free_rate + 0.010, 0.025 if market == "JP" else 0.050), 5)
+            kd = coc["cost_of_debt"]
+            cost_of_debt = round(max(risk_free_rate + kd["fallback_spread_over_risk_free"], kd["fallback_floor"][market]), 5)
             kd_basis = "HEURISTIC_SPREAD"
 
         try:
@@ -722,6 +734,7 @@ class TerminalValuationMixin:
             input_sha256=corridor_res["input_sha256"],
             implementation_path=corridor_res["implementation_path"],
         )
+        res_payload["valuation_params_version"] = scenario_params["params_version"]  # 本次估值所用假设参数版本
 
         return 200, self._envelope(
             res_payload,

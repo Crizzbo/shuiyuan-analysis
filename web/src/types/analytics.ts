@@ -414,6 +414,10 @@ export interface CompanyAnalysisData {
   }
   automated_valuation?: AutomatedValuationData | null
   automated_valuation_issue?: string | null
+  /** 估值来源：当日分析快照（收盘后生成、只读）或实时试算 */
+  valuation_source?:
+    | { kind: 'SNAPSHOT'; trading_date: string; generated_at: string; valuation_params_version: string; snapshot_file: string }
+    | { kind: 'LIVE'; stale_snapshot_date?: string | null }
   events_analysis?: {
     ticker: string
     matched_count?: number

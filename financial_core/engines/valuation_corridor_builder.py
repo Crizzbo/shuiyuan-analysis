@@ -9,6 +9,8 @@ from __future__ import annotations
 import math
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from .valuation_params import load_valuation_params, pick_by_membership
+
 
 def calibrate_owner_fcf(
     *,
@@ -108,15 +110,20 @@ def build_growth_and_discount_scenarios(
     adj_terminal_growth: Optional[float],
     diagnostics: List[str],
 ) -> Dict[str, Any]:
-    """构建保守/基准/乐观三态增长曲线与风险调节后折现参数."""
-    base_term_g = adj_terminal_growth if adj_terminal_growth is not None else (0.015 if market == "JP" else 0.025)
+    """构建保守/基准/乐观三态增长曲线与风险调节后折现参数（全部假设取自 config/valuation_params.json）."""
+    params = load_valuation_params()
+    years = range(params["forecast_years"])
+    disc, grow, lev = params["discount"], params["growth"], params["leverage"]
+    gap = disc["min_gap_over_terminal_growth"]
+
+    base_term_g = adj_terminal_growth if adj_terminal_growth is not None else disc["terminal_growth"][market]
     if adj_discount_rate is not None:
         base_r = adj_discount_rate
     else:
-        spread = 0.030 if industry_id in ("utilities", "equity_reit") else (0.042 if market == "JP" else 0.038)
+        spread = disc["low_risk_asset_spread"] if industry_id in disc["low_risk_industries"] else disc["asset_risk_spread"][market]
         asset_floor = round(risk_free_rate + spread, 4)
-        base_r = round(max(base_term_g + 0.015, computed_wacc, asset_floor), 4)
-        if asset_floor > computed_wacc + 0.004:
+        base_r = round(max(base_term_g + gap, computed_wacc, asset_floor), 4)
+        if asset_floor > computed_wacc + disc["floor_protection_notice_margin"]:
             diagnostics.append(
                 f"无杠杆资产折现下沿保护：避免低波动或债务税盾将折现率压低至 {asset_floor * 100:.1f}% 以下"
             )
@@ -136,73 +143,80 @@ def build_growth_and_discount_scenarios(
     elif raw_rev_cagr is not None or raw_fcf_cagr is not None:
         eff_fcf = raw_fcf_cagr
         if raw_rev_cagr is not None and raw_fcf_cagr is not None:
-            fcf_cap = max(0.12, max(0.0, raw_rev_cagr) * 2.0 + 0.06)
-            eff_fcf = max(-0.15, min(fcf_cap, raw_fcf_cagr))
+            cap = grow["fcf_cagr_cap"]
+            fcf_cap = max(cap["min"], max(0.0, raw_rev_cagr) * cap["revenue_multiple"] + cap["add"])
+            eff_fcf = max(grow["fcf_cagr_floor"], min(fcf_cap, raw_fcf_cagr))
+        weight = grow["blend_weight"]
         blended = (
-            0.65 * raw_rev_cagr + 0.35 * eff_fcf
+            weight["revenue"] * raw_rev_cagr + weight["fcf"] * eff_fcf
             if (raw_rev_cagr is not None and eff_fcf is not None)
             else (raw_rev_cagr if raw_rev_cagr is not None else float(eff_fcf))
         )
         if blended < 0.0:
+            neg = grow["negative_trend"]
             is_neg_trend = True
-            g1 = round(max(-0.04, blended * 0.6), 4)
-            base_term_g = min(base_term_g, 0.010 if market == "JP" else 0.015)
-            base_rates = [round(g1 * (1.0 - s * 0.22) + base_term_g * (s * 0.22), 4) for s in range(5)]
+            g1 = round(max(neg["first_year_floor"], blended * neg["first_year_factor"]), 4)
+            base_term_g = min(base_term_g, neg["terminal_growth_cap"][market])
+            fade = neg["fade_per_year"]
+            base_rates = [round(g1 * (1.0 - s * fade) + base_term_g * (s * fade), 4) for s in years]
             growth_basis = "XBRL_NEGATIVE_TREND_CONSERVATIVE"
             diagnostics.append(
                 f"营收收缩防护：近 3 年复合增速 {blended * 100:.1f}%，已解除正增长下限并下调永续增速至 {base_term_g * 100:.1f}%"
             )
         else:
-            g1 = round(max(0.01, min(0.24, blended)), 4)
+            pos, low = grow["positive_trend"], grow["low_margin_cap"]
+            g1 = round(max(pos["first_year_min"], min(pos["first_year_max"], blended)), 4)
             ebit_margin = (op_inc / rev) if (rev > 0 and op_inc is not None) else None
             if (
                 ebit_margin is not None
-                and ebit_margin < 0.08
-                and industry_id not in ("software", "semiconductors", "biotech", "digital_platforms")
-                and g1 > 0.15
+                and ebit_margin < low["operating_margin_below"]
+                and industry_id not in low["exempt_industries"]
+                and g1 > low["first_year_cap"]
             ):
-                g1 = 0.15
+                g1 = low["first_year_cap"]
                 diagnostics.append(
-                    f"低营业利润率分销/服务约束：实测营业利润率 {ebit_margin * 100:.1f}% (<8%)，5年初始增速封顶 15.0%"
+                    f"低营业利润率分销/服务约束：实测营业利润率 {ebit_margin * 100:.1f}% "
+                    f"(<{low['operating_margin_below'] * 100:.0f}%)，5年初始增速封顶 {g1 * 100:.1f}%"
                 )
+            fade = pos["fade_per_year"]
             base_rates = [
-                round(max(base_term_g + 0.005, g1 * (1.0 - s * 0.18) + base_term_g * (s * 0.18)), 4)
-                for s in range(5)
+                round(max(base_term_g + pos["min_spread_over_terminal_growth"], g1 * (1.0 - s * fade) + base_term_g * (s * fade)), 4)
+                for s in years
             ]
             growth_basis = "XBRL_HISTORICAL_CAGR"
-    elif clean_ticker in ("NVDA", "AMD", "PLTR", "TSLA"):
-        base_rates = [0.22, 0.18, 0.14, 0.10, 0.06]
-    elif clean_ticker in ("AAPL", "MSFT", "GOOGL", "META", "AVGO", "TSM", "8035", "6857"):
-        base_rates = [0.13, 0.11, 0.09, 0.07, 0.05]
-    elif industry_id in ("autos", "oil_gas", "metals_mining", "chemicals", "transport_logistics"):
-        base_rates = [0.045, 0.038, 0.032, 0.025, 0.020]
     else:
-        base_rates = [0.08, 0.07, 0.055, 0.045, 0.035]
+        base_rates = list(pick_by_membership(grow["fallback_paths"], ticker=clean_ticker, industry=industry_id)["rates"])
 
-    is_extreme_lev = net_debt is not None and (net_debt > market_equity * 1.0 or (op_inc and op_inc > 0 and net_debt / op_inc > 4.5))
-    is_mod_lev = net_debt is not None and net_debt > market_equity * 0.65 and (raw_rev_cagr is None or raw_rev_cagr < 0.06)
+    is_extreme_lev = net_debt is not None and (
+        net_debt > market_equity * lev["extreme_net_debt_to_market_cap"]
+        or (op_inc and op_inc > 0 and net_debt / op_inc > lev["extreme_net_debt_to_operating_income"])
+    )
+    is_mod_lev = net_debt is not None and net_debt > market_equity * lev["moderate_net_debt_to_market_cap"] and (
+        raw_rev_cagr is None or raw_rev_cagr < lev["moderate_max_revenue_cagr"]
+    )
     if adj_discount_rate is None and (is_extreme_lev or is_mod_lev):
-        lev_spread = 0.048 if is_extreme_lev else 0.035
+        lev_spread = lev["extreme_spread"] if is_extreme_lev else lev["moderate_spread"]
         base_r = round(max(base_r, risk_free_rate + lev_spread), 4)
-        base_term_g = min(base_term_g, 0.015)
+        base_term_g = min(base_term_g, lev["terminal_growth_cap"])
         diagnostics.append(
             f"高杠杆保守校准：净负债/市值比 {(float(net_debt or 0.0) / max(market_equity, 1.0)) * 100:.0f}% 偏高，下调永续增速并设定风险折现率 {base_r * 100:.1f}%"
         )
 
     if base_term_g >= base_r:
-        base_term_g = round(base_r - 0.015, 3)
+        base_term_g = round(base_r - gap, 3)
 
-    cons_r = min(0.16, base_r + 0.015)
-    cons_term_g = max(0.008 if market == "JP" else 0.01, base_term_g - 0.01)
+    cons, opt = params["scenarios"]["conservative"], params["scenarios"]["optimistic"]
+    cons_r = min(cons["discount_cap"], base_r + cons["discount_add"])
+    cons_term_g = max(cons["terminal_growth_floor"][market], base_term_g - cons["terminal_growth_cut"])
     cons_rates = (
-        [round(min(g - 0.005, g * 0.5 - 0.005), 4) for g in base_rates]
+        [round(min(g - cons["negative_growth_cut"], g * cons["negative_growth_factor"] - cons["negative_growth_cut"]), 4) for g in base_rates]
         if is_neg_trend
-        else [max(0.005, round(g * 0.45, 4)) for g in base_rates]
+        else [max(cons["growth_floor"], round(g * cons["growth_factor"], 4)) for g in base_rates]
     )
-    opt_term_g = min(0.035, base_term_g + 0.005)
-    opt_r = max(opt_term_g + 0.015, min(0.15, base_r - 0.01))
+    opt_term_g = min(opt["terminal_growth_cap"], base_term_g + opt["terminal_growth_add"])
+    opt_r = max(opt_term_g + gap, min(opt["discount_cap"], base_r - opt["discount_cut"]))
     opt_rates = [
-        min(0.35, round((g * 1.45) if g >= 0 else max(g * 0.55, g + 0.02), 4))
+        min(opt["growth_cap"], round((g * opt["growth_factor"]) if g >= 0 else max(g * opt["negative_growth_factor"], g + opt["negative_growth_add"]), 4))
         for g in base_rates
     ]
 
@@ -217,6 +231,7 @@ def build_growth_and_discount_scenarios(
         "opt_discount_rate": opt_r,
         "opt_terminal_growth": opt_term_g,
         "opt_growth_rates": opt_rates,
+        "params_version": params["version"],
     }
 
 

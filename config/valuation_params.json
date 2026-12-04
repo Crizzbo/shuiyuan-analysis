@@ -1,0 +1,101 @@
+{
+  "version": "2026-12-04.1",
+  "说明": "个股现金流折现估值的全部假设参数（单一来源）。由 financial_core/engines/valuation_params.py 读取；估值结果与每日分析快照都记录本版本号。修改任何数值都必须同时升版本号。",
+  "calibration_status": "未校准：本版数值原样沿用 2026-12-04 之前写在代码里的经验值，尚未用复盘样本校准（截至 2026-12-04 可核实的复盘仅 32 条）。",
+  "forecast_years": 5,
+  "discount": {
+    "说明": "折现率与永续增速。折现率取 max(永续增速+最小间隔, 加权资本成本, 无风险利率+资产风险溢价)。",
+    "terminal_growth": {"US": 0.025, "JP": 0.015},
+    "min_gap_over_terminal_growth": 0.015,
+    "asset_risk_spread": {"US": 0.038, "JP": 0.042},
+    "low_risk_industries": ["utilities", "equity_reit"],
+    "low_risk_asset_spread": 0.030,
+    "floor_protection_notice_margin": 0.004
+  },
+  "growth": {
+    "说明": "五年增长路径：优先用户输入，其次按近三年营收与现金流复合增速推算，都没有时用下方兜底路径。",
+    "blend_weight": {"revenue": 0.65, "fcf": 0.35},
+    "fcf_cagr_floor": -0.15,
+    "fcf_cagr_cap": {"min": 0.12, "revenue_multiple": 2.0, "add": 0.06},
+    "negative_trend": {
+      "first_year_factor": 0.6,
+      "first_year_floor": -0.04,
+      "terminal_growth_cap": {"US": 0.015, "JP": 0.010},
+      "fade_per_year": 0.22
+    },
+    "positive_trend": {
+      "first_year_min": 0.01,
+      "first_year_max": 0.24,
+      "fade_per_year": 0.18,
+      "min_spread_over_terminal_growth": 0.005
+    },
+    "low_margin_cap": {
+      "operating_margin_below": 0.08,
+      "first_year_cap": 0.15,
+      "exempt_industries": ["software", "semiconductors", "biotech", "digital_platforms"]
+    },
+    "fallback_paths": [
+      {"tickers": ["NVDA", "AMD", "PLTR", "TSLA"], "rates": [0.22, 0.18, 0.14, 0.10, 0.06]},
+      {"tickers": ["AAPL", "MSFT", "GOOGL", "META", "AVGO", "TSM", "8035", "6857"], "rates": [0.13, 0.11, 0.09, 0.07, 0.05]},
+      {"industries": ["autos", "oil_gas", "metals_mining", "chemicals", "transport_logistics"], "rates": [0.045, 0.038, 0.032, 0.025, 0.020]},
+      {"rates": [0.08, 0.07, 0.055, 0.045, 0.035]}
+    ]
+  },
+  "leverage": {
+    "说明": "高杠杆判定：极高杠杆或中度杠杆且增长偏弱时，抬高折现率下限并压低永续增速。",
+    "extreme_net_debt_to_market_cap": 1.0,
+    "extreme_net_debt_to_operating_income": 4.5,
+    "moderate_net_debt_to_market_cap": 0.65,
+    "moderate_max_revenue_cagr": 0.06,
+    "extreme_spread": 0.048,
+    "moderate_spread": 0.035,
+    "terminal_growth_cap": 0.015
+  },
+  "scenarios": {
+    "说明": "保守与乐观情景相对基准情景的调整。",
+    "conservative": {
+      "discount_add": 0.015,
+      "discount_cap": 0.16,
+      "terminal_growth_cut": 0.01,
+      "terminal_growth_floor": {"US": 0.01, "JP": 0.008},
+      "growth_factor": 0.45,
+      "growth_floor": 0.005,
+      "negative_growth_factor": 0.5,
+      "negative_growth_cut": 0.005
+    },
+    "optimistic": {
+      "terminal_growth_add": 0.005,
+      "terminal_growth_cap": 0.035,
+      "discount_cut": 0.01,
+      "discount_cap": 0.15,
+      "growth_factor": 1.45,
+      "growth_cap": 0.35,
+      "negative_growth_factor": 0.55,
+      "negative_growth_add": 0.02
+    }
+  },
+  "cost_of_capital": {
+    "说明": "加权资本成本的输入假设：股权风险溢价、小盘溢价、缺省贝塔、税率与债务成本。",
+    "equity_risk_premium": {"normal": 0.050, "high_vix": 0.055, "high_vix_threshold": 25.0},
+    "vix_when_missing": 20.0,
+    "small_cap_premium": [
+      {"market_cap_usd_below": 1000000000.0, "add": 0.010, "notice": true},
+      {"market_cap_usd_below": 3000000000.0, "add": 0.005, "notice": false}
+    ],
+    "usdjpy_when_missing": 155.0,
+    "usdjpy_sanity_min": 50.0,
+    "fallback_beta": [
+      {"tickers": ["NVDA", "AMD", "PLTR", "TSLA"], "beta": 1.45},
+      {"tickers": ["AAPL", "MSFT", "GOOGL", "META", "AVGO", "TSM", "8035", "6857"], "beta": 1.20},
+      {"beta": 1.10}
+    ],
+    "statutory_tax_rate": {"US": 0.21, "JP": 0.30},
+    "effective_tax_rate_bounds": [0.05, 0.45],
+    "cost_of_debt": {
+      "min_spread_over_risk_free": 0.005,
+      "max_spread_over_risk_free": 0.08,
+      "fallback_spread_over_risk_free": 0.010,
+      "fallback_floor": {"US": 0.050, "JP": 0.025}
+    }
+  }
+}

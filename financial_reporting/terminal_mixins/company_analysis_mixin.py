@@ -15,6 +15,7 @@ from financial_core.engines.company_facts_normalizer import (
 from financial_core.engines.multi_asset_screening_engine import AssetClassClassifier
 from finance_tools.governance_and_pipeline.financial_analysis_gateway import FinancialAnalysisGateway
 from financial_reporting.ai_research_agent import AIEngineAdapter, AIResearchAgent
+from financial_reporting.analysis_snapshot import snapshot_for_display
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 
 from ._common import (
@@ -332,16 +333,26 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
 
         auto_val_res = None
         auto_valuation_issue = None
-        try:
-            val_code, val_payload = self.auto_calculate_company_valuation(
-                clean_ticker, quotes_map=quotes_map, as_of_iso=as_of_iso
-            )
-            if val_code == 200 and val_payload.get("ok"):
-                auto_val_res = val_payload.get("data")
-            else:
-                auto_valuation_issue = (val_payload.get("error") or {}).get("message")
-        except Exception:
-            auto_valuation_issue = "自动估值执行失败"
+        # 优先展示当日分析快照（收盘后生成、只追加），保证同一交易日内结论不随打开时间变化；
+        # 没有对应当前交易日的快照时才现场试算，并在页面标明“实时试算”。
+        snapshot = snapshot_for_display(self.data_dir, clean_ticker, quote_info or {}, market)
+        if snapshot and snapshot["is_current"]:
+            auto_val_res = snapshot["valuation"]
+            auto_valuation_issue = (snapshot.get("blocked_reason") or {}).get("message")
+            valuation_source = {"kind": "SNAPSHOT", **{k: snapshot.get(k) for k in (
+                "trading_date", "generated_at", "valuation_params_version", "snapshot_file")}}
+        else:
+            valuation_source = {"kind": "LIVE", "stale_snapshot_date": (snapshot or {}).get("trading_date")}
+            try:
+                val_code, val_payload = self.auto_calculate_company_valuation(
+                    clean_ticker, quotes_map=quotes_map, as_of_iso=as_of_iso
+                )
+                if val_code == 200 and val_payload.get("ok"):
+                    auto_val_res = val_payload.get("data")
+                else:
+                    auto_valuation_issue = (val_payload.get("error") or {}).get("message")
+            except Exception:
+                auto_valuation_issue = "自动估值执行失败"
 
         events_analysis = self.get_company_events(clean_ticker, company_name)
         multi_asset_profile = self._build_multi_asset_profile(
@@ -450,6 +461,7 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
                 },
                 "automated_valuation": auto_val_res,
                 "automated_valuation_issue": auto_valuation_issue,
+                "valuation_source": valuation_source,
                 "events_analysis": events_analysis,
             },
             as_of=(quote_info or {}).get("timestamp_iso", as_of_iso),
