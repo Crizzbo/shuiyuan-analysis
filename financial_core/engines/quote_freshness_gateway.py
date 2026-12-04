@@ -68,6 +68,15 @@ class QuoteFreshnessGateway:
 
     MAX_STALENESS_HOURS: float = 24.0
 
+    # 按东京时段报价的非数字代码（日经指数、日经波动率、美元兑日元）
+    JP_SESSION_SYMBOLS = frozenset({"^N225", "^N225VI", "USDJPY"})
+
+    @classmethod
+    def market_of_ticker(cls, ticker: str) -> str:
+        """标的所属交易时段：日股代码（纯数字或 .T 结尾）与东京时段报价的指数/汇率为 JP，其余为 US。"""
+        t = ticker.strip().upper()
+        return "JP" if (t.isdigit() or t.endswith(".T") or t in cls.JP_SESSION_SYMBOLS) else "US"
+
     @classmethod
     def get_current_system_date(cls, now_dt: Optional[datetime] = None) -> str:
         """纯函数动态获取系统权威当前日期 (YYYY-MM-DD)，彻底废除静态硬编码."""

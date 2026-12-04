@@ -14,6 +14,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
+from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from financial_core.pipeline.information_pipeline_board_engine import MACRO_INDICATORS_TEMPLATE_SPECS
 from finance_tools.governance_and_pipeline.data_readiness_tracker import is_excluded_quote
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
@@ -479,7 +480,7 @@ class _QuotesOhlcvMixin:
 
         formatted_quotes: Dict[str, Dict[str, Any]] = {}
         for ticker, (_, obj, acq) in latest_by_ticker.items():
-            market = "JP" if (ticker.isdigit() or ticker.endswith(".T") or ticker in ("^N225", "^N225VI", "USDJPY")) else "US"
+            market = QuoteFreshnessGateway.market_of_ticker(ticker)
             currency = obj.get("currency", "JPY" if market == "JP" else "USD")
             timestamp = str(obj.get("timestamp_iso") or "")
             price = obj.get("current_price")

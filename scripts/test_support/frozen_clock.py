@@ -28,6 +28,7 @@ CLOCK_MODULES = (
     "financial_reporting.terminal_mixins._quotes_ohlcv_mixin",
     "financial_reporting.terminal_mixins._common",
     "financial_reporting.data_collection_gateway",
+    "finance_tools.governance_and_pipeline.data_readiness_tracker",
 )
 
 
