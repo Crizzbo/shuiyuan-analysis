@@ -29,6 +29,10 @@ export interface CandidateItem {
   asset_category?: string
   multi_asset_action?: string
   valuation_status?: string | null
+  /** 列表页估值索引：估值时间（UTC）、三表是否官方来源、财报会计期；STALE_RULES 表示按旧规则算出、等待重算 */
+  valued_at?: string | null
+  filing_verified?: boolean | null
+  period_end?: string | null
   industry_id?: string | null
   industry_name_zh?: string | null
   sec_sic?: string | null
@@ -604,6 +608,16 @@ export interface ValuationScenarioItem {
   description: string
 }
 
+/** 市场估值回落参考价：经营按中性情景不变，折现按长期常规风险溢价（与三情景分开列示；未做市场校准时为空） */
+export interface MarketNormalizedValue {
+  value_per_share: number
+  discount_rate_pct: number
+  terminal_discount_rate_pct?: number | null
+  terminal_growth_pct: number
+  label: string
+  description: string
+}
+
 export interface ValuationCorridor {
   conservative_floor: ValuationScenarioItem
   base_fair_value: ValuationScenarioItem
@@ -612,6 +626,7 @@ export interface ValuationCorridor {
   margin_of_safety_pct: number
   verdict_grade: string
   valuation_verdict: string
+  market_normalized_value?: MarketNormalizedValue | null
 }
 
 export interface AutomatedValuationData {
@@ -628,6 +643,9 @@ export interface AutomatedValuationData {
   quote_timestamp: string
   underlying_facts: {
     source_filing: string
+    /** 三表来源标记与是否为认可的官方来源（人工整理资料为 UNVERIFIED / false） */
+    filing_provenance?: string
+    filing_verified?: boolean
     period_end: string
     free_cash_flow: number
     free_cash_flow_formatted: string
@@ -657,15 +675,7 @@ export interface AutomatedValuationData {
     market_equity: number
     market_debt: number
   }
-  valuation_corridor?: {
-    conservative_floor: ValuationScenarioItem
-    base_fair_value: ValuationScenarioItem
-    optimistic_target: ValuationScenarioItem
-    current_price: number
-    margin_of_safety_pct: number
-    verdict_grade: string
-    valuation_verdict: string
-  } | null
+  valuation_corridor?: ValuationCorridor | null
   capital_cost_wacc: {
     wacc_pct: number
     cost_of_equity_pct: number

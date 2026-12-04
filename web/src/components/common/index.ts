@@ -11,6 +11,7 @@ export * from './ContractionWaveform';
 export * from './TickerHoverCard';
 export * from './InfoTooltip';
 export * from './ErrorBoundary';
+export * from './ValuationIndexPill';
 
 
 

@@ -19,7 +19,7 @@ from financial_core.engines.reit_and_relative_valuation import (
     compute_reit_ffo_valuation,
 )
 from financial_core.engines.base_rate_paths import nopat_conversion
-from financial_core.engines.valuation_params import load_valuation_params
+from financial_core.engines.valuation_params import is_official_filing, load_valuation_params
 from financial_core.engines.valuation_corridor_builder import (
     build_growth_and_discount_scenarios,
     calibrate_owner_fcf,
@@ -559,6 +559,7 @@ class TerminalValuationMixin:
             "source_filing": source_filing,
             # 三表来源：官方底账加载器写入的标记；人工整理档案或来源不明一律标 UNVERIFIED
             "filing_provenance": raw_table.get("provenance") or "UNVERIFIED",
+            "filing_verified": is_official_filing(raw_table.get("provenance")),
             "period_end": period_end,
             "revenue_cagr_3y": raw_rev_cagr,
             "free_cash_flow": fcf,
@@ -754,7 +755,6 @@ class TerminalValuationMixin:
             input_sha256=corridor_res["input_sha256"],
             implementation_path=corridor_res["implementation_path"],
         )
-        res_payload["valuation_params_version"] = scenario_params["params_version"]  # 本次估值所用假设参数版本
 
         return 200, self._envelope(
             res_payload,

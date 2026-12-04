@@ -1,7 +1,8 @@
 """每日研报自动生成与预测账本到期对账回归。
 
 覆盖：推荐卡准入与排序、评级分档、价格原样保留、要闻过滤（排除公司例行申报）、输入只写一次、
-收盘汇总可作入账价格出处、到期对账（区间、触及、在途、无成交价、无出处旧记录）。
+收盘汇总可作入账价格出处、到期对账（区间、触及、在途、无成交价、无出处旧记录）、
+财报未经官方来源核实的估值不入账，此前已入账的同类记录对账后不计入复盘成绩。
 全部离线：账本、行情文件、事件库写入项目 .cache 临时目录，不读写 data/。
 """
 
@@ -16,7 +17,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from financial_core.engines.prediction_contract import archived_price, verify_baseline_evidence  # noqa: E402
+from financial_core.engines.prediction_contract import (  # noqa: E402
+    REVIEW_UNVERIFIED_FILING, archived_price, build_review_scorecard, verify_baseline_evidence,
+)
 from financial_core.engines.prediction_ledger import PredictionLedger  # noqa: E402
 from financial_core.engines.retrospective_review_engine import HistoricalPredictionSnapshot  # noqa: E402
 from scripts import daily_briefing_input as dbi  # noqa: E402
@@ -66,10 +69,12 @@ class TestCardSelection(unittest.TestCase):
             snap("FFF", 100.0, 160.0, cagr=-0.03, net_debt=5e9),  # 营收下滑且有净负债
         ])
         self.assertEqual([c["ticker"] for c in data["recommended_stocks"]], ["BBB", "AAA"])
-        self.assertEqual([c["ticker"] for c in data["tracked_valuations"]], ["CCC", "DDD", "EEE", "FFF"])
+        self.assertEqual([c["ticker"] for c in data["tracked_valuations"]], ["CCC", "EEE", "FFF"])  # DDD 不入账
         reasons = data["generation"]["card_exclusions"]
         self.assertEqual(reasons["CCC"], "现价离安全买入价较远")
-        self.assertIn("官方年报", reasons["DDD"])
+        self.assertTrue(reasons["DDD"].startswith(dbi.UNVERIFIED_FILING_REASON))
+        self.assertIn("不入账", reasons["DDD"])
+        self.assertIn("1 只（DDD）财报未经官方来源核实，估值不入账", data["ai_executive_summary"])
         self.assertIn("营业利润", reasons["EEE"])
         self.assertIn("营收下滑", reasons["FFF"])
         self.assertNotIn("_safe_entry", data["recommended_stocks"][0])  # 内部排序字段不外泄
@@ -211,8 +216,9 @@ class TestSettlement(unittest.TestCase):
             days.append(sp.ExchangeCalendarEngine.get_next_trading_day("US", datetime.fromisoformat(days[-1]).date()).isoformat())
         self.bars[ticker] = [sp.Bar(d, c, c * 1.01, c * 0.99) for d, c in zip(days, closes)]
 
-    def _settle(self):
-        return sp.settle_market(self.ledger, "US", series=lambda _m, code: self.bars.get(code, []), params=PARAMS)
+    def _settle(self, unverified=lambda _m, _d: frozenset()):
+        return sp.settle_market(self.ledger, "US", series=lambda _m, code: self.bars.get(code, []), params=PARAMS,
+                                unverified=unverified)
 
     def test_due_predictions_settled_against_benchmark(self):
         horizon = PARAMS["settlement"]["horizon_trading_days"]
@@ -235,6 +241,26 @@ class TestSettlement(unittest.TestCase):
         self.assertTrue(self.ledger.verify_integrity().is_valid)
         self.assertEqual(self._settle()["settled"], 0)  # 已结案的不重复对账
 
+    def test_unverified_filing_records_settled_but_left_out_of_scorecard(self):
+        horizon = PARAMS["settlement"]["horizon_trading_days"]
+        self._series("SPY", [100.0] * (horizon + 1))
+        for t in ("AAA", "BBB"):
+            self._series(t, [100.0] * horizon + [110.0])
+            self._predict(t)
+        briefings = self.tmp / "briefings"
+        (briefings / "2026-10-01").mkdir(parents=True)
+        (briefings / "2026-10-01" / "US_briefing_input.json").write_text(json.dumps({"generation": {"card_exclusions": {
+            "BBB": dbi.UNVERIFIED_FILING_REASON, "CCC": "现价离安全买入价较远"}}}, ensure_ascii=False), encoding="utf-8")
+
+        summary = self._settle(sp.unverified_filing_loader(briefings))
+        self.assertEqual((summary["settled"], summary["unverified_filing"]), (2, 1))
+        self.assertIn("其中财报未核实 1 条，不计入复盘成绩", sp.settlement_message(summary))
+        card = build_review_scorecard(self.ledger.get_review_rows(), lambda *_: 100.0)
+        self.assertEqual((card["total_reviews"], card["verified_reviews"]), (2, 1))
+        self.assertEqual([(e["reason"], e["count"]) for e in card["excluded"]], [(REVIEW_UNVERIFIED_FILING, 1)])
+        self.assertTrue(self.ledger.verify_integrity().is_valid)
+        self.assertEqual(sp.unverified_filing_loader(briefings)("US", "2026-10-02"), frozenset())  # 当日无日报输入
+
     def test_maturity_counts_trading_days(self):
         self.assertEqual(sp.maturity_day("US", "2026-11-25", 1), "2026-11-27")  # 跳过感恩节
 
@@ -252,7 +278,8 @@ class TestSettlement(unittest.TestCase):
                 return type("R", (), {"is_valid": True})()
 
         self._series("SPY", [100.0, 101.0])
-        summary = sp.settle_market(Legacy(), "US", series=lambda _m, code: self.bars.get(code, []), params=PARAMS)
+        summary = sp.settle_market(Legacy(), "US", series=lambda _m, code: self.bars.get(code, []), params=PARAMS,
+                                   unverified=lambda _m, _d: frozenset())
         self.assertEqual((summary["untraceable"], summary["settled"]), (1, 0))
         self.assertIn("无买入价出处的旧记录 1 条未对账", sp.settlement_message(summary))
 

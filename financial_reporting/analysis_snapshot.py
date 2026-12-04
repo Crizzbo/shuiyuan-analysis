@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 
 from finance_tools.governance_and_pipeline.append_only_store import content_hash as _content_hash
 from finance_tools.governance_and_pipeline.append_only_store import write_append_only
-from financial_core.engines.valuation_params import valuation_params_version
+from financial_core.engines.valuation_params import is_official_filing, valuation_params_version
 
 SCHEMA = "analysis_snapshot.v1"
 MARKET_TZ = {"US": ZoneInfo("America/New_York"), "JP": ZoneInfo("Asia/Tokyo")}
@@ -94,4 +94,7 @@ def snapshot_for_display(data_dir: Path, ticker: str, current_quote: Dict[str, A
         return None
     current_day = quote_trading_date(current_quote, market)
     snapshot["is_current"] = bool(current_day) and snapshot.get("trading_date") == current_day
+    facts = (snapshot.get("valuation") or {}).get("underlying_facts")
+    if isinstance(facts, dict) and "filing_verified" not in facts:  # 加此字段之前生成的快照：按同一口径补算
+        facts["filing_verified"] = is_official_filing(facts.get("filing_provenance"))
     return snapshot

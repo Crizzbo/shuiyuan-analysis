@@ -50,6 +50,7 @@ class _Pipeline(unittest.TestCase):
         self.merge_calls = []
         self.briefing_calls = []
         self.settle_calls = []
+        self.index_calls = []
 
     def _close(self, generated_at, stop_reason=None):
         payload = {"market": "JP", "trading_date": "2026-12-04", "generated_at": generated_at,
@@ -75,11 +76,15 @@ class _Pipeline(unittest.TestCase):
         self.settle_calls.append(market)
         return {"settled": 2, "not_due": 4, "untraceable": 0, "no_price": 0}
 
-    def _run(self, collect, publish=None, **rebuild_kw):
+    def _index(self, svc, *, market):
+        self.index_calls.append(market)
+        return {"status": "COMPLETED", "updated": 164, "total_indexed": 539}
+
+    def _run(self, collect, publish=None, refresh_index=None, **rebuild_kw):
         return mcp.run_close_pipeline("JP", data_dir=self.data_dir, now=AFTER_JP_CLOSE, collect=collect,
                                       rebuild=self._rebuild(**rebuild_kw), service_factory=object,
                                       merge_archive=self._merge, publish_briefing=publish or self._publish,
-                                      settle=self._settle)
+                                      settle=self._settle, refresh_index=refresh_index or self._index)
 
 
 class TestCompleteCloseFile(_Pipeline):
@@ -120,6 +125,17 @@ class TestRunClosePipeline(_Pipeline):
         self.assertEqual((self.briefing_calls, self.settle_calls), ([("JP", "2026-12-04")], ["JP"]))
         self.assertIn("日报推荐 1 只、入账 6 条", result["message"])
         self.assertIn("到期对账 2 条，在途 4 条", result["message"])
+        self.assertEqual(self.index_calls, ["JP"])
+        self.assertIn("列表页估值索引重算 164 只", result["message"])
+
+    def test_index_refresh_failure_keeps_success(self):
+        self._close("2026-12-04T07:01:00+00:00")
+
+        def refresh(*_a, **_k):
+            raise OSError("索引文件被占用")
+        status, result = self._run(None, refresh_index=refresh)
+        self.assertEqual(status, "SUCCESS")
+        self.assertIn("列表页估值索引重算失败（OSError: 索引文件被占用），下次收盘后再算", result["message"])
 
     def test_briefing_failure_is_partial_and_retried(self):
         self._close("2026-12-04T07:01:00+00:00")
@@ -129,7 +145,7 @@ class TestRunClosePipeline(_Pipeline):
         status, result = self._run(None, publish=publish)
         self.assertEqual(status, "PARTIAL_SUCCESS")
         self.assertIn("日报或对账失败（ValueError: 研报结构校验失败），下个整点重试", result["message"])
-        self.assertEqual(self.settle_calls, [])
+        self.assertEqual((self.settle_calls, self.index_calls), ([], []))
 
     def test_existing_complete_close_skips_collection(self):
         self._close("2026-12-04T07:01:00+00:00")

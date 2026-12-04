@@ -18,6 +18,7 @@ from financial_core.engines.reit_and_relative_valuation import (
     analyze_roic_and_multiples,
     compute_reit_ffo_valuation,
 )
+from financial_reporting.screener_valuation_indexer import current_rule_stamp
 from financial_reporting.watersource_terminal_service import WatersourceTerminalService
 from scripts.test_support.frozen_clock import OUT_OF_UNIVERSE_BATCH, pinned_to_quote_archive
 
@@ -145,7 +146,13 @@ class TestWorkflowReitRelAdrAndDualTriggers(unittest.TestCase):
         self.assertTrue({"SPY", "QQQ", "SMH", "1306", "TLT", "GLD", "SCHD"}.issubset(tickers))
 
     def test_06_watchlist_dual_resonance_trigger_isolation(self) -> None:
-        """UT-WL-06: 当监控标的同时处于 SEPA 枢轴买区且 MoS>=15% 时升级为 DUAL_RESONANCE_TRIGGER."""
+        """UT-WL-06: 当监控标的同时处于 SEPA 枢轴买区且 MoS>=15% 时升级为 DUAL_RESONANCE_TRIGGER；
+        估值所用财报未经官方核实时只保留枢轴买区，不升级。"""
+        for filing_verified, tag in ((True, "DUAL_RESONANCE_TRIGGER"), (False, "PIVOT_BUY_ZONE")):
+            with self.subTest(filing_verified=filing_verified):
+                self._run_dual_resonance_case(filing_verified, tag)
+
+    def _run_dual_resonance_case(self, filing_verified: bool, expected_tag: str) -> None:
         tmp_dir = Path(tempfile.mkdtemp(prefix="wl_dual_"))
         try:
             idx_dir = tmp_dir / "pipeline_state"
@@ -162,6 +169,8 @@ class TestWorkflowReitRelAdrAndDualTriggers(unittest.TestCase):
                             "margin_of_safety_pct": 33.3,
                             "roic_pct": 24.5,
                             "fundamental_rating": "买入",
+                            "filing_verified": filing_verified,
+                            **current_rule_stamp(),
                         }
                     }
                 }),
@@ -196,9 +205,9 @@ class TestWorkflowReitRelAdrAndDualTriggers(unittest.TestCase):
                 self.svc._load_single_ticker_ohlcv = lambda tk: None
                 wl = self.svc.get_watchlist_monitor(tickers=["TESTX"])["data"]["items"]
                 self.assertEqual(len(wl), 1)
-                self.assertEqual(wl[0]["alert_tag"], "DUAL_RESONANCE_TRIGGER")
-                self.assertTrue(wl[0]["alert_triggered"])
-                self.assertTrue(wl[0]["valuation_buy_zone"])
+                self.assertEqual(wl[0]["alert_tag"], expected_tag)
+                self.assertEqual(wl[0]["alert_triggered"], filing_verified)  # 单独的枢轴买区不算触发
+                self.assertEqual(wl[0]["valuation_buy_zone"], filing_verified)
                 self.assertAlmostEqual(wl[0]["margin_of_safety_pct"], 33.3, places=1)
             finally:
                 self.svc.data_dir = orig_dir

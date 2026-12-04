@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react'
 import { api } from '../../services/api'
 import type { TradePositionItem, TraderWorkspaceSummary, WatchlistMonitorItem } from '../../types/api'
 import { getErrorMessage, showToast } from '../../utils/toast'
-import { Sparkline } from '../common'
+import { Sparkline, ValuationIndexPill } from '../common'
+import { valuationIndexNote, valuationIndexState } from '../../utils/valuationIndex'
 import { mosBadge } from '../../utils/marketTone'
 
 interface WatchlistMonitorCardProps {
@@ -422,11 +423,12 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                         <span className={`text-[9px] px-1.5 py-0.2 rounded border font-semibold ${ALERT_BADGE[row.alert_tag] || ALERT_BADGE.WATCH}`}>
                           {row.alert_zh}
                         </span>
+                        <ValuationIndexPill item={row} className="text-[9px]" />
                         {row.margin_of_safety_pct != null && Number.isFinite(row.margin_of_safety_pct) && (
                           <span
-                            title={`估值基准 ${row.fair_value ?? '—'} · ROIC ${row.roic_pct != null ? `${row.roic_pct.toFixed(1)}%` : '—'}`}
+                            title={`估值基准 ${row.fair_value ?? '—'} · ROIC ${row.roic_pct != null ? `${row.roic_pct.toFixed(1)}%` : '—'} · ${valuationIndexNote(row)}`}
                             className={`text-[9px] font-mono px-1 py-0.2 rounded border ${
-                              row.margin_of_safety_pct >= 15 || row.margin_of_safety_pct < -15
+                              valuationIndexState(row) !== 'UNVERIFIED' && (row.margin_of_safety_pct >= 15 || row.margin_of_safety_pct < -15)
                                 ? mosBadge(row.margin_of_safety_pct)
                                   : 'bg-slate-50 dark:bg-slate-800/70 text-[var(--text-muted)] border-[var(--border-color)]'
                             }`}

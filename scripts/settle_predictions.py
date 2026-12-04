@@ -6,6 +6,8 @@
 - 期间最低、最高价是否跌破悲观底价、触及乐观靶心、碰到安全买入价；
 - 到期价落在悲观底价与乐观靶心之间记为“命中区间”。
 只对能追溯买入价出处的预测对账（入账时已核对过归档行情）；没有出处的旧记录保持原状并计数。
+当日日报输入（data/briefings/<日期>/<市场>_briefing_input.json）注明“财报不是官方年报来源”的记录照常对账，
+但复盘记录标为财报未核实（UNVERIFIED_FILING），复盘成绩不计入。
 到期日附近没有成交价（停牌、退市）的不对账，保持在途。结果经账本写入，自动进入哈希链。
 由收盘后流水线调用；规则参数见 config/daily_briefing_params.json 的 settlement 与 benchmarks。
 """
@@ -25,9 +27,11 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from data_ingestion.core import project_path  # noqa: E402
 from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine  # noqa: E402
+from financial_core.engines.prediction_contract import REVIEW_UNVERIFIED_FILING  # noqa: E402
 from financial_core.engines.retrospective_review_engine import ActualMarketOutcome  # noqa: E402
 
 ARCHIVE_DB = PROJECT_ROOT / ".cache" / "terminal" / "queue.sqlite3"
+BRIEFINGS_DIR = PROJECT_ROOT / "data" / "briefings"
 RULE_VERSION = "settlement.v1"
 
 
@@ -65,6 +69,23 @@ def archive_series_loader(db_path: Path = ARCHIVE_DB) -> Callable[[str, str], Li
     return load
 
 
+def unverified_filing_loader(briefings_dir: Path = BRIEFINGS_DIR) -> Callable[[str, str], frozenset]:
+    """(市场, 预测日期) -> 当日日报输入里注明财报不是官方来源的代码集合；没有日报输入时为空集。"""
+    from scripts.daily_briefing_input import UNVERIFIED_FILING_REASON
+
+    cache: Dict[tuple, frozenset] = {}
+
+    def load(market: str, day: str) -> frozenset:
+        key = (market, day)
+        if key not in cache:
+            path = Path(briefings_dir) / day / f"{market}_briefing_input.json"
+            reasons = json.loads(path.read_text(encoding="utf-8"))["generation"]["card_exclusions"] if path.is_file() else {}
+            cache[key] = frozenset(t for t, why in reasons.items() if str(why).startswith(UNVERIFIED_FILING_REASON))
+        return cache[key]
+
+    return load
+
+
 def maturity_day(market: str, prediction_date: str, horizon: int) -> str:
     day = date.fromisoformat(prediction_date)
     for _ in range(horizon):
@@ -87,12 +108,13 @@ def settle_market(
     *,
     series: Callable[[str, str], List[Bar]],
     params: Dict[str, Any],
+    unverified: Callable[[str, str], frozenset],
 ) -> Dict[str, Any]:
-    """对账该市场全部到期预测；返回各类数量与本次结案的明细。"""
+    """对账该市场全部到期预测；返回各类数量与本次结案的明细。unverified 见 unverified_filing_loader。"""
     horizon = params["settlement"]["horizon_trading_days"]
     staleness = params["settlement"]["max_price_staleness_days"]
     bench_bars = series(market, params["benchmarks"][market])
-    counts = {"settled": 0, "not_due": 0, "untraceable": 0, "no_price": 0}
+    counts = {"settled": 0, "not_due": 0, "untraceable": 0, "no_price": 0, "unverified_filing": 0}
     settled: List[Dict[str, Any]] = []
     if not bench_bars:
         return {"market": market, **counts, "reason": "对账基准没有日线", "settled_items": settled}
@@ -148,10 +170,14 @@ def settle_market(
             "cognitive_bias_audit": "",
             "bayesian_prior_shift": 0.0,
         }
+        if p.ticker in unverified(market, p.prediction_date):
+            review["data_quality"] = REVIEW_UNVERIFIED_FILING
+            counts["unverified_filing"] += 1
         ledger.record_review(review)
         counts["settled"] += 1
         settled.append({"prediction_id": p.prediction_id, "ticker": p.ticker, "realized_return_pct": review["realized_return_pct"],
-                        "excess_alpha_pct": review["excess_alpha_pct"], "corridor_status": corridor})
+                        "excess_alpha_pct": review["excess_alpha_pct"], "corridor_status": corridor,
+                        "data_quality": review.get("data_quality")})
 
     integrity = ledger.verify_integrity()
     if not integrity.is_valid:
@@ -161,6 +187,8 @@ def settle_market(
 
 def settlement_message(summary: Dict[str, Any]) -> str:
     text = f"到期对账 {summary['settled']} 条，在途 {summary['not_due']} 条"
+    if summary.get("unverified_filing"):
+        text += f"（其中财报未核实 {summary['unverified_filing']} 条，不计入复盘成绩）"
     if summary["no_price"]:
         text += f"，到期无成交价 {summary['no_price']} 条"
     if summary["untraceable"]:

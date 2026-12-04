@@ -28,7 +28,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from financial_core.engines.valuation_params import load_valuation_params  # noqa: E402
+from financial_core.engines.valuation_params import is_official_filing  # noqa: E402
 
 PARAMS_PATH = PROJECT_ROOT / "config" / "daily_briefing_params.json"
 MARKET_NAME = {"US": "美股市场 (US Equities)", "JP": "日股市场 (JP Equities)"}
@@ -37,6 +37,9 @@ INDEX_LINE = {"US": (("SPY", "标普 500 基金"), ("QQQ", "纳指 100 基金"),
               "JP": (("^N225", "日经 225"), ("1306", "东证指数基金"))}
 NO_SOURCE = "暂无可靠来源（系统未接入该数据）"
 PROGRAM_TAG = "【程序生成】"
+# 财报不是官方来源（人工整理、来源不明）的估值不进推荐卡、也不入预测账本；
+# 到期对账按此前缀识别此前已入账的同类记录，标为“财报未核实”并不计入成绩（scripts/settle_predictions.py）
+UNVERIFIED_FILING_REASON = "财报不是官方年报来源"
 
 
 def load_params() -> Dict[str, Any]:
@@ -217,14 +220,12 @@ def valuation_card(snap: Dict[str, Any], params: Dict[str, Any], trend: Optional
 RATING_ZH = {"STRONG_BUY": "强烈买入", "BUY": "买入", "HOLD": "持有", "REDUCE": "减持", "SELL": "卖出"}
 
 
-def card_exclusion(snap: Dict[str, Any], card: Dict[str, Any], admitted: frozenset, params: Dict[str, Any]) -> Optional[str]:
-    """不进推荐卡的原因；None 表示可以进推荐卡（仍按安全边际排序截取）。"""
+def card_exclusion(snap: Dict[str, Any], card: Dict[str, Any], params: Dict[str, Any]) -> Optional[str]:
+    """官方财报估值不进推荐卡的原因（仍入账）；None 表示可以进推荐卡（仍按安全边际排序截取）。"""
     v = snap["valuation"]
     facts = v["underlying_facts"]
     if v.get("valuation_mode") != "DCF":
         return "非现金流折现估值"
-    if facts.get("filing_provenance") not in admitted:
-        return "财报不是官方年报来源"
     if not facts.get("revenue") or not facts.get("operating_income") or facts["operating_income"] <= 0:
         return "财报底账缺营收或营业利润（估值可能失真，需人工复核）"
     if snap["quote"]["price"] > card["_safe_entry"] * (1.0 + params["cards"]["near_entry_tolerance"]):
@@ -274,18 +275,21 @@ def build_briefing_input(
 ) -> Dict[str, Any]:
     """按 schemas/daily_briefing.schema.json 生成一份日报输入；tracked_valuations 只入账、不渲染。"""
     params = params or load_params()
-    admitted = frozenset(load_valuation_params()["market_implied"]["admitted_filing_provenances"])
     trends = trend_status(inputs["screening"], market)
 
-    cards, tracked, excluded = [], [], {}
+    cards, tracked, excluded, unverified = [], [], {}, []
     for snap in inputs["snapshots"]:
         if snap.get("status") != "VALUED" or snap.get("trading_date") != day or not snap["quote"].get("source_file"):
             continue
         if not (snap["valuation"].get("valuation_corridor") or {}).get("base_fair_value"):
             excluded[snap["ticker"]] = f"估值方式 {snap['valuation'].get('valuation_model_zh') or snap['valuation'].get('valuation_mode')} 没有三情景价格，不入账"
             continue
+        if not is_official_filing(snap["valuation"]["underlying_facts"].get("filing_provenance")):
+            excluded[snap["ticker"]] = f"{UNVERIFIED_FILING_REASON}，估值不入账"
+            unverified.append(snap["ticker"])
+            continue
         card = valuation_card(snap, params, trends.get(snap["ticker"]))
-        reason = card_exclusion(snap, card, admitted, params)
+        reason = card_exclusion(snap, card, params)
         (cards if reason is None else tracked).append(card)
         if reason:
             excluded[snap["ticker"]] = reason
@@ -314,7 +318,8 @@ def build_briefing_input(
         f"{PROGRAM_TAG}{MARKET_NAME[market]} {day} 收盘：{'，'.join(index_parts) or '指数行情暂缺'}；{breadth_text}；{vix_text}。"
         f"估值面：{valuation_text}。今日推荐 {len(cards)} 只：{card_text}；"
         f"另有 {len(tracked)} 只核心股票的估值一并记入预测账本，{params['settlement']['horizon_trading_days']} 个交易日后自动对账。"
-        "本段由程序按规则生成，未做主观判断；数字均来自本地当日归档。"
+        + (f"{len(unverified)} 只（{'、'.join(sorted(unverified))}）财报未经官方来源核实，估值不入账。" if unverified else "")
+        + "本段由程序按规则生成，未做主观判断；数字均来自本地当日归档。"
     )
 
     data = {

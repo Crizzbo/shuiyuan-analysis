@@ -9,6 +9,7 @@ import math
 from typing import Any, Dict, List, Optional, Tuple
 
 from .filing_mapper import OfficialFilingMapper
+from .valuation_params import valuation_params_version
 
 
 def analyze_roic_and_multiples(
@@ -489,6 +490,7 @@ def assemble_valuation_payload(
         "profitability_ratios": profitability_ratios,
         "valuation_multiples": valuation_multiples,
         "valuation_diagnostics": valuation_diagnostics,
+        "valuation_params_version": valuation_params_version(),  # 本次估值所用假设参数版本（三种估值路径共用）
         "calculation_provenance": {
             "method_version": method_version,
             "input_sha256": input_sha256,

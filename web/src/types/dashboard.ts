@@ -387,6 +387,11 @@ export interface WatchlistMonitorItem {
   roic_pct?: number | null
   fundamental_rating?: string | null
   valuation_mode?: string | null
+  valuation_status?: string | null
+  /** 列表页估值索引：估值时间（UTC）、三表是否官方来源、财报会计期；STALE_RULES 表示按旧规则算出、等待重算 */
+  valued_at?: string | null
+  filing_verified?: boolean | null
+  period_end?: string | null
   valuation_buy_zone?: boolean
   alert_above?: number | null
   alert_below?: number | null

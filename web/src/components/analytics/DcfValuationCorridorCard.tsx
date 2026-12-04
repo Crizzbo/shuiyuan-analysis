@@ -94,8 +94,13 @@ interface ScenarioCardTheme {
   titleCls: string
   tagCls: string
   priceCls: string
-  rationale: (sc: ValuationScenarioItem) => string
+  /** marketImplied：中性折现是否按当日市场整体隐含回报（已做市场校准） */
+  rationale: (sc: ValuationScenarioItem, marketImplied: boolean) => string
 }
+
+/** 三种情景共用同一折现率，只改变经营结果（营收增速与现金转化，或预测 ROE） */
+const SHARED_DISCOUNT_NOTE = '三种情景折现率相同，只改变经营结果。'
+
 
 const SCENARIO_THEMES: readonly ScenarioCardTheme[] = [
   {
@@ -109,7 +114,7 @@ const SCENARIO_THEMES: readonly ScenarioCardTheme[] = [
     tagCls: 'bg-blue-50 dark:bg-sky-950/50 text-blue-600 dark:text-sky-300 border-blue-200 dark:border-blue-500/35',
     priceCls: 'text-[var(--text-primary)]',
     rationale: (sc) =>
-      `折现率 ${sc.discount_rate_pct}% 按长期常规回报要求计算，永续增长率 ${sc.terminal_growth_pct}%，叠加保守增长假设，即使按长期标准也站得住的价值底线。`,
+      `经营按偏弱情景推演，前 ${sc.growth_rates_pct.length} 年序列为 ${sc.growth_rates_pct.join('%, ')}%；折现率 ${sc.discount_rate_pct}%、永续增速 ${sc.terminal_growth_pct}%。${SHARED_DISCOUNT_NOTE}`,
   },
   {
     key: 'base_fair_value',
@@ -122,8 +127,8 @@ const SCENARIO_THEMES: readonly ScenarioCardTheme[] = [
     titleCls: 'text-sky-700 dark:text-sky-300',
     tagCls: 'bg-sky-50/90 dark:bg-slate-800/90 text-sky-700 dark:text-sky-300 border-sky-200/80 dark:border-slate-700',
     priceCls: 'text-[var(--text-primary)]',
-    rationale: (sc) =>
-      `折现率 ${sc.discount_rate_pct}% 按当日市场整体隐含回报计算（衡量相对市场的贵贱），企业成熟后按 ${sc.terminal_discount_rate_pct ?? sc.discount_rate_pct}% 折现，永续增速 ${sc.terminal_growth_pct}%。`,
+    rationale: (sc, marketImplied) =>
+      `折现率 ${sc.discount_rate_pct}% ${marketImplied ? '按当日市场整体隐含回报计算（衡量相对市场的贵贱）' : '按长期常规风险溢价计算（该市场官方财报样本不足，未做市场校准）'}，企业成熟后按 ${sc.terminal_discount_rate_pct ?? sc.discount_rate_pct}% 折现，永续增速 ${sc.terminal_growth_pct}%。`,
   },
   {
     key: 'optimistic_target',
@@ -136,7 +141,7 @@ const SCENARIO_THEMES: readonly ScenarioCardTheme[] = [
     tagCls: 'bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-300 border-rose-200 dark:border-rose-500/35',
     priceCls: 'text-rose-600 dark:text-rose-400',
     rationale: (sc) =>
-      `折现率设定为 ${sc.discount_rate_pct}%、永续增速 ${sc.terminal_growth_pct}%，前 ${sc.growth_rates_pct.length} 年序列为 ${sc.growth_rates_pct.join('%, ')}%，反映景气放量情景上限。`,
+      `经营按偏强情景推演，前 ${sc.growth_rates_pct.length} 年序列为 ${sc.growth_rates_pct.join('%, ')}%；折现率 ${sc.discount_rate_pct}%、永续增速 ${sc.terminal_growth_pct}%。${SHARED_DISCOUNT_NOTE}`,
   },
 ]
 
@@ -339,6 +344,11 @@ export function DcfValuationCorridorCard({
 
   const isResidualIncome = activeValuation.valuation_mode === 'RESIDUAL_INCOME'
   const forecastHorizon = corridor.base_fair_value.growth_rates_pct.length || 5
+  const marketImplied = wacc?.erp_basis === 'MARKET_IMPLIED'
+  // 三表不是认可的官方来源（人工整理资料）：明示并弱化三情景价格；该估值不进日报推荐、不记入预测账本
+  const filingVerified = facts?.filing_verified !== false
+  const normalized = corridor.market_normalized_value
+  const pctVsPrice = (v: number) => (curPrice > 0 ? `${v >= curPrice ? '+' : ''}${((v / curPrice - 1) * 100).toFixed(1)}%` : '—')
 
   return (
     <div id="sec-dcf" className="ice-panel rounded-2xl p-5 space-y-5">
@@ -355,12 +365,14 @@ export function DcfValuationCorridorCard({
             <span className="text-[10px] px-2 py-0.5 rounded bg-sky-50/90 dark:bg-slate-800/90 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-slate-700 font-medium">
               {activeValuation.valuation_mode === 'REIT_FFO'
                 ? `REIT P/FFO ${facts?.p_to_ffo ?? '—'}x · Cap Rate ${facts?.implied_cap_rate_pct ?? '—'}%`
-                : '官方财报数据代入'}
+                : filingVerified
+                  ? '官方财报数据代入'
+                  : '财报未经官方核实'}
             </span>
             <ValuationSourceBadge analysis={analysis} isOverride={activeValuation !== analysis.automated_valuation} />
           </h3>
           <p className="text-xs text-[var(--text-muted)] mt-0.5">
-            基于 {analysis.market === 'JP' ? 'JPX/EDINET' : 'SEC EDGAR'} 官方三表现金流、WACC 资本成本与{' '}
+            基于 {filingVerified ? `${analysis.market === 'JP' ? 'JPX/EDINET' : 'SEC EDGAR'} 官方三表现金流` : '人工整理的三表资料'}、WACC 资本成本与{' '}
             {activeValuation.underlying_facts.risk_free_rate_label ||
               (analysis.market === 'JP' ? '日本财务省 10Y 日债基准' : '10Y 美债利率基准')}
           </p>
@@ -403,6 +415,14 @@ export function DcfValuationCorridorCard({
         </div>
       </div>
 
+      {!filingVerified && (
+        <div className="p-3 rounded-xl border border-amber-300/80 dark:border-amber-600/40 bg-amber-50/70 dark:bg-amber-950/30 text-xs text-amber-900 dark:text-amber-100 leading-relaxed">
+          <span className="font-bold">财报未经官方来源核实：</span>
+          本估值所用三表为人工整理资料（会计期 {facts?.period_end || '未注明'}，出处 {facts?.source_filing || '未注明'}），可能过时或有误，以下价格仅供参考；
+          该估值不进日报推荐、不记入预测账本，待接入官方财报后重算。
+        </div>
+      )}
+
       <ValuationRangeRuler corridor={corridor} curPrice={curPrice} sym={sym} mos={mos} />
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -430,7 +450,7 @@ export function DcfValuationCorridorCard({
                       <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">{scenario.description}</p>
                       <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
                         <span className="font-semibold text-[var(--text-primary)]">【核心参数反映情况】：</span>
-                        {theme.rationale(scenario)}
+                        {theme.rationale(scenario, marketImplied)}
                       </div>
                       <div className="mt-2.5 pt-1.5 border-t border-[var(--border-color)]/40 text-[10px] text-[var(--text-muted)] font-mono space-y-0.5">
                         <div>
@@ -443,7 +463,7 @@ export function DcfValuationCorridorCard({
                     </InfoTooltip>
                   </div>
                 </div>
-                <div className={`text-2xl font-black font-mono mt-2.5 ${theme.priceCls}`}>
+                <div className={`text-2xl font-black font-mono mt-2.5 ${filingVerified ? theme.priceCls : 'text-[var(--text-muted)] opacity-60'}`}>
                   {sym}{scenario.value_per_share.toFixed(2)}
                 </div>
               </div>
@@ -480,6 +500,13 @@ export function DcfValuationCorridorCard({
           )
         })}
       </div>
+
+      {normalized && (
+        <div className="p-3 rounded-xl border border-amber-200/80 dark:border-amber-600/40 bg-amber-50/50 dark:bg-amber-950/20 text-xs text-[var(--text-secondary)] leading-relaxed">
+          <span className="font-bold text-amber-800 dark:text-amber-300">{normalized.label} {sym}{normalized.value_per_share.toFixed(2)}</span>
+          （较现价 {pctVsPrice(normalized.value_per_share)}）：经营按中性情景不变，若整体市场估值回到长期常规水平（折现率 {normalized.discount_rate_pct}%），中性价约为此价。与三种情景分开列示，用来衡量市场整体估值回落的风险。
+        </div>
+      )}
 
       <div className="pt-2 border-t border-[var(--border-color)]">
         <div className="flex items-center justify-between">

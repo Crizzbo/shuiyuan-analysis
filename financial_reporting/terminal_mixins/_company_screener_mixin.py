@@ -347,6 +347,7 @@ class _CompanyScreenerMixin:
         def _is_value_quality(item: Dict[str, Any]) -> bool:
             return bool(
                 item.get("valuation_status") == "OK"
+                and item.get("filing_verified") is True  # 财报未经官方来源核实的估值不进价值优选
                 and isinstance(item.get("margin_of_safety_pct"), (int, float))
                 and float(item["margin_of_safety_pct"]) > 0.0
                 and item.get("fundamental_rating") in ("买入", "审慎增持")

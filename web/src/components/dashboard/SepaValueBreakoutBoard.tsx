@@ -4,6 +4,8 @@ import type { CandidatesData } from '../../types/api'
 import type { AnalyticsFilterPreset } from '../../App'
 import { getErrorMessage, showToast } from '../../utils/toast'
 import { mosText, trendText } from '../../utils/marketTone'
+import { ValuationIndexPill } from '../common'
+import { valuationIndexNote, valuationIndexState } from '../../utils/valuationIndex'
 
 interface SepaValueBreakoutBoardProps {
   refreshKey?: number
@@ -210,6 +212,7 @@ export function SepaValueBreakoutBoard({
               {rows.map((item) => {
                 const sym = item.currency === 'JPY' ? '¥' : '$'
                 const mos = item.margin_of_safety_pct
+                const indexState = valuationIndexState(item)
                 return (
                   <tr
                     key={`${item.market}-${item.ticker}`}
@@ -242,10 +245,16 @@ export function SepaValueBreakoutBoard({
                     <td className="py-2 px-2 text-right font-mono font-semibold text-[var(--text-primary)]">
                       {item.latest_price != null ? `${sym}${Number(item.latest_price).toLocaleString(undefined, { maximumFractionDigits: 2 })}` : '—'}
                     </td>
-                    <td className="py-2 px-2 text-right font-mono font-semibold text-teal-700 dark:text-teal-300">
-                      {item.fair_value != null ? `${sym}${Number(item.fair_value).toLocaleString(undefined, { maximumFractionDigits: 2 })}` : '—'}
+                    <td
+                      title={valuationIndexNote(item) || undefined}
+                      className={`py-2 px-2 text-right font-mono font-semibold ${indexState === 'OK' ? 'text-teal-700 dark:text-teal-300' : 'text-[var(--text-muted)]'}`}
+                    >
+                      {indexState === 'STALE'
+                        ? <ValuationIndexPill item={item} className="text-[10px]" />
+                        : item.fair_value != null ? `${sym}${Number(item.fair_value).toLocaleString(undefined, { maximumFractionDigits: 2 })}` : '—'}
+                      {indexState === 'UNVERIFIED' && <div><ValuationIndexPill item={item} className="text-[9px]" /></div>}
                     </td>
-                    <td className={`py-2 px-2 text-right font-mono font-bold ${mosText(mos)}`}>
+                    <td className={`py-2 px-2 text-right font-mono font-bold ${indexState === 'OK' ? mosText(mos) : 'text-[var(--text-muted)]'}`}>
                       {mos != null ? `${mos >= 0 ? '+' : ''}${mos.toFixed(1)}%` : '—'}
                     </td>
                     <td className="py-2 px-2 text-right font-mono text-[var(--text-secondary)]">

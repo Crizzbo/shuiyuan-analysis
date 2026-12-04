@@ -42,6 +42,14 @@ def valuation_params_version() -> str:
     return load_valuation_params()["version"]
 
 
+def is_official_filing(provenance: Any) -> bool:
+    """三表是否来自认可的官方来源（market_implied.admitted_filing_provenances）。
+
+    日报推荐卡与预测账本、列表页估值索引、估值接口的 filing_verified 共用此口径。
+    """
+    return provenance in load_valuation_params()["market_implied"]["admitted_filing_provenances"]
+
+
 def pick_by_membership(rules: list, *, ticker: str = "", industry: str = "") -> Dict[str, Any]:
     """按顺序匹配“代码名单 / 行业名单 / 缺省”规则，返回第一条命中的规则。"""
     for rule in rules:

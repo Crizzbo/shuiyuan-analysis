@@ -650,7 +650,7 @@ class PredictionLedger:
             rows = conn.execute(
                 """
                 SELECT p.prediction_id, p.ticker, p.market, p.prediction_date, p.baseline_price,
-                       p.rating, r.realized_return_pct, r.excess_alpha_pct, r.corridor_hit
+                       p.rating, r.realized_return_pct, r.excess_alpha_pct, r.corridor_hit, r.raw_json
                 FROM retrospective_reviews r
                 JOIN predictions p ON p.prediction_id = r.prediction_id
                 ORDER BY r.id ASC
@@ -662,6 +662,7 @@ class PredictionLedger:
                 prediction_date=r["prediction_date"], baseline_price=float(r["baseline_price"]),
                 rating=r["rating"], realized_return_pct=float(r["realized_return_pct"]),
                 excess_alpha_pct=float(r["excess_alpha_pct"]), corridor_hit=bool(r["corridor_hit"]),
+                data_quality=json.loads(r["raw_json"] or "{}").get("data_quality"),
             )
             for r in rows
         ]

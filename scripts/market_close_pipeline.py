@@ -8,7 +8,9 @@
 - 个别股票未生成快照（缺有效行情等数据问题，重试无益）：仍算完成，在结果中列出；
 - 日线归档并入（scripts/daily_archive_merge.py）不影响运行状态：被限流时剩余量价刷新留到下次收盘后；
 - 每日研报（scripts/daily_briefing_input.py）与到期对账（scripts/settle_predictions.py）在校准完成后进行，
-  失败时本次记为部分完成、下个整点重试；日报输入同一交易日只生成一次，重试沿用，入账内容不变。
+  失败时本次记为部分完成、下个整点重试；日报输入同一交易日只生成一次，重试沿用，入账内容不变；
+- 最后按当日校准重算该市场列表页估值索引（financial_reporting/screener_valuation_indexer.py），
+  失败不影响运行状态，旧规则记录在列表页不出数，留到下次收盘后重算。
 所有结果只追加写入 data/，不覆盖历史文件。
 """
 
@@ -79,6 +81,7 @@ def run_close_pipeline(
     merge_archive: Optional[Callable[..., Dict[str, Any]]] = None,
     publish_briefing: Optional[Callable[..., Dict[str, Any]]] = None,
     settle: Optional[Callable[[str], Dict[str, Any]]] = None,
+    refresh_index: Optional[Callable[..., Dict[str, Any]]] = None,
     progress: Callable[[str], None] = lambda _msg: None,
 ) -> Tuple[str, Dict[str, Any]]:
     """返回 (运行状态, 结果)；运行状态为 SUCCESS / PARTIAL_SUCCESS / BLOCKED。"""
@@ -96,6 +99,8 @@ def run_close_pipeline(
         from scripts.daily_briefing_input import publish_daily_briefing as publish_briefing
     if settle is None:
         settle = _settle_with_project_ledger
+    if refresh_index is None:
+        from financial_reporting.screener_valuation_indexer import build_screener_valuation_index as refresh_index
 
     day = ExchangeCalendarEngine.get_session_status(market, now).target_trading_day
     result: Dict[str, Any] = {"market": market, "trading_date": day}
@@ -145,10 +150,18 @@ def run_close_pipeline(
     except Exception as exc:  # 定时任务边界：如实记录失败原因，下个整点重试
         return "PARTIAL_SUCCESS", {**result, "message": f"{message}；日报或对账失败（{type(exc).__name__}: {exc}），下个整点重试"}
     result.update(briefing=briefing, settlement=settlement)
+    progress(f"{market} 重算列表页估值索引")
+    try:
+        index = refresh_index(svc, market=market)
+        index_msg = f"列表页估值索引重算 {index['updated']} 只"
+    except Exception as exc:  # 不影响完成状态：旧规则记录在列表页不出数，下次收盘后再算
+        index = {"error": f"{type(exc).__name__}: {exc}"}
+        index_msg = f"列表页估值索引重算失败（{index['error']}），下次收盘后再算"
+    result["valuation_index"] = index
     return "SUCCESS", {
         **result,
         "message": (
-            f"{message}；日报推荐 {len(briefing['cards'])} 只、入账 {briefing['ledger_entries']} 条；{settlement_message(settlement)}"
+            f"{message}；日报推荐 {len(briefing['cards'])} 只、入账 {briefing['ledger_entries']} 条；{settlement_message(settlement)}；{index_msg}"
         ),
     }
 
@@ -156,6 +169,7 @@ def run_close_pipeline(
 def _settle_with_project_ledger(market: str) -> Dict[str, Any]:
     from financial_core.engines.prediction_ledger import PredictionLedger
     from scripts.daily_briefing_input import load_params
-    from scripts.settle_predictions import archive_series_loader, settle_market
+    from scripts.settle_predictions import archive_series_loader, settle_market, unverified_filing_loader
 
-    return settle_market(PredictionLedger(), market, series=archive_series_loader(), params=load_params())
+    return settle_market(PredictionLedger(), market, series=archive_series_loader(), params=load_params(),
+                         unverified=unverified_filing_loader())

@@ -1,5 +1,11 @@
 # -*- coding: utf-8 -*-
-"""高胜率全市场选股器 SSOT 估值与基本面缓存索引引擎."""
+"""高胜率全市场选股器 SSOT 估值与基本面缓存索引引擎.
+
+每条记录带估值规则版本（假设参数版本 + 历史规律表版本）、估值时间与财报是否官方来源：
+- 读取时规则版本与当前不一致的记录不出数（fair_value / margin_of_safety_pct 置空，状态 STALE_RULES），
+  避免列表页沿用旧规则算出的估值；
+- 收盘后流水线按市场重算该市场全部已收录记录（build_screener_valuation_index(..., market=...)）。
+"""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -9,7 +15,9 @@ from pathlib import Path
 import threading
 from typing import Any, Dict, List, Optional, Tuple
 
+from financial_core.engines.base_rate_paths import base_rates_version
 from financial_core.engines.industry_taxonomy_bridge import IndustryTaxonomyBridge
+from financial_core.engines.valuation_params import is_official_filing, load_valuation_params
 from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 from financial_reporting.ai_research_agent import AIEngineAdapter
 from financial_reporting.data_collection_gateway import load_sec_history_and_quarter
@@ -22,12 +30,39 @@ _INDEX_CACHE_LOCK = threading.Lock()
 _MEM_CACHE: Dict[str, Any] = {"mtime": -1.0, "path": "", "records": {}}
 
 
+STALE_RULES_STATUS = "STALE_RULES"  # 按旧估值规则算出、等待重算的记录
+
+
 def _index_path(data_dir: Path) -> Path:
     return data_dir / INDEX_REL_PATH
 
 
+def current_rule_stamp() -> Dict[str, str]:
+    """当前估值规则版本：假设参数版本与历史规律表版本。"""
+    return {"valuation_params_version": load_valuation_params()["version"], "base_rates_version": base_rates_version()}
+
+
+def is_current_rule(rec: Dict[str, Any], stamp: Optional[Dict[str, str]] = None) -> bool:
+    """记录是否按当前估值规则算出；没用历史规律表的估值（base_rates_version 为空）只比对假设参数版本。"""
+    stamp = stamp or current_rule_stamp()
+    return (rec.get("valuation_params_version") == stamp["valuation_params_version"]
+            and rec.get("base_rates_version") in (None, stamp["base_rates_version"]))
+
+
+def _hide_stale(rec: Dict[str, Any], stamp: Dict[str, str]) -> Dict[str, Any]:
+    if is_current_rule(rec, stamp):
+        return rec
+    return {**rec, "fair_value": None, "margin_of_safety_pct": None, "valuation_status": STALE_RULES_STATUS}
+
+
+def _read_records(path: Path) -> Dict[str, Dict[str, Any]]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    recs = payload.get("records") if isinstance(payload, dict) else None
+    return recs if isinstance(recs, dict) else {}
+
+
 def load_screener_valuation_index(data_dir: Path) -> Dict[str, Dict[str, Any]]:
-    """毫秒级加载已缓存的 SSOT 估值与 ROIC/行业索引（按文件 mtime 自动感知热更新）."""
+    """毫秒级加载已缓存的估值与 ROIC/行业索引（按文件 mtime 自动感知热更新）；旧规则记录不出数."""
     path = _index_path(data_dir)
     if not path.is_file():
         return {}
@@ -40,15 +75,13 @@ def load_screener_valuation_index(data_dir: Path) -> Dict[str, Dict[str, Any]]:
         if _MEM_CACHE["path"] == path_str and _MEM_CACHE["mtime"] == st_mtime:
             return _MEM_CACHE["records"]
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        recs = payload.get("records") if isinstance(payload, dict) else {}
-        if isinstance(recs, dict):
-            with _INDEX_CACHE_LOCK:
-                _MEM_CACHE.update({"path": path_str, "mtime": st_mtime, "records": recs})
-            return recs
-    except Exception:
-        pass
-    return {}
+        stamp = current_rule_stamp()
+        recs = {tk: _hide_stale(rec, stamp) for tk, rec in _read_records(path).items()}
+    except (OSError, ValueError):
+        return {}
+    with _INDEX_CACHE_LOCK:
+        _MEM_CACHE.update({"path": path_str, "mtime": st_mtime, "records": recs})
+    return recs
 
 
 def _extract_index_record(
@@ -114,6 +147,12 @@ def _extract_index_record(
         )
         return tk, {
             "valuation_status": "OK",
+            "valuation_params_version": vd.get("valuation_params_version"),
+            "base_rates_version": (vd.get("capital_cost_wacc") or {}).get("base_rates_version"),
+            "valued_at": _utc_now_iso(),
+            "quote_as_of": as_of_iso,
+            "filing_verified": is_official_filing(uf.get("filing_provenance")),
+            "period_end": uf.get("period_end"),
             "valuation_mode": v_mode,
             "industry_id": vd.get("industry_id") or ind_rec.industry_id,
             "industry_name_zh": vd.get("industry_name_zh") or ind_rec.industry_name_zh,
@@ -147,6 +186,9 @@ def _extract_index_record(
     is_non_corp_err = err_code == "VALUATION_NOT_APPLICABLE_NON_CORPORATE"
     return tk, {
         "valuation_status": err_code,
+        **current_rule_stamp(),
+        "base_rates_version": None,
+        "valued_at": _utc_now_iso(),
         "valuation_mode": None,
         "industry_id": ind_rec.industry_id,
         "industry_name_zh": ind_rec.industry_name_zh,
@@ -180,15 +222,21 @@ def _extract_index_record(
 def build_screener_valuation_index(
     svc: Any,
     target_tickers: Optional[List[str]] = None,
+    market: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """为全市场 SEPA 第二阶段与核心资产构建 SSOT 基本面估值与 ROIC 共振缓存索引."""
+    """为全市场 SEPA 第二阶段与核心资产构建 SSOT 基本面估值与 ROIC 共振缓存索引.
+
+    target_tickers：只重算指定代码；market：重算该市场全部已收录记录与当日新进买点的公司（收盘后流水线用）；
+    都不给：只补当日新进买点的公司。
+    """
     all_items = svc._get_full_universe_index() or []
     t_set = {t.strip().upper() for t in target_tickers if t and t.strip()} if target_tickers else None
 
-    existing = dict(load_screener_valuation_index(svc.data_dir))
+    path = _index_path(svc.data_dir)
+    existing = _read_records(path) if path.is_file() else {}
     targets: List[Dict[str, Any]] = []
     as_of = datetime.now(timezone.utc)
-    session_days = {market: ExchangeCalendarEngine.resolve_target_trading_day(market, as_of).isoformat() for market in ("US", "JP")}
+    session_days = {m: ExchangeCalendarEngine.resolve_target_trading_day(m, as_of).isoformat() for m in ("US", "JP")}
     for it in all_items:
         tk = str(it.get("ticker") or "").upper()
         mkt = it.get("market")
@@ -203,8 +251,9 @@ def build_screener_valuation_index(
             and it.get("has_sec_filing") and it.get("sepa_screening_run_id")
             and mkt in session_days and it.get("sepa_input_last_date") == session_days[mkt]
         )
-        if is_pivot_fresh:
-            targets.append(it)
+        if is_pivot_fresh or (market is not None and mkt == market and tk in existing):
+            if market is None or mkt == market:
+                targets.append(it)
 
     quotes_map, as_of_iso = svc._read_latest_raw_quotes()
     updated = 0
