@@ -415,6 +415,11 @@ def build_schedule_xml(python_exe: Path, wake: bool, start_date: str) -> str:
 """
 
 
+def _schtasks(*args: str) -> subprocess.CompletedProcess:
+    """调用 Windows 任务计划命令行。其输出用系统控制台代码页，而非 UTF-8；个别字段无法解码时替换显示，不得让查询崩溃。"""
+    return subprocess.run(["schtasks", *args], capture_output=True, text=True, encoding="oem", errors="replace")
+
+
 def schedule_install(wake: bool, dry_run: bool) -> bool:
     xml = build_schedule_xml(_background_python(), wake, time.strftime("%Y-%m-%d"))
     if dry_run:
@@ -426,8 +431,7 @@ def schedule_install(wake: bool, dry_run: bool) -> bool:
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     xml_path = CACHE_DIR / "scheduled_cycle_task.xml"
     xml_path.write_text(xml, encoding="utf-16")
-    res = subprocess.run(["schtasks", "/Create", "/TN", SCHEDULE_TASK_NAME, "/XML", str(xml_path), "/F"],
-                         capture_output=True, text=True)
+    res = _schtasks("/Create", "/TN", SCHEDULE_TASK_NAME, "/XML", str(xml_path), "/F")
     print((res.stdout or res.stderr).strip())
     if res.returncode == 0:
         print(f"[已注册] {SCHEDULE_TASK_NAME}：每天东京 {' / '.join(SCHEDULE_TOKYO_TIMES)} 运行，"
@@ -436,14 +440,13 @@ def schedule_install(wake: bool, dry_run: bool) -> bool:
 
 
 def schedule_remove() -> bool:
-    res = subprocess.run(["schtasks", "/Delete", "/TN", SCHEDULE_TASK_NAME, "/F"], capture_output=True, text=True)
+    res = _schtasks("/Delete", "/TN", SCHEDULE_TASK_NAME, "/F")
     print((res.stdout or res.stderr).strip())
     return res.returncode == 0
 
 
 def schedule_status() -> None:
-    res = subprocess.run(["schtasks", "/Query", "/TN", SCHEDULE_TASK_NAME, "/V", "/FO", "LIST"],
-                         capture_output=True, text=True)
+    res = _schtasks("/Query", "/TN", SCHEDULE_TASK_NAME, "/V", "/FO", "LIST")
     print((res.stdout or res.stderr).strip() or "未注册系统定时任务")
     sys.path.insert(0, str(PROJECT_ROOT))
     from scripts.terminal_scheduler import TerminalScheduler
