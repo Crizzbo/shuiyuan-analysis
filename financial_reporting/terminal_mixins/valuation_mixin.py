@@ -475,7 +475,8 @@ class TerminalValuationMixin:
         mature_beta = coc["mature_beta"]
         try:
             wacc_calc = _wacc(beta, base_erp)  # 中性：本股贝塔 × 市场隐含风险溢价
-            long_run_wacc = float(_wacc(beta, long_run_erp_total)["result"]["value"])
+            long_run_calc = _wacc(beta, long_run_erp_total)  # 市场估值回落参考价用
+            long_run_wacc = float(long_run_calc["result"]["value"])
             base_terminal_wacc = float(_wacc(mature_beta, base_erp)["result"]["value"])
             long_run_terminal_wacc = float(_wacc(mature_beta, long_run_erp_total)["result"]["value"])
         except (ValueError, TypeError, ArithmeticError) as exc:
@@ -731,6 +732,7 @@ class TerminalValuationMixin:
                 fcf=fcf,
                 net_debt=net_debt,
                 ke_val_dec=ke_val_dec,
+                long_run_ke_dec=float(long_run_calc["result"]["cost_of_equity"]),
                 adj_discount_rate=adj_discount_rate,
                 scenarios=scenario_params,
             )

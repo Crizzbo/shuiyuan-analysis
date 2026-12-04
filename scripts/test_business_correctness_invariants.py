@@ -102,7 +102,7 @@ class TestBusinessCorrectnessPstack(unittest.TestCase):
             market_equity=50_000_000_000.0,
             risk_free_rate=0.045,
             base_wacc=0.06,  # 市场隐含回报下的资本成本：中性价不受资产风险下限约束
-            long_run_wacc=0.07,  # 长期常规回报下仍低于 Rf + 3.8% = 8.3%，保守价应被安全底线抬升
+            long_run_wacc=0.07,  # 长期常规回报下仍低于 Rf + 3.8% = 8.3%，市场回落参考价应被安全底线抬升
             base_terminal_wacc=0.065,
             long_run_terminal_wacc=0.075,
             raw_growth=None,
@@ -112,12 +112,14 @@ class TestBusinessCorrectnessPstack(unittest.TestCase):
             adj_terminal_growth=None,
             diagnostics=diag,
         )
-        # 双轨：中性用市场隐含资本成本；保守守住 Rf + 3.8% 安全底线且不低于中性 + 1.5%；
-        # 各情景（含成熟期）折现率都高于永续增速至少 150bps
+        # 三情景只变经营结果：折现率与永续增速统一用中性值（市场隐含资本成本）；
+        # 市场回落参考价用长期常规回报并守住 Rf + 3.8% 安全底线；各情景折现率都高于永续增速至少 150bps
         self.assertEqual(scenarios["base_discount_rate"], 0.06)
-        self.assertGreaterEqual(scenarios["cons_discount_rate"], 0.083)
-        self.assertGreaterEqual(scenarios["cons_discount_rate"], scenarios["base_discount_rate"] + 0.015 - 1e-9)
-        self.assertGreaterEqual(scenarios["cons_terminal_discount_rate"], scenarios["base_terminal_discount_rate"])
+        for prefix in ("cons", "opt"):
+            for key in ("discount_rate", "terminal_discount_rate", "terminal_growth"):
+                self.assertEqual(scenarios[f"{prefix}_{key}"], scenarios[f"base_{key}"], key)
+        self.assertGreaterEqual(scenarios["normalized_discount_rate"], 0.083)
+        self.assertGreaterEqual(scenarios["normalized_terminal_discount_rate"], scenarios["base_terminal_discount_rate"])
         for prefix in ("base", "cons", "opt"):
             for key in (f"{prefix}_discount_rate", f"{prefix}_terminal_discount_rate"):
                 self.assertGreaterEqual(scenarios[key] - scenarios[f"{prefix}_terminal_growth"], 0.015 - 1e-9, key)
@@ -133,6 +135,7 @@ class TestBusinessCorrectnessPstack(unittest.TestCase):
             fcf=2_500_000_000.0,
             net_debt=-2_000_000_000.0,
             ke_val_dec=0.09,
+            long_run_ke_dec=0.11,
             adj_discount_rate=None,
             scenarios=scenarios,
         )
@@ -142,6 +145,9 @@ class TestBusinessCorrectnessPstack(unittest.TestCase):
         opt_v = corr["optimistic_target"]["value_per_share"]
         self.assertLess(floor_v, base_v)
         self.assertLess(base_v, opt_v)
+        normalized = corr["market_normalized_value"]  # 市场估值回落参考价：低于中性价、单独列示
+        self.assertLess(normalized["value_per_share"], base_v)
+        self.assertGreaterEqual(normalized["discount_rate_pct"], 8.3)
 
         # 净现金 vs 等额净负债对称性检验：净负债 20 亿的每股公允价应严格低于净现金 20 亿
         res_net_debt = execute_corridor_valuation(
@@ -155,6 +161,7 @@ class TestBusinessCorrectnessPstack(unittest.TestCase):
             fcf=2_500_000_000.0,
             net_debt=2_000_000_000.0,
             ke_val_dec=0.09,
+            long_run_ke_dec=0.11,
             adj_discount_rate=None,
             scenarios=scenarios,
         )
@@ -176,6 +183,7 @@ class TestBusinessCorrectnessPstack(unittest.TestCase):
             fcf=100_000_000.0,
             net_debt=500_000_000_000.0,
             ke_val_dec=0.09,
+            long_run_ke_dec=0.11,
             adj_discount_rate=None,
             scenarios=scenarios,
         )
@@ -194,6 +202,7 @@ class TestBusinessCorrectnessPstack(unittest.TestCase):
             fcf=10_000_000.0,
             net_debt=None,
             ke_val_dec=0.10,
+            long_run_ke_dec=0.12,
             adj_discount_rate=None,
             scenarios=scenarios,
         )
@@ -207,6 +216,8 @@ class TestBusinessCorrectnessPstack(unittest.TestCase):
             ri_corr["optimistic_target"]["value_per_share"],
         )
         self.assertIn("剩余收益", ri_corr["valuation_verdict"])
+        self.assertEqual(ri_corr["conservative_floor"]["discount_rate_pct"], ri_corr["base_fair_value"]["discount_rate_pct"])
+        self.assertLessEqual(ri_corr["market_normalized_value"]["value_per_share"], ri_corr["base_fair_value"]["value_per_share"])
 
         # 负增长衰退标的：乐观增长率必须严格高于基准，保守增长率必须严格低于基准（严禁对负增速乘 1.45 倒挂）
         neg_sc = build_growth_and_discount_scenarios(
@@ -229,13 +240,17 @@ class TestBusinessCorrectnessPstack(unittest.TestCase):
             adj_terminal_growth=None,
             diagnostics=[],
         )
-        for c_g, b_g, o_g in zip(
+        # 三情景永续增速统一，第 10 年收敛到同一增速：前 5 年严格分开，之后不倒挂
+        for year, (c_g, b_g, o_g) in enumerate(zip(
             neg_sc["cons_growth_rates"],
             neg_sc["base_growth_rates"],
             neg_sc["opt_growth_rates"],
-        ):
-            self.assertLess(c_g, b_g)
-            self.assertGreater(o_g, b_g)
+        )):
+            self.assertLessEqual(c_g, b_g)
+            self.assertGreaterEqual(o_g, b_g)
+            if year < 5:
+                self.assertLess(c_g, b_g)
+                self.assertGreater(o_g, b_g)
 
     def test_03_adr_fx_normalization_handles_weekend_raw_price_and_blocks_ratio_mismatch(self) -> None:
         """不变量 3: 20-F ADR 周末汇率回退折算与跨币种百倍量级熔断守卫."""

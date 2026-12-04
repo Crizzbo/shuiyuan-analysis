@@ -194,7 +194,7 @@ class TestOfficialFilingGate(unittest.TestCase):
 
 @pinned_to_quote_archive
 class TestValuationUsesCalibration(unittest.TestCase):
-    """中性价用市场隐含风险溢价、保守价用长期常规值；没有校准时明示改用长期常规值。"""
+    """中性价用市场隐含风险溢价、市场回落参考价用长期常规值；没有校准时明示改用长期常规值。"""
 
     @classmethod
     def setUpClass(cls):
@@ -209,7 +209,7 @@ class TestValuationUsesCalibration(unittest.TestCase):
         self.assertEqual(code, 200, env)
         return env["data"]
 
-    def test_market_implied_track_for_fair_value_and_long_run_track_for_floor(self):
+    def test_market_implied_track_for_fair_value_and_long_run_track_for_market_fallback(self):
         cal = dict(_calibration(), calibration_file="data/snapshots/market_calibration/x.json")
         data = self._valuation(cal)
         wacc, corridor = data["capital_cost_wacc"], data["valuation_corridor"]
@@ -217,8 +217,11 @@ class TestValuationUsesCalibration(unittest.TestCase):
         self.assertAlmostEqual(wacc["equity_risk_premium_pct"], 1.5, places=2)
         self.assertEqual(wacc["market_calibration_file"], cal["calibration_file"])
         self.assertTrue(wacc["beta_basis"].startswith("SHRUNK_TO_"))
-        self.assertGreater(corridor["conservative_floor"]["discount_rate_pct"], corridor["base_fair_value"]["discount_rate_pct"])
+        self.assertEqual(corridor["conservative_floor"]["discount_rate_pct"], corridor["base_fair_value"]["discount_rate_pct"])
         self.assertLessEqual(corridor["conservative_floor"]["value_per_share"], corridor["base_fair_value"]["value_per_share"])
+        fallback = corridor["market_normalized_value"]
+        self.assertGreater(fallback["discount_rate_pct"], corridor["base_fair_value"]["discount_rate_pct"])
+        self.assertLess(fallback["value_per_share"], corridor["base_fair_value"]["value_per_share"])
 
     def test_valuation_reports_filing_provenance(self):
         self.assertEqual(self._valuation(None)["underlying_facts"]["filing_provenance"], "SEC_EDGAR_COMPANYFACTS")
@@ -235,10 +238,12 @@ class TestValuationUsesCalibration(unittest.TestCase):
         self.assertIn("官方财报成分股 0 家", wacc["erp_basis_zh"])
 
     def test_without_calibration_uses_long_run_premium_and_says_so(self):
-        wacc = self._valuation(None)["capital_cost_wacc"]
+        data = self._valuation(None)
+        wacc = data["capital_cost_wacc"]
         self.assertEqual(wacc["erp_basis"], "LONG_RUN")
         self.assertIn("长期常规", wacc["erp_basis_zh"])
         self.assertIsNone(wacc["market_calibration_file"])
+        self.assertIsNone(data["valuation_corridor"]["market_normalized_value"])  # 中性价已按长期常规，没有可回落的市场溢价
 
 
 if __name__ == "__main__":

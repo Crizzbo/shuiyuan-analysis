@@ -80,6 +80,38 @@ def cash_flow_growth_rates(revenue_growth: Sequence[float], conversions: Optiona
     return out
 
 
+def borrowed_dispersion_paths(
+    base_growth: Sequence[float], lookup_cagr: float, start_conversion: Optional[float]
+) -> Dict[str, List[float]]:
+    """没有统计情景的增长路径（日股、缺营收增速、用户自定义）借用美股历史规律的“好坏幅度”。
+
+    中性路径不变；保守/乐观在中性路径上加同类美股公司之后 5 年营收增速 25%/75% 分位与中位的差
+    （按 lookup_cagr 查表），第 6 年起该差值直线收敛到 0；当年现金转化率可用时，再乘上转化率
+    25%/75% 分位相对中位的比值变化。返回 {"conservative": [...], "optimistic": [...]} 逐年现金流增速。
+    """
+    rows = load_base_rates()["revenue_growth"]["next_5y_cagr"]
+    xs = [r["trailing"] for r in rows]
+    median = _interp(lookup_cagr, xs, [r["p50"] for r in rows])
+    horizon = len(base_growth)
+    explicit = min(EXPLICIT_YEARS, horizon)
+    remaining = horizon - explicit
+    fade = [1.0] * explicit + [(remaining - k) / remaining for k in range(1, remaining + 1)]
+    out: Dict[str, List[float]] = {}
+    for scenario in ("conservative", "optimistic"):
+        quantile = SCENARIO_QUANTILE[scenario]
+        spread = _interp(lookup_cagr, xs, [r[quantile] for r in rows]) - median
+        revenue_like = [g + spread * w for g, w in zip(base_growth, fade)]
+        ratio = None
+        if start_conversion is not None:
+            mid = conversion_path(start_conversion, "p50", horizon)
+            ratio = [q / m for q, m in zip(conversion_path(start_conversion, quantile, horizon), mid)]
+        growth = cash_flow_growth_rates(revenue_like, ratio, 1.0 if ratio else None)
+        if ratio is not None and any(not -0.95 < g < 0.95 for g in growth):
+            growth = cash_flow_growth_rates(revenue_like, None, None)
+        out[scenario] = growth
+    return out
+
+
 def nopat_conversion(free_cash_flow: Optional[float], operating_income: Optional[float], revenue: Optional[float]) -> Optional[float]:
     """当年现金转化率（与统计同口径：法定税率换算税后营业利润）；不适用时返回 None。"""
     table = load_base_rates()["fcf_conversion"]

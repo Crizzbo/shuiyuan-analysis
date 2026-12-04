@@ -12,6 +12,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from .base_rate_paths import (
     SCENARIO_QUANTILE,
     base_rates_version,
+    borrowed_dispersion_paths,
     cash_flow_growth_rates,
     conversion_path,
     revenue_growth_path,
@@ -140,8 +141,10 @@ def build_growth_and_discount_scenarios(
     三种情景分别取同类公司之后实际表现的 25%/50%/75% 分位；start_conversion（当年现金转化率）
     可用时，现金流再随转化率向同类公司的历史水平逐年过渡。日股与用户自定义增速沿用下方规则。
 
-    双轨折现：中性（基准）情景用“市场隐含回报”下的资本成本 base_wacc，衡量相对市场的贵贱；
-    保守情景用“长期常规回报”下的资本成本 long_run_wacc，并受资产风险下限约束。
+    三种情景只改变经营结果（增长路径），折现率与永续增速统一用中性值：中性折现用“市场隐含回报”下的
+    资本成本 base_wacc，衡量相对市场的贵贱。四项假设同向叠加会把区间放大到失去参考意义，故不再叠加。
+    市场估值回落参考价（normalized_*）：经营按中性情景，折现改用“长期常规回报”下的资本成本
+    long_run_wacc，并受资产风险下限约束；与经营情景分开列示。
     预测期用各自的资本成本；永续阶段用贝塔回归成熟水平后的资本成本（*_terminal_wacc）。
     """
     params = load_valuation_params()
@@ -160,7 +163,6 @@ def build_growth_and_discount_scenarios(
         base_terminal_r = round(max(base_term_g + gap, base_terminal_wacc), 4)
 
     growth_basis = "CURATED_TIER_FALLBACK"
-    is_neg_trend = False
     use_base_rates = False
     if isinstance(raw_growth, list) and len(raw_growth) >= 1:
         base_rates = [float(g) for g in raw_growth]
@@ -191,7 +193,6 @@ def build_growth_and_discount_scenarios(
         )
         if blended < 0.0:
             neg = grow["negative_trend"]
-            is_neg_trend = True
             g1 = round(max(neg["first_year_floor"], blended * neg["first_year_factor"]), 4)
             base_term_g = min(base_term_g, neg["terminal_growth_cap"][market])
             fade = neg["fade_per_year"]
@@ -247,17 +248,16 @@ def build_growth_and_discount_scenarios(
     if base_term_g >= min(base_r, base_terminal_r):
         base_term_g = round(min(base_r, base_terminal_r) - gap, 3)
 
-    cons, opt = params["scenarios"]["conservative"], params["scenarios"]["optimistic"]
-    cons_term_g = max(cons["terminal_growth_floor"][market], base_term_g - cons["terminal_growth_cut"])
-    opt_term_g = min(opt["terminal_growth_cap"], base_term_g + opt["terminal_growth_add"])
-    if adj_discount_rate is not None:
-        cons_r = min(cons["discount_cap"], base_r + cons["discount_add"])
-        cons_terminal_r = cons_r
+    cons_term_g = opt_term_g = base_term_g
+    cons_r = opt_r = base_r
+    cons_terminal_r = opt_terminal_r = base_terminal_r
+    if adj_discount_rate is not None or long_run_wacc <= base_wacc:
+        # 用户指定折现率，或中性价本就按长期常规回报（市场反推样本不足）：没有可回落的市场溢价
+        normalized_r = normalized_terminal_r = None
     else:
-        cons_r = round(min(cons["discount_cap"], max(base_r + cons["discount_add"], long_run_wacc, asset_floor)), 4)
-        cons_terminal_r = round(min(cons["discount_cap"], max(cons_term_g + gap, base_terminal_r, long_run_terminal_wacc, asset_floor)), 4)
-    opt_r = max(opt_term_g + gap, min(opt["discount_cap"], base_r - opt["discount_cut"]))
-    opt_terminal_r = opt_r if adj_discount_rate is not None else max(opt_term_g + gap, base_terminal_r - opt["discount_cut"])
+        cap = params["market_normalized"]["discount_cap"]
+        normalized_r = round(max(base_r, min(cap, max(long_run_wacc, asset_floor))), 4)
+        normalized_terminal_r = round(max(base_terminal_r, min(cap, max(base_term_g + gap, long_run_terminal_wacc, asset_floor))), 4)
     drivers: Dict[str, Any] = {}
     if use_base_rates:
         terminal = {"conservative": cons_term_g, "base": base_term_g, "optimistic": opt_term_g}
@@ -286,15 +286,14 @@ def build_growth_and_discount_scenarios(
                 f"中性情景营收增速改取 25% 与 50% 分位的中点 {base_path['revenue_growth'][0] * 100:.1f}%（主观折扣，非统计结果）"
             )
     else:
-        cons_rates = (
-            [round(min(g - cons["negative_growth_cut"], g * cons["negative_growth_factor"] - cons["negative_growth_cut"]), 4) for g in base_rates]
-            if is_neg_trend
-            else [max(cons["growth_floor"], round(g * cons["growth_factor"], 4)) for g in base_rates]
+        # 没有统计情景的路径：借用美股历史规律的好坏幅度（中性路径不变）
+        lookup = raw_rev_cagr if raw_rev_cagr is not None else base_rates[0]
+        spread_paths = borrowed_dispersion_paths(base_rates, lookup, start_conversion)
+        cons_rates, opt_rates = spread_paths["conservative"], spread_paths["optimistic"]
+        diagnostics.append(
+            f"保守/乐观情景借用美股同类公司历史规律的好坏幅度（按{'近 3 年营收增速' if raw_rev_cagr is not None else '中性路径首年增速'} "
+            f"{lookup * 100:.1f}% 查表，25%/75% 分位相对中位的差）；跨市场借用，未经本市场统计校准"
         )
-        opt_rates = [
-            min(opt["growth_cap"], round((g * opt["growth_factor"]) if g >= 0 else max(g * opt["negative_growth_factor"], g + opt["negative_growth_add"]), 4))
-            for g in base_rates
-        ]
 
     return {
         "growth_basis": growth_basis,
@@ -310,6 +309,8 @@ def build_growth_and_discount_scenarios(
         "opt_terminal_discount_rate": opt_terminal_r,
         "opt_terminal_growth": opt_term_g,
         "opt_growth_rates": opt_rates,
+        "normalized_discount_rate": normalized_r,
+        "normalized_terminal_discount_rate": normalized_terminal_r,
         "growth_drivers": drivers,
         "params_version": params["version"],
         "base_rates_version": base_rates_version() if use_base_rates else None,
@@ -362,10 +363,15 @@ def execute_corridor_valuation(
     fcf: float,
     net_debt: Optional[float],
     ke_val_dec: float,
+    long_run_ke_dec: float,
     adj_discount_rate: Optional[float],
     scenarios: Dict[str, Any],
 ) -> Dict[str, Any]:
-    """执行三态剩余收益 (银行/保险) 或多阶段 FCFF DCF 测算，组装估值走廊与安全边际评级."""
+    """执行三态剩余收益 (银行/保险) 或多阶段 FCFF DCF 测算，组装估值走廊与安全边际评级.
+
+    三态只改变经营结果（增长或 ROE 路径），折现率统一；另算一档“市场估值回落参考价”：
+    经营按中性情景，折现改用长期常规回报下的资本成本（long_run_ke_dec / normalized_*），单独列示。
+    """
     base_r = scenarios["base_discount_rate"]
     cons_r = scenarios["cons_discount_rate"]
     opt_r = scenarios["opt_discount_rate"]
@@ -390,14 +396,14 @@ def execute_corridor_valuation(
             base_roes = [round(trailing_roe * (1.0 - 0.18 * s) + base_term_roe * (0.18 * s), 4) for s in range(5)]
         retention = [0.65] * 5
 
-        cons_r = min(0.16, ke + 0.015)
+        cons_r = ke  # 三态折现率统一，只变 ROE 路径
         cons_term_roe = round(max(0.01, base_term_roe * 0.72), 4)
         cons_roes = [
             round(max(-0.22, (r * 0.78) if r >= 0 else (r * 1.22)), 4)
             for r in base_roes
         ]
 
-        opt_r = max(opt_tg + 0.015, ke - 0.008)
+        opt_r = ke
         opt_term_roe = round(min(0.24, max(0.04, base_term_roe * 1.18)), 4)
         opt_roes = [
             round(min(0.35, (r * 1.15) if r >= 0 else (r * 0.85)), 4)
@@ -419,6 +425,12 @@ def execute_corridor_valuation(
             "book_value_per_share": bvps, "roe_rates": opt_roes, "retention_rates": retention,
             "cost_of_equity": opt_r, "terminal_roe": opt_term_roe, "terminal_growth": opt_tg,
         })
+        # 与现金流折现同一判定：没有可回落的市场溢价时不另算
+        norm_r = norm_terminal_r = None if scenarios["normalized_discount_rate"] is None else max(ke, base_tg + 0.015, long_run_ke_dec)
+        dcf_norm = None if norm_r is None else calc_fn("residual_income", {
+            "book_value_per_share": bvps, "roe_rates": base_roes, "retention_rates": retention,
+            "cost_of_equity": norm_r, "terminal_roe": base_term_roe, "terminal_growth": base_tg,
+        })
         sc_cons_g, sc_base_g, sc_opt_g = cons_roes, base_roes, opt_roes
     else:
         fcff_net_debt = float(net_debt or 0.0)
@@ -437,11 +449,28 @@ def execute_corridor_valuation(
             "terminal_discount_rate": scenarios["opt_terminal_discount_rate"],
             "terminal_growth": opt_tg, "shares": shares, "net_debt": fcff_net_debt, "scope": "FCFF",
         })
+        norm_r, norm_terminal_r = scenarios["normalized_discount_rate"], scenarios["normalized_terminal_discount_rate"]
+        dcf_norm = None if norm_r is None else calc_fn("multistage_dcf", {
+            "cash_flow": fcf, "growth_rates": base_g, "discount_rate": norm_r,
+            "terminal_discount_rate": norm_terminal_r,
+            "terminal_growth": base_tg, "shares": shares, "net_debt": fcff_net_debt, "scope": "FCFF",
+        })
         sc_cons_g, sc_base_g, sc_opt_g = cons_g, base_g, opt_g
 
     fair_val = max(0.0, round(float(dcf_base["result"]["value_per_share"]), 2))
     floor_val = min(fair_val, max(0.0, round(float(dcf_cons["result"]["value_per_share"]), 2)))
     target_val = max(fair_val, max(0.0, round(float(dcf_opt["result"]["value_per_share"]), 2)))
+    normalized_block = None
+    if dcf_norm is not None:
+        norm_val = min(fair_val, max(0.0, round(float(dcf_norm["result"]["value_per_share"]), 2)))
+        normalized_block = {
+            "value_per_share": norm_val,
+            "discount_rate_pct": round(norm_r * 100, 1),
+            "terminal_discount_rate_pct": round(norm_terminal_r * 100, 1) if not use_residual_income else None,
+            "terminal_growth_pct": round(base_tg * 100, 1),
+            "label": "市场估值回落参考价",
+            "description": "经营按中性情景、折现按长期常规风险溢价：整体市场估值回到长期常规水平时的价格（不与保守底价叠加）",
+        }
     mos_pct = round(((fair_val - cur_price) / fair_val) * 100.0, 2) if fair_val > 0 else -100.0
 
     if fair_val <= 0.0:
@@ -482,7 +511,7 @@ def execute_corridor_valuation(
             "label": "保守底价",
             "scenario_status": "DEFENSIVE_FLOOR",
             "scenario_tag": "严苛防御",
-            "description": "严苛股权成本与保守 ROE 下的价值底线" if use_residual_income else "严苛折现与保守增长情景下的价值底线",
+            "description": "保守 ROE 路径下的价值底线（股权成本同中性）" if use_residual_income else "经营结果偏差情景下的价值底线（折现率同中性）",
         },
         "base_fair_value": {
             "value_per_share": fair_val,
@@ -511,8 +540,9 @@ def execute_corridor_valuation(
             "label": "乐观靶心价",
             "scenario_status": "GROWTH_TARGET",
             "scenario_tag": "景气爆发",
-            "description": "高 ROE 与有利利率环境下的金融估值上限" if use_residual_income else "高景气爆发与成长溢价情景下的远期靶心",
+            "description": "较高 ROE 路径下的金融估值上限（股权成本同中性）" if use_residual_income else "经营结果偏好情景下的远期靶心（折现率同中性）",
         },
+        "market_normalized_value": normalized_block,
         "current_price": cur_price,
         "margin_of_safety_pct": mos_pct,
         "verdict_grade": grade,

@@ -100,10 +100,37 @@ class TestScenarioBuilder(unittest.TestCase):
         _scenarios(rev_cagr=0.04, diagnostics=growing)
         self.assertFalse(any("幸存者偏差折扣" in n for n in growing))
 
-    def test_japan_and_user_input_keep_existing_rules(self):
+    def test_japan_and_user_input_keep_their_neutral_path_rules(self):
         self.assertEqual(_scenarios(market="JP")["growth_basis"], "XBRL_HISTORICAL_CAGR")
         user = _scenarios(raw_growth=[0.05] * 10)
         self.assertEqual((user["growth_basis"], user["growth_drivers"]), ("USER_CUSTOM", {}))
+
+    def test_paths_without_statistics_borrow_us_dispersion(self):
+        notes = []
+        jp = _scenarios(market="JP", rev_cagr=0.05, start_conversion=0.8, diagnostics=notes)
+        base, cons, opt = jp["base_growth_rates"], jp["cons_growth_rates"], jp["opt_growth_rates"]
+        self.assertTrue(all(c < b < o for c, b, o in zip(cons[:5], base[:5], opt[:5])))  # 中性路径不变，两侧对称展开
+        self.assertTrue(any("借用美股同类公司历史规律" in n for n in notes))
+        for key in ("discount_rate", "terminal_discount_rate", "terminal_growth"):  # 三情景折现统一
+            self.assertEqual(jp[f"cons_{key}"], jp[f"base_{key}"])
+            self.assertEqual(jp[f"opt_{key}"], jp[f"base_{key}"])
+
+    def test_borrowed_spread_fades_out_and_matches_table(self):
+        base = [0.05] * 10
+        out = brp.borrowed_dispersion_paths(base, 0.0265, None)  # 恰好落在一组的中心，无需插值
+        self.assertAlmostEqual(out["conservative"][0], 0.05 + (0.009 - 0.045), places=4)
+        self.assertAlmostEqual(out["optimistic"][0], 0.05 + (0.0776 - 0.045), places=4)
+        self.assertAlmostEqual(out["conservative"][-1], 0.05, places=4)  # 第 10 年收敛回中性路径
+        self.assertAlmostEqual(out["optimistic"][-1], 0.05, places=4)
+
+    def test_market_fallback_only_when_market_premium_exists(self):
+        self.assertIsNotNone(_scenarios()["normalized_discount_rate"])  # 中性 8% < 长期常规 9%
+        flat = vcb.build_growth_and_discount_scenarios(
+            clean_ticker="TEST", market="JP", industry_id="general", rev=1e9, op_inc=2e8, net_debt=0.0,
+            market_equity=3e9, risk_free_rate=0.01, base_wacc=0.06, long_run_wacc=0.06, base_terminal_wacc=0.06,
+            long_run_terminal_wacc=0.06, raw_growth=None, raw_rev_cagr=0.05, raw_fcf_cagr=None,
+            adj_discount_rate=None, adj_terminal_growth=None, diagnostics=[])
+        self.assertIsNone(flat["normalized_discount_rate"])  # 中性已按长期常规（市场反推样本不足）
 
     def test_corridor_exposes_drivers(self):
         fields = vcb._driver_fields({"revenue_growth": [0.091, 0.05], "fcf_conversion": [0.7, 0.8]})

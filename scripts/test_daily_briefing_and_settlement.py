@@ -98,6 +98,15 @@ class TestCardSelection(unittest.TestCase):
         self.assertEqual(data["macro_and_liquidity"]["us_2y_yield"], dbi.NO_SOURCE)
         self.assertTrue(data["ai_executive_summary"].startswith(dbi.PROGRAM_TAG))
 
+    def test_market_fallback_line_only_when_lower_than_neutral(self):
+        s = snap("AAA", 100.0, 140.0)
+        s["valuation"]["valuation_corridor"]["market_normalized_value"] = {"value_per_share": 90.0, "discount_rate_pct": 11.5}
+        card = build([s])["recommended_stocks"][0]
+        self.assertIn("折现率 11.5%", card["market_risk_note"])
+        self.assertIn("$90.00（较现价 -10.0%）", card["market_risk_note"])
+        s["valuation"]["valuation_corridor"]["market_normalized_value"] = None
+        self.assertNotIn("market_risk_note", build([s])["recommended_stocks"][0])
+
     def test_rating_and_vix_tiers(self):
         self.assertEqual([dbi.rating_for(x, PARAMS) for x in (40, 25, 3, -1)], ["BUY", "BUY", "HOLD", "REDUCE"])
         self.assertEqual([dbi.vix_level(x, PARAMS) for x in (12, 18.46, 25, 35)], ["平静", "正常", "偏紧张", "恐慌"])

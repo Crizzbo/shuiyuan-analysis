@@ -174,6 +174,11 @@ def valuation_card(snap: Dict[str, Any], params: Dict[str, Any], trend: Optional
         action = f"现价高于安全买入价 {price2(safe, market)}（还差 {gap(safe, price)}），等待回落后再分批买入。"
     if trend:
         action += f"趋势面：{trend}。"
+    normalized = corridor.get("market_normalized_value") or {}
+    risk_note = None
+    if normalized.get("value_per_share") is not None and normalized["value_per_share"] < base["value_per_share"] * 0.995:
+        risk_note = (f"市场估值回落参考：经营按中性情景不变，若整体市场估值回到长期常规水平（折现率 {normalized['discount_rate_pct']:.1f}%），"
+                     f"中性价约为 {price2(normalized['value_per_share'], market)}（较现价 {gap(normalized['value_per_share'], price)}）。")
     return {
         "ticker": snap["ticker"],
         "company_name": v.get("company_name") or snap["ticker"],
@@ -203,6 +208,7 @@ def valuation_card(snap: Dict[str, Any], params: Dict[str, Any], trend: Optional
             "potential_gain": gap(target["value_per_share"], price),
         },
         "tactical_action": action,
+        **({"market_risk_note": risk_note} if risk_note else {}),
         "_margin_of_safety_pct": mos,
         "_safe_entry": safe,
     }
