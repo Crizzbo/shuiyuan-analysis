@@ -465,6 +465,8 @@ class TerminalEventMixin:
         valid_ids = {
             "QUOTE_COLLECT",
             "FULL_UNIVERSE_COLLECT",
+            "US_CLOSE",
+            "JP_CLOSE",
             "STOCK_SCREENING",
             "OFFICIAL_NEWS",
             "INDICATOR_UPDATE",

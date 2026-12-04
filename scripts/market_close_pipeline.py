@@ -1,0 +1,119 @@
+# -*- coding: utf-8 -*-
+"""收盘后流水线：全名录收盘价采集 → 市场校准 → 核心名单估值快照。
+
+由定时任务 US_CLOSE / JP_CLOSE 调用：收盘 30 分钟后起每个整点尝试一次，直到当日完成。
+- 完成 = 市场校准已生成（运行状态 SUCCESS）；调度器据此不再为该交易日排队；
+- 收盘价尚未公布或被限流：本次不校准，下个整点重试；
+- 收盘汇总已完整、只差校准与快照：跳过采集，直接校准；
+- 个别股票未生成快照（缺有效行情等数据问题，重试无益）：仍算完成，在结果中列出。
+所有结果只追加写入 data/，不覆盖历史文件。
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
+import sys
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from finance_tools.governance_and_pipeline.concurrent_sheets_quote_collector import (  # noqa: E402
+    REPLENISHMENT_UNIVERSE,
+    ConcurrentSheetsQuoteCollector,
+)
+from finance_tools.governance_and_pipeline.market_close_store import close_root  # noqa: E402
+from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine  # noqa: E402
+
+RETRY_HOURS = 18  # 收盘后多少小时内仍按整点重试（覆盖到下一个开盘前）
+# 快照名单：核心名单中的个股；宽基与行业基金、指数与汇率不做公司估值
+SNAPSHOT_EXCLUDED_CATEGORIES = frozenset({"core_etfs", "macro_sentiment"})
+
+
+def snapshot_tickers(market: str) -> List[str]:
+    return sorted(
+        code for code, meta in REPLENISHMENT_UNIVERSE.items()
+        if meta.get("market") == market and meta.get("category") not in SNAPSHOT_EXCLUDED_CATEGORIES
+    )
+
+
+def close_slot(market: str, now: datetime) -> Optional[Tuple[str, str]]:
+    """此刻是否该尝试收盘后流水线：返回 (目标交易日, 槽位)；盘中、收盘未满 30 分钟或已超重试窗口返回 None。
+
+    槽位按“交易日 + 当地整点”区分，同一小时只排一次，失败后下个整点自然重试。
+    """
+    status = ExchangeCalendarEngine.get_session_status(market, now)
+    if status.is_today_trading_day and status.session_phase in ("REGULAR_TRADING", "LUNCH_BREAK"):
+        return None
+    day = status.target_trading_day
+    close_utc = ConcurrentSheetsQuoteCollector.session_close_utc(market, day)
+    if not (close_utc + timedelta(minutes=ConcurrentSheetsQuoteCollector.CLOSE_SETTLE_MINUTES) <= now < close_utc + timedelta(hours=RETRY_HOURS)):
+        return None
+    local_hour = now.astimezone(ExchangeCalendarEngine.get_market_tz(market)).strftime("%Y-%m-%dT%H")
+    return day, f"{day}@{local_hour}"
+
+
+def complete_close_file(data_dir: Path, market: str, day: str) -> Optional[Path]:
+    """该交易日最新一份收盘汇总；采集被中止（限流、额度耗尽）的不算完整。"""
+    day_dir = close_root(data_dir) / day
+    files = sorted(day_dir.glob(f"{market}__*.json")) if day_dir.is_dir() else []
+    if not files or json.loads(files[-1].read_text(encoding="utf-8")).get("stop_reason"):
+        return None
+    return files[-1]
+
+
+def run_close_pipeline(
+    market: str,
+    *,
+    data_dir: Path,
+    now: Optional[datetime] = None,
+    collect: Optional[Callable[..., Tuple[Dict[str, Any], Path]]] = None,
+    rebuild: Optional[Callable[..., Dict[str, Any]]] = None,
+    service_factory: Optional[Callable[[], Any]] = None,
+    progress: Callable[[str], None] = lambda _msg: None,
+) -> Tuple[str, Dict[str, Any]]:
+    """返回 (运行状态, 结果)；运行状态为 SUCCESS / PARTIAL_SUCCESS / BLOCKED。"""
+    from scripts.collect_market_close import SessionOpenError, collect_market_close
+
+    now = now or datetime.now(timezone.utc)
+    collect = collect or collect_market_close
+    if rebuild is None:
+        from scripts.build_analysis_snapshots import rebuild_market as rebuild
+    if service_factory is None:
+        from financial_reporting.watersource_terminal_service import WatersourceTerminalService as service_factory
+
+    day = ExchangeCalendarEngine.get_session_status(market, now).target_trading_day
+    result: Dict[str, Any] = {"market": market, "trading_date": day}
+    close_path = complete_close_file(data_dir, market, day)
+    if close_path is None:
+        try:
+            payload, close_path = collect(market, data_dir=data_dir, now=now, progress=progress)
+        except SessionOpenError as exc:
+            return "BLOCKED", {**result, "message": f"{exc}；下个整点重试"}
+        result.update(collected=payload["collected"], requested=payload["requested"], failed=len(payload["failed"]),
+                      close_file=close_path.name)
+        if payload["stop_reason"]:
+            return "PARTIAL_SUCCESS", {
+                **result,
+                "message": f"{market} {day} 收盘价采集中止（{payload['stop_reason']}），已取得 {payload['collected']} 只；暂不校准，下个整点重试",
+            }
+        collected_msg = f"收盘价 {payload['collected']}/{payload['requested']} 只"
+    else:
+        collected_msg = "收盘汇总已存在，跳过采集"
+    result["close_file"] = close_path.name
+
+    summary = rebuild(service_factory(), market, snapshot_tickers(market), progress=progress)
+    cal = summary["calibration"]
+    result.update(calibration=cal, snapshots=len(summary["snapshots"]), snapshot_failed=summary["failed"])
+    if cal is None:
+        return "PARTIAL_SUCCESS", {**result, "message": f"{market} {day} {collected_msg}；市场校准未生成，下个整点重试"}
+    return "SUCCESS", {
+        **result,
+        "message": (
+            f"{market} {day} {collected_msg}；市场校准 {cal['status']}（官方财报成分股 {cal['constituents']} 家）；"
+            f"估值快照 {len(summary['snapshots'])} 只" + (f"，未生成 {len(summary['failed'])} 只" if summary["failed"] else "")
+        ),
+    }

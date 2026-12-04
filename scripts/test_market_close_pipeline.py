@@ -1,0 +1,141 @@
+"""收盘后流水线回归：排队时间窗口、采集失败时不校准、调度器不为已成功的交易日排队。
+
+全部离线：采集与校准用替身；文件写入项目 .cache 临时目录，不读写 data/。
+"""
+
+from datetime import datetime, timezone
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from finance_tools.governance_and_pipeline.append_only_store import write_append_only  # noqa: E402
+from scripts import market_close_pipeline as mcp  # noqa: E402
+from scripts.collect_market_close import SessionOpenError  # noqa: E402
+from scripts.test_support.fixtures import project_temp  # noqa: E402
+
+
+def utc(text):
+    return datetime.fromisoformat(text).replace(tzinfo=timezone.utc)
+
+
+AFTER_JP_CLOSE = utc("2026-12-04T07:05:00")  # 东证 16:05
+
+
+class TestCloseSlot(unittest.TestCase):
+    def test_hourly_slots_from_settle_until_retry_window_ends(self):
+        self.assertIsNone(mcp.close_slot("JP", utc("2026-12-04T03:00:00")))  # 午休
+        self.assertIsNone(mcp.close_slot("JP", utc("2026-12-04T06:40:00")))  # 收盘未满 30 分钟
+        self.assertEqual(mcp.close_slot("JP", AFTER_JP_CLOSE), ("2026-12-04", "2026-12-04@2026-12-04T16"))
+        self.assertEqual(mcp.close_slot("JP", utc("2026-12-04T22:10:00")), ("2026-12-04", "2026-12-04@2026-12-05T07"))  # 次日开盘前
+        self.assertIsNone(mcp.close_slot("JP", utc("2026-12-05T23:00:00")))  # 周末超出重试窗口，不空转
+        self.assertEqual(mcp.close_slot("US", utc("2026-12-04T21:35:00")), ("2026-12-04", "2026-12-04@2026-12-04T16"))
+
+    def test_snapshot_list_is_core_stocks_of_the_market(self):
+        jp = mcp.snapshot_tickers("JP")
+        self.assertIn("8035", jp)
+        self.assertNotIn("1306", jp)  # 基金
+        self.assertNotIn("USDJPY", jp)
+        self.assertTrue(all(not t[:1].isdigit() for t in mcp.snapshot_tickers("US")))
+
+
+class _Pipeline(unittest.TestCase):
+    def setUp(self):
+        self.data_dir = project_temp(self, "close-pipeline-") / "data"
+        self.rebuild_calls = []
+
+    def _close(self, generated_at, stop_reason=None):
+        payload = {"market": "JP", "trading_date": "2026-12-04", "generated_at": generated_at,
+                   "stop_reason": stop_reason, "collected": 2, "requested": 3, "failed": ["9999"]}
+        return payload, write_append_only(self.data_dir / "market_close", "2026-12-04", "JP", payload, indent=None)
+
+    def _rebuild(self, calibration=True, failed=()):
+        def rebuild(svc, market, tickers, progress):
+            self.rebuild_calls.append((market, tickers))
+            cal = {"status": "INSUFFICIENT_CONSTITUENTS", "constituents": 0} if calibration else None
+            return {"calibration": cal, "snapshots": [{"ticker": t} for t in tickers], "failed": list(failed)}
+        return rebuild
+
+    def _run(self, collect, **rebuild_kw):
+        return mcp.run_close_pipeline("JP", data_dir=self.data_dir, now=AFTER_JP_CLOSE, collect=collect,
+                                      rebuild=self._rebuild(**rebuild_kw), service_factory=object)
+
+
+class TestCompleteCloseFile(_Pipeline):
+    def test_latest_interrupted_summary_is_not_complete(self):
+        self.assertIsNone(mcp.complete_close_file(self.data_dir, "JP", "2026-12-04"))
+        _, first = self._close("2026-12-04T07:10:00+00:00")
+        self.assertEqual(mcp.complete_close_file(self.data_dir, "JP", "2026-12-04"), first)
+        self._close("2026-12-04T08:10:00+00:00", stop_reason="rate_limited")
+        self.assertIsNone(mcp.complete_close_file(self.data_dir, "JP", "2026-12-04"))
+
+
+class TestRunClosePipeline(_Pipeline):
+    def test_unpublished_close_blocks_without_calibrating(self):
+        def collect(*_a, **_k):
+            raise SessionOpenError("JP 2026-12-04 收盘价尚未公布")
+        status, result = self._run(collect)
+        self.assertEqual(status, "BLOCKED")
+        self.assertIn("下个整点重试", result["message"])
+        self.assertEqual(self.rebuild_calls, [])
+
+    def test_interrupted_collection_does_not_calibrate(self):
+        status, result = self._run(lambda *_a, **_k: self._close("2026-12-04T07:05:00+00:00", stop_reason="rate_limited"))
+        self.assertEqual(status, "PARTIAL_SUCCESS")
+        self.assertIn("rate_limited", result["message"])
+        self.assertEqual(self.rebuild_calls, [])
+
+    def test_collects_then_calibrates_and_snapshots_core_stocks(self):
+        status, result = self._run(lambda *_a, **_k: self._close("2026-12-04T07:05:00+00:00"))
+        self.assertEqual(status, "SUCCESS")
+        self.assertEqual(self.rebuild_calls, [("JP", mcp.snapshot_tickers("JP"))])
+        self.assertEqual((result["trading_date"], result["collected"]), ("2026-12-04", 2))
+        self.assertIn("收盘价 2/3 只", result["message"])
+
+    def test_existing_complete_close_skips_collection(self):
+        self._close("2026-12-04T07:01:00+00:00")
+
+        def collect(*_a, **_k):
+            raise AssertionError("已有完整收盘汇总时不应重采")
+        status, result = self._run(collect)
+        self.assertEqual(status, "SUCCESS")
+        self.assertIn("跳过采集", result["message"])
+
+    def test_missing_calibration_retries_but_single_snapshot_failure_does_not(self):
+        self._close("2026-12-04T07:01:00+00:00")
+        self.assertEqual(self._run(None, calibration=False)[0], "PARTIAL_SUCCESS")  # 下个整点重试
+        status, result = self._run(None, failed=["8035"])  # 个别股票数据问题，重试无益
+        self.assertEqual(status, "SUCCESS")
+        self.assertIn("未生成 1 只", result["message"])
+
+
+class TestSchedulerSkipsCompletedDays(unittest.TestCase):
+    def test_close_slot_requeued_hourly_until_a_run_succeeds(self):
+        import scripts.terminal_scheduler as ts
+
+        sched = ts.TerminalScheduler(project_temp(self, "close-sched-"), None, True,
+                                     handlers={t: (lambda _r: ("SUCCESS", {})) for t in ts.TASKS})
+
+        def enqueue(hour):
+            slots = [("JP_CLOSE", f"2026-12-04@2026-12-04T{hour}")]
+            with patch.object(ts, "due_slots", lambda _now: iter(slots)), \
+                    patch.object(ts, "catchup_daily_slots", lambda _now: iter(())):
+                sched._enqueue_due(AFTER_JP_CLOSE)
+            with sched._connect() as conn:
+                return conn.execute("SELECT run_id FROM runs WHERE slot=?", (slots[0][1],)).fetchone()
+
+        def finish(row, status):
+            with sched._connect() as conn:
+                conn.execute("UPDATE runs SET status=? WHERE run_id=?", (status, row["run_id"]))
+
+        finish(enqueue("16"), "BLOCKED")  # 收盘价未公布
+        finish(enqueue("17"), "SUCCESS")  # 下个整点重试成功
+        self.assertIsNone(enqueue("18"))  # 当日已完成，不再排队
+
+
+if __name__ == "__main__":
+    unittest.main()

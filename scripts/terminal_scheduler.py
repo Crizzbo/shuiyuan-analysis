@@ -124,7 +124,7 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
         t = (task or "").upper()
         if "NEWS" in t:
             return "event_radar"
-        if "DAILY" in t or "QUOTE" in t:
+        if "DAILY" in t or "QUOTE" in t or "CLOSE" in t:
             return "market_quotes"
         if "SCREENING" in t:
             return "screening_engine"
@@ -413,9 +413,20 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
 
     def _enqueue_due(self, now_utc):
         """按给定时刻补登到期任务与跨时段补偿任务（已登记的槽位自动跳过）。"""
+        done = self._close_days_done()
         for task, slot in (*due_slots(now_utc), *catchup_daily_slots(now_utc)):
+            if task in done and slot.split("@", 1)[0] in done[task]:
+                continue  # 收盘后流水线该交易日已成功，不再每个整点空跑
             if task in self.handlers:
                 self.submit(task, slot)
+
+    def _close_days_done(self):
+        """收盘后流水线已成功的交易日（槽位为“交易日@当地整点”）：{任务: {交易日}}。"""
+        done = {"US_CLOSE": set(), "JP_CLOSE": set()}
+        with self._connect() as conn:
+            for row in conn.execute("SELECT task, slot FROM runs WHERE task IN ('US_CLOSE','JP_CLOSE') AND status='SUCCESS'"):
+                done[row["task"]].add(str(row["slot"] or "").split("@", 1)[0])
+        return done
 
     def _tick(self, pool, active, *, enqueue_due=True):
         """一轮调度：先补登到期任务，再在空闲工位（最多 3 个）上启动排队任务。active 原地更新。"""
@@ -631,6 +642,8 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
             return self._execute_quote_collect(run)
         if task == "FULL_UNIVERSE_COLLECT":
             return self._execute_full_universe_collect(run)
+        if task in ("US_CLOSE", "JP_CLOSE"):
+            return self._execute_market_close(run)
         if task == "LOCAL_AUDIT":
             status, result = self.audit()
             archives = self.market_archives()

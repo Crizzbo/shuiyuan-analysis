@@ -41,6 +41,8 @@ TASKS = {
     "JP_DAILY": ("日股全市场盘前日线", "工作日 07:30（东京）"),
     "US_BRIEFING": ("美股收盘日报", "东京时间 07:00"),
     "JP_BRIEFING": ("日股收盘日报", "东京时间 16:00"),
+    "US_CLOSE": ("美股全盘收盘价与估值校准", "收盘 30 分钟后起每个整点，直到当日完成"),
+    "JP_CLOSE": ("日股全盘收盘价与估值校准", "收盘 30 分钟后起每个整点，直到当日完成"),
     "OFFICIAL_NEWS": ("官方财经资讯", "每小时"),
     "STOCK_SCREENING": ("股票收集与形态初筛", "周二至周六 08:00 JST"),
     "INDICATOR_UPDATE": ("金融指标与市场宽度计算", "每小时"),
@@ -51,7 +53,7 @@ TASKS = {
 }
 START_COLLECTION_TASKS = ("US_DAILY", "JP_DAILY", "OFFICIAL_NEWS")
 COLLECTION_TASKS = (*START_COLLECTION_TASKS, "QUOTE_COLLECT", "FULL_UNIVERSE_COLLECT", "INCREMENTAL_COLLECT", "STOCK_DOSSIER_COLLECT")
-AUTOMATIC_TASKS = {*START_COLLECTION_TASKS, "QUOTE_COLLECT", "FULL_UNIVERSE_COLLECT", "STOCK_SCREENING", "INDICATOR_UPDATE", "INCREMENTAL_COLLECT", "US_BRIEFING", "JP_BRIEFING"}
+AUTOMATIC_TASKS = {*START_COLLECTION_TASKS, "QUOTE_COLLECT", "FULL_UNIVERSE_COLLECT", "STOCK_SCREENING", "INDICATOR_UPDATE", "INCREMENTAL_COLLECT", "US_BRIEFING", "JP_BRIEFING", "US_CLOSE", "JP_CLOSE"}
 
 TASK_METADATA = {
     "QUOTE_COLLECT": {
@@ -65,6 +67,18 @@ TASK_METADATA = {
         "dimension_name": "全盘万家企业流式行情",
         "description": "流式分批并发采集全量 14,897 家美日上市主体最新行情并断点续传",
         "serves_stock_analysis": "为全市场万家上市公司提供权威行情报价与时效门禁基准",
+    },
+    "US_CLOSE": {
+        "dimension": "PRICE_CLOSE",
+        "dimension_name": "美股全盘收盘价",
+        "description": "收盘价公布后采集美股全名录常规时段收盘价，写成当日汇总文件，再生成市场校准与核心个股估值快照",
+        "serves_stock_analysis": "为全市场估值提供当日收盘价，并反推市场整体要求的回报率",
+    },
+    "JP_CLOSE": {
+        "dimension": "PRICE_CLOSE",
+        "dimension_name": "日股全盘收盘价",
+        "description": "东证收盘价公布后采集全名录收盘价，写成当日汇总文件，再生成市场校准与核心个股估值快照",
+        "serves_stock_analysis": "为全市场估值提供当日收盘价，并反推市场整体要求的回报率",
     },
     "FINANCE_CALC": {
         "dimension": "FINANCIALS",
@@ -178,6 +192,17 @@ def due_slots(now):
     yield "INCREMENTAL_COLLECT", local.strftime("%Y-%m-%dT%H")
     yield "QUOTE_COLLECT", local.strftime("%Y-%m-%dT%H")
     yield "FULL_UNIVERSE_COLLECT", local.strftime("%Y-%m-%dT%H")
+    yield from close_slots(now)
+
+
+def close_slots(now):
+    """收盘后流水线：收盘 30 分钟后起每个当地整点一个槽，失败自然在下个整点重试（当日是否已完成由排队方核对）。"""
+    from scripts.market_close_pipeline import close_slot
+
+    for market in ("US", "JP"):
+        hit = close_slot(market, now)
+        if hit:
+            yield f"{market}_CLOSE", hit[1]
 
 
 def briefing_slots(now):

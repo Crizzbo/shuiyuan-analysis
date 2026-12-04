@@ -718,6 +718,15 @@ class _SchedulerExecutionMixin:
         with self._connect() as conn:
             self._log(conn, run["task"], status, message, run["run_id"])
 
+    def _execute_market_close(self, run):
+        """收盘后流水线：全名录收盘价 → 市场校准 → 核心个股估值快照（见 scripts/market_close_pipeline.py）。"""
+        from scripts.market_close_pipeline import run_close_pipeline
+
+        return run_close_pipeline(
+            run["task"][:2], data_dir=PROJECT_ROOT / "data",
+            progress=lambda message: self._record_item(run, "RUNNING", message),
+        )
+
     def _execute_finance_calc(self, run):
         from finance_tools.governance_and_pipeline.service import calculate
         from financial_core.engines.sec_edgar_collector import OfficialSecEdgarCollector
