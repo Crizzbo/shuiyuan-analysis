@@ -172,8 +172,13 @@ class MarketQuoteVerifier:
         change: Optional[float] = None,
         change_percent: Optional[float] = None,
         volume: Optional[float] = None,
+        extended_hours_price: Optional[float] = None,
     ) -> VerifiedQuote:
-        """核验并增量归档最新行情快照至本地二级来源 (绝不篡改已有历史文件)。"""
+        """核验并增量归档最新行情快照至本地二级来源 (绝不篡改已有历史文件)。
+
+        price 必须是常规交易时段价格（盘中实时价或收盘价）；盘前盘后成交价只能放在
+        extended_hours_price，单独标注，不参与估值与收盘比较。
+        """
         ticker_clean = ticker.strip().upper()
         formatted_price = self.verify_price_precision(price, currency)
 
@@ -232,6 +237,9 @@ class MarketQuoteVerifier:
                     **({"change": round(float(change), 4)} if isinstance(change, (int, float)) and math.isfinite(change) else {}),
                     **({"change_percent": round(float(change_percent), 2)} if isinstance(change_percent, (int, float)) and math.isfinite(change_percent) else {}),
                     **({"volume": int(volume)} if isinstance(volume, (int, float)) and math.isfinite(volume) and volume > 0 else {}),
+                    **({"extended_hours_price": round(float(extended_hours_price), 4),
+                        "extended_hours_note": "盘前盘后成交价，非常规时段收盘价，仅供参考"}
+                       if isinstance(extended_hours_price, (int, float)) and math.isfinite(extended_hours_price) and extended_hours_price > 0 else {}),
                 }
             },
         }

@@ -202,7 +202,9 @@ class TestAccuracyAndHonestyGuards(unittest.TestCase):
         self.assertEqual(ck.get("volatility_basis"), "REALIZED_60D_OHLCV")
         self.assertIsInstance(ck.get("equity_volatility_pct"), float)
         wacc = nvda["automated_valuation"]["capital_cost_wacc"]
-        self.assertEqual(wacc.get("beta_basis"), "EMPIRICAL_CAPM_VS_SPY")
+        # 估值用贝塔：实测回归后向行业/全市场平均收缩（2026-12-04.2 起）；公司列表仍展示原始实测口径
+        self.assertTrue(wacc.get("beta_basis", "").startswith("SHRUNK_TO_"), wacc.get("beta_basis"))
+        self.assertIn("SPY", wacc.get("beta_basis_zh", ""))
         self.assertIsInstance(wacc.get("realized_vol_60d_pct"), float)
 
         custom_code, custom_val = self.svc.auto_calculate_company_valuation("NVDA", adjustments={"beta": 1.75})

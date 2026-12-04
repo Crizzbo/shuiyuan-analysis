@@ -91,22 +91,20 @@ def fetch_yahoo_spark_batch(symbols, range_str="1y", timeout=12, _depth=0):
             by_day[day_str] = float(val)
 
         bars = [{"Date": d, "Close": round(by_day[d], 6)} for d in sorted(by_day)]
-        fullday = node.get("fulldayPrice")
-        latest_price = None
-        if bars:
-            latest_price = bars[-1]["Close"]
-        if isinstance(fullday, (int, float)) and math.isfinite(fullday) and fullday > 0:
-            latest_price = float(fullday)
-
-        if latest_price is None or not math.isfinite(latest_price) or latest_price <= 0:
+        if not bars:
             continue
+        # 最新价只取常规交易时段日线：盘中为当日实时价，收盘后/开盘前为最近一个交易日的收盘价。
+        # Yahoo 的 fulldayPrice 含盘前盘后成交（实测 NVDA 盘后 144.18，而当日收盘 150.57），
+        # 不能当作收盘价，只作为另行标注的“盘前盘后价”返回。
+        latest_price = bars[-1]["Close"]
+        fullday = node.get("fulldayPrice")
+        extended_price = None
+        if isinstance(fullday, (int, float)) and math.isfinite(fullday) and fullday > 0 and abs(fullday - latest_price) > 1e-4:
+            extended_price = round(float(fullday), 6)
 
         prev_close = None
         if len(bars) >= 2:
-            if bars[-1]["Close"] == latest_price or abs(bars[-1]["Close"] - latest_price) <= 1e-4:
-                prev_close = bars[-2]["Close"]
-            else:
-                prev_close = bars[-1]["Close"]
+            prev_close = bars[-2]["Close"]
         elif isinstance(node.get("chartPreviousClose"), (int, float)) and math.isfinite(node["chartPreviousClose"]) and node["chartPreviousClose"] > 0:
             prev_close = float(node["chartPreviousClose"])
         elif isinstance(node.get("previousClose"), (int, float)) and math.isfinite(node["previousClose"]) and node["previousClose"] > 0:
@@ -120,7 +118,8 @@ def fetch_yahoo_spark_batch(symbols, range_str="1y", timeout=12, _depth=0):
             "previous_close": round(prev_close, 6) if prev_close else None,
             "change": chg,
             "change_percent": chg_pct,
-            "last_date": bars[-1]["Date"] if bars else dt_mod.datetime.now(zone).strftime("%Y-%m-%d"),
+            "last_date": bars[-1]["Date"],
+            "extended_hours_price": extended_price,
             "bars": bars,
         }
     return results

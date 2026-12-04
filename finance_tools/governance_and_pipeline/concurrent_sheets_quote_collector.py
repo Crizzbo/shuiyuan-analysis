@@ -423,6 +423,22 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
         except Exception:
             return None
 
+    @staticmethod
+    def daily_bar_quote_time(market: str, bar_date: str, now_utc: datetime) -> str:
+        """日线价格对应的真实行情时刻：该交易日的常规收盘时刻；盘中（收盘时刻晚于采集时刻）取采集时刻。
+
+        不再用“推断出的当前时段”时间戳，避免把前一交易日收盘价标成今天、或把盘后价标成收盘价。
+        """
+        from datetime import date as _date
+
+        from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
+
+        day = _date.fromisoformat(bar_date)
+        hhmm = ExchangeCalendarEngine.regular_close_clock(market, day)
+        tz = ExchangeCalendarEngine.get_market_tz(market)
+        close_utc = datetime(day.year, day.month, day.day, hhmm // 100, hhmm % 100, tzinfo=tz).astimezone(timezone.utc)
+        return min(close_utc, now_utc).isoformat().replace("+00:00", "Z")
+
     def _fetch_via_yahoo_spark_batch(
         self,
         shard: SheetShard,
@@ -434,8 +450,6 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
 
         targets = items_subset if items_subset is not None else shard.tickers
         now_utc = datetime.now(timezone.utc)
-        us_session = QuoteFreshnessGateway.resolve_latest_market_session("US", now_utc)
-        jp_session = QuoteFreshnessGateway.resolve_latest_market_session("JP", now_utc)
 
         yahoo_map: Dict[str, List[Dict[str, Any]]] = {}
         unmapped_items: List[Dict[str, Any]] = []
@@ -489,7 +503,7 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
                         "na_reason": "NO_PUBLIC_QUOTE",
                     })
                     continue
-                session = jp_session if mkt == "JP" else us_session
+                # 价格为常规时段日线（盘中实时/收盘后收盘价），时间取该日线的真实收盘时刻
                 price_val = float(quote_info["latest_price"])
                 prev_val = quote_info.get("previous_close")
                 chg_val = quote_info.get("change", 0.0)
@@ -505,7 +519,8 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
                     "change": chg_val,
                     "changepct": chg_pct_val,
                     "volume": 0,
-                    "tradetime": session.timestamp_iso,
+                    "tradetime": self.daily_bar_quote_time(mkt, quote_info["last_date"], now_utc),
+                    "extended_hours_price": quote_info.get("extended_hours_price"),
                     "datadelay": 0,
                     "is_na": False,
                 })
@@ -746,6 +761,7 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
                     change=rec.get("change"),
                     change_percent=rec.get("changepct"),
                     volume=rec.get("volume"),
+                    extended_hours_price=rec.get("extended_hours_price"),
                 )
                 successful_tickers += 1
             except Exception as e:

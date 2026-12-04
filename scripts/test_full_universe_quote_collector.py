@@ -102,7 +102,8 @@ class TestFullUniverseQuoteCollector(unittest.TestCase):
             ],
         )
         fake_spark = {
-            "AAPL": {"symbol": "AAPL", "latest_price": 231.50, "previous_close": 229.00, "change": 2.50, "change_percent": 1.09},
+            "AAPL": {"symbol": "AAPL", "latest_price": 231.50, "previous_close": 229.00, "change": 2.50, "change_percent": 1.09,
+                     "last_date": "2026-12-03"},
         }
         with patch.object(self.collector, "_simulate_shard_fetch", side_effect=AssertionError("禁止回退静态仿真!")), \
              patch("data_ingestion.providers.fetch_yahoo_spark_batch", return_value=fake_spark):
