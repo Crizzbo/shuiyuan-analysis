@@ -27,11 +27,14 @@ _READINESS_CACHE: Dict[str, Any] = {}
 # 完备度分组（按此顺序展示）：美股、日股按各自收盘判定；外汇近乎全天交易，单独成组
 MARKET_NAMES_ZH = {"US": "美股", "JP": "日股", "FX": "外汇"}
 _FX_PAIR = re.compile(r"[A-Z]{6}")  # 六位字母货币对（美股代码最多五位字母）
+_FX_INDICES = {"DXY"}  # 美元指数近乎全天交易，与货币对同组，不能拿它的盘中时间衡量美股收盘
 
 
 def readiness_group(ticker: str) -> str:
-    """标的所属完备度分组：货币对归外汇，其余按交易时段归美股或日股。"""
-    return "FX" if _FX_PAIR.fullmatch(ticker) else QuoteFreshnessGateway.market_of_ticker(ticker)
+    """标的所属完备度分组：货币对与美元指数归外汇，其余按交易时段归美股或日股。"""
+    if _FX_PAIR.fullmatch(ticker) or ticker in _FX_INDICES:
+        return "FX"
+    return QuoteFreshnessGateway.market_of_ticker(ticker)
 
 
 def is_excluded_quote(path: Path, payload: Dict[str, Any]) -> bool:
@@ -231,8 +234,10 @@ class DataReadinessTracker:
                 "expected_trading_date": expected_date,
                 "session_label_zh": session_label,
                 "is_current": latest_date >= expected_date,
-                "completed": sorted(t for t, o in tickers.items() if o.date().isoformat() == latest_date),
-                "lagging": sorted(t for t, o in tickers.items() if o.date().isoformat() < latest_date),
+                # 逐只与“此刻应有的最新交易日”比，而不是与组内最晚的一只比：
+                # 组内若有近乎全天交易的品种带着盘中时间，不应把已到最新收盘的股票全判为落后
+                "completed": sorted(t for t, o in tickers.items() if o.date().isoformat() >= expected_date),
+                "lagging": sorted(t for t, o in tickers.items() if o.date().isoformat() < expected_date),
                 "_latest_observed": latest_observed,
             }
         return markets
@@ -277,7 +282,7 @@ class DataReadinessTracker:
             f"- **分市场时效**（美股、日股收盘时间不同，分别判定）：\n"
             + "".join(market_lines)
             + (
-                "- **待补数标的**（报价早于本市场最新日期，仍停留在更早的收盘价）：\n" + "".join(lagging_lines)
+                "- **待补数标的**（报价早于本市场此刻应有的最新交易日，仍停留在更早的收盘价）：\n" + "".join(lagging_lines)
                 if lagging_lines else ""
             )
             + "- **覆盖范围**：上述数量仅统计行情快照归档。日线、成交量与三表需要分别核对。"

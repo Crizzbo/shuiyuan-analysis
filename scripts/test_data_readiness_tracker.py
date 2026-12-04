@@ -31,7 +31,8 @@ class TestDataReadinessTracker(unittest.TestCase):
                     }}}), encoding="utf-8"
                 )
             (path / "20990101T000000_123Z_FAKE_market_quote.json").write_text("broken", encoding="utf-8")
-            snapshot = DataReadinessTracker(path).inspect_latest_readiness()
+            # 固定在采样当刻判定，避免随真实时间推移把这批样本判为落后
+            snapshot = DataReadinessTracker(path).inspect_latest_readiness(now=datetime(2026, 11, 7, 13, 0, tzinfo=timezone.utc))
 
         self.assertIsInstance(snapshot, DataReadinessSnapshot)
         self.assertEqual(snapshot.latest_date_str, "2026-11-07")
@@ -151,6 +152,18 @@ class TestPerMarketReadiness(unittest.TestCase):
         self.assertEqual((fx["latest_date"], fx["completed"], fx["lagging"]), ("2026-11-30", ["USDJPY"], ["EURUSD"]))
         self.assertEqual(fx["expected_trading_date"], "2026-11-30")  # 取美股、日股应有交易日中较晚者
         self.assertIn("外汇", snap.banner_text)
+
+    def test_round_the_clock_index_does_not_mark_closed_us_stocks_as_lagging(self):
+        # 12-04 05:35 UTC（纽约开盘前）：美元指数带当日盘中时间，美股停在 12-03 收盘——后者已是最新，不是待补数
+        snap = self._snapshot(
+            [("NVDA", "2026-12-03T21:00:00Z"), ("AAPL", "2026-12-03T21:00:00Z"), ("TSLA", "2026-12-02T21:00:00Z"),
+             ("DXY", "2026-12-04T05:35:39Z")],
+            now=datetime(2026, 12, 4, 5, 40, tzinfo=timezone.utc),
+        )
+        us = snap.markets["US"]
+        self.assertEqual((us["latest_date"], us["expected_trading_date"], us["is_current"]), ("2026-12-03", "2026-12-03", True))
+        self.assertEqual((us["completed"], us["lagging"]), (["AAPL", "NVDA"], ["TSLA"]))
+        self.assertEqual(snap.markets["FX"]["completed"], ["DXY"])
 
     def test_market_behind_expected_session_is_flagged(self):
         # 12-01 22:00 UTC：美股 12-01 已收盘进入盘后，本地美股仍停在 11-27
