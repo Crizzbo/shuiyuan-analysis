@@ -427,6 +427,11 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
     }
 
 
+def suite_cache_dir(data_dir: Path) -> Path:
+    """25 模型核算结果的落盘目录（读写同一入口，测试可替换为临时目录）。"""
+    return Path(data_dir) / "indicators"
+
+
 def run_all_25_financial_models(ticker: str = "NVDA", svc: Optional[Any] = None) -> Dict[str, Any]:
     """全自动带入底层财报、最新报价与历史日线，执行 25 大专业金融模型核算 (缺数时严守零虚构红线)."""
     start_time = time.perf_counter()
@@ -510,11 +515,12 @@ def run_all_25_financial_models(ticker: str = "NVDA", svc: Optional[Any] = None)
     # 持久化到数据总账 (SSOT)，严格禁止为非股票实体或非合法代码写入落盘缓存
     if facts["is_valid_ticker"]:
         try:
-            out_file = ROOT / "data" / "indicators" / f"finance_calc_{clean_ticker}.json"
+            cache_dir = suite_cache_dir(getattr(svc, "data_dir", None) or ROOT / "data")
+            out_file = cache_dir / f"finance_calc_{clean_ticker}.json"
             out_file.parent.mkdir(parents=True, exist_ok=True)
             out_file.write_text(json.dumps(suite_summary, ensure_ascii=False, indent=2), encoding="utf-8")
 
-            main_file = ROOT / "data" / "indicators" / "finance_calc_latest.json"
+            main_file = cache_dir / "finance_calc_latest.json"
             main_file.write_text(json.dumps(suite_summary, ensure_ascii=False, indent=2), encoding="utf-8")
         except Exception:
             pass

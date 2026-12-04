@@ -32,6 +32,26 @@ from scripts.serve_watersource_terminal import (
     _inspect_env,
     create_terminal_server,
 )
+from scripts.test_support.frozen_clock import frozen_market_clock, latest_quote_batch_instant
+
+
+def _pinned_to_quote_archive(test_method):
+    """把行情时效“当前时间”固定在本地最新行情批次之后 10 分钟。
+
+    这些用例验证的是估值/报价逻辑本身，不应因为距离上次采集过了几天、
+    行情被时效门禁判为过期（正确行为）而失败。
+    """
+    import functools
+
+    @functools.wraps(test_method)
+    def wrapper(self):
+        instant = latest_quote_batch_instant(self.service.data_dir / "google-finance" / "raw")
+        if instant is None:
+            self.skipTest("本地无行情归档，跳过依赖行情的用例")
+        with frozen_market_clock(instant, self.service):
+            return test_method(self)
+
+    return wrapper
 
 
 def _is_socket_monkeypatched() -> bool:
@@ -1089,6 +1109,7 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
             self.assertEqual(probe["sepa_telemetry"]["price_basis"], "close_series")
             self.assertEqual(probe["sepa_telemetry"]["contractions"], [])
 
+    @_pinned_to_quote_archive
     def test_p0_p1_p2_investor_workflow_truthfulness_and_endpoints(self) -> None:
         """验证 P0/P1/P2 全栈真实性与新增业务接口：零负债WACC、J-GAAP衍生负债、JP手动Rf、ETF非伪造降级、非标的隔离、RECOLLECT/RESET及全量分页检索."""
         import shutil
@@ -1149,7 +1170,8 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
         self.assertNotEqual(res_jp_adj["data"].get("status"), "INSUFFICIENT_DATA")
         self.assertAlmostEqual(res_jp_adj["data"]["underlying_facts"]["risk_free_rate"], 0.011, places=4)
 
-        # 4. 1306 ETF 不得填入虚假财报数字，全部 25 模型保持结构但缺财报模型标为 REQUIRES_FILING_DATA / REQUIRES_OHLCV_DATA
+        # 4. 1306 ETF 不得填入虚假财报数字：全部 25 模型保持结构，依赖财报的模型一律不得给出计算结果，
+        #    只能标为“非企业实体不适用”（56360ab3 起）或“待补财报/日线”
         code_etf, res_etf = self._http_json("/api/finance/models?ticker=1306")
         self.assertEqual(code_etf, 200)
         etf_models = res_etf["data"]["models"]
@@ -1157,7 +1179,13 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
         joined_etf = json.dumps(etf_models, ensure_ascii=False)
         for forbidden in ("250 亿美元", "$60,000M", "$206.77", "88.5%", "48.6%"):
             self.assertNotIn(forbidden, joined_etf)
-        self.assertTrue(any(m.get("status") in ("REQUIRES_FILING_DATA", "REQUIRES_OHLCV_DATA") for m in etf_models))
+        etf_status = {m["model_id"]: m.get("status") for m in etf_models}
+        for filing_model in ("multistage_dcf", "wacc", "dupont_ratio", "altman_z_score", "beneish_m_score", "three_statement_identity"):
+            self.assertIn(
+                etf_status[filing_model],
+                ("NOT_APPLICABLE_NON_CORPORATE", "REQUIRES_FILING_DATA", "REQUIRES_OHLCV_DATA"),
+                filing_model,
+            )
         code_1306_comp, res_1306_comp = self._http_json("/api/analytics/company?ticker=1306")
         self.assertEqual(code_1306_comp, 200)
         ev_dump_1306 = json.dumps(res_1306_comp["data"].get("events_analysis") or [], ensure_ascii=False)
@@ -1169,7 +1197,9 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
         self.assertIn(code_macro, (200, 400))
         if code_macro == 200:
             self.assertEqual(res_macro["data"].get("suite_status") or res_macro["data"].get("status"), "INSUFFICIENT_DATA")
-        self.assertFalse((PROJECT_ROOT / "data" / "indicators" / f"finance_calc_{macro_label}.json").exists())
+        from financial_reporting import comprehensive_finance_suite as _suite  # 取当前生效的落盘目录（固定时钟下为临时目录）
+        for cache_dir in {PROJECT_ROOT / "data" / "indicators", _suite.suite_cache_dir(self.service.data_dir)}:
+            self.assertFalse((cache_dir / f"finance_calc_{macro_label}.json").exists())
 
         # 6. 合规处置边界校验 & RECOLLECT / RESET（隔离在临时目录内运行）
         code_bad_enq, err_bad_enq = self._http_json(
@@ -1252,6 +1282,7 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
         inv = res_ov["data"]["data_type_inventory"]
         self.assertEqual(inv["universe"]["total"], inv["universe"]["us_count"] + inv["universe"]["jp_count"])
 
+    @_pinned_to_quote_archive
     def test_2026_11_27_ohlcv_holiday_ledger_effr_regressions(self) -> None:
         """验证 2026-11-27 深度巡检修复：Suite-25 完整 OHLCV、台账活跃率、感恩节假期前收盘放行及 EFFR 宏观舵手."""
         from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
@@ -1358,6 +1389,7 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
             finally:
                 sched_tmp.close()
 
+    @_pinned_to_quote_archive
     def test_budget_screener_jp_etf_nfkc_and_vcp_pivot_parity(self) -> None:
         """验证日元起购预算筛选、NFKC 全角东证 ETF 分类与 SEPA 右侧 VCP 枢轴对齐."""
         from financial_core.engines.multi_asset_screening_engine import AssetCategory, AssetClassClassifier
@@ -1401,6 +1433,7 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
             self.assertGreater(float(te.get("rs_rank") or 0), 80.0)
             self.assertLess(float((te.get("price_levels") or {}).get("pivot_price") or 9999), 470.0)
 
+    @_pinned_to_quote_archive
     def test_valuation_archive_fallback_industry_taxonomy_residual_income_and_daily_ensure(self) -> None:
         """验证 SEC 档案行情回退估值、行业映射、保险剩余收益模型、20-F 币种拦截与每日自动全市场接口."""
         from datetime import datetime

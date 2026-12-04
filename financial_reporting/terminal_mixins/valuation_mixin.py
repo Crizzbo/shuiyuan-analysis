@@ -146,16 +146,17 @@ class TerminalValuationMixin:
         """获取系统内全量 25 个专业量化与金融估值模型计算结果 (支持针对标的真实动态核算)."""
         clean_ticker = (ticker or "NVDA").strip().upper()
         # 若未缓存、版本号过期或最新行情快照目录/价格已更新，调用 25 模型套件重新核算
-        from financial_reporting.comprehensive_finance_suite import SUITE_ENGINE_VERSION, run_all_25_financial_models
+        from financial_reporting.comprehensive_finance_suite import SUITE_ENGINE_VERSION, run_all_25_financial_models, suite_cache_dir
         raw_dir = self.data_dir / "google-finance" / "raw"
         try:
             raw_mtime = raw_dir.stat().st_mtime if raw_dir.exists() else 0.0
         except OSError:
             raw_mtime = 0.0
 
+        cache_dir = suite_cache_dir(self.data_dir)
         for cache_path, cache_src in (
-            (self.data_dir / "indicators" / f"finance_calc_{clean_ticker}.json", f"data/indicators/finance_calc_{clean_ticker}.json"),
-            (self.data_dir / "indicators" / "finance_calc_latest.json", "data/indicators/finance_calc_latest.json"),
+            (cache_dir / f"finance_calc_{clean_ticker}.json", f"data/indicators/finance_calc_{clean_ticker}.json"),
+            (cache_dir / "finance_calc_latest.json", "data/indicators/finance_calc_latest.json"),
         ):
             if not cache_path.is_file():
                 continue
