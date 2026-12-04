@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
-"""收盘后流水线：全名录收盘价采集 → 市场校准 → 核心名单估值快照 → 并入日线归档。
+"""收盘后流水线：全名录收盘价采集 → 市场校准 → 核心名单估值快照 → 并入日线归档 → 每日研报与预测入账 → 到期对账。
 
 由定时任务 US_CLOSE / JP_CLOSE 调用：收盘 30 分钟后起每个整点尝试一次，直到当日完成。
 - 完成 = 市场校准已生成（运行状态 SUCCESS）；调度器据此不再为该交易日排队；
 - 收盘价尚未公布或被限流：本次不校准，下个整点重试；
 - 收盘汇总已完整、只差校准与快照：跳过采集，直接校准；
 - 个别股票未生成快照（缺有效行情等数据问题，重试无益）：仍算完成，在结果中列出；
-- 日线归档并入（scripts/daily_archive_merge.py）不影响运行状态：被限流时剩余量价刷新留到下次收盘后。
+- 日线归档并入（scripts/daily_archive_merge.py）不影响运行状态：被限流时剩余量价刷新留到下次收盘后；
+- 每日研报（scripts/daily_briefing_input.py）与到期对账（scripts/settle_predictions.py）在校准完成后进行，
+  失败时本次记为部分完成、下个整点重试；日报输入同一交易日只生成一次，重试沿用，入账内容不变。
 所有结果只追加写入 data/，不覆盖历史文件。
 """
 
@@ -75,6 +77,8 @@ def run_close_pipeline(
     rebuild: Optional[Callable[..., Dict[str, Any]]] = None,
     service_factory: Optional[Callable[[], Any]] = None,
     merge_archive: Optional[Callable[..., Dict[str, Any]]] = None,
+    publish_briefing: Optional[Callable[..., Dict[str, Any]]] = None,
+    settle: Optional[Callable[[str], Dict[str, Any]]] = None,
     progress: Callable[[str], None] = lambda _msg: None,
 ) -> Tuple[str, Dict[str, Any]]:
     """返回 (运行状态, 结果)；运行状态为 SUCCESS / PARTIAL_SUCCESS / BLOCKED。"""
@@ -88,6 +92,10 @@ def run_close_pipeline(
         from financial_reporting.watersource_terminal_service import WatersourceTerminalService as service_factory
     if merge_archive is None:
         from scripts.daily_archive_merge import merge_close_into_archive as merge_archive
+    if publish_briefing is None:
+        from scripts.daily_briefing_input import publish_daily_briefing as publish_briefing
+    if settle is None:
+        settle = _settle_with_project_ledger
 
     day = ExchangeCalendarEngine.get_session_status(market, now).target_trading_day
     result: Dict[str, Any] = {"market": market, "trading_date": day}
@@ -110,7 +118,8 @@ def run_close_pipeline(
         payload = json.loads(close_path.read_text(encoding="utf-8"))
     result["close_file"] = close_path.name
 
-    summary = rebuild(service_factory(), market, snapshot_tickers(market), progress=progress)
+    svc = service_factory()
+    summary = rebuild(svc, market, snapshot_tickers(market), progress=progress)
     cal = summary["calibration"]
     result.update(calibration=cal, snapshots=len(summary["snapshots"]), snapshot_failed=summary["failed"])
 
@@ -120,11 +129,33 @@ def run_close_pipeline(
     result["daily_archive"] = archive
     if cal is None:
         return "PARTIAL_SUCCESS", {**result, "message": f"{market} {day} {collected_msg}；市场校准未生成，下个整点重试；{archive_message(archive)}"}
+    message = (
+        f"{market} {day} {collected_msg}；市场校准 {cal['status']}（官方财报成分股 {cal['constituents']} 家）；"
+        f"估值快照 {len(summary['snapshots'])} 只" + (f"，未生成 {len(summary['failed'])} 只" if summary["failed"] else "")
+        + f"；{archive_message(archive)}"
+    )
+
+    from scripts.settle_predictions import settlement_message
+
+    try:
+        progress(f"{market} {day} 生成每日研报并记入预测账本")
+        briefing = publish_briefing(market, day, svc=svc, data_dir=data_dir, now=now)
+        progress(f"{market} 预测账本到期对账")
+        settlement = settle(market)
+    except Exception as exc:  # 定时任务边界：如实记录失败原因，下个整点重试
+        return "PARTIAL_SUCCESS", {**result, "message": f"{message}；日报或对账失败（{type(exc).__name__}: {exc}），下个整点重试"}
+    result.update(briefing=briefing, settlement=settlement)
     return "SUCCESS", {
         **result,
         "message": (
-            f"{market} {day} {collected_msg}；市场校准 {cal['status']}（官方财报成分股 {cal['constituents']} 家）；"
-            f"估值快照 {len(summary['snapshots'])} 只" + (f"，未生成 {len(summary['failed'])} 只" if summary["failed"] else "")
-            + f"；{archive_message(archive)}"
+            f"{message}；日报推荐 {len(briefing['cards'])} 只、入账 {briefing['ledger_entries']} 条；{settlement_message(settlement)}"
         ),
     }
+
+
+def _settle_with_project_ledger(market: str) -> Dict[str, Any]:
+    from financial_core.engines.prediction_ledger import PredictionLedger
+    from scripts.daily_briefing_input import load_params
+    from scripts.settle_predictions import archive_series_loader, settle_market
+
+    return settle_market(PredictionLedger(), market, series=archive_series_loader(), params=load_params())

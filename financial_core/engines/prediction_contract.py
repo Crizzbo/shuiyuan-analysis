@@ -102,6 +102,22 @@ def resolve_evidence_path(root: Path, source: str) -> Path:
     return path
 
 
+MARKET_CLOSE_SCHEMA = "market_close.v1"
+
+
+def archived_price(payload: Any, ticker: str) -> Optional[float]:
+    """归档行情文件中该标的的有效价格。两种归档：逐只报价（quotes，须标记有效）与全名录收盘汇总（closes）。"""
+    if not isinstance(payload, dict):
+        return None
+    if payload.get("schema") == MARKET_CLOSE_SCHEMA:
+        row = (payload.get("closes") or {}).get(ticker)
+        return row.get("close") if isinstance(row, dict) else None
+    quote = (payload.get("quotes") or {}).get(ticker)
+    if not isinstance(quote, dict) or quote.get("is_valid") is not True:
+        return None
+    return quote.get("current_price")
+
+
 def verify_baseline_evidence(root: Path, source: str, ticker: str, baseline_price: float) -> None:
     """核对买入价确实取自该归档行情文件中的有效报价；不一致或缺失即抛出 ValueError。"""
     if not (isinstance(baseline_price, (int, float)) and math.isfinite(baseline_price) and baseline_price > 0):
@@ -111,10 +127,9 @@ def verify_baseline_evidence(root: Path, source: str, ticker: str, baseline_pric
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise ValueError(f"{ticker} 行情出处无法读取：{source}（{exc}）") from exc
-    quote = (payload.get("quotes") or {}).get(ticker) if isinstance(payload, dict) else None
-    if not isinstance(quote, dict) or quote.get("is_valid") is not True:
+    price = archived_price(payload, ticker)
+    if price is None:
         raise ValueError(f"{ticker} 行情出处中没有该标的的有效报价：{source}")
-    price = quote.get("current_price")
     if not isinstance(price, (int, float)) or abs(float(price) - baseline_price) > PRICE_MATCH_TOLERANCE * max(1.0, abs(float(price))):
         raise ValueError(f"{ticker} 买入价 {baseline_price} 与归档报价 {price} 不一致：{source}")
 

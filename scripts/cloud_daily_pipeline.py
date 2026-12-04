@@ -39,7 +39,8 @@ if str(ROOT) not in sys.path:
 import jsonschema
 
 from financial_reporting.quote_freshness_gateway import QuoteFreshnessGateway
-from financial_core.engines.prediction_contract import require_rating
+from financial_core.engines.prediction_contract import MARKET_CLOSE_SCHEMA, require_rating
+from finance_tools.governance_and_pipeline.market_close_store import close_quotes
 from financial_core.engines.prediction_ledger import PredictionLedger
 from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 from financial_core.engines.retrospective_review_engine import HistoricalPredictionSnapshot
@@ -365,13 +366,18 @@ def _verify_card(card: dict, market: str, now: str) -> float:
     ticker = card["ticker"]
     path = project_path(card.get("quote_source_path", ""))
     payload = json.loads(path.read_text(encoding="utf-8"))
-    quote = payload.get("quotes", {}).get(ticker)
     currency = "USD" if market == "US" else "JPY"
-    if (not isinstance(quote, dict) or quote.get("ticker") != ticker
-            or quote.get("currency") != currency
-            or quote.get("market", market) != market or quote.get("is_valid") is not True
-            or payload.get("source") not in ("google_finance_verified_quote", "verified_market_quote_ingestion")
-            or is_excluded_quote(path, payload)):
+    if payload.get("schema") == MARKET_CLOSE_SCHEMA:
+        # 全名录收盘汇总：市场以文件为准，有效性由采集时的交易日核对保证
+        quote = dict(close_quotes(payload)).get(ticker) if payload.get("market") == market else None
+        trusted = quote is not None
+    else:
+        quote = payload.get("quotes", {}).get(ticker)
+        trusted = (isinstance(quote, dict) and quote.get("is_valid") is True
+                   and payload.get("source") in ("google_finance_verified_quote", "verified_market_quote_ingestion")
+                   and not is_excluded_quote(path, payload))
+    if (not trusted or quote.get("ticker") != ticker or quote.get("currency") != currency
+            or quote.get("market", market) != market):
         raise ValueError(f"{ticker} 缺少匹配的已归档行情")
     price = quote.get("current_price")
     ts = quote.get("timestamp_iso") or ""
@@ -448,7 +454,8 @@ def run_pipeline(market: str = "ALL", as_of_date: Optional[str] = None, render_p
         if data["header"]["report_date"] != today_str or data["header"]["market"] != mkt:
             raise ValueError(f"{mkt} 日报输入市场或日期不一致")
         snapshots = []
-        for s in data["recommended_stocks"]:
+        # 推荐卡与只入账不渲染的估值（tracked_valuations）同口径入账
+        for s in data["recommended_stocks"] + data.get("tracked_valuations", []):
             base_price = _verify_card(s, mkt, now)
             snapshots.append(HistoricalPredictionSnapshot(
                 prediction_id=f"PRED-{today_str.replace('-', '')}-{mkt}-{s['ticker']}",
@@ -537,7 +544,8 @@ def run_pipeline(market: str = "ALL", as_of_date: Optional[str] = None, render_p
     elapsed = round(time.time() - start_time, 2)
     receipt["duration_seconds"] = elapsed
     if not dry_run:
-        receipt_file = out_dir / "pipeline_execution_receipt.json"
+        # 美股与日股的交易日可能相同（同一目录），单市场运行时收据按市场分开，避免互相覆盖
+        receipt_file = out_dir / ("pipeline_execution_receipt.json" if market == "ALL" else f"{market}_pipeline_execution_receipt.json")
         receipt_file.write_text(json.dumps(receipt, ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"\n======================================================================")
         print(f"[流水线完成] 云端流水线执行完毕，耗时 {elapsed}s，成果物与防伪收据已完全落盘")

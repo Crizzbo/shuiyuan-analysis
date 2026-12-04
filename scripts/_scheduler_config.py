@@ -39,10 +39,10 @@ TASKS = {
     "FULL_UNIVERSE_COLLECT": ("美日万家标的分批轮询全覆盖", "每小时活跃股 20x 批量轮询（断点续传）"),
     "US_DAILY": ("美股全市场盘前日线与宏观", "工作日 08:00（纽约）"),
     "JP_DAILY": ("日股全市场盘前日线", "工作日 07:30（东京）"),
-    "US_BRIEFING": ("美股收盘日报", "东京时间 07:00"),
-    "JP_BRIEFING": ("日股收盘日报", "东京时间 16:00"),
-    "US_CLOSE": ("美股全盘收盘价与估值校准", "收盘 30 分钟后起每个整点，直到当日完成"),
-    "JP_CLOSE": ("日股全盘收盘价与估值校准", "收盘 30 分钟后起每个整点，直到当日完成"),
+    "US_BRIEFING": ("美股收盘日报", "随收盘后流水线自动生成；此处手动补跑"),
+    "JP_BRIEFING": ("日股收盘日报", "随收盘后流水线自动生成；此处手动补跑"),
+    "US_CLOSE": ("美股全盘收盘价、估值校准与每日研报", "收盘 30 分钟后起每个整点，直到当日完成"),
+    "JP_CLOSE": ("日股全盘收盘价、估值校准与每日研报", "收盘 30 分钟后起每个整点，直到当日完成"),
     "OFFICIAL_NEWS": ("官方财经资讯", "每小时"),
     "STOCK_SCREENING": ("股票收集与形态初筛", "周二至周六 08:00 JST"),
     "INDICATOR_UPDATE": ("金融指标与市场宽度计算", "每小时"),
@@ -53,7 +53,7 @@ TASKS = {
 }
 START_COLLECTION_TASKS = ("US_DAILY", "JP_DAILY", "OFFICIAL_NEWS")
 COLLECTION_TASKS = (*START_COLLECTION_TASKS, "QUOTE_COLLECT", "FULL_UNIVERSE_COLLECT", "INCREMENTAL_COLLECT", "STOCK_DOSSIER_COLLECT")
-AUTOMATIC_TASKS = {*START_COLLECTION_TASKS, "QUOTE_COLLECT", "FULL_UNIVERSE_COLLECT", "STOCK_SCREENING", "INDICATOR_UPDATE", "INCREMENTAL_COLLECT", "US_BRIEFING", "JP_BRIEFING", "US_CLOSE", "JP_CLOSE"}
+AUTOMATIC_TASKS = {*START_COLLECTION_TASKS, "QUOTE_COLLECT", "FULL_UNIVERSE_COLLECT", "STOCK_SCREENING", "INDICATOR_UPDATE", "INCREMENTAL_COLLECT", "US_CLOSE", "JP_CLOSE"}
 
 TASK_METADATA = {
     "QUOTE_COLLECT": {
@@ -179,7 +179,7 @@ def utc_now():
 def due_slots(now):
     """在各市场当地盘前窗口补跑，交易日期按各市场当地日期去重。"""
     local = now.astimezone(TOKYO)
-    yield from briefing_slots(now)
+    # 每日研报已并入收盘后流水线（US_CLOSE / JP_CLOSE），US_BRIEFING / JP_BRIEFING 只供手动补跑
     yield "OFFICIAL_NEWS", local.strftime("%Y-%m-%dT%H")
     for market, (zone, start, end) in MARKET_SESSIONS.items():
         session = now.astimezone(zone)
@@ -206,7 +206,9 @@ def close_slots(now):
 
 
 def briefing_slots(now):
-    """东京定时槽映射至对应市场的交易日期，收盘后重启可补跑同一槽。"""
+    """deprecated：日报已由收盘后流水线生成，本函数不再参与自动排队；保留供手动补跑时推算目标交易日。
+
+    东京定时槽映射至对应市场的交易日期，收盘后重启可补跑同一槽。"""
     local = now.astimezone(TOKYO)
     for market, hour, day in (("US", 7, local.date() - timedelta(days=1)), ("JP", 16, local.date())):
         if local.hour >= hour and ExchangeCalendarEngine.is_trading_day(market, day):

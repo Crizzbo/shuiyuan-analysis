@@ -1,0 +1,168 @@
+# -*- coding: utf-8 -*-
+"""预测账本到期对账：每条预测在第 N 个交易日（默认 20，约一个月）按日线归档对账一次。
+
+对账内容：
+- 到期收盘价与期间收益、同期大盘（美股标普 500 基金、日股东证指数基金）收益与超额收益；
+- 期间最低、最高价是否跌破悲观底价、触及乐观靶心、碰到安全买入价；
+- 到期价落在悲观底价与乐观靶心之间记为“命中区间”。
+只对能追溯买入价出处的预测对账（入账时已核对过归档行情）；没有出处的旧记录保持原状并计数。
+到期日附近没有成交价（停牌、退市）的不对账，保持在途。结果经账本写入，自动进入哈希链。
+由收盘后流水线调用；规则参数见 config/daily_briefing_params.json 的 settlement 与 benchmarks。
+"""
+
+from __future__ import annotations
+
+from datetime import date
+import json
+from pathlib import Path
+import sqlite3
+import sys
+from typing import Any, Callable, Dict, List, NamedTuple, Optional
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from data_ingestion.core import project_path  # noqa: E402
+from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine  # noqa: E402
+from financial_core.engines.retrospective_review_engine import ActualMarketOutcome  # noqa: E402
+
+ARCHIVE_DB = PROJECT_ROOT / ".cache" / "terminal" / "queue.sqlite3"
+RULE_VERSION = "settlement.v1"
+
+
+class Bar(NamedTuple):
+    day: str
+    close: float
+    high: float
+    low: float
+
+
+def archive_series_loader(db_path: Path = ARCHIVE_DB) -> Callable[[str, str], List[Bar]]:
+    """从日线归档读取某只股票的日线（按日期升序）；带缓存，同一次对账内每只只读一次。"""
+    cache: Dict[tuple, List[Bar]] = {}
+
+    def load(market: str, code: str) -> List[Bar]:
+        key = (market, code)
+        if key not in cache:
+            with sqlite3.connect(db_path) as conn:
+                row = conn.execute("SELECT result FROM market_archive WHERE market=? AND symbol=?", (market, code)).fetchone()
+            bars: Dict[str, Bar] = {}
+            if row:
+                try:
+                    records = json.loads(project_path(json.loads(row[0])["result_path"]).read_bytes()).get("records", [])
+                except (OSError, ValueError, KeyError):
+                    records = []
+                for r in records:
+                    close = r.get("Close")
+                    if not r.get("Date") or not isinstance(close, (int, float)) or close <= 0:
+                        continue
+                    day = str(r["Date"])[:10]
+                    bars[day] = Bar(day, float(close), float(r.get("High") or close), float(r.get("Low") or close))
+            cache[key] = [bars[d] for d in sorted(bars)]
+        return cache[key]
+
+    return load
+
+
+def maturity_day(market: str, prediction_date: str, horizon: int) -> str:
+    day = date.fromisoformat(prediction_date)
+    for _ in range(horizon):
+        day = ExchangeCalendarEngine.get_next_trading_day(market, day)
+    return day.isoformat()
+
+
+def _last_on_or_before(bars: List[Bar], day: str) -> Optional[Bar]:
+    hit = None
+    for bar in bars:
+        if bar.day > day:
+            break
+        hit = bar
+    return hit
+
+
+def settle_market(
+    ledger: Any,
+    market: str,
+    *,
+    series: Callable[[str, str], List[Bar]],
+    params: Dict[str, Any],
+) -> Dict[str, Any]:
+    """对账该市场全部到期预测；返回各类数量与本次结案的明细。"""
+    horizon = params["settlement"]["horizon_trading_days"]
+    staleness = params["settlement"]["max_price_staleness_days"]
+    bench_bars = series(market, params["benchmarks"][market])
+    counts = {"settled": 0, "not_due": 0, "untraceable": 0, "no_price": 0}
+    settled: List[Dict[str, Any]] = []
+    if not bench_bars:
+        return {"market": market, **counts, "reason": "对账基准没有日线", "settled_items": settled}
+    last_day = bench_bars[-1].day
+
+    for p in ledger.get_active_predictions(market):
+        if not p.baseline_source:
+            counts["untraceable"] += 1
+            continue
+        due = maturity_day(market, p.prediction_date, horizon)
+        if due > last_day:
+            counts["not_due"] += 1
+            continue
+        bars = series(market, p.ticker)
+        at_due = _last_on_or_before(bars, due)
+        b0, b1 = _last_on_or_before(bench_bars, p.prediction_date), _last_on_or_before(bench_bars, due)
+        path = [b for b in bars if p.prediction_date < b.day <= due]
+        if (at_due is None or not path or b0 is None or b1 is None
+                or (date.fromisoformat(due) - date.fromisoformat(at_due.day)).days > staleness):
+            counts["no_price"] += 1
+            continue
+        low, high = min(b.low for b in path), max(b.high for b in path)
+        realized = (at_due.close / p.baseline_price - 1.0) * 100
+        bench = (b1.close / b0.close - 1.0) * 100
+        if at_due.close < p.pessimistic_floor:
+            corridor = "BELOW_FLOOR"
+        elif at_due.close > p.optimistic_target:
+            corridor = "ABOVE_TARGET"
+        else:
+            corridor = "WITHIN_CORRIDOR"
+        ledger.record_outcome(p.prediction_id, ActualMarketOutcome(
+            outcome_date=due,
+            current_price=at_due.close,
+            quote_timestamp=f"{at_due.day} 收盘（日线归档）",
+            benchmark_return_pct=round(bench, 2),
+            realized_catalysts=[f"{horizon} 个交易日到期对账：期间最低 {low:g}、最高 {high:g}，到期收盘 {at_due.close:g}"],
+        ))
+        review = {
+            "prediction_id": p.prediction_id,
+            "review_id": f"REV-{due}-{p.prediction_id}",
+            "review_date": due,
+            "realized_return_pct": round(realized, 2),
+            "excess_alpha_pct": round(realized - bench, 2),
+            "corridor_hit": corridor == "WITHIN_CORRIDOR",
+            "corridor_status": corridor,
+            "touched_floor": low <= p.pessimistic_floor,
+            "touched_target": high >= p.optimistic_target,
+            "touched_safe_entry": low <= p.safe_entry_trigger,
+            "horizon_trading_days": horizon,
+            "path_low": low,
+            "path_high": high,
+            "settlement_rule": RULE_VERSION,
+            "cognitive_bias_audit": "",
+            "bayesian_prior_shift": 0.0,
+        }
+        ledger.record_review(review)
+        counts["settled"] += 1
+        settled.append({"prediction_id": p.prediction_id, "ticker": p.ticker, "realized_return_pct": review["realized_return_pct"],
+                        "excess_alpha_pct": review["excess_alpha_pct"], "corridor_status": corridor})
+
+    integrity = ledger.verify_integrity()
+    if not integrity.is_valid:
+        raise RuntimeError(f"对账后账本校验失败: {integrity.error}")
+    return {"market": market, **counts, "settled_items": settled}
+
+
+def settlement_message(summary: Dict[str, Any]) -> str:
+    text = f"到期对账 {summary['settled']} 条，在途 {summary['not_due']} 条"
+    if summary["no_price"]:
+        text += f"，到期无成交价 {summary['no_price']} 条"
+    if summary["untraceable"]:
+        text += f"，无买入价出处的旧记录 {summary['untraceable']} 条未对账"
+    return text

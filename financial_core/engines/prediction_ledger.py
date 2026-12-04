@@ -635,6 +635,15 @@ class PredictionLedger:
             inserted += 1
         return inserted
 
+    def get_active_predictions(self, market: str) -> List[HistoricalPredictionSnapshot]:
+        """某市场全部尚未对账结案（ACTIVE）的预测，按预测日期与编号排序，供到期对账使用."""
+        with self._connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM predictions WHERE status = 'ACTIVE' AND market = ? ORDER BY prediction_date, prediction_id",
+                (market,),
+            ).fetchall()
+        return [self._row_to_prediction(r) for r in rows]
+
     def get_review_rows(self) -> List[ReviewRow]:
         """读取全部已复盘预测，供复盘口径 (prediction_contract.build_review_scorecard) 统计."""
         with self._connection() as conn:

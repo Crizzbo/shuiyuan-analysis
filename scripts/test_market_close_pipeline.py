@@ -1,4 +1,4 @@
-"""收盘后流水线回归：排队时间窗口、采集失败时不校准、调度器不为已成功的交易日排队。
+"""收盘后流水线回归：排队时间窗口、采集失败时不校准、日报与对账接在校准之后、调度器不为已成功的交易日排队。
 
 全部离线：采集与校准用替身；文件写入项目 .cache 临时目录，不读写 data/。
 """
@@ -48,6 +48,8 @@ class _Pipeline(unittest.TestCase):
         self.data_dir = project_temp(self, "close-pipeline-") / "data"
         self.rebuild_calls = []
         self.merge_calls = []
+        self.briefing_calls = []
+        self.settle_calls = []
 
     def _close(self, generated_at, stop_reason=None):
         payload = {"market": "JP", "trading_date": "2026-12-04", "generated_at": generated_at,
@@ -65,10 +67,19 @@ class _Pipeline(unittest.TestCase):
         self.merge_calls.append((market, payload["generated_at"]))
         return {"appended": 5, "refetched": 1, "ohlcv_refreshed": 2, "ohlcv_pending": 3, "stop_reason": "rate_limited"}
 
-    def _run(self, collect, **rebuild_kw):
+    def _publish(self, market, day, *, svc, data_dir, now):
+        self.briefing_calls.append((market, day))
+        return {"cards": ["8035"], "ledger_entries": 6}
+
+    def _settle(self, market):
+        self.settle_calls.append(market)
+        return {"settled": 2, "not_due": 4, "untraceable": 0, "no_price": 0}
+
+    def _run(self, collect, publish=None, **rebuild_kw):
         return mcp.run_close_pipeline("JP", data_dir=self.data_dir, now=AFTER_JP_CLOSE, collect=collect,
                                       rebuild=self._rebuild(**rebuild_kw), service_factory=object,
-                                      merge_archive=self._merge)
+                                      merge_archive=self._merge, publish_briefing=publish or self._publish,
+                                      settle=self._settle)
 
 
 class TestCompleteCloseFile(_Pipeline):
@@ -106,6 +117,19 @@ class TestRunClosePipeline(_Pipeline):
         self.assertEqual(self.merge_calls, [("JP", "2026-12-04T07:05:00+00:00")])
         self.assertIn("日线归档接上 5 只", result["message"])
         self.assertIn("余 3 只量价下次收盘后续刷", result["message"])  # 限流不影响完成状态
+        self.assertEqual((self.briefing_calls, self.settle_calls), ([("JP", "2026-12-04")], ["JP"]))
+        self.assertIn("日报推荐 1 只、入账 6 条", result["message"])
+        self.assertIn("到期对账 2 条，在途 4 条", result["message"])
+
+    def test_briefing_failure_is_partial_and_retried(self):
+        self._close("2026-12-04T07:01:00+00:00")
+
+        def publish(*_a, **_k):
+            raise ValueError("研报结构校验失败")
+        status, result = self._run(None, publish=publish)
+        self.assertEqual(status, "PARTIAL_SUCCESS")
+        self.assertIn("日报或对账失败（ValueError: 研报结构校验失败），下个整点重试", result["message"])
+        self.assertEqual(self.settle_calls, [])
 
     def test_existing_complete_close_skips_collection(self):
         self._close("2026-12-04T07:01:00+00:00")
@@ -120,6 +144,7 @@ class TestRunClosePipeline(_Pipeline):
     def test_missing_calibration_retries_but_single_snapshot_failure_does_not(self):
         self._close("2026-12-04T07:01:00+00:00")
         self.assertEqual(self._run(None, calibration=False)[0], "PARTIAL_SUCCESS")  # 下个整点重试
+        self.assertEqual(self.briefing_calls, [])  # 没有市场校准不出日报
         status, result = self._run(None, failed=["8035"])  # 个别股票数据问题，重试无益
         self.assertEqual(status, "SUCCESS")
         self.assertIn("未生成 1 只", result["message"])

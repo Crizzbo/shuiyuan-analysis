@@ -666,14 +666,17 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
         if task == "INCREMENTAL_COLLECT":
             return self._execute_incremental_collect(run)
         if task in ("US_BRIEFING", "JP_BRIEFING"):
-            from scripts.cloud_daily_pipeline import run_pipeline
+            # 手动补跑：日报输入缺失时按当日快照生成（与收盘后流水线同一入口）
+            from financial_reporting.watersource_terminal_service import WatersourceTerminalService
+            from scripts.daily_briefing_input import publish_daily_briefing
 
             market = task[:2]
             day = run["slot"] or ExchangeCalendarEngine.resolve_target_trading_day(market).isoformat()
             try:
-                receipt = run_pipeline(market, day)
-            except (OSError, ValueError) as error:
+                result = publish_daily_briefing(market, day, svc=WatersourceTerminalService(), data_dir=PROJECT_ROOT / "data")
+            except (OSError, ValueError, RuntimeError) as error:
                 return "BLOCKED", {"message": str(error), "report_date": day}
-            return receipt["status"], receipt
+            return result["status"], {**result, "report_date": day,
+                                       "message": f"{market} {day} 日报推荐 {len(result['cards'])} 只、入账 {result['ledger_entries']} 条"}
         return self._execute_market_daily(run)
 
