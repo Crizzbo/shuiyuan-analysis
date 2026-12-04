@@ -332,6 +332,20 @@ export function ComplianceAuditTab({ onNavigateToAnalytics }: ComplianceAuditTab
               <span className="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 font-semibold">
                 工作区SQLite {healthData.workspace_db_ok ? '在线' : '离线'} · 调度器 {healthData.scheduler_alive ? '活跃' : '待机'} · SSE {healthData.sse_subscribers ?? 0}
               </span>
+              {healthData.scheduler_heartbeat && (
+                <span
+                  className={`px-2 py-0.5 rounded border font-semibold ${
+                    healthData.scheduler_heartbeat.stale
+                      ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                      : 'bg-[var(--bg-card)] border-[var(--border-color)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {healthData.scheduler_heartbeat.last_beat_at
+                    ? `调度心跳 ${healthData.scheduler_heartbeat.age_minutes} 分钟前`
+                    : '调度心跳 无记录'}
+                  {healthData.scheduler_heartbeat.stale && ' · 定时采集已停止'}
+                </span>
+              )}
             </div>
           )}
         </div>

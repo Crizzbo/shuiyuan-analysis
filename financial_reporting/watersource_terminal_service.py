@@ -314,6 +314,8 @@ class WatersourceTerminalService(
             "open_positions_count": ws_health.get("open_positions", 0),
             "sse_subscribers": sse_clients,
             "scheduler_alive": bool(scheduler and getattr(scheduler, "thread", None) and scheduler.thread.is_alive()),
+            # 线程存活不代表仍在工作：以最近调度心跳（服务或系统定时任务）判断定时采集是否停止
+            "scheduler_heartbeat": scheduler.heartbeat_status() if scheduler is not None else None,
             "latest_data_ts": readiness.get("latest_timestamp_utc"),
             "ready_asset_count": readiness.get("total_completed_count", 0),
             "pipeline_state": self.get_pipeline_status()["data"]["pipeline_state"],

@@ -34,6 +34,12 @@ export interface HealthData {
   open_positions_count?: number
   sse_subscribers?: number
   scheduler_alive?: boolean
+  scheduler_heartbeat?: {
+    last_beat_at: string | null
+    mode: 'service' | 'cycle' | null
+    age_minutes: number | null
+    stale: boolean
+  } | null
   http_metrics?: {
     requests_total: number
     errors_5xx: number

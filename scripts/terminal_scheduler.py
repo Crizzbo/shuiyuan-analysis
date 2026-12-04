@@ -8,6 +8,7 @@ from hashlib import sha256
 import json
 import logging
 import math
+import os
 from pathlib import Path
 import re
 import sqlite3
@@ -48,6 +49,10 @@ from scripts._scheduler_config import (
     utc_now,
 )
 
+HEARTBEAT_INTERVAL_SECONDS = 60  # 心跳写入节流
+HEARTBEAT_STALE_MINUTES = 10  # 超过此时长无心跳即视为调度停止
+CYCLE_MAX_SECONDS = 3 * 3600  # 一次性运行的启动新任务时限
+
 
 from scripts._scheduler_execution_mixin import _SchedulerExecutionMixin
 from scripts._scheduler_screening_mixin import _SchedulerScreeningMixin
@@ -65,6 +70,8 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
         self.wake = threading.Event()
         self.thread = None
         self.leader = None
+        self._mode = "service"
+        self._last_beat = float("-inf")
         self._archive_version = 0
         self._archives_cache: Optional[Tuple[Tuple[int, int, float], List[Dict[str, Any]]]] = None
         self._recon_cache: Dict[Tuple[str, str], Tuple[Tuple[int, int, float], Dict[str, Any]]] = {}
@@ -93,6 +100,9 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
                 );
                 CREATE TABLE IF NOT EXISTS market_cursor (
                     market TEXT PRIMARY KEY, last_symbol TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS heartbeat (
+                    mode TEXT PRIMARY KEY, beat_at TEXT NOT NULL, pid INTEGER NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS market_archive (
                     market TEXT NOT NULL, symbol TEXT NOT NULL, result TEXT NOT NULL,
@@ -155,10 +165,11 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
                 pass
             yield conn
 
-    def start(self):
-        # 单执行器跨进程互斥。锁库与队列分开，HTTP 仍可读写运行记录。
-        if self.thread is not None:
-            return
+    def _acquire_leader(self):
+        """单执行器跨进程互斥（锁库与队列分开，HTTP 仍可读写运行记录）；已有执行器时抛 RuntimeError。
+
+        取得执行权后，把上一个执行器遗留的“运行中”任务与锁冲突失败的补偿任务重新排队。
+        """
         lock = sqlite3.connect(self.path.with_name("executor.sqlite3"), timeout=0)
         try:
             lock.execute("BEGIN EXCLUSIVE")
@@ -180,6 +191,18 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
                 "WHERE status='FAILED' AND slot LIKE 'sync:%' "
                 "AND instr(coalesce(result,''), 'database is locked') > 0"
             )
+
+    def _release_leader(self):
+        if self.leader is not None:
+            self.leader.close()
+            self.leader = None
+
+    def start(self):
+        """常驻模式（网页服务内）：后台线程每 5 秒检查一次到期任务。"""
+        if self.thread is not None:
+            return
+        self._acquire_leader()
+        self._mode = "service"
         self.thread = threading.Thread(target=self._dispatch, name="terminal-dispatch")
         self.thread.start()
 
@@ -188,7 +211,7 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
         self.wake.set()
         if self.thread:
             self.thread.join()
-            self.leader.close()
+            self._release_leader()
 
     def set_enabled(self, task, enabled):
         if task == "__automatic__" and enabled:
@@ -218,7 +241,8 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             run_id, status = self._enqueue(conn, task, slot, target_ticker=target_ticker)
-        self.wake.set()
+        if status == "QUEUED":  # 槽位已登记（返回 None）时不唤醒，否则调度循环会不停空转
+            self.wake.set()
         return run_id, status
 
     def _enqueue(self, conn, task, slot=None, batch_id=None, *, target_ticker=None):
@@ -387,44 +411,127 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
                     })
         return items
 
+    def _enqueue_due(self, now_utc):
+        """按给定时刻补登到期任务与跨时段补偿任务（已登记的槽位自动跳过）。"""
+        for task, slot in (*due_slots(now_utc), *catchup_daily_slots(now_utc)):
+            if task in self.handlers:
+                self.submit(task, slot)
+
+    def _tick(self, pool, active, *, enqueue_due=True):
+        """一轮调度：先补登到期任务，再在空闲工位（最多 3 个）上启动排队任务。active 原地更新。"""
+        for task in [t for t, f in active.items() if f is not None and f.done()]:
+            del active[task]
+        if enqueue_due and self.scheduled:
+            self._enqueue_due(datetime.now(timezone.utc))
+        launched = []
+        with self._connect() as conn:
+            queued = conn.execute("SELECT * FROM runs WHERE status='QUEUED' ORDER BY rowid").fetchall()
+            for run in queued:
+                if len(active) >= 3 or self.stopping.is_set():
+                    break
+                if run["task"] in active:
+                    continue
+                claimed = conn.execute(
+                    "UPDATE runs SET status='RUNNING', started_at=? WHERE run_id=? AND status='QUEUED'",
+                    (utc_now(), run["run_id"]),
+                )
+                if not claimed.rowcount:
+                    continue
+                self._log(conn, run["task"], "RUNNING", f"{TASKS[run['task']][0]}：开始执行", run["run_id"])
+                launched.append(dict(run))
+                active[run["task"]] = None
+        for run in launched:
+            self._notify(run["run_id"], run["task"], "RUNNING", {})
+            active[run["task"]] = pool.submit(self._run, run)
+        self._beat()
+
+    def _beat(self, *, force=False):
+        """心跳：每轮调度记录一次（60 秒节流），供健康页判断调度是否仍在工作。"""
+        now = time.monotonic()
+        if not force and now - self._last_beat < HEARTBEAT_INTERVAL_SECONDS:
+            return
+        self._last_beat = now
+        with self._connect() as conn:
+            conn.execute("INSERT OR REPLACE INTO heartbeat VALUES (?,?,?)", (self._mode, utc_now(), os.getpid()))
+
+    def heartbeat_status(self, now_utc=None):
+        """最近一次调度心跳（常驻服务或系统定时任务中较新者）与是否超时。"""
+        now_utc = now_utc or datetime.now(timezone.utc)
+        with self._connect() as conn:
+            row = conn.execute("SELECT mode, beat_at, pid FROM heartbeat ORDER BY beat_at DESC LIMIT 1").fetchone()
+        if row is None:
+            return {"last_beat_at": None, "mode": None, "age_minutes": None, "stale": True}
+        age = (now_utc - datetime.fromisoformat(row["beat_at"])).total_seconds() / 60.0
+        return {
+            "last_beat_at": row["beat_at"],
+            "mode": row["mode"],
+            "age_minutes": round(age, 1),
+            "stale": age > HEARTBEAT_STALE_MINUTES,
+        }
+
     def _dispatch(self):
         active = {}
-        with ThreadPoolExecutor(max_workers=3, thread_name_prefix="terminal-job") as pool:
-            while not self.stopping.is_set():
-                self.wake.clear()
-                try:
-                    active = {task: future for task, future in active.items() if not future.done()}
-                    if self.scheduled:
-                        now_utc = datetime.now(timezone.utc)
-                        for task, slot in due_slots(now_utc):
-                            if task in self.handlers:
-                                self.submit(task, slot)
-                        for task, slot in catchup_daily_slots(now_utc):
-                            if task in self.handlers:
-                                self.submit(task, slot)
-                    launched = []
+        try:
+            with ThreadPoolExecutor(max_workers=3, thread_name_prefix="terminal-job") as pool:
+                while not self.stopping.is_set():
+                    self.wake.clear()
+                    try:
+                        self._tick(pool, active)
+                    except Exception:
+                        logging.getLogger(__name__).exception("调度器轮询捕获异常，保留调度线程并等待下一周期")
+                    self.wake.wait(5)
+        except BaseException:
+            # 线程若因未捕获异常退出，定时任务会静默停止：必须落盘留痕
+            logging.getLogger(__name__).critical("调度线程异常退出，定时任务停止，直至服务重启", exc_info=True)
+            raise
+
+    def run_cycle(self, max_seconds=CYCLE_MAX_SECONDS):
+        """一次性模式（系统定时任务调用）：补登当前到期与补偿任务，执行到队列清空后返回摘要。
+
+        与常驻调度共用执行器锁：网页服务正在运行时由服务负责，本次直接跳过。
+        只在开始时按当时时刻补登一次，避免跨整点时不断追加新任务；超时后不再启动新任务，
+        已在运行的任务跑完再返回，未启动的留在队列由下一次运行接续。
+        """
+        try:
+            self._acquire_leader()
+        except RuntimeError:
+            return {"status": "SKIPPED", "message": "终端服务正在运行，由其调度器负责本轮任务", "runs": []}
+        self._mode = "cycle"
+        started_at = utc_now()
+        deadline = time.monotonic() + max_seconds
+        active = {}
+        try:
+            self._beat(force=True)
+            if self.scheduled:
+                self._enqueue_due(datetime.now(timezone.utc))
+            with ThreadPoolExecutor(max_workers=3, thread_name_prefix="terminal-job") as pool:
+                while True:
+                    self.wake.clear()
+                    if time.monotonic() > deadline:
+                        self.stopping.set()
+                    self._tick(pool, active, enqueue_due=False)
+                    running = [f for f in active.values() if f is not None and not f.done()]
                     with self._connect() as conn:
-                        queued = conn.execute("SELECT * FROM runs WHERE status='QUEUED' ORDER BY rowid").fetchall()
-                        for run in queued:
-                            if len(active) >= 3 or self.stopping.is_set():
-                                break
-                            if run["task"] in active:
-                                continue
-                            claimed = conn.execute(
-                                "UPDATE runs SET status='RUNNING', started_at=? WHERE run_id=? AND status='QUEUED'",
-                                (utc_now(), run["run_id"]),
-                            )
-                            if not claimed.rowcount:
-                                continue
-                            self._log(conn, run["task"], "RUNNING", f"{TASKS[run['task']][0]}：开始执行", run["run_id"])
-                            launched.append(dict(run))
-                            active[run["task"]] = None
-                    for run in launched:
-                        self._notify(run["run_id"], run["task"], "RUNNING", {})
-                        active[run["task"]] = pool.submit(self._run, run)
-                except Exception:
-                    logging.getLogger(__name__).exception("调度器轮询捕获异常，保留调度线程并等待下一周期")
-                self.wake.wait(5)
+                        queued = conn.execute("SELECT count(*) FROM runs WHERE status='QUEUED'").fetchone()[0]
+                    if not running and (not queued or self.stopping.is_set()):
+                        break
+                    self.wake.wait(5)
+            self._beat(force=True)
+        finally:
+            self._release_leader()
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT task, slot, status, result FROM runs WHERE coalesce(started_at, created_at) >= ? ORDER BY rowid",
+                (started_at,),
+            ).fetchall()
+        runs = [{"task": r["task"], "slot": r["slot"], "status": r["status"],
+                 "message": (json.loads(r["result"]) if r["result"] else {}).get("message", "")} for r in rows]
+        pending = sum(1 for r in runs if r["status"] == "QUEUED")
+        return {
+            "status": "TIMEOUT_PARTIAL" if pending else "COMPLETED",
+            "message": f"本轮执行 {len(runs) - pending} 个任务" + (f"，{pending} 个超时未启动，留待下次" if pending else ""),
+            "runs": runs,
+        }
 
     def _run(self, run):
         try:
