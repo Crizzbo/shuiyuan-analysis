@@ -10,6 +10,7 @@
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -178,32 +179,65 @@ class FinancialAnalysisGatewayTests(unittest.TestCase):
         self.assertIn("倒金字塔梯队", comp.executive_summary_zh)
 
     def test_screening_candidates_aggregation(self) -> None:
-        """测试全盘初筛准入优质候选池聚合与排序."""
-        data = self.gateway.get_top_screening_candidates(top_n=5, market="ALL")
-        self.assertIn("source_result_chunks_count", data)
-        self.assertIn("market_chunks_count", data)
-        self.assertIn("global_chunks_count", data)
-        self.assertIn("total_qualified_count", data)
-        self.assertIn("tier0_pivot_ready_count", data)
-        self.assertIn("top_pivot_ready_candidates", data)
-        self.assertIn("top_watchlist_candidates", data)
-        self.assertIsInstance(data["top_pivot_ready_candidates"], list)
-        self.assertLessEqual(len(data["top_pivot_ready_candidates"]), 5)
+        """测试全盘初筛准入优质候选池聚合与排序（样例候选池，不依赖当日真实行情形态）."""
+        from finance_tools.screening.screening_candidate_ranker import ScreeningCandidateRanker
 
-        # 1. 测试美股市场过滤与分块计数
-        data_us = self.gateway.get_top_screening_candidates(top_n=5, market="US")
+        def cand(ticker: str, market: str, category: str) -> dict:
+            return {"ticker": ticker, "market": market, "asset_category": category}
+
+        sample_pool = {
+            "source_result_chunks_count": 65,
+            "market_chunks_breakdown": {"US": 20, "JP": 45},
+            "asset_category_breakdown": {"Growth_Equity": 4, "Broad_Or_Sector_ETF": 2},
+            "pivot_ready_candidates": [
+                cand("AAA", "US", "Growth_Equity"),
+                cand("BBB", "US", "Growth_Equity"),
+                cand("1306", "JP", "Broad_Or_Sector_ETF"),
+            ],
+            "watchlist_candidates": [
+                cand("CCC", "US", "Broad_Or_Sector_ETF"),
+                cand("7203", "JP", "Growth_Equity"),
+                cand("8035", "JP", "Growth_Equity"),
+            ],
+            "categorized_candidates": {"growth_equity": []},
+        }
+        with patch.object(ScreeningCandidateRanker, "aggregate_and_rank_candidates", return_value=sample_pool):
+            data = self.gateway.get_top_screening_candidates(top_n=5, market="ALL")
+            data_us = self.gateway.get_top_screening_candidates(top_n=5, market="US")
+            data_jp = self.gateway.get_top_screening_candidates(top_n=5, market="JP")
+            data_top1 = self.gateway.get_top_screening_candidates(top_n=1, market="ALL")
+            data_jp_growth = self.gateway.get_top_screening_candidates(top_n=5, market="JP", asset_category="growth_equity")
+
+        # 0. 全盘：计数与结构
+        self.assertEqual(data["market"], "ALL")
+        self.assertEqual(data["market_chunks_count"], 65)
+        self.assertEqual(data["global_chunks_count"], 65)
+        self.assertEqual(data["source_result_chunks_count"], 65)
+        self.assertEqual(data["tier0_pivot_ready_count"], 3)
+        self.assertEqual(data["tier1_watchlist_count"], 3)
+        self.assertEqual(data["total_qualified_count"], 6)
+        self.assertEqual(data["categorized_candidates"], sample_pool["categorized_candidates"])
+
+        # 1. 美股市场过滤与分块计数
         self.assertEqual(data_us["market"], "US")
-        self.assertTrue(data_us["market_chunks_count"] >= 20)
-        for c in data_us["top_pivot_ready_candidates"]:
-            self.assertEqual(c["market"], "US")
+        self.assertEqual(data_us["market_chunks_count"], 20)
+        self.assertEqual(data_us["global_chunks_count"], 65)
+        self.assertEqual([c["ticker"] for c in data_us["top_pivot_ready_candidates"]], ["AAA", "BBB"])
+        self.assertEqual([c["ticker"] for c in data_us["top_watchlist_candidates"]], ["CCC"])
 
-        # 2. 测试日股市场过滤与分块计数
-        data_jp = self.gateway.get_top_screening_candidates(top_n=5, market="JP")
+        # 2. 日股市场过滤与分块计数
         self.assertEqual(data_jp["market"], "JP")
-        self.assertTrue(data_jp["market_chunks_count"] >= 45)
-        self.assertTrue(len(data_jp["top_pivot_ready_candidates"]) > 0)
-        for c in data_jp["top_pivot_ready_candidates"]:
-            self.assertEqual(c["market"], "JP")
+        self.assertEqual(data_jp["market_chunks_count"], 45)
+        self.assertEqual([c["ticker"] for c in data_jp["top_pivot_ready_candidates"]], ["1306"])
+        self.assertEqual(data_jp["total_qualified_count"], 3)
+
+        # 3. 前 N 名截断只影响展示列表，不影响计数
+        self.assertEqual([c["ticker"] for c in data_top1["top_pivot_ready_candidates"]], ["AAA"])
+        self.assertEqual(data_top1["tier0_pivot_ready_count"], 3)
+
+        # 4. 资产类别过滤（不区分大小写）与市场过滤叠加
+        self.assertEqual(data_jp_growth["tier0_pivot_ready_count"], 0)
+        self.assertEqual([c["ticker"] for c in data_jp_growth["top_watchlist_candidates"]], ["7203", "8035"])
 
     def test_multi_asset_screening_gateway(self) -> None:
         """测试多资产自适应选股统一网关接口."""

@@ -19,8 +19,10 @@ from financial_core.engines.reit_and_relative_valuation import (
     compute_reit_ffo_valuation,
 )
 from financial_reporting.watersource_terminal_service import WatersourceTerminalService
+from scripts.test_support.frozen_clock import pinned_to_quote_archive
 
 
+@pinned_to_quote_archive
 class TestWorkflowReitRelAdrAndDualTriggers(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:

@@ -18,6 +18,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from financial_reporting.trader_workspace_store import TraderWorkspaceStore  # noqa: E402
 from financial_reporting.watersource_terminal_service import WatersourceTerminalService  # noqa: E402
 from scripts.serve_watersource_terminal import WatersourceRequestHandler  # noqa: E402
+from scripts.test_support.frozen_clock import pinned_to_quote_archive
 
 
 class _MemorySocket:
@@ -50,6 +51,7 @@ def _parse_raw_http(raw: bytes) -> tuple[int, dict[str, str], bytes]:
     return status, headers, body
 
 
+@pinned_to_quote_archive
 class TestProductionHardeningAndWorkspace(unittest.TestCase):
     """覆盖服务端工作区持久化、并发安全、HTTP 安全边界与就绪探针."""
 

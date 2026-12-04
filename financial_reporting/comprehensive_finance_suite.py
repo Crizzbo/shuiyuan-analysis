@@ -82,6 +82,23 @@ def _non_corporate_model_entry(
     }
 
 
+def quote_basis_fingerprint(quotes_map: Dict[str, Any], ticker: str) -> Dict[str, Any]:
+    """核算所依据的报价状态（时效判定、交易时段、价格、来源批次）。
+
+    报价是否有效由时效门禁按“当前时间”判定：同一份行情，周五盘中算作有效，
+    到周一可能已过期。核算结果落盘时记下这份状态，读取缓存时按当前时间重新判定，
+    不一致即重算，避免把旧时段的“有效报价”结论当作当前结论展示。
+    """
+    quote = quotes_map.get(ticker) or {}
+    return {
+        "data_status": quote.get("data_status"),
+        "session_type": quote.get("session_type"),
+        "is_valid": bool(quote.get("is_valid")),
+        "price": quote.get("price"),
+        "source_file": quote.get("source_file"),
+    }
+
+
 def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict[str, Any]:
     """从官方底账、行情数据源与历史日线中穿透提取企业真实财务与量价事实 (零虚假补数)."""
     import re
@@ -364,6 +381,7 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
         "is_valid_ticker": is_valid_ticker,
         "is_non_corporate": is_non_corp,
         "has_real_price": has_real_price,
+        "quote_basis": quote_basis_fingerprint(quotes_map, clean_ticker),
         "has_real_filings": has_real_filings,
         "has_real_ohlcv": has_real_ohlcv,
         "missing_reasons": missing_reasons,
@@ -496,6 +514,7 @@ def run_all_25_financial_models(ticker: str = "NVDA", svc: Optional[Any] = None)
         "suite_status": suite_status,
         "as_of": as_of,
         "ticker": clean_ticker,
+        "quote_basis": facts["quote_basis"],
         "total_models": len(models_results),
         "executed_count": len(models_results),
         "verified_count": verified_count,

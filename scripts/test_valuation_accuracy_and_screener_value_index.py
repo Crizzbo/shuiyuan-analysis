@@ -16,6 +16,7 @@ from financial_core.engines.sec_edgar_collector import OfficialSecEdgarCollector
 from financial_reporting.screener_valuation_indexer import load_screener_valuation_index
 from financial_reporting.watersource_terminal_service import WatersourceTerminalService
 from scripts.serve_watersource_terminal import WatersourceRequestHandler, _inspect_env
+from scripts.test_support.frozen_clock import pinned_to_quote_archive
 
 
 class _OfflineMemSock:
@@ -46,6 +47,7 @@ def _dispatch_http(server: object, method: str, path: str, body: dict | None = N
     return code, json.loads(raw_body.decode("utf-8"))
 
 
+@pinned_to_quote_archive
 class TestValuationAccuracyAndScreenerValueIndex(unittest.TestCase):
     """验证 SEC 异常边界防护、DCF 校准规则、单季 10-Q 提取及价值选股索引 API 契约."""
 

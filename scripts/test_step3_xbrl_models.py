@@ -11,8 +11,10 @@ from financial_reporting.comprehensive_finance_suite import (
     run_all_25_financial_models,
 )
 from financial_reporting.watersource_terminal_service import WatersourceTerminalService
+from scripts.test_support.frozen_clock import pinned_to_quote_archive
 
 
+@pinned_to_quote_archive
 class TestStep3XbrlAndModels(unittest.TestCase):
     """Verify multi-year XBRL extraction, 25-model quant guards, and ETF/filing hydration."""
 

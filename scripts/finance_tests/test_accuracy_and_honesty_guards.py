@@ -15,8 +15,10 @@ if str(PROJECT_ROOT) not in sys.path:
 from financial_core.engines.multi_asset_screening_engine import AssetClassClassifier  # noqa: E402
 from financial_reporting.comprehensive_finance_suite import run_all_25_financial_models  # noqa: E402
 from financial_reporting.watersource_terminal_service import WatersourceTerminalService  # noqa: E402
+from scripts.test_support.frozen_clock import pinned_to_quote_archive
 
 
+@pinned_to_quote_archive
 class TestAccuracyAndHonestyGuards(unittest.TestCase):
     """验证法证拦截、多资产零虚构回退与事件计数对齐."""
 
@@ -88,7 +90,8 @@ class TestAccuracyAndHonestyGuards(unittest.TestCase):
             self.assertTrue(ms.get("comparison_basis_zh"))
 
     def test_suite_model15_honors_non_corporate_and_single_period_guards(self) -> None:
-        latest_path = PROJECT_ROOT / "data" / "indicators" / "finance_calc_latest.json"
+        from financial_reporting import comprehensive_finance_suite as _suite  # 当前生效的落盘目录（固定时钟下为临时目录）
+        latest_path = _suite.suite_cache_dir(self.svc.data_dir) / "finance_calc_latest.json"
         prior_latest = latest_path.read_text(encoding="utf-8") if latest_path.exists() else None
         try:
             for non_corp_sym in ("SMH", "GLD", "SCHD"):
@@ -214,7 +217,11 @@ class TestAccuracyAndHonestyGuards(unittest.TestCase):
         sample_item = next(iter(lanes["completed"]["items"]))
         payload = sample_item["payload"]
         eq_sum = payload["equities_summary"]
-        self.assertGreater(eq_sum["total_tracked_count"], 14)
+        # 看板数字须与数据完备度追踪器实时结果一致，而非静态默认值（具体数量随采集进度变化，不写死）
+        readiness = self.svc._read_readiness_snapshot()
+        self.assertEqual(eq_sum["total_tracked_count"], readiness["total_completed_count"])
+        self.assertEqual(eq_sum["latest_date_str"], readiness["latest_date_str"])
+        self.assertLessEqual(set(eq_sum["status_distribution"]), set(readiness["equities_completed"]))
         macro_by_sym = {m["symbol"]: m for m in payload["macro_indicators_template"]}
         tnx_live = quotes_map.get("^TNX") or {}
         if isinstance(tnx_live.get("price"), (int, float)):

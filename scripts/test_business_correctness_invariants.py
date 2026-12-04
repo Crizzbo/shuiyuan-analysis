@@ -31,8 +31,10 @@ from financial_core.engines.valuation_corridor_builder import (
     calibrate_owner_fcf,
     execute_corridor_valuation,
 )
+from scripts.test_support.frozen_clock import pinned_to_quote_archive
 
 
+@pinned_to_quote_archive
 class TestBusinessCorrectnessPstack(unittest.TestCase):
     """验证水源投研核心金融引擎的业务正确性与数学不变量."""
 

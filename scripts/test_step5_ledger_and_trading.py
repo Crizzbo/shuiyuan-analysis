@@ -9,8 +9,10 @@ from financial_core.engines.prediction_ledger import PredictionLedger
 from financial_reporting.trader_workspace_store import TraderWorkspaceStore
 from financial_reporting.watersource_terminal_service import WatersourceTerminalService
 from scripts.run_retrospective_review_pipeline import reconcile_mature_ledger_predictions
+from scripts.test_support.frozen_clock import pinned_to_quote_archive
 
 
+@pinned_to_quote_archive
 class TestStep5LedgerAndTrading(unittest.TestCase):
     """Verify ledger reconciliation idempotency, integrity, and trader position overlay."""
 

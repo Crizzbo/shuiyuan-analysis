@@ -32,26 +32,7 @@ from scripts.serve_watersource_terminal import (
     _inspect_env,
     create_terminal_server,
 )
-from scripts.test_support.frozen_clock import frozen_market_clock, latest_quote_batch_instant
-
-
-def _pinned_to_quote_archive(test_method):
-    """把行情时效“当前时间”固定在本地最新行情批次之后 10 分钟。
-
-    这些用例验证的是估值/报价逻辑本身，不应因为距离上次采集过了几天、
-    行情被时效门禁判为过期（正确行为）而失败。
-    """
-    import functools
-
-    @functools.wraps(test_method)
-    def wrapper(self):
-        instant = latest_quote_batch_instant(self.service.data_dir / "google-finance" / "raw")
-        if instant is None:
-            self.skipTest("本地无行情归档，跳过依赖行情的用例")
-        with frozen_market_clock(instant, self.service):
-            return test_method(self)
-
-    return wrapper
+from scripts.test_support.frozen_clock import pinned_to_quote_archive
 
 
 def _is_socket_monkeypatched() -> bool:
@@ -110,6 +91,7 @@ class _InProcessDispatcher:
         return _parse_http_raw(mem_sock.get_response_bytes())
 
 
+@pinned_to_quote_archive
 class TestWatersourceTerminalAPI(unittest.TestCase):
     """水源分析终端聚合层与 HTTP+SSE 网关全链路契约测试."""
 
@@ -1109,7 +1091,6 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
             self.assertEqual(probe["sepa_telemetry"]["price_basis"], "close_series")
             self.assertEqual(probe["sepa_telemetry"]["contractions"], [])
 
-    @_pinned_to_quote_archive
     def test_p0_p1_p2_investor_workflow_truthfulness_and_endpoints(self) -> None:
         """验证 P0/P1/P2 全栈真实性与新增业务接口：零负债WACC、J-GAAP衍生负债、JP手动Rf、ETF非伪造降级、非标的隔离、RECOLLECT/RESET及全量分页检索."""
         import shutil
@@ -1282,7 +1263,6 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
         inv = res_ov["data"]["data_type_inventory"]
         self.assertEqual(inv["universe"]["total"], inv["universe"]["us_count"] + inv["universe"]["jp_count"])
 
-    @_pinned_to_quote_archive
     def test_2026_11_27_ohlcv_holiday_ledger_effr_regressions(self) -> None:
         """验证 2026-11-27 深度巡检修复：Suite-25 完整 OHLCV、台账活跃率、感恩节假期前收盘放行及 EFFR 宏观舵手."""
         from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
@@ -1389,7 +1369,6 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
             finally:
                 sched_tmp.close()
 
-    @_pinned_to_quote_archive
     def test_budget_screener_jp_etf_nfkc_and_vcp_pivot_parity(self) -> None:
         """验证日元起购预算筛选、NFKC 全角东证 ETF 分类与 SEPA 右侧 VCP 枢轴对齐."""
         from financial_core.engines.multi_asset_screening_engine import AssetCategory, AssetClassClassifier
@@ -1433,7 +1412,6 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
             self.assertGreater(float(te.get("rs_rank") or 0), 80.0)
             self.assertLess(float((te.get("price_levels") or {}).get("pivot_price") or 9999), 470.0)
 
-    @_pinned_to_quote_archive
     def test_valuation_archive_fallback_industry_taxonomy_residual_income_and_daily_ensure(self) -> None:
         """验证 SEC 档案行情回退估值、行业映射、保险剩余收益模型、20-F 币种拦截与每日自动全市场接口."""
         from datetime import datetime
