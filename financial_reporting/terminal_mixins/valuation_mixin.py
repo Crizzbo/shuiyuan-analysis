@@ -552,6 +552,8 @@ class TerminalValuationMixin:
         )
         base_underlying_facts: Dict[str, Any] = {
             "source_filing": source_filing,
+            # 三表来源：官方底账加载器写入的标记；人工整理档案或来源不明一律标 UNVERIFIED
+            "filing_provenance": raw_table.get("provenance") or "UNVERIFIED",
             "period_end": period_end,
             "revenue_cagr_3y": raw_rev_cagr,
             "free_cash_flow": fcf,

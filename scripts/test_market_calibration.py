@@ -152,6 +152,45 @@ class TestCalibrationStore(unittest.TestCase):
             mc.write_calibration(self.data_dir, _calibration(day=None))
 
 
+def _valued(provenance, model="MULTISTAGE_FCFF_DCF", last_cash_flow=120.0):
+    return {
+        "valuation_model": model,
+        "underlying_facts": {"filing_provenance": provenance, "net_debt": 50.0, "market_equity": 2000.0, "risk_free_rate": 0.04},
+        "valuation_corridor": {"base_fair_value": {"terminal_growth_pct": 2.5,
+                                                   "forecast": [{"cash_flow": 100.0}, {"cash_flow": last_cash_flow}]}},
+    }
+
+
+class TestOfficialFilingGate(unittest.TestCase):
+    """市场反推只计三表来自官方底账的公司：人工整理档案的录入错误不能放大到整个市场。"""
+
+    ADMITTED = frozenset({"SEC_EDGAR_COMPANYFACTS"})
+
+    def test_official_filing_is_admitted(self):
+        stream, reason = mc.constituent_stream(_valued("SEC_EDGAR_COMPANYFACTS"), self.ADMITTED)
+        self.assertIsNone(reason)
+        self.assertEqual((stream.cash_flows, stream.enterprise_value, stream.terminal_growth), ((100.0, 120.0), 2050.0, 0.025))
+
+    def test_curated_or_unknown_filing_is_excluded_with_reason(self):
+        for provenance in ("UNVERIFIED", None):
+            self.assertEqual(mc.constituent_stream(_valued(provenance), self.ADMITTED), (None, "UNOFFICIAL_FILING"))
+        # 本就不能用于反推的公司按原因归类，不计入“非官方财报”
+        self.assertEqual(mc.constituent_stream(_valued("UNVERIFIED", model="PB_ROE"), self.ADMITTED)[1], "NOT_DCF")
+        self.assertEqual(mc.constituent_stream(_valued("UNVERIFIED", last_cash_flow=-1.0), self.ADMITTED)[1],
+                         "NEGATIVE_TERMINAL_CASH_FLOW")
+
+    def test_trading_date_follows_majority_not_a_stray_24h_quote(self):
+        quotes = [{"timestamp_iso": "2026-12-03T21:00:00Z"}] * 3 + [{"timestamp_iso": "2026-12-04T07:00:16Z"}]  # 末项为美元指数
+        self.assertEqual(mc.calibration_trading_date(quotes, "US"), "2026-12-03")
+        self.assertIsNone(mc.calibration_trading_date([], "US"))
+
+    def test_config_admits_only_sec_official_ledger(self):
+        from financial_core.engines.sec_edgar_collector import OFFICIAL_SEC_PROVENANCE
+        from financial_core.engines.valuation_params import load_valuation_params
+
+        self.assertEqual(load_valuation_params()["market_implied"]["admitted_filing_provenances"], [OFFICIAL_SEC_PROVENANCE])
+
+
 @pinned_to_quote_archive
 class TestValuationUsesCalibration(unittest.TestCase):
     """中性价用市场隐含风险溢价、保守价用长期常规值；没有校准时明示改用长期常规值。"""
@@ -179,6 +218,20 @@ class TestValuationUsesCalibration(unittest.TestCase):
         self.assertTrue(wacc["beta_basis"].startswith("SHRUNK_TO_"))
         self.assertGreater(corridor["conservative_floor"]["discount_rate_pct"], corridor["base_fair_value"]["discount_rate_pct"])
         self.assertLessEqual(corridor["conservative_floor"]["value_per_share"], corridor["base_fair_value"]["value_per_share"])
+
+    def test_valuation_reports_filing_provenance(self):
+        self.assertEqual(self._valuation(None)["underlying_facts"]["filing_provenance"], "SEC_EDGAR_COMPANYFACTS")
+        with patch("financial_reporting.market_calibration.load_latest_calibration", return_value=None):
+            code, env = self.svc.auto_calculate_company_valuation("8035", skip_ledger_verify=True)
+        self.assertEqual(code, 200, env)
+        self.assertEqual(env["data"]["underlying_facts"]["filing_provenance"], "UNVERIFIED")  # 人工整理档案
+
+    def test_insufficient_official_sample_falls_back_and_says_why(self):
+        cal = dict(_calibration(status="INSUFFICIENT_CONSTITUENTS"), constituents=0, implied_return=None, implied_erp=None,
+                   calibration_file="x.json")
+        wacc = self._valuation(cal)["capital_cost_wacc"]
+        self.assertEqual(wacc["erp_basis"], "LONG_RUN")
+        self.assertIn("官方财报成分股 0 家", wacc["erp_basis_zh"])
 
     def test_without_calibration_uses_long_run_premium_and_says_so(self):
         wacc = self._valuation(None)["capital_cost_wacc"]

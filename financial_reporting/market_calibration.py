@@ -10,11 +10,11 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 from statistics import median
 
 from financial_core.engines.market_calibration_math import (
@@ -49,8 +49,10 @@ def build_market_calibration(svc: Any, market: str) -> Dict[str, Any]:
     streams: List[CashFlowStream] = []
     betas: Dict[str, List[BetaEstimate]] = defaultdict(list)
     rates: List[float] = []
-    trading_days: List[str] = []
-    for ticker, quote in sorted(members.items()):
+    trading_date = calibration_trading_date(members.values(), market)
+    admitted = frozenset(mi["admitted_filing_provenances"])
+    unofficial = 0
+    for ticker in sorted(members):
         code, env = svc.auto_calculate_company_valuation(ticker, quotes_map=quotes_map, as_of_iso=as_of_iso, skip_ledger_verify=True)
         if code != 200 or not env.get("ok"):
             continue
@@ -60,23 +62,13 @@ def build_market_calibration(svc: Any, market: str) -> Dict[str, Any]:
             betas[str(data.get("industry_id") or "")].append(
                 BetaEstimate(raw=risk["raw_beta"], standard_error=risk["raw_beta_se"], observations=risk["matched_days"])
             )
-        facts = data.get("underlying_facts") or {}
-        base = (data.get("valuation_corridor") or {}).get("base_fair_value") or {}
-        forecast = base.get("forecast") or []
-        if data.get("valuation_model") != "MULTISTAGE_FCFF_DCF" or facts.get("net_debt") is None or not forecast:
+        stream, reason = constituent_stream(data, admitted)
+        if stream is None:
+            if reason == "UNOFFICIAL_FILING":
+                unofficial += 1
             continue
-        cash_flows = tuple(float(row["cash_flow"]) for row in forecast)
-        if cash_flows[-1] <= 0:
-            continue
-        streams.append(CashFlowStream(
-            cash_flows=cash_flows,
-            terminal_growth=float(base["terminal_growth_pct"]) / 100.0,
-            enterprise_value=float(facts["market_equity"]) + float(facts["net_debt"]),
-        ))
-        rates.append(float(facts["risk_free_rate"]))
-        day = quote_trading_date(quote, market)
-        if day:
-            trading_days.append(day)
+        streams.append(stream)
+        rates.append(float(data["underlying_facts"]["risk_free_rate"]))
 
     priors, market_prior = build_beta_priors(
         betas, min_members=shrink["industry_min_members"], market_mean=shrink["market_mean"],
@@ -104,11 +96,14 @@ def build_market_calibration(svc: Any, market: str) -> Dict[str, Any]:
     payload = {
         "schema": SCHEMA,
         "market": market,
-        "trading_date": max(trading_days) if trading_days else None,
+        "trading_date": trading_date,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "valuation_params_version": valuation_params_version(),
         "status": status,
         "constituents": len(streams),
+        "admitted_filing_provenances": sorted(admitted),
+        # 估值可用、但三表不是官方底账而未计入反推的公司数
+        "excluded_unofficial_filings": unofficial,
         "risk_free_rate": risk_free,
         "implied_return": implied,
         "implied_erp": implied_erp,
@@ -120,6 +115,38 @@ def build_market_calibration(svc: Any, market: str) -> Dict[str, Any]:
         },
     }
     return payload
+
+
+def calibration_trading_date(quotes: Iterable[Dict[str, Any]], market: str) -> Optional[str]:
+    """校准所属交易日：该市场多数有效行情所在的交易日（并列取较晚者）。
+
+    取全部行情而非只取计入反推的公司，没有公司可计入时也能落一份“样本不足”的记录；
+    取多数而非最晚，避免 24 小时交易的美元指数等个别行情把日期带到下一天。
+    """
+    counts = Counter(day for day in (quote_trading_date(q, market) for q in quotes) if day)
+    return max(counts, key=lambda day: (counts[day], day)) if counts else None
+
+
+def constituent_stream(data: Dict[str, Any], admitted: frozenset) -> Tuple[Optional[CashFlowStream], Optional[str]]:
+    """一家公司能否计入市场反推：须为现金流折现估值、有净负债、末年现金流为正，且三表来自官方底账。
+
+    返回 (现金流, None)，或 (None, 不计入原因)。
+    """
+    facts = data.get("underlying_facts") or {}
+    base = (data.get("valuation_corridor") or {}).get("base_fair_value") or {}
+    forecast = base.get("forecast") or []
+    if data.get("valuation_model") != "MULTISTAGE_FCFF_DCF" or facts.get("net_debt") is None or not forecast:
+        return None, "NOT_DCF"
+    cash_flows = tuple(float(row["cash_flow"]) for row in forecast)
+    if cash_flows[-1] <= 0:
+        return None, "NEGATIVE_TERMINAL_CASH_FLOW"
+    if facts.get("filing_provenance") not in admitted:
+        return None, "UNOFFICIAL_FILING"
+    return CashFlowStream(
+        cash_flows=cash_flows,
+        terminal_growth=float(base["terminal_growth_pct"]) / 100.0,
+        enterprise_value=float(facts["market_equity"]) + float(facts["net_debt"]),
+    ), None
 
 
 def _prior_dict(prior: BetaPrior) -> Dict[str, Any]:
@@ -207,7 +234,12 @@ def resolve_cost_of_capital_choice(
     calibration = load_latest_calibration(svc.data_dir, market, quote_trading_date(quote, market))
     implied = usable_implied_erp(calibration)
     if implied is not None:
-        erp_basis_zh = f"市场隐含回报反推 {implied * 100:.2f}%（{calibration['trading_date']}，{calibration['constituents']} 家成分股）"
+        erp_basis_zh = f"市场隐含回报反推 {implied * 100:.2f}%（{calibration['trading_date']}，{calibration['constituents']} 家官方财报成分股）"
+    elif calibration and calibration.get("status") == "INSUFFICIENT_CONSTITUENTS":
+        erp_basis_zh = (
+            f"长期常规 {long_run * 100:.1f}%（{calibration['trading_date']} 市场反推样本不足："
+            f"官方财报成分股 {calibration['constituents']} 家，需至少 {load_valuation_params()['market_implied']['min_constituents']} 家）"
+        )
     else:
         erp_basis_zh = f"长期常规 {long_run * 100:.1f}%（当日未取得可用的市场隐含回报）"
 

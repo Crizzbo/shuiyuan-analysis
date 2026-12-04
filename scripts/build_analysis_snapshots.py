@@ -40,7 +40,7 @@ def main(argv=None) -> int:
             continue
         erp = f"{cal['implied_erp'] * 100:.2f}%" if cal["implied_erp"] is not None else "无"
         print(
-            f"[市场校准 {cal['trading_date']}] {market} 状态 {cal['status']} · 成分股 {cal['constituents']} 家 · "
+            f"[市场校准 {cal['trading_date']}] {market} 状态 {cal['status']} · 官方财报成分股 {cal['constituents']} 家（非官方财报未计入 {cal['excluded_unofficial_filings']} 家） · "
             f"隐含风险溢价 {erp} · 按长期常规回报整体偏贵 {cal['market_premium_over_long_run_pct']}% "
             f"-> {cal_path.relative_to(PROJECT_ROOT).as_posix()}"
         )

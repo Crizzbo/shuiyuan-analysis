@@ -27,6 +27,8 @@ from . import sec_xbrl_tags as _tags
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CACHE_DIR = ROOT / "data" / "official_filings" / "sec"
+# 财报来源标记：三表取自 SEC 官方 XBRL 底账（companyfacts）。人工整理的批量档案没有此标记。
+OFFICIAL_SEC_PROVENANCE = "SEC_EDGAR_COMPANYFACTS"
 # deprecated（2026-12-03）：原值为虚构联系邮箱，不符合 SEC 访问规范；在线拉取已停用，仅保留参数签名兼容。
 DEFAULT_USER_AGENT = ""
 
@@ -666,6 +668,7 @@ class OfficialSecEdgarCollector:
         raw_tbl: Dict[str, Any] = {
             "period": facts.fiscal_year_end,
             "source": facts.source_filing,
+            "provenance": OFFICIAL_SEC_PROVENANCE,
             "reporting_currency": facts.currency,
             "currency": facts.currency,
             "total_assets": facts.total_assets,

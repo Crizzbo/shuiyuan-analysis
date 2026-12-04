@@ -1,7 +1,7 @@
 {
-  "version": "2026-12-04.2",
+  "version": "2026-12-04.3",
   "说明": "个股现金流折现估值的全部假设参数（单一来源）。由 financial_core/engines/valuation_params.py 读取；估值结果与每日分析快照都记录本版本号。修改任何数值都必须同时升版本号。",
-  "calibration_status": "部分校准（2026-12-04.2）：中性公允价的风险溢价改由每日全市场价格反推（见 market_implied）；预测期、贝塔收缩、成熟期折现为方法修正；其余数值仍为旧经验值，未经回测拟合。",
+  "calibration_status": "部分校准（2026-12-04.3）：中性公允价的风险溢价改由每日全市场价格反推（见 market_implied，只计官方财报的公司）；预测期、贝塔收缩、成熟期折现为方法修正；其余数值仍为旧经验值，未经回测拟合。",
   "forecast_years": 10,
   "discount": {
     "说明": "折现率与永续增速。中性情景折现率 = max(永续增速+最小间隔, 市场隐含回报下的加权资本成本)；保守情景另受“无风险利率+资产风险溢价”下限约束。",
@@ -107,6 +107,8 @@
     "min_constituents": 30,
     "solve_bounds": [0.02, 0.30],
     "erp_bounds": [0.005, 0.10],
-    "max_age_days": 7
+    "max_age_days": 7,
+    "admitted_filing_provenances": ["SEC_EDGAR_COMPANYFACTS"],
+    "admitted_filing_provenances_说明": "只有三表来自这些官方底账的公司才计入反推；人工整理的档案（如“代码_中文名.pdf”）不计入，以免录入错误放大到整个市场的估值。将来接入东证官方披露后在此追加。"
   }
 }
