@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import sys
+from typing import Optional
 
 if hasattr(sys.stdout, "reconfigure"):
     try:
@@ -598,13 +599,17 @@ def _lookup_benchmark_period_return(bars: list, start_date: str, end_date: str) 
     return round(((c1 - c0) / c0) * 100.0, 2)
 
 
-def reconcile_mature_ledger_predictions(min_age_days: int = 1) -> dict:
-    """使用本地全量真实 OHLCV 收盘底账结清已满期且价格同量纲的 ACTIVE 预测条目."""
+def reconcile_mature_ledger_predictions(min_age_days: int = 1, ledger: Optional[PredictionLedger] = None) -> dict:
+    """使用本地全量真实 OHLCV 收盘底账结清已满期且价格同量纲的旧 ACTIVE 预测条目.
+
+    只处理没有买入价出处的旧记录；有出处的预测（2026-12 起每日研报入账）只由
+    scripts/settle_predictions.py 按交易日到期对账，这里不碰。ledger 留空为正式账本。
+    """
     import sqlite3
     from datetime import timedelta
     from financial_reporting.watersource_terminal_service import WatersourceTerminalService
 
-    ledger = PredictionLedger()
+    ledger = ledger or PredictionLedger()
     engine = RetrospectiveReviewEngine()
     svc = WatersourceTerminalService()
     ohlcv = svc._load_ohlcv_archive_index()
@@ -619,6 +624,7 @@ def reconcile_mature_ledger_predictions(min_age_days: int = 1) -> dict:
             WHERE status = 'ACTIVE'
               AND prediction_id NOT LIKE 'MM-%'
               AND prediction_id NOT LIKE 'PRED-TEST-%'
+              AND baseline_source = ''
             ORDER BY id ASC
             """
         ).fetchall()

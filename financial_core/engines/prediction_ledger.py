@@ -24,7 +24,7 @@ from typing import Any, Dict, Generator, List, Optional, Tuple
 # (纯标准库依赖，保持密码学账本零外部二进制污染)
 
 # 3. 内部核心库 (纯相对导入，符合 Google Python 规范与单向依赖铁律)
-from .prediction_contract import RATING_CODES, ReviewRow, verify_baseline_evidence
+from .prediction_contract import RATING_CODES, SETTLEMENT_RULE_FIELD, ReviewRow, verify_baseline_evidence
 from .retrospective_review_engine import (
     ActualMarketOutcome,
     HistoricalPredictionSnapshot,
@@ -635,11 +635,24 @@ class PredictionLedger:
             inserted += 1
         return inserted
 
-    def get_active_predictions(self, market: str) -> List[HistoricalPredictionSnapshot]:
-        """某市场全部尚未对账结案（ACTIVE）的预测，按预测日期与编号排序，供到期对账使用."""
+    def get_unsettled_predictions(self, market: str) -> List[HistoricalPredictionSnapshot]:
+        """某市场尚未经到期对账结案的预测，按预测日期与编号排序，供到期对账使用.
+
+        包括全部 ACTIVE 预测，以及能追溯买入价出处、却只被旧的一日对账结过案（复盘记录里
+        没有到期规则字段）的预测：后者到期时照常对账，结果覆盖提前写入的盘面结果。
+        """
         with self._connection() as conn:
             rows = conn.execute(
-                "SELECT * FROM predictions WHERE status = 'ACTIVE' AND market = ? ORDER BY prediction_date, prediction_id",
+                f"""
+                SELECT * FROM predictions p
+                WHERE market = ?
+                  AND (status = 'ACTIVE'
+                       OR (baseline_source <> '' AND NOT EXISTS (
+                           SELECT 1 FROM retrospective_reviews r
+                           WHERE r.prediction_id = p.prediction_id
+                             AND json_extract(r.raw_json, '$.{SETTLEMENT_RULE_FIELD}') IS NOT NULL)))
+                ORDER BY prediction_date, prediction_id
+                """,
                 (market,),
             ).fetchall()
         return [self._row_to_prediction(r) for r in rows]
@@ -650,22 +663,25 @@ class PredictionLedger:
             rows = conn.execute(
                 """
                 SELECT p.prediction_id, p.ticker, p.market, p.prediction_date, p.baseline_price,
-                       p.rating, r.realized_return_pct, r.excess_alpha_pct, r.corridor_hit, r.raw_json
+                       p.baseline_source, p.rating, r.realized_return_pct, r.excess_alpha_pct,
+                       r.corridor_hit, r.raw_json
                 FROM retrospective_reviews r
                 JOIN predictions p ON p.prediction_id = r.prediction_id
                 ORDER BY r.id ASC
                 """
             ).fetchall()
-        return [
-            ReviewRow(
+        reviews = []
+        for r in rows:
+            raw = json.loads(r["raw_json"] or "{}")
+            reviews.append(ReviewRow(
                 prediction_id=r["prediction_id"], ticker=r["ticker"], market=r["market"],
                 prediction_date=r["prediction_date"], baseline_price=float(r["baseline_price"]),
                 rating=r["rating"], realized_return_pct=float(r["realized_return_pct"]),
                 excess_alpha_pct=float(r["excess_alpha_pct"]), corridor_hit=bool(r["corridor_hit"]),
-                data_quality=json.loads(r["raw_json"] or "{}").get("data_quality"),
-            )
-            for r in rows
-        ]
+                data_quality=raw.get("data_quality"), baseline_source=r["baseline_source"] or "",
+                settlement_rule=raw.get(SETTLEMENT_RULE_FIELD),
+            ))
+        return reviews
 
     def get_stats(self) -> Dict[str, Any]:
         """获取账本统计底账.

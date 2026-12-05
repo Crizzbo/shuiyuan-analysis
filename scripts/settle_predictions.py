@@ -9,6 +9,7 @@
 当日日报输入（data/briefings/<日期>/<市场>_briefing_input.json）注明“财报不是官方年报来源”的记录照常对账，
 但复盘记录标为财报未核实（UNVERIFIED_FILING），复盘成绩不计入。
 到期日附近没有成交价（停牌、退市）的不对账，保持在途。结果经账本写入，自动进入哈希链。
+被旧的一日对账提前结案的有出处预测，到期时照常对账；提前写入的复盘记录保留、不计成绩。
 由收盘后流水线调用；规则参数见 config/daily_briefing_params.json 的 settlement 与 benchmarks。
 """
 
@@ -27,7 +28,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from data_ingestion.core import project_path  # noqa: E402
 from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine  # noqa: E402
-from financial_core.engines.prediction_contract import REVIEW_UNVERIFIED_FILING  # noqa: E402
+from financial_core.engines.prediction_contract import REVIEW_UNVERIFIED_FILING, SETTLEMENT_RULE_FIELD  # noqa: E402
 from financial_core.engines.retrospective_review_engine import ActualMarketOutcome  # noqa: E402
 
 ARCHIVE_DB = PROJECT_ROOT / ".cache" / "terminal" / "queue.sqlite3"
@@ -120,7 +121,7 @@ def settle_market(
         return {"market": market, **counts, "reason": "对账基准没有日线", "settled_items": settled}
     last_day = bench_bars[-1].day
 
-    for p in ledger.get_active_predictions(market):
+    for p in ledger.get_unsettled_predictions(market):
         if not p.baseline_source:
             counts["untraceable"] += 1
             continue
@@ -166,7 +167,7 @@ def settle_market(
             "horizon_trading_days": horizon,
             "path_low": low,
             "path_high": high,
-            "settlement_rule": RULE_VERSION,
+            SETTLEMENT_RULE_FIELD: RULE_VERSION,
             "cognitive_bias_audit": "",
             "bayesian_prior_shift": 0.0,
         }

@@ -142,8 +142,13 @@ BASELINE_REVIEW_TOLERANCE = 0.03  # 旧记录买入价与当日归档收盘价�
 
 REVIEW_VERIFIED = "VERIFIED"
 REVIEW_UNVERIFIED_FILING = "UNVERIFIED_FILING"  # 到期对账写入复盘记录的数据质量标记
+REVIEW_PREMATURE = "PREMATURE_SETTLEMENT"
+# 到期对账写入复盘记录时注明所用规则的字段名。能追溯买入价出处的预测只由到期对账结案：
+# 复盘记录里没有这个字段的，是被旧的一日对账提前结掉的，不计成绩，到期时照常重新对账。
+SETTLEMENT_RULE_FIELD = "settlement_rule"
 REVIEW_EXCLUSION_REASONS: Dict[str, str] = {
     "TEST_RECORD": "测试写入的记录",
+    REVIEW_PREMATURE: "未到对账期限就被旧的一日对账提前结案",
     "NO_REFERENCE": "预测当日没有归档收盘价可对照",
     "BASELINE_MISMATCH": "买入价与当日归档收盘价偏差超过 3%",
     REVIEW_UNVERIFIED_FILING: "估值所用财报未经官方来源核实",
@@ -166,6 +171,8 @@ class ReviewRow:
     excess_alpha_pct: float
     corridor_hit: bool
     data_quality: Optional[str] = None  # 复盘记录里的数据质量标记，如 REVIEW_UNVERIFIED_FILING
+    baseline_source: str = ""  # 买入价行情出处；有出处的预测只由到期对账结案
+    settlement_rule: Optional[str] = None  # 到期对账写入的规则版本；旧对账写入的复盘记录没有
 
 
 def baseline_matches_reference(baseline_price: float, reference_close: Optional[float]) -> bool:
@@ -178,6 +185,8 @@ def classify_review(row: ReviewRow, reference_close: ReferenceClose) -> str:
     """返回 VERIFIED 或排除原因代码。"""
     if "TEST" in row.prediction_id.upper():
         return "TEST_RECORD"
+    if row.baseline_source and not row.settlement_rule:
+        return REVIEW_PREMATURE
     if row.data_quality == REVIEW_UNVERIFIED_FILING:
         return REVIEW_UNVERIFIED_FILING
     ref = reference_close(row.ticker, row.market, row.prediction_date)

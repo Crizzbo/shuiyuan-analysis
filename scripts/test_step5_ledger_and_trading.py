@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """Step 5 prediction ledger reconciliation and trading position K-line context tests."""
 
+from contextlib import closing
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,17 +19,35 @@ class TestStep5LedgerAndTrading(unittest.TestCase):
     """Verify ledger reconciliation idempotency, integrity, and trader position overlay."""
 
     def test_production_ledger_reconciled_and_idempotent(self) -> None:
-        ledger = PredictionLedger()
-        stats = ledger.get_stats()
+        production = PredictionLedger()
+        stats = production.get_stats()
         self.assertGreaterEqual(stats["total_outcomes"], 200)
         self.assertGreaterEqual(stats["total_reviews"], 200)
-        integ = ledger.verify_integrity()
+        integ = production.verify_integrity()
         self.assertTrue(integ.is_valid, msg=f"Ledger integrity broken: {integ.error}")
 
-        # Re-running reconciliation on settled predictions must be cleanly idempotent
-        res = reconcile_mature_ledger_predictions(min_age_days=1)
-        self.assertTrue(res["integrity_valid"], msg=str(res.get("integrity_error")))
-        self.assertEqual(res["reconciled_count"], 0)
+        # 旧对账会写账本：只在正式账本的临时副本上跑，正式账本不动
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_path = Path(tmp) / "ledger.sqlite3"
+            with closing(sqlite3.connect(str(production.db_path))) as src, closing(sqlite3.connect(str(copy_path))) as dst:
+                src.backup(dst)
+            ledger = PredictionLedger(db_path=copy_path)
+
+            def traceable_status():
+                with closing(sqlite3.connect(str(copy_path))) as conn:
+                    return conn.execute(
+                        "SELECT prediction_id, status FROM predictions WHERE baseline_source <> '' ORDER BY id"
+                    ).fetchall()
+
+            before = traceable_status()
+            first = reconcile_mature_ledger_predictions(min_age_days=1, ledger=ledger)
+            self.assertTrue(first["integrity_valid"], msg=str(first.get("integrity_error")))
+            # 有买入价出处的预测只归到期对账管，旧的一日对账不碰
+            self.assertEqual(traceable_status(), before)
+            # 再跑一次不重复结案
+            again = reconcile_mature_ledger_predictions(min_age_days=1, ledger=ledger)
+            self.assertEqual(again["reconciled_count"], 0)
+        self.assertEqual(production.get_stats(), stats)
 
     def test_trader_position_context_attached_to_company_analysis(self) -> None:
         svc = WatersourceTerminalService()

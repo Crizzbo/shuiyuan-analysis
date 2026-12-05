@@ -18,7 +18,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from financial_core.engines.prediction_contract import (  # noqa: E402
-    REVIEW_UNVERIFIED_FILING, archived_price, build_review_scorecard, verify_baseline_evidence,
+    REVIEW_PREMATURE, REVIEW_UNVERIFIED_FILING, archived_price, build_review_scorecard, verify_baseline_evidence,
 )
 from financial_core.engines.prediction_ledger import PredictionLedger  # noqa: E402
 from financial_core.engines.retrospective_review_engine import HistoricalPredictionSnapshot  # noqa: E402
@@ -238,7 +238,7 @@ class TestSettlement(unittest.TestCase):
         self.assertEqual(items["AAA"]["corridor_status"], "WITHIN_CORRIDOR")
         self.assertEqual((items["AAA"]["realized_return_pct"], items["AAA"]["excess_alpha_pct"]), (30.0, 25.0))
         self.assertEqual(items["BBB"]["corridor_status"], "ABOVE_TARGET")
-        self.assertEqual([p.ticker for p in self.ledger.get_active_predictions("US")], ["GONE", "NEW"])
+        self.assertEqual([p.ticker for p in self.ledger.get_unsettled_predictions("US")], ["GONE", "NEW"])
         self.assertTrue(self.ledger.verify_integrity().is_valid)
         self.assertEqual(self._settle()["settled"], 0)  # 已结案的不重复对账
 
@@ -262,6 +262,29 @@ class TestSettlement(unittest.TestCase):
         self.assertTrue(self.ledger.verify_integrity().is_valid)
         self.assertEqual(sp.unverified_filing_loader(briefings)("US", "2026-10-02"), frozenset())  # 当日无日报输入
 
+    def test_prematurely_resolved_prediction_settled_at_maturity_and_premature_review_excluded(self):
+        horizon = PARAMS["settlement"]["horizon_trading_days"]
+        self._series("SPY", [100.0] * (horizon + 1))
+        self._series("AAA", [101.0] + [102.0] * horizon)
+        self._predict("AAA")
+        day1 = self.bars["AAA"][1].day
+        # 模拟旧的一日对账：第二天就写盘面结果和复盘记录（没有到期规则字段）
+        self.ledger.record_outcome("PRED-2026-10-01-AAA", sp.ActualMarketOutcome(
+            outcome_date=day1, current_price=102.0, quote_timestamp=day1, benchmark_return_pct=0.0, realized_catalysts=[]))
+        self.ledger.record_review({"prediction_id": "PRED-2026-10-01-AAA", "review_id": "REV-OLD", "review_date": day1,
+                                   "realized_return_pct": 2.0, "excess_alpha_pct": 2.0, "corridor_hit": True})
+        card = build_review_scorecard(self.ledger.get_review_rows(), lambda *_: 100.0)
+        self.assertEqual(card["verified_reviews"], 0)
+        self.assertEqual([e["reason"] for e in card["excluded"]], [REVIEW_PREMATURE])
+        self.assertEqual([p.ticker for p in self.ledger.get_unsettled_predictions("US")], ["AAA"])
+
+        self.assertEqual(self._settle()["settled"], 1)  # 到期照常对账
+        card = build_review_scorecard(self.ledger.get_review_rows(), lambda *_: 100.0)
+        self.assertEqual((card["total_reviews"], card["verified_reviews"]), (2, 1))
+        self.assertEqual(self.ledger.get_outcome("PRED-2026-10-01-AAA").outcome_date, self.bars["SPY"][-1].day)
+        self.assertEqual(self.ledger.get_unsettled_predictions("US"), [])
+        self.assertTrue(self.ledger.verify_integrity().is_valid)
+
     def test_maturity_counts_trading_days(self):
         self.assertEqual(sp.maturity_day("US", "2026-11-25", 1), "2026-11-27")  # 跳过感恩节
 
@@ -272,7 +295,7 @@ class TestSettlement(unittest.TestCase):
             neutral_fair_value=120.0, optimistic_target=150.0, optimistic_event="", tactical_action="")
 
         class Legacy:
-            def get_active_predictions(self, _market):
+            def get_unsettled_predictions(self, _market):
                 return [legacy]
 
             def verify_integrity(self):
