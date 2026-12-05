@@ -19,7 +19,7 @@ from financial_core.engines.data_lifecycle_engine import LifecyclePolicyConfig
 from financial_core.engines.prediction_contract import RATING_LABELS_ZH, build_review_scorecard, normalize_rating
 from financial_core.engines.prediction_ledger import PredictionLedger
 
-from ._common import ROOT, _safe_read_json, _utc_now_iso
+from ._common import ROOT, _safe_read_json, _utc_now_iso, universe_counts
 
 
 
@@ -117,7 +117,7 @@ class _PipelineAuditMixin:
         # 真实动态底账盘点与合规治理审计
         filings_list = list((self.data_dir / "official_filings").rglob("*.json")) if (self.data_dir / "official_filings").is_dir() else []
         total_filings = len(filings_list)
-        unique_filing_tickers = len(set(p.stem.split("_")[0] for p in filings_list))
+        uc = universe_counts(self.data_dir)
 
         radar_stats = {
             "total_events": 0, "confirmed_facts": 0, "corroborated_reports": 0,
@@ -239,8 +239,11 @@ class _PipelineAuditMixin:
                     },
                 },
                 "data_type_inventory": {
-                    "universe": {"total": 14892, "us_count": 10445, "jp_count": 4447, "label": "标的池索引底账", "unit": "家"},
-                    "filings": {"total": total_filings, "covered_companies": unique_filing_tickers, "pending_replenishment": 0, "label": "官方财报原档", "unit": "份"},
+                    "universe": {"total": uc["total_tickers"], "us_count": uc["us_tickers"], "jp_count": uc["jp_companies"],
+                                 "us_companies": uc["us_companies"], "label": "标的池索引底账", "unit": "只"},
+                    "filings": {"total": total_filings, "covered_companies": uc["us_filings_covered"],
+                                "universe_companies": uc["us_companies"], "coverage_pct": uc["us_filings_coverage_pct"],
+                                "pending_replenishment": 0, "label": "官方财报原档", "unit": "份"},
                     "quotes": {"total": total_snapshots, "active_pool": len(latest_quotes), "precision_pass_rate_pct": fresh_rate, "label": "市场行情快照", "unit": "份"},
                     "screening": {"total_chunks": total_chunks, "us_chunks": int(total_chunks * 0.7), "jp_chunks": int(total_chunks * 0.3), "results": total_chunks, "label": "全市场初筛切片", "unit": "组"},
                     "macro": {"total_series": 10, "label": "宏观与基准利率", "unit": "组"},

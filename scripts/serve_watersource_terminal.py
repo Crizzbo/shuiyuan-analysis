@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
@@ -30,6 +31,8 @@ import webbrowser
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 REACT_DIST_DIR = PROJECT_ROOT / "web" / "dist"
+LATENCY_WINDOW = 500  # 耗时分位数按最近这么多个请求计算
+EVENTS_MAX_LIMIT = 2000  # 事件页一次可取回的事件数上限（全量约 1.6MB/千条）
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -78,6 +81,7 @@ class WatersourceHTTPServer(ThreadingHTTPServer):
         self._requests_total = 0
         self._errors_5xx = 0
         self._latency_ms_sum = 0.0
+        self._recent_latencies_ms: deque = deque(maxlen=LATENCY_WINDOW)
         super().__init__(server_address, RequestHandlerClass)
 
     def record_request(self, status_code: int, elapsed_ms: float) -> None:
@@ -86,14 +90,21 @@ class WatersourceHTTPServer(ThreadingHTTPServer):
             if status_code >= 500:
                 self._errors_5xx += 1
             self._latency_ms_sum += max(0.0, float(elapsed_ms))
+            self._recent_latencies_ms.append(max(0.0, float(elapsed_ms)))
 
     def metrics_snapshot(self) -> Dict[str, Any]:
+        """请求耗时：平均值会被少数冷启动重计算（个股首次估值、全盘审计）拉到几十秒，
+        因此另给最近请求的中位数与 95% 分位，页面以中位数代表日常响应。"""
         with self._metrics_lock:
             avg_ms = round(self._latency_ms_sum / self._requests_total, 2) if self._requests_total > 0 else 0.0
+            recent = sorted(self._recent_latencies_ms)
             return {
                 "requests_total": self._requests_total,
                 "errors_5xx": self._errors_5xx,
                 "avg_latency_ms": avg_ms,
+                "median_latency_ms": round(recent[len(recent) // 2], 1) if recent else 0.0,
+                "p95_latency_ms": round(recent[min(len(recent) - 1, int(len(recent) * 0.95))], 1) if recent else 0.0,
+                "latency_window": len(recent),
             }
 
 
@@ -405,7 +416,7 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(*svc.get_stream_chunk_status())
                 return
             if path == "/api/events":
-                limit = _safe_int(self._q1(qs, "limit"), 50, min_val=1, max_val=200)
+                limit = _safe_int(self._q1(qs, "limit"), 50, min_val=1, max_val=EVENTS_MAX_LIMIT)
                 res = svc.get_events(
                     severity=self._q1(qs, "severity"),
                     verification_status=self._q1(qs, "verification_status"),

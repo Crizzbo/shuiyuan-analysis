@@ -124,6 +124,49 @@ def _parse_json_list(raw: Any) -> List[str]:
     return []
 
 
+_UNIVERSE_COUNTS_CACHE: Dict[Tuple[str, int, int, int], Dict[str, Any]] = {}
+
+
+def universe_counts(data_dir: Path) -> Dict[str, Any]:
+    """标的池底账与官方财报覆盖的家数（各页面统一读这里，不再各自写死数字）。
+
+    - 美股：SEC 登记的股票代码数，以及去重后的公司数（同一公司可有多个代码，按 CIK 去重）；
+    - 日股：东证挂牌公司数；
+    - 美股官方财报覆盖：已归档 SEC 财报原档、且公司在标的池里的家数，分母是美股公司数。
+    按三个文件的修改时间缓存。
+    """
+    sec_p = data_dir / "universe" / "sec_company_tickers.json"
+    jp_p = data_dir / "universe" / "jpx_company_tickers.json"
+    filings_dir = data_dir / "official_filings" / "sec"
+
+    def mtime(p: Path) -> int:
+        try:
+            return p.stat().st_mtime_ns
+        except OSError:
+            return 0
+
+    key = (str(data_dir), mtime(sec_p), mtime(jp_p), mtime(filings_dir))
+    if key not in _UNIVERSE_COUNTS_CACHE:
+        sec_raw = _safe_read_json(sec_p, {})
+        jp_raw = _safe_read_json(jp_p, [])
+        sec_rows = list(sec_raw.values()) if isinstance(sec_raw, dict) else []
+        us_ciks = {str(r.get("cik_str", "")).zfill(10) for r in sec_rows if r.get("cik_str")}
+        filed = {p.stem[3:13] for p in filings_dir.glob("CIK*.json")} if filings_dir.is_dir() else set()
+        covered = len(filed & us_ciks)
+        jp_count = len(jp_raw) if isinstance(jp_raw, list) else 0
+        _UNIVERSE_COUNTS_CACHE.clear()
+        _UNIVERSE_COUNTS_CACHE[key] = {
+            "us_tickers": len(sec_rows),
+            "us_companies": len(us_ciks),
+            "jp_companies": jp_count,
+            "total_tickers": len(sec_rows) + jp_count,
+            "us_filings_covered": covered,
+            "us_filing_files": len(filed),
+            "us_filings_coverage_pct": round(covered / len(us_ciks) * 100.0, 1) if us_ciks else 0.0,
+        }
+    return _UNIVERSE_COUNTS_CACHE[key]
+
+
 def _parse_event_datetime(dt_str: Optional[str]) -> Tuple[str, str, str, datetime]:
     """解析多种格式时间戳，产出 (published_date YYYY-MM-DD, published_time HH:MM:SS, iso_ts, dt_obj)."""
     if not dt_str:
@@ -325,6 +368,26 @@ def detect_sec_foreign_filing_currency_mismatch(
     )
 
 
+_SEC_LISTING_CACHE: Dict[Tuple[str, int], Dict[str, Dict[str, Any]]] = {}
+
+
+def _sec_listing_registry(data_dir: Path) -> Dict[str, Dict[str, Any]]:
+    """股票代码 → {cik, exchanges}（SEC 行业登记底账），按文件修改时间缓存。"""
+    path = data_dir / "universe" / "sec_sic_registry.json"
+    try:
+        key = (str(path), path.stat().st_mtime_ns)
+    except OSError:
+        return {}
+    if key not in _SEC_LISTING_CACHE:
+        records = (_safe_read_json(path, {}) or {}).get("records") or {}
+        _SEC_LISTING_CACHE.clear()
+        _SEC_LISTING_CACHE[key] = {
+            str(t).upper(): {"cik": r.get("cik"), "exchanges": list(r.get("exchanges") or [])}
+            for t, r in records.items() if isinstance(r, dict)
+        }
+    return _SEC_LISTING_CACHE[key]
+
+
 def build_industry_peers_and_benchmark(
     svc: Any,
     clean_ticker: str,
@@ -343,10 +406,25 @@ def build_industry_peers_and_benchmark(
     peers: List[Dict[str, Any]] = []
     if hasattr(svc, "_get_full_universe_index") and rep_tickers:
         universe = svc._get_full_universe_index() or []
+        listing = _sec_listing_registry(Path(svc.data_dir))
+        excl = (_safe_read_json(ROOT / "config" / "industry_peer_exclusions.json", {}).get("industries") or {}).get(ind_rep.industry_id) or {}
+        excl_tickers = {str(t).upper() for t in excl.get("tickers") or []}
+        excl_words = [str(w).lower() for w in excl.get("name_keywords") or []]
+        seen_companies = {listing.get(clean_ticker, {}).get("cik") or clean_ticker}
         for item in universe:
             tk = str(item.get("ticker") or "").upper()
             if tk == clean_ticker or tk not in rep_tickers:
                 continue
+            reg = listing.get(tk, {})
+            name_low = str(item.get("company_name") or "").lower()
+            # 只在场外市场挂牌的代码（多为海外公司的存托凭证或普通股）不作同行；同一家公司只保留一个代码；
+            # 行业排除配置里列明不可比的公司剔除
+            if reg.get("exchanges") and all(str(x).upper() == "OTC" for x in reg["exchanges"]):
+                continue
+            company_key = reg.get("cik") or tk
+            if company_key in seen_companies or tk in excl_tickers or any(w in name_low for w in excl_words):
+                continue
+            seen_companies.add(company_key)
             peers.append({
                 "ticker": tk,
                 "company_name": item.get("company_name") or tk,

@@ -308,13 +308,18 @@ export function ComplianceAuditTab({ onNavigateToAnalytics }: ComplianceAuditTab
             </h1>
             <span
               className={`text-[11px] px-2.5 py-0.5 rounded-full font-bold flex items-center gap-1 border ${
-                corruptCount === 0
+                corruptCount === 0 && incompleteCount === 0
                   ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/35'
                   : 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/35'
               }`}
             >
               <CheckIcon className="w-3.5 h-3.5" />
-              {corruptCount === 0 ? '全盘数据零错乱 · 质检合格' : `存在 ${corruptCount} 项错乱需处置`}
+              {/* 标题与健康分同口径：只有既无错乱也无缺失才写“质检合格” */}
+              {corruptCount > 0
+                ? `存在 ${corruptCount} 项错乱需处置 · 健康分 ${overallHealth}`
+                : incompleteCount > 0
+                  ? `未发现错乱 · ${incompleteCount} 项缺失待补 · 健康分 ${overallHealth}`
+                  : `未发现错乱与缺失 · 健康分 ${overallHealth}`}
             </span>
           </div>
           <p className="text-xs text-[var(--text-secondary)]">
@@ -327,7 +332,7 @@ export function ComplianceAuditTab({ onNavigateToAnalytics }: ComplianceAuditTab
               </span>
               {healthData.http_metrics && (
                 <span className="px-2 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-secondary)]">
-                  HTTP吞吐 {healthData.http_metrics.requests_total} · 均耗 {healthData.http_metrics.avg_latency_ms}ms · 5XX {healthData.http_metrics.errors_5xx}
+                  请求 {healthData.http_metrics.requests_total} 次 · 中位耗时 {healthData.http_metrics.median_latency_ms ?? healthData.http_metrics.avg_latency_ms}ms · 95% 请求 ≤ {healthData.http_metrics.p95_latency_ms ?? '—'}ms · 服务端错误 {healthData.http_metrics.errors_5xx}
                 </span>
               )}
               <span className="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 font-semibold">

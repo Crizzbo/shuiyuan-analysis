@@ -242,6 +242,15 @@ class _QuotesMacroMixin:
         cboe_pcr = arch.get("cboe_put_call_ratio", {})
 
         vix_val = float(vix_q.get("price") or 0.0)
+        # 10 年期美债：与期限利差同一来源（美国财政部官方收益率曲线，经宏观快照统一入口）；
+        # 官方归档缺失时才用盘面报价，并在来源里写明
+        ust10 = load_macro_snapshot(self.root / ARCHIVE_DB_REL).get("us_10y")
+        if ust10 is not None:
+            tnx_val, tnx_status, tnx_asof = ust10.value, "OFFICIAL_DAILY", ust10.observation_date
+            tnx_source = f"{ust10.source_zh}官方收益率曲线"
+        else:
+            tnx_val, tnx_status = tnx_q.get("price"), tnx_q.get("data_status", "PREVIOUS_CLOSE")
+            tnx_asof, tnx_source = tnx_q.get("timestamp_iso", as_of_iso), "盘面报价（官方归档缺失）"
         n225vi_val = n225vi_q.get("price")
         n225vi_status = n225vi_q.get("data_status") or "NO_QUOTE"
         n225vi_asof = n225vi_q.get("timestamp_iso") or as_of_iso
@@ -297,21 +306,21 @@ class _QuotesMacroMixin:
             {
                 "id": "^TNX",
                 "name_zh": "10年期美债收益率",
-                "value": tnx_q.get("price"),
-                "display_value": f"{tnx_q.get('price'):.2f}%" if tnx_q.get("price") is not None else "N/A",
+                "value": tnx_val,
+                "display_value": f"{tnx_val:.2f}%" if tnx_val is not None else "N/A",
                 "unit": "%",
                 "signal": "ELEVATED_RATE",
-                "signal_zh": "无风险利率锚 (高息压制估值)",
-                "data_status": tnx_q.get("data_status", "PREVIOUS_CLOSE"),
-                "as_of": tnx_q.get("timestamp_iso", as_of_iso),
-                "source": "Google Finance 授权行情",
+                "signal_zh": f"无风险利率锚（{tnx_source} · {str(tnx_asof)[:10]}）",
+                "data_status": tnx_status,
+                "as_of": tnx_asof,
+                "source": tnx_source,
             },
             {
                 "id": "T10Y2Y",
                 "name_zh": (
                     "10Y-2Y 美债期限利差 (US Treasury)"
                     if str(t10y2y.get("data_status", "")).startswith("OFFICIAL")
-                    else "10Y-2Y 美债期限利差 (FRED)"
+                    else "10Y-2Y 美债期限利差 (归档)"
                 ),
                 "value": float(t10y2y["raw_value"]) if t10y2y.get("raw_value") is not None else None,
                 "display_value": (

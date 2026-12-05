@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from financial_core.engines.data_lifecycle_engine import LifecyclePolicyConfig
 from financial_core.engines.event_radar_engine import EVENT_CATEGORY_ZH
 
-from ._common import ROOT, _parse_event_datetime, _parse_json_list, _safe_read_json, _utc_now_iso
+from ._common import ROOT, _parse_event_datetime, _parse_json_list, _safe_read_json, _utc_now_iso, universe_counts
 
 
 
@@ -377,11 +377,7 @@ class TerminalEventMixin:
         ]
         # 动态单一事实来源 (SSOT) 实时统计全库指标，绝不硬编码数字
         from financial_core.engines.prediction_ledger import PredictionLedger
-        sec_tickers_raw = _safe_read_json(self.data_dir / "universe" / "sec_company_tickers.json", {})
-        jpx_tickers_raw = _safe_read_json(self.data_dir / "universe" / "jpx_company_tickers.json", [])
-        us_uni_count = len(sec_tickers_raw) if isinstance(sec_tickers_raw, dict) else 10445
-        jp_uni_count = len(jpx_tickers_raw) if isinstance(jpx_tickers_raw, list) else 4447
-        total_uni_count = us_uni_count + jp_uni_count
+        counts = universe_counts(self.data_dir)
 
         ledger_stats = {"total_predictions": 0, "active_predictions": 0, "resolved_predictions": 0, "unique_tickers": 0}
         try:
@@ -419,8 +415,12 @@ class TerminalEventMixin:
                 "radar_cycles": radar.get("cycles", [])[:15],
                 "checkpoint": ckpt,
                 "data_type_inventory": {
-                    "universe": {"total": total_uni_count, "us_count": us_uni_count, "jp_count": jp_uni_count, "label": "标的池索引底账", "unit": "家"},
-                    "filings": {"total": sec_raw_files, "covered_companies": sec_raw_files, "pending_replenishment": active_repl_count, "label": "官方财报原档", "unit": "份"},
+                    "universe": {"total": counts["total_tickers"], "us_count": counts["us_tickers"], "jp_count": counts["jp_companies"],
+                                 "us_companies": counts["us_companies"], "label": "标的池索引底账", "unit": "只"},
+                    # 覆盖率 = 已归档 SEC 财报的美股公司 / 美股公司总数（按 CIK 去重）；日股官方财报尚未接入，不计入
+                    "filings": {"total": sec_raw_files, "covered_companies": counts["us_filings_covered"],
+                                "universe_companies": counts["us_companies"], "coverage_pct": counts["us_filings_coverage_pct"],
+                                "pending_replenishment": active_repl_count, "label": "官方财报原档", "unit": "份"},
                     "quotes": {"total": quote_raw_files, "active_pool": len(readiness.get("equities_completed", [])) + len(readiness.get("macro_indices_completed", [])), "precision_pass_rate_pct": 100.0, "label": "市场行情快照", "unit": "份"},
                     "screening": {"total_chunks": total_chunks, "us_chunks": qualified_snap.get("market_chunks_breakdown", {}).get("US", 105), "jp_chunks": qualified_snap.get("market_chunks_breakdown", {}).get("JP", 45), "results": qualified_snap.get("total_qualified_count", total_chunks), "label": "全市场初筛切片", "unit": "组"},
                     "macro": {"total_series": macro_series_cnt, "label": "宏观与基准利率", "unit": "组"},

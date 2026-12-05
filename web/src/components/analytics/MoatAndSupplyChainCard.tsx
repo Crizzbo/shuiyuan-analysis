@@ -16,9 +16,16 @@ export function MoatAndSupplyChainCard({
   const catalysts: string[] = Array.isArray(aiQual?.catalysts) ? aiQual.catalysts : []
   const killRisks: string[] = Array.isArray(aiQual?.kill_switch_risks) ? aiQual.kill_switch_risks : []
   const finDeep = aiQual?.financial_statement_deep_dive
+  const basisNotice = aiQual?.basis_notice
 
   return (
     <div id="sec-moat" className="scroll-mt-16 grid grid-cols-1 xl:grid-cols-12 gap-5">
+      {basisNotice?.text && (
+        <div className="xl:col-span-12 text-xs leading-relaxed px-4 py-2.5 rounded-xl border border-amber-300/70 dark:border-amber-600/50 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200">
+          <span className="font-bold mr-1.5">撰写口径提示</span>
+          {basisNotice.text}
+        </div>
+      )}
       {/* 左侧 7 列：商业模式、营收拆解、竞争格局与五大护城河 */}
       <div className="xl:col-span-7 ice-panel rounded-2xl p-5 shadow-xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-sky-200/60 dark:border-sky-800/50">

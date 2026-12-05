@@ -254,6 +254,10 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
             "source_filing": financial_probe.get("source_filing"),
             "period": financial_probe.get("period"),
             "currency": financial_probe.get("currency"),
+            # SEC 给出的最新年报财年，仅当它与本次三表同一期时才传入，用于标注精选档案文字的撰写口径
+            "fiscal_year": (sec_rec or {}).get("fiscal_year")
+            if (sec_rec or {}).get("fiscal_year_end") == financial_probe.get("period")
+            else None,
         }
         ai_raw = AIEngineAdapter.get_analysis(
             ticker=clean_ticker,

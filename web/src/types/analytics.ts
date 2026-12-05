@@ -65,6 +65,8 @@ export interface CandidateItem {
 export interface CandidatesData {
   total?: number
   universe_total?: number
+  universe_listed_total?: number
+  universe_extra_assets?: number
   page?: number
   page_size?: number
   total_pages?: number
@@ -258,6 +260,13 @@ export interface CompanyAnalysisData {
     stance: string
     tactical_action: string
     analysis_mode: string
+    /** 精选档案文字引用的财年早于最新已审计年报时出现 */
+    basis_notice?: {
+      cited_fiscal_year: number
+      latest_fiscal_year: number
+      latest_period_end: string | null
+      text: string
+    }
   }
   three_state_scenario_corridor: {
     pessimistic_floor: {

@@ -30,9 +30,9 @@ export function DataInventoryOverview({
   const usUniversePct = universeTotal > 0 ? ((usCount / universeTotal) * 100).toFixed(1) : '0.0'
   const jpUniversePct = universeTotal > 0 ? ((jpCount / universeTotal) * 100).toFixed(1) : '0.0'
 
+  // 覆盖率分母 = 美股公司总数（后端按 SEC CIK 去重给出），不是"已入库 + 待补队列"
   const filingsCovered = inventory?.filings?.covered_companies ?? 0
-  const filingsPending = inventory?.filings?.pending_replenishment ?? 0
-  const filingsTotal = filingsCovered + filingsPending
+  const filingsTotal = inventory?.filings?.universe_companies ?? 0
   const filingsCovPct = filingsTotal > 0 ? ((filingsCovered / filingsTotal) * 100).toFixed(1) : '0.0'
 
   const screeningTotal = inventory?.screening?.total_chunks ?? 0
@@ -116,12 +116,12 @@ export function DataInventoryOverview({
               <div
                 className="bg-sky-500 h-full rounded-full transition-all"
                 style={{ width: `${filingsCovPct}%` }}
-                title={`已入库公司覆盖率: ${filingsCovPct}%`}
+                title={`已归档官方财报的美股公司占比: ${filingsCovPct}%（日股官方财报尚未接入）`}
               />
             </div>
             <div className="flex justify-between items-center text-[9px] font-mono text-[var(--text-muted)]">
-              <span className="text-sky-700 dark:text-sky-300 font-bold">{hasInv ? `${filingsCovPct}% 覆盖` : '载入中'}</span>
-              <span>{hasInv ? `${filingsCovered}/${filingsTotal}` : '--'} 家</span>
+              <span className="text-sky-700 dark:text-sky-300 font-bold">{hasInv ? `美股 ${filingsCovPct}% 覆盖` : '载入中'}</span>
+              <span>{hasInv ? `${filingsCovered.toLocaleString()}/${filingsTotal.toLocaleString()}` : '--'} 家</span>
             </div>
           </div>
         </div>

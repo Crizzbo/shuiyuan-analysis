@@ -6,6 +6,8 @@ import { ZapIcon, BrainIcon, TargetIcon, NewspaperIcon, ShieldCheckIcon } from '
 import { EventRadarView } from './intelligence/EventRadarView'
 import { OfficialNewsStream } from './intelligence/OfficialNewsStream'
 
+const EVENTS_FETCH_LIMIT = 2000 // 与后端 /api/events 的上限一致
+
 export interface IntelligenceTabProps {
   selectedEventId?: string | null
   onClearSelectedEvent?: () => void
@@ -165,7 +167,8 @@ export function IntelligenceTab({
   const loadEvents = useCallback(
     async (signal?: AbortSignal) => {
       try {
-        const params: { severity?: string; verification_status?: string; date?: string; q?: string } = {}
+        // 取回全部符合条件的事件（上限见后端 EVENTS_MAX_LIMIT），由页面分页；不再只取最新 50 条
+        const params: { severity?: string; verification_status?: string; date?: string; q?: string; limit?: number } = { limit: EVENTS_FETCH_LIMIT }
         if (severityFilter !== 'ALL') params.severity = severityFilter
         if (statusFilter !== 'ALL') params.verification_status = statusFilter
         if (dateFilter !== 'ALL') params.date = dateFilter

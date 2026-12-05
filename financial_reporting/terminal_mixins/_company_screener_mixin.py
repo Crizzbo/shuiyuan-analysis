@@ -20,7 +20,7 @@ from financial_reporting.screener_valuation_indexer import (
     build_screener_valuation_index,
     load_screener_valuation_index,
 )
-from ._common import TICKER_ZH_FALLBACK, _safe_read_json, _utc_now_iso, resolve_empirical_risk_profile
+from ._common import TICKER_ZH_FALLBACK, _safe_read_json, _utc_now_iso, resolve_empirical_risk_profile, universe_counts
 
 
 
@@ -506,6 +506,9 @@ class _CompanyScreenerMixin:
             {
                 "total": total,
                 "universe_total": len(all_items),
+                # 列表 = 标的池底账的上市股票 + 行情库里另外收录的基金与商品，两部分分开给出，避免各页总数对不上
+                "universe_listed_total": universe_counts(self.data_dir)["total_tickers"],
+                "universe_extra_assets": max(0, len(all_items) - universe_counts(self.data_dir)["total_tickers"]),
                 "page": effective_page,
                 "page_size": effective_page_size,
                 "total_pages": total_pages,

@@ -486,7 +486,11 @@ export function CollectionTab({
         </div>
       </div>
 
-      <MacroMicroOrchestratorCard pipelineStatus={pipelineStatus} onSyncComplete={onCollectionComplete} />
+      <MacroMicroOrchestratorCard
+        pipelineStatus={pipelineStatus}
+        onSyncComplete={onCollectionComplete}
+        universeTotal={overview?.data_type_inventory?.universe?.total}
+      />
 
       <DataInventoryOverview
         overview={overview}

@@ -421,11 +421,11 @@ class AuditFilingsMacroMixin:
         if dt_ref:
             stale_hours = max(0.0, (time.time() - dt_ref.timestamp()) / 3600.0)
 
-        fred_lag_days = 0
+        ind_lag_days = 0
         if latest_ind_asof and len(latest_ind_asof) >= 10:
             try:
                 d_obs = datetime.fromisoformat(latest_ind_asof[:10]).date()
-                fred_lag_days = (datetime.now(timezone.utc).date() - d_obs).days
+                ind_lag_days = (datetime.now(timezone.utc).date() - d_obs).days
             except Exception:
                 pass
         primary_lag_days = 0
@@ -434,9 +434,9 @@ class AuditFilingsMacroMixin:
                 d_p = datetime.fromisoformat(latest_primary_asof[:10]).date()
                 primary_lag_days = (datetime.now(timezone.utc).date() - d_p).days
             except Exception:
-                primary_lag_days = fred_lag_days
+                primary_lag_days = ind_lag_days
         else:
-            primary_lag_days = fred_lag_days
+            primary_lag_days = ind_lag_days
 
         macro_fresh_ok = primary_lag_days <= 5 and (stale_hours <= 48.0 or primary_lag_days <= 3)
         if not macro_fresh_ok:
@@ -514,7 +514,7 @@ class AuditFilingsMacroMixin:
                 + (f" · US Treasury={ust_date}" if ust_date else "")
                 + (f" · MOF JGB10Y={jgb_date}" if jgb_date else "")
                 + (f" · Cboe PCR={cboe_pcr_val:.2f} ({cboe_date})" if cboe_pcr_val is not None else "")
-                + (f" · FRED={latest_ind_asof[:10]} (滞后 {fred_lag_days} 天)" if latest_ind_asof else "")
+                + (f" · 官方利率归档={latest_ind_asof[:10]} (滞后 {ind_lag_days} 天)" if latest_ind_asof else "")
             ),
         )
         rules.extend([r1, r2, r3])

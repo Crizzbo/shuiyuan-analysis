@@ -1,6 +1,6 @@
 import React from 'react'
 import type { EventItem } from '../../types/api'
-import { toList, formatSourceName } from '../../utils/format'
+import { toList, formatSourceName, formatDeviceTime } from '../../utils/format'
 import {
   SeverityBadge,
   VerificationBadge,
@@ -147,7 +147,7 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
               </span>
               {activeEvent.published_time && (
                 <span className="px-2 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)] font-mono text-[var(--text-secondary)] font-medium">
-                  确切时间: {activeEvent.published_time}
+                  确切时间: {activeEvent.published_at_iso ? formatDeviceTime(activeEvent.published_at_iso) : `${activeEvent.published_time} UTC`}
                 </span>
               )}
               {activeEvent.source_name && (

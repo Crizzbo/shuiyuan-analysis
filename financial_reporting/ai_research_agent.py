@@ -307,6 +307,32 @@ class AIEngineAdapter:
             return f"{sign}{sym}{abs_v / 1e6:.1f}M"
         return f"{sign}{sym}{abs_v:,.0f}"
 
+    _CITED_FY_PATTERN = re.compile(r"FY\s*(20\d{2})", re.IGNORECASE)
+
+    @classmethod
+    def narrative_basis_notice(cls, analysis: Dict[str, Any], audited_facts: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """精选档案文字引用的最新财年早于最新已审计年报时，返回明确的“撰写口径”提示；否则返回 None.
+
+        只比较文字里明写的 FYxxxx 与 SEC 给出的最新年报财年，不猜、不改写原文数字。
+        """
+        latest_fy = (audited_facts or {}).get("fiscal_year")
+        if not isinstance(latest_fy, int):
+            return None
+        cited = [int(m) for m in cls._CITED_FY_PATTERN.findall(json.dumps(analysis, ensure_ascii=False))]
+        if not cited or max(cited) >= latest_fy:
+            return None
+        period = (audited_facts or {}).get("period")
+        period_txt = f"（截至 {period}）" if period else ""
+        return {
+            "cited_fiscal_year": max(cited),
+            "latest_fiscal_year": latest_fy,
+            "latest_period_end": period,
+            "text": (
+                f"以下业务与财务描述引用的最近财年为 FY{max(cited)}，最新已审计年报为 FY{latest_fy}{period_txt}；"
+                "文中数字未随最新年报更新，金额与比例请以上方官方三表为准。"
+            ),
+        }
+
     @classmethod
     def get_analysis(
         cls,
@@ -427,6 +453,9 @@ class AIEngineAdapter:
                     f"最新实证现金 {cls._format_compact_currency(cur_cash, cur_ccy)} vs 有息负债 {cls._format_compact_currency(cur_debt, cur_ccy)}（净负债结构），"
                     "需跟踪去杠杆进度与再融资利息成本。"
                 )
+            basis_notice = cls.narrative_basis_notice(raw_analysis, audited_facts)
+            if basis_notice:
+                raw_analysis["basis_notice"] = basis_notice
             return AIResearchAgent.sanitize_ai_response(raw_analysis)
 
         # 2. 若启用 live_mode 并且传入了调用函数

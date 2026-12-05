@@ -44,6 +44,8 @@ export interface HealthData {
     requests_total: number
     errors_5xx: number
     avg_latency_ms: number
+    median_latency_ms?: number
+    p95_latency_ms?: number
   }
 }
 

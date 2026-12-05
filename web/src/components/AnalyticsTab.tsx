@@ -104,7 +104,9 @@ export function AnalyticsTab({
                 标的深度投研与估值模型台
               </h1>
               <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-bold font-mono">
-                全量 {(candidatesData?.universe_total ?? candidatesData?.total ?? 0).toLocaleString()} 标的
+                {candidatesData?.universe_listed_total
+                  ? `上市股票 ${candidatesData.universe_listed_total.toLocaleString()} 只${candidatesData.universe_extra_assets ? ` + 基金与商品 ${candidatesData.universe_extra_assets} 只` : ''}`
+                  : `全量 ${(candidatesData?.universe_total ?? candidatesData?.total ?? 0).toLocaleString()} 标的`}
               </span>
             </div>
             <p className="text-xs text-[var(--text-muted)]">

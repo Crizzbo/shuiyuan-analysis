@@ -19,6 +19,7 @@ from ._common import (
     _safe_read_json,
     _utc_now_iso,
     compute_realized_volatility_pct,
+    universe_counts,
 )
 
 
@@ -248,8 +249,9 @@ class _DashboardStatsMixin:
                 "median_return_pct": med_str,
             }
 
-        us_breadth = _calc_breadth(us_returns, 10445)
-        jp_breadth = _calc_breadth(jp_returns, 4447)
+        uc = universe_counts(self.data_dir)
+        us_breadth = _calc_breadth(us_returns, uc["us_tickers"])
+        jp_breadth = _calc_breadth(jp_returns, uc["jp_companies"])
 
         # 动态收益直方图 (Histogram)
         tot_rets = len(all_returns) or 1

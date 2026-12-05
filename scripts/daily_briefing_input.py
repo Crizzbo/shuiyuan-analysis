@@ -224,7 +224,12 @@ def valuation_card(snap: Dict[str, Any], params: Dict[str, Any], trend: Optional
     market, price = snap["market"], snap["quote"]["price"]
     corridor = v["valuation_corridor"]
     floor, base, target = (corridor[k] for k in ("conservative_floor", "base_fair_value", "optimistic_target"))
-    safe = base["value_per_share"] * (1.0 - params["cards"]["safe_entry_margin"])
+    # 安全买入价：中性公允价打折，但不低于悲观底价——价格跌到悲观情景价值时本身已足够安全，避免“安全价比悲观价还低”的倒挂
+    discount_pct = round((1 - params["cards"]["safe_entry_margin"]) * 100)
+    discounted = base["value_per_share"] * (1.0 - params["cards"]["safe_entry_margin"])
+    safe = max(discounted, floor["value_per_share"])
+    safe_basis = (f"中性公允价打 {discount_pct} 折" if safe == discounted
+                  else f"悲观情景价值，已高于中性公允价打 {discount_pct} 折")
     mos = corridor["margin_of_safety_pct"]
     rating = rating_for(mos, params)
     facts = v["underlying_facts"]
@@ -246,7 +251,7 @@ def valuation_card(snap: Dict[str, Any], params: Dict[str, Any], trend: Optional
         "company_name": v.get("company_name") or snap["ticker"],
         "current_price": f"{money(price, market)} [{snap['quote']['timestamp_iso']} 收盘基准]",
         "quote_source_path": snap["quote"]["source_file"],
-        "margin_of_safety_trigger": f"{price2(safe, market)} 以下分批建仓（中性公允价打 {round((1 - params['cards']['safe_entry_margin']) * 100)} 折）",
+        "margin_of_safety_trigger": f"{price2(safe, market)} 以下分批建仓（{safe_basis}）",
         "rating": f"{RATING_ZH[rating]} ({rating})",
         "business_intro": (
             f"{v.get('industry_name_zh') or '行业未分类'}。最近财年营收 {big_money(facts.get('revenue'), market)}"

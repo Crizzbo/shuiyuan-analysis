@@ -299,6 +299,8 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             return None, "NO_QUOTE", as_of
 
         def _status_zh(st: str) -> str:
+            if str(st).startswith("OFFICIAL"):
+                return "官方日度数据"
             return {
                 "FRESH": "实时",
                 "PREVIOUS_CLOSE": "前收盘基准",
@@ -366,7 +368,7 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
                 "detail": "全球长端资产定价锚点与 DCF 核心无风险折现率；收益率上行会对高估值长久期科技股形成倍数压制。",
                 "param_reflection": (
                     f"10年期美债收益率处 {tnx_val:.2f}%（时点 {tnx_dt[:10] or '近期'}），作为 WACC 资本成本分母锚。"
-                    if tnx_val is not None else "当前 ^TNX 暂无可用报价或 FRED 归档，等待同步。"
+                    if tnx_val is not None else "暂无美国财政部官方 10 年期收益率归档或盘面报价，等待同步。"
                 ),
                 "data_status": tnx_st,
                 "data_status_zh": _status_zh(tnx_st),
