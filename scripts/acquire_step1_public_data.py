@@ -143,11 +143,17 @@ def acquire_sec_missing_filings() -> Dict[str, Any]:
 
 
 def acquire_macro_and_sentiment() -> Dict[str, Any]:
-    """拉取并归档 US Treasury 收益率曲线、BLS U-3 失业率、MOF JGB、USDCNY 与 CBOE 期权 PCR."""
+    """拉取并归档 US Treasury 收益率曲线、BLS U-3 失业率、MOF JGB、USDCNY 与 CBOE 期权 PCR.
+
+    [deprecated 2026-12-05] 其中美国国债、日本国债与 Cboe 三段已由统一读数入口
+    finance_tools/governance_and_pipeline/macro_snapshot.py 取代（每小时指标任务采集）；
+    BLS 失业率与人民币汇率两段仍在使用。
+    """
     now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
     summary: Dict[str, Any] = {}
 
     # 1. US Treasury Daily Yield Curve CSV -> DGS10, DGS2, T10Y2Y
+    # [deprecated 2026-12-05] 已由每小时指标任务经统一读数入口 finance_tools/governance_and_pipeline/macro_snapshot.py 采集并归档；本段写出的文件不再被读取，待确认后清理。
     try:
         t_url = (
             "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
@@ -247,6 +253,7 @@ def acquire_macro_and_sentiment() -> Dict[str, Any]:
         summary["usdcny_error"] = str(exc)
 
     # 4. MOF JGB Official CSV
+    # [deprecated 2026-12-05] 已由每小时指标任务经统一读数入口 finance_tools/governance_and_pipeline/macro_snapshot.py 采集并归档；本段写出的文件不再被读取，待确认后清理。
     try:
         jgb_url = "https://www.mof.go.jp/english/policy/jgbs/reference/interest_rate/jgbcme.csv"
         raw = _http_get(jgb_url, timeout=12.0).decode("utf-8-sig", errors="replace")
@@ -282,6 +289,7 @@ def acquire_macro_and_sentiment() -> Dict[str, Any]:
         summary["mof_jgb_error"] = str(exc)
 
     # 5. CBOE Daily Market Statistics Put/Call Ratios
+    # [deprecated 2026-12-05] 已由每小时指标任务经统一读数入口 finance_tools/governance_and_pipeline/macro_snapshot.py 采集并归档；本段写出的文件不再被读取，待确认后清理。
     try:
         cboe_url = "https://www.cboe.com/us/options/market_statistics/daily/"
         html = _http_get(cboe_url, timeout=12.0).decode("utf-8", errors="ignore").replace('\\"', '"')

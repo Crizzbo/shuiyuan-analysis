@@ -136,6 +136,22 @@ def render_briefing_html(data: dict) -> str:
     stocks = data["recommended_stocks"]
     mkt_color = "#3b82f6" if hdr["market"] == "US" else "#10b981"
 
+    # 政策利率、日本利率与期权成交：有数据的才出卡片（日股研报才有日本利率字段）
+    rate_cards = [(title, value) for title, value in (
+        ("美国政策利率 (EFFR)", macro.get("effr_policy_rate")),
+        ("日本央行隔夜拆借利率", macro.get("boj_call_rate")),
+        ("日本 10Y 国债收益率", macro.get("jgb_10y_yield")),
+        ("日本 2Y 国债收益率", macro.get("jgb_2y_yield")),
+        ("期权成交", sent.get("options_market_dynamics") if hdr["market"] == "US" else None),
+    ) if value]
+    rate_row_html = "".join(
+        f'''
+                <div class="metric-card">
+                    <div class="metric-title">{html.escape(title)}</div>
+                    <div class="metric-val" style="font-size: 13px; font-weight: 600;">{html.escape(str(value))}</div>
+                </div>''' for title, value in rate_cards)
+    rate_row_html = f'<div class="grid-4" style="margin-top: 8px;">{rate_row_html}</div>' if rate_cards else ""
+
     news_html = ""
     for n in news:
         safe_hl = html.escape(str(n.get("headline", "")))
@@ -330,6 +346,7 @@ def render_briefing_html(data: dict) -> str:
                     <div class="metric-val" style="font-size: 13px; font-weight: 600;">{sent['capital_flow_summary'][:25]}...</div>
                 </div>
             </div>
+            {rate_row_html}
         </div>
 
         <div class="section-title">AI 顶层宏观与多头策略总判</div>

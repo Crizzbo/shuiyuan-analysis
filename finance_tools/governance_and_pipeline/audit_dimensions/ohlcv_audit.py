@@ -8,6 +8,7 @@ import os
 import sqlite3
 from typing import Any, Dict, List, Optional, Tuple
 
+from ..macro_snapshot import MACRO_ARCHIVE_MARKET
 from .common import (
     AuditRuleResult,
     DataAnomalyItem,
@@ -95,7 +96,8 @@ class AuditOhlcvMixin:
                         sym_u = str(row["symbol"]).upper()
                         meta = json.loads(row["result"])
                         if (
-                            meta.get("provider") in ("fred_csv", "mof_jgb")
+                            row["market"] == MACRO_ARCHIVE_MARKET
+                            or meta.get("provider") in ("fred_csv", "mof_jgb")
                             or meta.get("dataset") in ("series", "yields")
                             or sym_u in {"DGS10", "EFFR", "JGB10Y", "T10Y2Y"}
                         ):

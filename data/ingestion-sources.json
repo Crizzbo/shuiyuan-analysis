@@ -335,6 +335,51 @@
       "notes": "免费发行人官方 IR 原文。软银集团 9984 与软银公司 9434 分开，不混用财报。",
       "enabled": true,
       "disabled_reason": null
+    },
+    "us_treasury": {
+      "hosts": [
+        "home.treasury.gov"
+      ],
+      "source_kind": "primary",
+      "dataset_kind": "industry",
+      "interval_seconds": 3,
+      "daily_limit": 100,
+      "ttl_seconds": 3600,
+      "env": null,
+      "docs": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve",
+      "notes": "美国财政部每日国债收益率曲线 CSV（原始发布方），无需 Key；含 1 个月至 30 年各期限，单位 %。",
+      "enabled": true,
+      "disabled_reason": null
+    },
+    "nyfed": {
+      "hosts": [
+        "markets.newyorkfed.org"
+      ],
+      "source_kind": "primary",
+      "dataset_kind": "industry",
+      "interval_seconds": 3,
+      "daily_limit": 100,
+      "ttl_seconds": 3600,
+      "env": null,
+      "docs": "https://markets.newyorkfed.org/static/docs/markets-api.html",
+      "notes": "纽约联储参考利率公开接口（有效联邦基金利率的原始发布方），无需 Key；含联储目标区间与成交量。",
+      "enabled": true,
+      "disabled_reason": null
+    },
+    "cboe": {
+      "hosts": [
+        "www.cboe.com"
+      ],
+      "source_kind": "primary",
+      "dataset_kind": "market",
+      "interval_seconds": 5,
+      "daily_limit": 50,
+      "ttl_seconds": 3600,
+      "env": null,
+      "docs": "https://www.cboe.com/markets/us/options/market-statistics/daily",
+      "notes": "Cboe 官网每日期权市场统计页（看跌看涨比、分品类成交量），无需 Key；页面结构变化时显式失败。",
+      "enabled": true,
+      "disabled_reason": null
     }
   }
 }

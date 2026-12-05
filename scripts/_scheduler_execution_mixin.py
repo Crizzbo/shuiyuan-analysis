@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo
 
 from data_ingestion.core import Archive, encode, project_path
 from finance_tools.events_and_verification.event_radar_collector import EventRadarCollector, RadarDatabaseManager
+from finance_tools.governance_and_pipeline.macro_snapshot import archive_rows, load_macro_snapshot, macro_collection_jobs
 from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 from financial_core.engines.market_reconciliation_engine import MarketReconciliationEngine
 from financial_core.engines.universe_filter_engine import (
@@ -588,41 +589,19 @@ class _SchedulerExecutionMixin:
     def _execute_indicator_update(self, run):
         from financial_reporting.watersource_terminal_service import WatersourceTerminalService
 
-        # 若处于生产调度库且网络可达，主动刷新官方美日长短端无风险利率 (MOF JGB10Y & FRED)
+        # 生产调度库：按统一读数入口的作业清单采集官方利率与期权统计（财政部、纽约联储、Cboe、日本财务省、日本央行）
         is_prod_db = self.path.resolve().parent == (PROJECT_ROOT / ".cache" / "terminal").resolve()
         if is_prod_db:
             try:
                 sources = _ts("read", read)("data/ingestion-sources.json")["sources"]
-                macro_res = self._collect_jobs(
-                    run["run_id"],
-                    [{"id": "JGB10Y", "provider": "mof_jgb", "dataset": "yields", "params": {}}],
-                    sources,
-                )
-                dgs_res = self._collect_jobs(
-                    run["run_id"],
-                    [{"id": "DGS10", "provider": "fred_csv", "dataset": "series", "params": {"series_id": "DGS10"}}],
-                    sources,
-                )
-                macro_res.extend(dgs_res)
-                if dgs_res and dgs_res[0].get("status") == "collected":
-                    macro_res.extend(
-                        self._collect_jobs(
-                            run["run_id"],
-                            [{"id": "EFFR", "provider": "fred_csv", "dataset": "series", "params": {"series_id": "EFFR"}}],
-                            sources,
-                        )
-                    )
-                rows_to_save = []
-                for m_item in macro_res:
-                    if m_item.get("status") == "collected" and m_item.get("record_count", 0) > 0:
-                        mkt_tag = "JP" if m_item.get("id") == "JGB10Y" else "US"
-                        rows_to_save.append((mkt_tag, m_item["id"], json.dumps(m_item, ensure_ascii=False)))
+                today = datetime.now(ZoneInfo("Asia/Tokyo")).date()
+                rows_to_save = archive_rows(self._collect_jobs(run["run_id"], macro_collection_jobs(today), sources))
                 if rows_to_save:
                     with self._connect() as conn:
                         conn.executemany("INSERT OR REPLACE INTO market_archive VALUES (?,?,?)", rows_to_save)
                     self._invalidate_caches(archive_changed=True)
-            except Exception:
-                pass
+            except Exception as exc:  # 采集失败不阻断指标核对；原因写进任务日志
+                self._record_item(run, "BLOCKED", f"官方宏观来源采集失败：{type(exc).__name__}: {exc}")
 
         snapshot = WatersourceTerminalService(project_root=PROJECT_ROOT, auto_seed_board=False).get_latest_indicators()["data"]
         indicators = [item for item in snapshot["indicators"]
@@ -676,37 +655,23 @@ class _SchedulerExecutionMixin:
                 if item.get("signal") == "SAMPLE_BREADTH"] if row else []
 
     def macro_indicators(self):
-        """把已校验摘要的官方美/日无风险利率与货币基准投影到宏观指标契约."""
-        specs = (
-            ("US_DAILY", {"DGS10": "美国 10 年期国债收益率", "EFFR": "美国有效联邦基金利率"}, "fred_csv", "FRED 时序归档"),
-            ("JP_DAILY", {"JGB10Y": "日本 10 年期国债收益率 (JGB 10Y)"}, "mof_jgb", "日本财务省 (MOF) 官方归档"),
-        )
-        for task_name, labels, prov, src_label in specs:
-            for item, records in self._archived_records(task_name, ids_filter=set(labels)):
-                series = item["id"]
-                if item.get("provider") != prov or series not in labels or not records:
-                    continue
-                for row in reversed(records):
-                    dt_val = row.get("observation_date") or row.get("DATE")
-                    try:
-                        value = float(row.get(series))
-                    except (TypeError, ValueError):
-                        continue
-                    if not dt_val or not math.isfinite(value):
-                        continue
-                    signal_zh_map = {
-                        "JGB10Y": "日本 10 年期国债无风险利率基准",
-                        "DGS10": "美国 10 年期国债无风险利率基准",
-                        "EFFR": "美联储隔夜拆借基准利率",
-                    }
-                    yield {
-                        "id": series, "name_zh": labels[series], "value": value,
-                        "display_value": f"{value:.2f}%", "unit": "%",
-                        "signal": "ARCHIVED_MACRO",
-                        "signal_zh": signal_zh_map.get(series, "官方宏观收益率基准"),
-                        "as_of": dt_val, "data_status": "ARCHIVED_BASELINE", "source": src_label,
-                    }
-                    break
+        """统一读数入口里的官方美/日利率投影到宏观指标契约（指标编号沿用 DGS10 / EFFR / JGB10Y）."""
+        snapshot = load_macro_snapshot(self.path)
+        for series, key, name_zh, signal_zh in (
+            ("DGS10", "us_10y", "美国 10 年期国债收益率", "美国 10 年期国债无风险利率基准"),
+            ("EFFR", "effr", "美国有效联邦基金利率", "美联储隔夜拆借基准利率"),
+            ("JGB10Y", "jgb_10y", "日本 10 年期国债收益率 (JGB 10Y)", "日本 10 年期国债无风险利率基准"),
+        ):
+            reading = snapshot.get(key)
+            if reading is None:
+                continue
+            yield {
+                "id": series, "name_zh": name_zh, "value": reading.value,
+                "display_value": f"{reading.value:.2f}%", "unit": "%",
+                "signal": "ARCHIVED_MACRO", "signal_zh": signal_zh,
+                "as_of": reading.observation_date, "data_status": "ARCHIVED_BASELINE",
+                "source": f"{reading.source_zh}官方归档",
+            }
 
     def latest_company_financial_metric(self, ticker):
         with self._connect() as conn:

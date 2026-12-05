@@ -6,10 +6,11 @@
 
 数据来源（全部为本地归档，不联网）：
 - 推荐卡与入账估值：当日估值快照 data/snapshots/analysis/<交易日>/（价格出处为当日收盘汇总）；
-- 宏观与情绪：报价归档中的 ^TNX、^VIX、DXY、USDJPY、指数基金；日股另取 ^N225；
+- 宏观利率与期权情绪：统一读数入口 finance_tools/governance_and_pipeline/macro_snapshot.py（财政部、纽约联储、Cboe、
+  日本财务省、日本央行的官方归档，每项带观察日）；报价归档中的 ^TNX、^VIX、DXY、USDJPY、指数基金；
 - 全市场涨跌家数：当日收盘汇总 data/market_close/；
 - 市场整体估值：当日市场校准 data/snapshots/market_calibration/；
-- 要闻：事件雷达中已核实的官方事件；趋势状态：全市场初筛结果。
+- 要闻：事件雷达中已核实、且来自本市场官方机构的事件；趋势状态：全市场初筛结果。
 规则参数见 config/daily_briefing_params.json。生成的输入文件同一交易日只写一次（data/ 只追加），
 重跑时直接复用，保证账本入账内容不变。
 """
@@ -29,6 +30,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from financial_core.engines.valuation_params import is_official_filing  # noqa: E402
+from finance_tools.governance_and_pipeline.macro_snapshot import MacroReading, load_macro_snapshot  # noqa: E402
 
 PARAMS_PATH = PROJECT_ROOT / "config" / "daily_briefing_params.json"
 MARKET_NAME = {"US": "美股市场 (US Equities)", "JP": "日股市场 (JP Equities)"}
@@ -82,6 +84,57 @@ def _pct(change: Optional[float]) -> str:
     return "持平" if not change else f"{change:+.2f}%"
 
 
+def reading_text(reading: Optional[MacroReading], day: str, unit: str = "%", digits: int = 2) -> str:
+    """官方读数 + 来源与观察日；早于研报交易日的标“前值”。"""
+    if reading is None:
+        return NO_SOURCE
+    stale = "，前值" if reading.observation_date < day else ""
+    return f"{reading.value:.{digits}f}{unit}（{reading.source_zh} {reading.observation_date}{stale}）"
+
+
+def macro_fields(market: str, day: str, macro: Dict[str, MacroReading], tnx: Optional[Dict[str, Any]]) -> Dict[str, str]:
+    """宏观与流动性：美债与政策利率两市共用；日股另加日债与日本央行利率。"""
+    us10, us2, effr = macro.get("us_10y"), macro.get("us_2y"), macro.get("effr")
+    ten_year = reading_text(us10, day)
+    if tnx and us10 and str(tnx.get("timestamp_iso") or "")[:10] > us10.observation_date:
+        ten_year += f"；盘面 ^TNX {tnx['price']:.3f}%（较前日 {_pct(tnx.get('change_percent'))}，{tnx.get('timestamp_iso')}）"
+    elif tnx and not us10:
+        ten_year = f"{tnx['price']:.3f}%（盘面 ^TNX，较前日 {_pct(tnx.get('change_percent'))}，{tnx.get('timestamp_iso')}）"
+    if us10 and us2 and us10.observation_date == us2.observation_date:
+        diff = us10.value - us2.value
+        spread = (f"{diff:+.2f} 个百分点（{'长端高于短端，曲线向上倾斜' if diff > 0 else '短端高于长端，曲线倒挂'}；"
+                  f"{us10.source_zh} {us10.observation_date}）")
+    else:
+        spread = "无法计算（缺同一天的 2 年期与 10 年期官方收益率）"
+    out = {"us_10y_yield": ten_year, "us_2y_yield": reading_text(us2, day), "yield_spread_10_2": spread}
+    if effr:
+        band = f"联储目标区间 {effr.extra['target_from']:.2f}%~{effr.extra['target_to']:.2f}%；" if "target_from" in effr.extra else ""
+        stale = "，前值" if effr.observation_date < day else ""
+        out["effr_policy_rate"] = f"{effr.value:.2f}%（{band}{effr.source_zh} {effr.observation_date}{stale}）"
+    if market == "JP":
+        out["jgb_10y_yield"] = reading_text(macro.get("jgb_10y"), day, digits=3)
+        out["jgb_2y_yield"] = reading_text(macro.get("jgb_2y"), day, digits=3)
+        out["boj_call_rate"] = reading_text(macro.get("boj_call_rate"), day, digits=3)
+    return out
+
+
+def options_fields(market: str, day: str, macro: Dict[str, MacroReading]) -> Dict[str, str]:
+    """期权情绪：Cboe 官方日结（美国期权市场）；日股没有可靠来源时如实写明并给美国市场作参考。"""
+    total = macro.get("pcr_total")
+    if total is None:
+        return {"put_call_ratio": NO_SOURCE, "options_market_dynamics": NO_SOURCE}
+    parts = [f"全市场 {total.value:.2f}"] + [f"{label} {macro[key].value:.2f}" for key, label in
+                                           (("pcr_equity", "个股"), ("pcr_index", "指数")) if key in macro]
+    stale = "，前值" if total.observation_date < day else ""
+    pcr = f"{'、'.join(parts)}（{total.source_zh} {total.observation_date}{stale}）"
+    calls, puts = macro.get("option_call_volume"), macro.get("option_put_volume")
+    flow = (f"Cboe 旗下交易所全部期权成交：看涨 {calls.value / 1e4:,.1f} 万张、看跌 {puts.value / 1e4:,.1f} 万张"
+            f"（{total.source_zh} {total.observation_date}{stale}）；大单明细{NO_SOURCE}") if calls and puts else NO_SOURCE
+    if market == "JP":
+        return {"put_call_ratio": f"日本期权市场{NO_SOURCE}；美国期权市场参考：{pcr}", "options_market_dynamics": NO_SOURCE}
+    return {"put_call_ratio": pcr, "options_market_dynamics": flow}
+
+
 # ---------------------------------------------------------------------------
 # 读取本地归档
 # ---------------------------------------------------------------------------
@@ -110,11 +163,11 @@ def load_day_inputs(data_dir: Path, market: str, day: str, tickers: List[str]) -
     }
 
 
-def load_official_news(db_path: Path, now: datetime, news_params: Dict[str, Any]) -> List[Dict[str, str]]:
-    """事件雷达中已核实、来自央行/监管/政府公报的事件：P0 > P1 > P2，同级按发布时间新到旧。"""
+def load_official_news(db_path: Path, now: datetime, news_params: Dict[str, Any], market: str) -> List[Dict[str, str]]:
+    """事件雷达中已核实、来自本市场央行/监管/政府公报的事件：P0 > P1 > P2，同级按发布时间新到旧。"""
     from urllib.parse import urlparse
 
-    hosts = frozenset(news_params["source_hosts"])
+    hosts = frozenset(news_params["source_hosts"][market])
     markers = news_params["exclude_title_markers"]  # EDGAR 公司申报（8-K、10-Q 等）标题的固定标记
     lookback_hours, limit = news_params["lookback_hours"], news_params["max_items"]
     if not db_path.is_file():
@@ -270,7 +323,7 @@ def build_briefing_input(
     inputs: Dict[str, Any],
     quotes: Dict[str, Dict[str, Any]],
     news: List[Dict[str, Any]],
-    effr: Optional[Tuple[str, float]] = None,
+    macro: Optional[Dict[str, MacroReading]] = None,
     params: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """按 schemas/daily_briefing.schema.json 生成一份日报输入；tracked_valuations 只入账、不渲染。"""
@@ -325,9 +378,7 @@ def build_briefing_input(
     data = {
         "header": {"report_date": day, "market": market, "market_name_zh": MARKET_NAME[market]},
         "macro_and_liquidity": {
-            "us_10y_yield": f"{tnx['price']:.3f}%（较前日 {_pct(tnx.get('change_percent'))}，{tnx.get('timestamp_iso')}）" if tnx else NO_SOURCE,
-            "us_2y_yield": NO_SOURCE,
-            "yield_spread_10_2": "无法计算（缺 2 年期收益率）",
+            **macro_fields(market, day, macro or {}, tnx),
             "dxy_index": _quote_text(quotes, "DXY"),
             "usd_jpy_rate": _quote_text(quotes, "USDJPY"),
         },
@@ -335,8 +386,7 @@ def build_briefing_input(
             "vix_index": _quote_text(quotes, "^VIX", label=vix_level(vix["price"], params) if vix else ""),
             "fear_greed_gauge": NO_SOURCE,
             "capital_flow_summary": f"{PROGRAM_TAG}资金流向{NO_SOURCE}；以涨跌家数代替观察市场宽度：{breadth_text}。",
-            "options_market_dynamics": NO_SOURCE,
-            "put_call_ratio": NO_SOURCE,
+            **options_fields(market, day, macro or {}),
         },
         "market_moving_news": [
             {"headline": n["title"], "impact_analysis": f"{PROGRAM_TAG}{n['impact'] or ''}（已核实官方来源：{n['url']}；未逐条评估对个股的影响）"}
@@ -352,8 +402,6 @@ def build_briefing_input(
             "calibration_status": cal.get("status") if cal else None,
         },
     }
-    if effr:
-        data["macro_and_liquidity"]["effr_policy_rate"] = f"{effr[1]:.2f}%（美联储有效联邦基金利率，{effr[0]}）"
     return data
 
 
@@ -366,25 +414,6 @@ def write_once(path: Path, payload: Dict[str, Any]) -> bool:
     except FileExistsError:
         return False
     return True
-
-
-def load_effr(db_path: Path) -> Optional[Tuple[str, float]]:
-    """日线归档中美联储有效联邦基金利率的最新一条观测（FRED 公开序列）。"""
-    from data_ingestion.core import project_path
-
-    if not db_path.is_file():
-        return None
-    with sqlite3.connect(db_path) as conn:
-        row = conn.execute("SELECT result FROM market_archive WHERE market='US' AND symbol='EFFR'").fetchone()
-    if not row:
-        return None
-    records = json.loads(project_path(json.loads(row[0])["result_path"]).read_bytes()).get("records", [])
-    for rec in reversed(records):
-        try:
-            return rec["observation_date"], float(rec["EFFR"])
-        except (KeyError, TypeError, ValueError):
-            continue
-    return None
 
 
 def publish_daily_briefing(
@@ -412,8 +441,8 @@ def publish_daily_briefing(
             market, day,
             inputs=load_day_inputs(Path(data_dir), market, day, snapshot_tickers(market)),
             quotes=quotes,
-            news=load_official_news(Path(data_dir) / "ledger" / "event_radar.sqlite3", now, params["news"]),
-            effr=load_effr(archive_db) if market == "US" else None,
+            news=load_official_news(Path(data_dir) / "ledger" / "event_radar.sqlite3", now, params["news"], market),
+            macro=load_macro_snapshot(archive_db, as_of_day=day),
             params=params,
         )
         created = write_once(path, payload)

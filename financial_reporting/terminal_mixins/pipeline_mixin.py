@@ -20,6 +20,8 @@ from financial_core.engines.data_lifecycle_engine import LifecyclePolicyConfig
 from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 from financial_core.engines.prediction_ledger import PredictionLedger
 
+from finance_tools.governance_and_pipeline.macro_snapshot import ARCHIVE_DB_REL, load_macro_snapshot
+
 from ._common import ROOT, _safe_read_json, _utc_now_iso
 
 from ._pipeline_audit_mixin import _PipelineAuditMixin
@@ -39,8 +41,8 @@ def _hydrate_kanban_payloads(
     tnx_p = tnx_q.get("price") or tnx_q.get("raw_price")
     dxy_q = quotes_map.get("DXY") or {}
     dxy_p = dxy_q.get("price") or dxy_q.get("raw_price")
-    cboe_pcr = _safe_read_json(data_dir / "macro" / "cboe_pcr_latest.json", {})
-    pcr_val = cboe_pcr.get("total_put_call_ratio") if isinstance(cboe_pcr, dict) else None
+    pcr_reading = load_macro_snapshot(data_dir.parent / ARCHIVE_DB_REL).get("pcr_total")
+    pcr_val = pcr_reading.value if pcr_reading else None
 
     macro_specs.append({
         "symbol": "^VIX",

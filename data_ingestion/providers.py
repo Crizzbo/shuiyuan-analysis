@@ -3,6 +3,7 @@ from datetime import date
 import csv
 import datetime as dt_mod
 import io
+import json
 import math
 import re
 from html.parser import HTMLParser
@@ -383,6 +384,101 @@ class Providers:
             "日本财务省 (Ministry of Finance Japan) 官方发布国债收益率基准，单位 %，无需 API Key",
             "保留 1Y~30Y 多期限结构与 JGB10Y 长端锚点，专用于日元计价资产 WACC 与 DCF 无风险折现基准",
         ]
+
+    def source_us_treasury(self, dataset, args):
+        """美国财政部每日国债收益率曲线 CSV（原始发布方，零密钥）；按年取，记录按日期升序。"""
+        if dataset != "par_yield_curve":
+            raise IngestionError("unsupported", "us_treasury 仅支持 par_yield_curve")
+        year = token(str(args.get("year", "")), r"\d{4}", "年份")
+        url = ("https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/"
+               f"{year}/all")
+        raw = self.get("us_treasury", url, params={"type": "daily_treasury_yield_curve",
+                                                    "field_tdr_date_value": year, "page": "", "_format": "csv"})
+        tenors = {"1 Mo": "UST1M", "3 Mo": "UST3M", "6 Mo": "UST6M", "1 Yr": "UST1Y", "2 Yr": "UST2Y",
+                  "5 Yr": "UST5Y", "10 Yr": "UST10Y", "30 Yr": "UST30Y"}
+        rows = []
+        for row in csv.DictReader(io.StringIO(raw.decode("utf-8-sig"))):
+            try:
+                day = dt_mod.datetime.strptime(str(row.get("Date", "")).strip(), "%m/%d/%Y").date().isoformat()
+            except ValueError:
+                continue
+            rec = {"observation_date": day}
+            for column, field in tenors.items():
+                try:
+                    value = float(row.get(column, ""))
+                except (TypeError, ValueError):
+                    continue  # 该期限当日未发布：不填零
+                if math.isfinite(value):
+                    rec[field] = value
+            if "UST10Y" in rec and "UST2Y" in rec:
+                rows.append(rec)
+        if not rows:
+            raise IngestionError("invalid_response", "财政部收益率曲线 CSV 缺少 Date/2 Yr/10 Yr 列或有效观测")
+        rows.sort(key=lambda r: r["observation_date"])
+        return rows, ["美国财政部每日国债收益率曲线（Par Yield Curve），单位 %，无需 Key",
+                      "按观察日记录；某期限当日未发布则不出现该字段"]
+
+    def source_nyfed(self, dataset, args):
+        """纽约联储有效联邦基金利率（原始发布方，零密钥）：最近 N 个营业日，含目标区间。"""
+        if dataset != "effr":
+            raise IngestionError("unsupported", "nyfed 仅支持 effr")
+        count = int(token(str(args.get("last", "10")), r"\d{1,3}", "条数"))
+        data = self.get_json("nyfed", f"https://markets.newyorkfed.org/api/rates/unsecured/effr/last/{count}.json")
+        rows = []
+        for item in (data or {}).get("refRates") or []:
+            try:
+                rec = {"observation_date": iso_date(item["effectiveDate"]), "EFFR": float(item["percentRate"]),
+                       "target_from": float(item["targetRateFrom"]), "target_to": float(item["targetRateTo"])}
+            except (KeyError, TypeError, ValueError, IngestionError):
+                continue
+            if item.get("volumeInBillions") is not None:
+                rec["volume_bn"] = item["volumeInBillions"]
+            rows.append(rec)
+        if not rows:
+            raise IngestionError("invalid_response", "纽约联储 EFFR 返回缺少 refRates 有效记录")
+        rows.sort(key=lambda r: r["observation_date"])
+        return rows, ["纽约联储每日公布的有效联邦基金利率与联储目标区间，单位 %，无需 Key"]
+
+    def source_cboe(self, dataset, args):
+        """Cboe 官网每日期权统计页：取页面内嵌数据中的看跌看涨比与分品类成交量；结构变化显式失败。"""
+        if dataset != "daily_market_statistics":
+            raise IngestionError("unsupported", "cboe 仅支持 daily_market_statistics")
+        page = self.get("cboe", "https://www.cboe.com/markets/us/options/market-statistics/daily")
+        text = page.decode("utf-8", errors="replace").replace('\\"', '"')
+        day = re.search(r'"selectedDate":"(\d{4}-\d{2}-\d{2})"', text)
+        start = text.find('"optionsData":')
+        if not day or start < 0:
+            raise IngestionError("invalid_response", "Cboe 页面缺少交易日或期权统计数据块")
+
+        def array_after(key):
+            """数据块被页面拆成多段脚本，只逐个解析需要的数组。"""
+            at = text.find(f'"{key}":', start)
+            if at < 0:
+                return []
+            try:
+                return json.JSONDecoder().raw_decode(text, text.index("[", at))[0]
+            except ValueError:
+                return []
+
+        ratios = {}
+        for item in array_after("ratios"):
+            try:
+                ratios[str(item["name"]).upper()] = float(item["value"])
+            except (KeyError, TypeError, ValueError):
+                continue
+        rec = {"observation_date": day.group(1)}
+        for name, field in (("TOTAL PUT/CALL RATIO", "TOTAL_PCR"), ("EQUITY PUT/CALL RATIO", "EQUITY_PCR"),
+                            ("INDEX PUT/CALL RATIO", "INDEX_PCR")):
+            if name in ratios:
+                rec[field] = ratios[name]
+        volume = next((row for row in array_after("SUM OF ALL PRODUCTS") if row.get("name") == "VOLUME"), {})
+        for side in ("call", "put"):
+            if isinstance(volume.get(side), (int, float)):
+                rec[f"TOTAL_{side.upper()}_VOLUME"] = volume[side]
+        if "TOTAL_PCR" not in rec:
+            raise IngestionError("invalid_response", "Cboe 页面缺少全市场看跌看涨比")
+        return [rec], ["Cboe 官网每日期权市场统计（全市场、个股、指数看跌看涨比与成交张数），无需 Key",
+                       "只覆盖 Cboe 旗下交易所，不等于全美期权市场；不含大单明细"]
 
     def source_fred(self, dataset, args):
         if dataset not in ("observations", "metadata"):

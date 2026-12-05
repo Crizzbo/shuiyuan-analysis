@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from financial_core.pipeline.information_pipeline_board_engine import MACRO_INDICATORS_TEMPLATE_SPECS
 from finance_tools.governance_and_pipeline.data_readiness_tracker import is_excluded_quote
+from finance_tools.governance_and_pipeline.macro_snapshot import ARCHIVE_DB_REL, MacroReading, load_macro_snapshot
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 
 from ._common import (
@@ -60,52 +61,29 @@ class _QuotesMacroMixin:
         macro_dir = self.data_dir / "macro"
         latest_obs_at = str(raw.get("observed_at", "") or "")
 
-        ust = _safe_read_json(macro_dir / "us_treasury_yields_latest.json", {})
-        ust_latest = ust.get("latest") if isinstance(ust, dict) else None
-        if isinstance(ust_latest, dict) and ust_latest.get("t10y2y") is not None:
-            dt_s = str(ust_latest.get("date") or "")[:10]
-            obs_at = str(ust.get("observed_at") or dt_s)
-            if obs_at > latest_obs_at:
-                latest_obs_at = obs_at
-            if ust_latest.get("dgs10") is not None:
-                items["us_treasury_10y_yield"] = {
-                    "indicator_id": "us_treasury_10y_yield",
-                    "name_zh": "10年期美债收益率 (US Treasury)",
-                    "raw_value": float(ust_latest["dgs10"]),
-                    "raw_unit": "%",
-                    "period_end": dt_s,
-                    "published_date": dt_s,
-                    "observed_at": obs_at,
-                    "source_url": ust.get("source_url", ""),
-                    "locator": "daily-treasury-rates.csv",
-                    "data_status": "OFFICIAL_TREASURY_DAILY",
-                }
-            if ust_latest.get("dgs2") is not None:
-                items["us_treasury_2y_yield"] = {
-                    "indicator_id": "us_treasury_2y_yield",
-                    "name_zh": "2年期美债收益率 (US Treasury)",
-                    "raw_value": float(ust_latest["dgs2"]),
-                    "raw_unit": "%",
-                    "period_end": dt_s,
-                    "published_date": dt_s,
-                    "observed_at": obs_at,
-                    "source_url": ust.get("source_url", ""),
-                    "locator": "daily-treasury-rates.csv",
-                    "data_status": "OFFICIAL_TREASURY_DAILY",
-                }
-            items["yield_curve_spread_10y_2y"] = {
-                "indicator_id": "yield_curve_spread_10y_2y",
-                "name_zh": "10Y-2Y 美债期限利差 (US Treasury)",
-                "raw_value": float(ust_latest["t10y2y"]),
-                "raw_unit": "%",
-                "period_end": dt_s,
-                "published_date": dt_s,
-                "observed_at": obs_at,
-                "source_url": ust.get("source_url", ""),
-                "locator": "daily-treasury-rates.csv",
-                "source_label": "美国财政部 (US Treasury)",
-                "data_status": "OFFICIAL_TREASURY_DAILY",
+        # 美债、日债、Cboe：统一读数入口（官方原文归档），不再读手动采集的 data/macro/*_latest.json
+        macro = load_macro_snapshot(self.root / ARCHIVE_DB_REL)
+
+        def official(ind_id: str, name_zh: str, reading: MacroReading, value: float, locator: str, status: str) -> None:
+            items[ind_id] = {
+                "indicator_id": ind_id, "name_zh": name_zh, "raw_value": round(value, 4), "raw_unit": "%",
+                "period_end": reading.observation_date, "published_date": reading.observation_date,
+                "observed_at": reading.observation_date, "source_url": reading.source_url, "locator": locator,
+                "source_label": reading.source_zh, "data_status": status,
             }
+
+        us10, us2 = macro.get("us_10y"), macro.get("us_2y")
+        if us10:
+            official("us_treasury_10y_yield", "10年期美债收益率 (US Treasury)", us10, us10.value,
+                     "daily-treasury-rates.csv", "OFFICIAL_TREASURY_DAILY")
+        if us2:
+            official("us_treasury_2y_yield", "2年期美债收益率 (US Treasury)", us2, us2.value,
+                     "daily-treasury-rates.csv", "OFFICIAL_TREASURY_DAILY")
+        if us10 and us2 and us10.observation_date == us2.observation_date:
+            official("yield_curve_spread_10y_2y", "10Y-2Y 美债期限利差 (US Treasury)", us10, us10.value - us2.value,
+                     "daily-treasury-rates.csv", "OFFICIAL_TREASURY_DAILY")
+        if us10 and us10.observation_date > latest_obs_at:
+            latest_obs_at = us10.observation_date
 
         bls = _safe_read_json(macro_dir / "bls_unrate_latest.json", {})
         bls_latest = bls.get("latest") if isinstance(bls, dict) else None
@@ -139,39 +117,19 @@ class _QuotesMacroMixin:
                 "data_status": "ARCHIVED_BASELINE",
             }
 
-        mof = _safe_read_json(macro_dir / "mof_jgb_latest.json", {})
-        mof_latest = mof.get("latest") if isinstance(mof, dict) else None
-        if isinstance(mof_latest, dict) and mof_latest.get("JGB10Y") is not None:
-            dt_s = str(mof_latest.get("observation_date") or "")[:10]
-            items["jp_jgb_10y_yield"] = {
-                "indicator_id": "jp_jgb_10y_yield",
-                "name_zh": "日本 10Y 国债收益率 (MOF)",
-                "raw_value": float(mof_latest["JGB10Y"]),
-                "raw_unit": "%",
-                "period_end": dt_s,
-                "published_date": dt_s,
-                "observed_at": mof.get("observed_at"),
-                "source_url": mof.get("source_url", ""),
-                "locator": "jgbcme.csv",
-                "data_status": "OFFICIAL_MOF_DAILY",
-            }
+        if "jgb_10y" in macro:
+            official("jp_jgb_10y_yield", "日本 10Y 国债收益率 (MOF)", macro["jgb_10y"], macro["jgb_10y"].value,
+                     "jgbcme.csv", "OFFICIAL_MOF_DAILY")
 
-        cboe = _safe_read_json(macro_dir / "cboe_pcr_latest.json", {})
-        if isinstance(cboe, dict) and cboe.get("total_put_call_ratio") is not None:
-            items["cboe_put_call_ratio"] = {
-                "indicator_id": "cboe_put_call_ratio",
-                "name_zh": "Cboe 全市场期权看跌/看涨比 (PCR)",
-                "raw_value": float(cboe["total_put_call_ratio"]),
-                "equity_pcr": float(cboe["equity_put_call_ratio"]) if cboe.get("equity_put_call_ratio") is not None else None,
-                "index_pcr": float(cboe["index_put_call_ratio"]) if cboe.get("index_put_call_ratio") is not None else None,
+        if "pcr_total" in macro:
+            pcr = macro["pcr_total"]
+            official("cboe_put_call_ratio", "Cboe 全市场期权看跌/看涨比 (PCR)", pcr, pcr.value,
+                     "cboe/market_statistics/daily", "CBOE_OFFICIAL_DAILY")
+            items["cboe_put_call_ratio"].update({
                 "raw_unit": "ratio",
-                "period_end": str(cboe.get("trade_date") or "")[:10],
-                "published_date": str(cboe.get("trade_date") or "")[:10],
-                "observed_at": cboe.get("observed_at"),
-                "source_url": cboe.get("source_url", ""),
-                "locator": "cboe/market_statistics/daily",
-                "data_status": "CBOE_OFFICIAL_DAILY",
-            }
+                "equity_pcr": macro["pcr_equity"].value if "pcr_equity" in macro else None,
+                "index_pcr": macro["pcr_index"].value if "pcr_index" in macro else None,
+            })
 
         return {
             "observed_at": latest_obs_at,
@@ -181,7 +139,8 @@ class _QuotesMacroMixin:
     def _read_archived_macro_series_latest(
         self, series_id: str, market: Optional[str] = None
     ) -> Optional[Tuple[float, str]]:
-        """从本地 market_archive 按 SHA-256 校验读取官方 FRED/MOF 宏观时序最新实测值."""
+        """[deprecated 2026-12-05] 旧 FRED/MOF 单序列读取；无风险利率已改由统一读数入口
+        finance_tools/governance_and_pipeline/macro_snapshot.py 提供，本方法不再被调用，待确认后清理。"""
         import hashlib
         db_path = self.root / ".cache/terminal/queue.sqlite3"
         if not db_path.exists():
@@ -249,61 +208,20 @@ class _QuotesMacroMixin:
         else:
             as_of_iso = as_of_iso or _utc_now_iso()
 
+        # 官方 10 年期国债收益率优先（美国财政部 / 日本财务省，统一读数入口）；
+        # 官方归档缺失时才用盘面报价，并在来源标签里写明。
         mkt = (market or "US").strip().upper()
-        scheduler = getattr(self, "scheduler", None)
-        sched_inds = list(scheduler.macro_indicators()) if scheduler is not None else []
-        macro_items = self._read_macro_archive_observations().get("items", {})
-
-        if mkt == "JP":
-            series = next(
-                (row for row in sched_inds if row.get("id") in ("JGB10Y", "JP10Y", "IRLTLT01JPM156N")),
-                {},
-            )
-            jgb_quote = quotes_map.get("^JGB10Y") or quotes_map.get("JGB10Y") or {}
-            jgb_raw = jgb_quote.get("price") or jgb_quote.get("raw_price")
-            jp_baseline = macro_items.get("jp_jgb_10y_yield", {})
-            arch_jgb = self._read_archived_macro_series_latest("JGB10Y", market="JP")
-
-            if arch_jgb is not None:
-                rf = round(float(arch_jgb[0]) / 100.0, 5)
-                dt_s = str(arch_jgb[1])[:10]
-                return rf, dt_s, f"{rf:.2%}（JGB 10Y 官方 MOF · {dt_s}）"
-            if series.get("value") is not None:
-                rf = round(float(series["value"]) / 100.0, 5)
-                dt_s = str(series.get("as_of") or "")[:10]
-                return rf, dt_s, f"{rf:.2%}（JGB 10Y · {dt_s}）"
-            if jgb_raw is not None and float(jgb_raw) > 0:
-                rf = round(float(jgb_raw) / 100.0, 5)
-                dt_s = str(jgb_quote.get("timestamp_iso") or as_of_iso)[:10]
-                return rf, dt_s, f"{rf:.2%}（JGB 10Y · {dt_s}）"
-            if jp_baseline.get("raw_value") is not None:
-                rf = round(float(jp_baseline["raw_value"]) / 100.0, 5)
-                dt_s = str(jp_baseline.get("period_end") or "")[:10]
-                return rf, dt_s, f"{rf:.2%}（JGB 10Y 归档 · {dt_s}）"
-            return None, "", ""
-
-        series = next((row for row in sched_inds if row.get("id") == "DGS10"), {})
-        if series.get("value") is None:
-            arch_dgs10 = self._read_archived_macro_series_latest("DGS10", market="US")
-            if arch_dgs10 is not None:
-                series = {"value": arch_dgs10[0], "as_of": arch_dgs10[1]}
-        tnx_quote = quotes_map.get("^TNX") or {}
-        tnx_raw = tnx_quote.get("price") or tnx_quote.get("raw_price")
-        tnx_date = str(tnx_quote.get("timestamp_iso") or "")[:10]
-        series_date = str(series.get("as_of") or "")[:10]
-        baseline = macro_items.get("us_treasury_10y_yield", {})
-
-        if tnx_raw is not None and float(tnx_raw) > 0 and (series.get("value") is None or tnx_date >= series_date):
-            rf = round(float(tnx_raw) / 100.0, 5)
-            dt_s = str(tnx_quote.get("timestamp_iso") or as_of_iso)[:10]
-            return rf, dt_s, f"{rf:.2%}（实时 ^TNX · {dt_s}）"
-        if series.get("value") is not None:
-            rf = round(float(series["value"]) / 100.0, 5)
-            return rf, series_date, f"{rf:.2%}（FRED DGS10 · {series_date}）"
-        if baseline.get("raw_value") is not None:
-            rf = round(float(baseline["raw_value"]) / 100.0, 5)
-            dt_s = str(baseline.get("period_end") or "")[:10]
-            return rf, dt_s, f"{rf:.2%}（FRED DGS10 归档 · {dt_s}）"
+        reading = load_macro_snapshot(self.root / ARCHIVE_DB_REL).get("jgb_10y" if mkt == "JP" else "us_10y")
+        name = "日本 10 年期国债" if mkt == "JP" else "美国 10 年期国债"
+        if reading is not None:
+            rf = round(reading.value / 100.0, 5)
+            return rf, reading.observation_date, f"{rf:.2%}（{reading.source_zh} {name} · {reading.observation_date}）"
+        quote = (quotes_map.get("^JGB10Y") or quotes_map.get("JGB10Y") or {}) if mkt == "JP" else (quotes_map.get("^TNX") or {})
+        raw = quote.get("price") or quote.get("raw_price")
+        if raw is not None and float(raw) > 0:
+            rf = round(float(raw) / 100.0, 5)
+            dt_s = str(quote.get("timestamp_iso") or as_of_iso)[:10]
+            return rf, dt_s, f"{rf:.2%}（盘面报价 {name} · {dt_s}，官方归档缺失）"
         return None, "", ""
 
     def get_latest_indicators(self) -> Dict[str, Any]:
@@ -506,20 +424,21 @@ class _QuotesMacroMixin:
                 indicators.append(ind_copy)
         existing_ids = {x["id"] for x in indicators}
         if "EFFR" not in existing_ids:
-            effr_arch = self._read_archived_macro_series_latest("EFFR")
-            if effr_arch is not None:
-                effr_val, effr_date = effr_arch
+            effr = load_macro_snapshot(self.root / ARCHIVE_DB_REL).get("effr")
+            if effr is not None:
+                band = (f"，联储目标区间 {effr.extra['target_from']:.2f}%~{effr.extra['target_to']:.2f}%"
+                        if "target_from" in effr.extra else "")
                 indicators.append({
                     "id": "EFFR",
                     "name_zh": "美国有效联邦基金利率",
-                    "value": effr_val,
-                    "display_value": f"{effr_val:.2f}%",
+                    "value": effr.value,
+                    "display_value": f"{effr.value:.2f}%",
                     "unit": "%",
-                    "signal": "RESTRICTIVE" if effr_val >= 3.5 else "ACCOMMODATIVE",
-                    "signal_zh": "美联储隔夜拆借基准利率",
+                    "signal": "RESTRICTIVE" if effr.value >= 3.5 else "ACCOMMODATIVE",
+                    "signal_zh": f"美联储隔夜拆借基准利率{band}",
                     "data_status": "ARCHIVED_BASELINE",
-                    "as_of": effr_date,
-                    "source": "FRED 时序归档",
+                    "as_of": effr.observation_date,
+                    "source": f"{effr.source_zh}官方归档",
                 })
             else:
                 effr_rev = arch.get("fed_funds_effective_rate", {})

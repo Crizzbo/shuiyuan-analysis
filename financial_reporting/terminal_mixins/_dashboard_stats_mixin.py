@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 from financial_core.engines.prediction_ledger import PredictionLedger
+from finance_tools.governance_and_pipeline.macro_snapshot import ARCHIVE_DB_REL, load_macro_snapshot
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 
 from ._common import (
@@ -467,13 +468,13 @@ class _DashboardStatsMixin:
             vol_verdict = "量能均衡平稳 (基于真实OHLCV)"
             vol_status = "BALANCED_VOLUME"
 
-        cboe_pcr_doc = _safe_read_json(self.data_dir / "macro" / "cboe_pcr_latest.json", {})
-        raw_pcr = cboe_pcr_doc.get("total_put_call_ratio") if isinstance(cboe_pcr_doc, dict) else None
-        pcr_val = float(raw_pcr) if isinstance(raw_pcr, (int, float)) and math.isfinite(raw_pcr) and 0.1 <= float(raw_pcr) <= 5.0 else None
+        macro = load_macro_snapshot(self.root / ARCHIVE_DB_REL)
+        raw_pcr = macro["pcr_total"].value if "pcr_total" in macro else None
+        pcr_val = raw_pcr if raw_pcr is not None and 0.1 <= raw_pcr <= 5.0 else None
         if pcr_val is not None:
-            pcr_eq = cboe_pcr_doc.get("equity_put_call_ratio")
-            pcr_idx = cboe_pcr_doc.get("index_put_call_ratio")
-            pcr_dt = str(cboe_pcr_doc.get("trade_date") or "")[:10]
+            pcr_eq = macro["pcr_equity"].value if "pcr_equity" in macro else None
+            pcr_idx = macro["pcr_index"].value if "pcr_index" in macro else None
+            pcr_dt = macro["pcr_total"].observation_date
             pcr_status = "CBOE_OFFICIAL_DAILY"
             pcr_signal = (
                 "看跌对冲需求升温 (偏谨慎)"

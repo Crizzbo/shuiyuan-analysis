@@ -133,7 +133,8 @@ class TestOfficialNews(unittest.TestCase):
                          "source_name, url, verification_status)")
             conn.executemany("INSERT INTO radar_events VALUES (?, '', ?, ?, ?, 'u', 'Confirmed_Fact')", rows)
         now = datetime(2026, 12, 4, 8, 0, tzinfo=timezone.utc)
-        self.assertEqual([n["title"] for n in dbi.load_official_news(db, now, PARAMS["news"])], ["FOMC 声明", "BOJ 研究报告"])
+        titles = {m: [n["title"] for n in dbi.load_official_news(db, now, PARAMS["news"], m)] for m in ("US", "JP")}
+        self.assertEqual(titles, {"US": ["FOMC 声明"], "JP": ["BOJ 研究报告"]})  # 各市场只取本国机构
 
 
 class TestWriteOnceAndPublish(unittest.TestCase):

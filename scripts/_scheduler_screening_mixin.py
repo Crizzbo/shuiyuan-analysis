@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo
 
 from data_ingestion.core import Archive, encode, project_path
 from finance_tools.events_and_verification.event_radar_collector import EventRadarCollector, RadarDatabaseManager
+from finance_tools.governance_and_pipeline.macro_snapshot import MACRO_ARCHIVE_MARKET
 from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 from financial_core.engines.market_reconciliation_engine import MarketReconciliationEngine
 from financial_core.engines.universe_filter_engine import (
@@ -180,7 +181,8 @@ class _SchedulerScreeningMixin:
             item = json.loads(r["result"])
             if item.get("status") != "collected":
                 continue
-            if (item.get("id") or r["symbol"]) in {"DGS10", "EFFR", "JGB10Y"} or item.get("provider") in {"fred_csv", "mof_jgb"}:
+            if (r["market"] == MACRO_ARCHIVE_MARKET or (item.get("id") or r["symbol"]) in {"DGS10", "EFFR", "JGB10Y"}
+                    or item.get("provider") in {"fred_csv", "mof_jgb"}):
                 continue
             s = item.get("summary")
             if s and s.get("last_date"):
