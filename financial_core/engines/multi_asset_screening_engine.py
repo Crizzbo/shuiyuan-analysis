@@ -39,7 +39,7 @@ class AssetCategory(str, Enum):
 
 # 黄金与贵金属大宗商品标的集
 GOLD_COMMODITY_SYMBOLS: Set[str] = {
-    "GLD", "IAU", "SLV", "GDX", "GDXJ", "NEM", "GOLD", "AEM", "WPM", "FNV",
+    "GLD", "IAU", "SLV", "GDX", "GDXJ", "NEM", "B", "AEM", "WPM", "FNV",  # 巴里克已由 GOLD 改用代码 B
     "1326", "1326.T", "1540", "1540.T",
 }
 

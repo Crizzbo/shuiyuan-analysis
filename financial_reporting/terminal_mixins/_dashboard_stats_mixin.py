@@ -323,7 +323,7 @@ class _DashboardStatsMixin:
             ("semi", "半导体与制造设备", ["NVDA", "TSM", "AMD", "AVGO", "8035", "6857", "ARM", "SMH"]),
             ("ai_cloud", "AI超算与云基础设施", ["MSFT", "GOOGL", "META", "PLTR", "DDOG", "NET", "XLK"]),
             ("growth_stars", "高价值高成长新星", ["VRT", "CRWD", "MSTR", "ASTS", "JOBY", "RKLB", "MELI", "IONQ", "RDDT", "CAVA", "DUOL"]),
-            ("gold_metals", "黄金与特级贵金属", ["GLD", "IAU", "SLV", "NEM", "GOLD", "AEM", "WPM", "GDX"]),
+            ("gold_metals", "黄金与特级贵金属", ["GLD", "IAU", "SLV", "NEM", "B", "AEM", "WPM", "GDX"]),
             ("hardware", "消费电子与汽车工业", ["AAPL", "STX", "7203", "6501", "TSLA"]),
             ("defensive_bluechips", "买方防御与红利蓝筹", ["SCHD", "VIG", "LLY", "RXRX", "INTU", "7974", "9984"]),
             ("macro_etfs", "全球宽基指数ETF", ["SPY", "QQQ", "DIA", "IWM", "1306"]),

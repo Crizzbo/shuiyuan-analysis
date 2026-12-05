@@ -148,7 +148,7 @@ class _CompanyScreenerMixin:
             "NVDA": 1, "AAPL": 2, "MSFT": 3, "AMD": 4, "AVGO": 5, "GOOGL": 6, "META": 7,
             "TSM": 8, "PLTR": 9, "STX": 10, "IREN": 11,
             "SPY": 12, "QQQ": 13, "DIA": 14, "IWM": 15, "SMH": 16, "XLK": 17, "TLT": 18,
-            "GLD": 19, "IAU": 20, "SLV": 21, "NEM": 22, "GOLD": 23, "GDX": 24,
+            "GLD": 19, "IAU": 20, "SLV": 21, "NEM": 22, "B": 23, "GDX": 24,
             "SCHD": 25, "VIG": 26, "LLY": 27,
             "8035": 28, "6857": 29, "9984": 30, "1306": 31, "7203": 32, "6501": 33, "7974": 34,
         }

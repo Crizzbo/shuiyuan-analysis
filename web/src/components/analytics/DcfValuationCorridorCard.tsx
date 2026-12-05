@@ -412,6 +412,12 @@ export function DcfValuationCorridorCard({
             </span>
           </div>
           <div className="text-xs text-[var(--text-secondary)] leading-relaxed">{corridor.valuation_verdict}</div>
+          {corridor.market_implied_growth?.text && (
+            <div className="text-xs text-[var(--text-primary)] leading-relaxed pt-1">
+              <span className="font-bold mr-1">现价在押注什么：</span>
+              {corridor.market_implied_growth.text}
+            </div>
+          )}
         </div>
       </div>
 

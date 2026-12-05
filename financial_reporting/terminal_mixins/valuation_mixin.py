@@ -27,7 +27,7 @@ from financial_core.engines.valuation_corridor_builder import (
     execute_corridor_valuation,
 )
 from finance_tools.governance_and_pipeline.service import calculate
-from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
+from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway, load_sec_history_and_quarter
 from financial_reporting.market_calibration import resolve_cost_of_capital_choice
 
 from ._common import (
@@ -195,6 +195,28 @@ class TerminalValuationMixin:
             source="financial_reporting.comprehensive_finance_suite",
             status=suite_data.get("suite_status", "CALCULATED_VERIFIED"),
         )
+
+    def _mid_cycle_cash_flow(
+        self, ticker: str, market: str, industry_id: str, current_fcf: float, currency_symbol: str, diagnostics: list,
+    ) -> Optional[float]:
+        """周期行业的周期中位现金流：近几年 SEC 年报自由现金流的平均；低于当前现金流才返回（作保守情景基数）。"""
+        cyc = load_valuation_params()["cyclical"]
+        if market != "US" or industry_id not in cyc["industries"] or current_fcf <= 0:
+            return None
+        history, _ = load_sec_history_and_quarter(self.data_dir, ticker, max_years=cyc["mid_cycle_years"])
+        flows = [float(r["free_cash_flow"]) for r in history if isinstance(r.get("free_cash_flow"), (int, float))]
+        flows = flows[-cyc["mid_cycle_years"]:]
+        if len(flows) < cyc["min_years"]:
+            return None
+        mid = sum(flows) / len(flows)
+        if not 0 < mid < current_fcf:
+            return None
+        diagnostics.append(
+            f"周期中位现金流：近 {len(flows)} 年年报自由现金流平均 {currency_symbol}{mid / 1e9:.2f}B"
+            f"（当前 {currency_symbol}{current_fcf / 1e9:.2f}B），作为保守情景的现金流基数；"
+            f"中性情景按两者加权（当前占 {cyc['current_weight_in_base'] * 100:.0f}%），不押注商品价格一直停在高位"
+        )
+        return round(mid, 2)
 
     def auto_calculate_company_valuation(
         self,
@@ -483,6 +505,9 @@ class TerminalValuationMixin:
             return self.error_envelope("WACC_CALCULATION_FAILED", f"资本成本计算失败：{exc}", 422)
 
         raw_rev_cagr = nf.revenue_cagr_3y
+        mid_cycle_cash_flow = self._mid_cycle_cash_flow(
+            clean_ticker, market, resolved_ind.industry_id, fcf, currency_symbol, valuation_diagnostics,
+        ) if adj_cash_flow is None else None
         try:
             scenario_params = build_growth_and_discount_scenarios(
                 clean_ticker=clean_ticker,
@@ -504,6 +529,7 @@ class TerminalValuationMixin:
                 adj_terminal_growth=adj_terminal_growth,
                 diagnostics=valuation_diagnostics,
                 start_conversion=start_conversion,
+                mid_cycle_cash_flow=mid_cycle_cash_flow,
             )
         except (TypeError, ValueError) as exc:
             return self.error_envelope("INVALID_VALUATION_ADJUSTMENT", f"调整参数 growth_rates 非法: {exc}", 400)

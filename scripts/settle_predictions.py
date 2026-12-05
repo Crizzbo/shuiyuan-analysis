@@ -28,11 +28,19 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from data_ingestion.core import project_path  # noqa: E402
 from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine  # noqa: E402
-from financial_core.engines.prediction_contract import REVIEW_UNVERIFIED_FILING, SETTLEMENT_RULE_FIELD  # noqa: E402
+from financial_core.engines.prediction_contract import (  # noqa: E402
+    REVIEW_LISTED_EXCLUSION, REVIEW_UNVERIFIED_FILING, SETTLEMENT_RULE_FIELD,
+)
 from financial_core.engines.retrospective_review_engine import ActualMarketOutcome  # noqa: E402
 
 ARCHIVE_DB = PROJECT_ROOT / ".cache" / "terminal" / "queue.sqlite3"
 BRIEFINGS_DIR = PROJECT_ROOT / "data" / "briefings"
+REVIEW_EXCLUSIONS_PATH = PROJECT_ROOT / "config" / "ledger_review_exclusions.json"
+
+
+def listed_exclusions(path: Path = REVIEW_EXCLUSIONS_PATH) -> Dict[str, str]:
+    """预测编号 -> 不计成绩的原因（config/ledger_review_exclusions.json）。"""
+    return json.loads(path.read_text(encoding="utf-8")).get("predictions", {}) if path.is_file() else {}
 RULE_VERSION = "settlement.v1"
 
 
@@ -110,12 +118,14 @@ def settle_market(
     series: Callable[[str, str], List[Bar]],
     params: Dict[str, Any],
     unverified: Callable[[str, str], frozenset],
+    exclusions: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
     """对账该市场全部到期预测；返回各类数量与本次结案的明细。unverified 见 unverified_filing_loader。"""
     horizon = params["settlement"]["horizon_trading_days"]
     staleness = params["settlement"]["max_price_staleness_days"]
     bench_bars = series(market, params["benchmarks"][market])
-    counts = {"settled": 0, "not_due": 0, "untraceable": 0, "no_price": 0, "unverified_filing": 0}
+    counts = {"settled": 0, "not_due": 0, "untraceable": 0, "no_price": 0, "unverified_filing": 0, "listed_exclusion": 0}
+    exclusions = listed_exclusions() if exclusions is None else exclusions
     settled: List[Dict[str, Any]] = []
     if not bench_bars:
         return {"market": market, **counts, "reason": "对账基准没有日线", "settled_items": settled}
@@ -174,6 +184,10 @@ def settle_market(
         if p.ticker in unverified(market, p.prediction_date):
             review["data_quality"] = REVIEW_UNVERIFIED_FILING
             counts["unverified_filing"] += 1
+        elif p.prediction_id in exclusions:
+            review["data_quality"] = REVIEW_LISTED_EXCLUSION
+            review["exclusion_reason"] = exclusions[p.prediction_id]
+            counts["listed_exclusion"] += 1
         ledger.record_review(review)
         counts["settled"] += 1
         settled.append({"prediction_id": p.prediction_id, "ticker": p.ticker, "realized_return_pct": review["realized_return_pct"],

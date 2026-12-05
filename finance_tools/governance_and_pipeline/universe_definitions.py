@@ -30,7 +30,8 @@ REPLENISHMENT_UNIVERSE: Dict[str, Dict[str, Any]] = {
     "IAU": {"name_zh": "iShares 黄金信托 (低费率黄金储备)", "category": "gold_metals", "market": "US", "currency": "USD", "price": 48.20, "prev_close": 48.70},
     "SLV": {"name_zh": "iShares 白银信托 (工业与货币双属性)", "category": "gold_metals", "market": "US", "currency": "USD", "price": 28.40, "prev_close": 28.90},
     "NEM": {"name_zh": "纽蒙特矿业 (全球第一大特级金矿航母)", "category": "gold_metals", "market": "US", "currency": "USD", "price": 44.80, "prev_close": 43.90},
-    "GOLD": {"name_zh": "巴里克黄金 (全球第二大特级金矿巨擘)", "category": "gold_metals", "market": "US", "currency": "USD", "price": 18.60, "prev_close": 18.20},
+    # 巴里克 2025 年起改用代码 B；代码 GOLD 现属贵金属贸易商 Gold.com，不再列入金矿核心名单
+    "B": {"name_zh": "巴里克矿业 (全球第二大金矿企业，原代码 GOLD)", "category": "gold_metals", "market": "US", "currency": "USD", "price": 37.96, "prev_close": 37.04},
     "AEM": {"name_zh": "阿尼科阿格尼科矿业 (极低地缘政治风险金矿)", "category": "gold_metals", "market": "US", "currency": "USD", "price": 84.20, "prev_close": 82.80},
     "WPM": {"name_zh": "惠顿贵金属 (流转协议轻资产暴利现金牛)", "category": "gold_metals", "market": "US", "currency": "USD", "price": 62.50, "prev_close": 61.40},
     "GDX": {"name_zh": "VanEck 黄金矿业 ETF (金价经营杠杆放大器)", "category": "gold_metals", "market": "US", "currency": "USD", "price": 38.90, "prev_close": 38.20},

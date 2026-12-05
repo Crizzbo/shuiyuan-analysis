@@ -102,6 +102,7 @@ class SecExtractedFinancialFacts:
     revenue_cagr_3y: Optional[float] = None
     fcf_cagr_3y: Optional[float] = None
     intangible_capex: Optional[float] = None
+    operating_income_basis: str = "REPORTED"  # REPORTED：年报单列；PRETAX_PLUS_INTEREST：未单列，按税前利润 + 利息费用推算
 
 
 class OfficialSecEdgarCollector:
@@ -506,6 +507,12 @@ class OfficialSecEdgarCollector:
         if interest_exp is not None:
             interest_exp = abs(interest_exp)
 
+        # 部分公司（如金矿）年报不单列营业利润：不当作 0，按税前利润 + 利息费用推算并注明口径
+        op_inc_basis = "REPORTED"
+        if _series_val_for_date(op_inc_series, best_end, strict=False) is None and pretax_inc is not None:
+            op_inc_val = float(pretax_inc) + float(interest_exp or 0.0)
+            op_inc_basis = "PRETAX_PLUS_INTEREST"
+
         st_debt = get_optional_for_date(cls.SHORT_TERM_DEBT_TAGS, best_end)
         lt_debt = get_optional_for_date(cls.LONG_TERM_DEBT_TAGS, best_end)
         if debt_val <= 0.0 and ((st_debt or 0.0) + (lt_debt or 0.0)) > 0.0:
@@ -644,6 +651,7 @@ class OfficialSecEdgarCollector:
             revenue_cagr_3y=rev_cagr_3y,
             fcf_cagr_3y=fcf_cagr_3y,
             intangible_capex=intangible_capex_val,
+            operating_income_basis=op_inc_basis,
         )
 
     @classmethod
@@ -678,6 +686,7 @@ class OfficialSecEdgarCollector:
             "cost_of_revenue": facts.cost_of_revenue if facts.cost_of_revenue > 0 else None,
             "gross_profit": facts.gross_profit,
             "operating_income": facts.operating_income,
+            "operating_income_basis": facts.operating_income_basis,
             "net_income": facts.net_income,
             "operating_cash_flow": facts.operating_cash_flow,
             "capex": facts.capex,

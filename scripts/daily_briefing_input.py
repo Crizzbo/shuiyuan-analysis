@@ -51,9 +51,12 @@ def load_params() -> Dict[str, Any]:
     return params
 
 
-def rating_for(mos_pct: float, params: Dict[str, Any]) -> str:
-    table = params["rating_by_margin_of_safety_pct"]
-    return next((code for floor, code in table["tiers"] if mos_pct >= floor), table["otherwise"])
+def rating_for(price: float, safe_entry: float, optimistic: float, params: Dict[str, Any]) -> str:
+    """按现价落在估值区间的哪一段评级：不高于安全买入价 / 不高于乐观价 / 高于乐观价。"""
+    rule = params["rating_by_corridor"]
+    if price <= safe_entry:
+        return rule["at_or_below_safe_entry"]
+    return rule["up_to_optimistic"] if price <= optimistic else rule["above_optimistic"]
 
 
 def vix_level(vix: float, params: Dict[str, Any]) -> str:
@@ -231,7 +234,8 @@ def valuation_card(snap: Dict[str, Any], params: Dict[str, Any], trend: Optional
     safe_basis = (f"中性公允价打 {discount_pct} 折" if safe == discounted
                   else f"悲观情景价值，已高于中性公允价打 {discount_pct} 折")
     mos = corridor["margin_of_safety_pct"]
-    rating = rating_for(mos, params)
+    rating = rating_for(price, safe, target["value_per_share"], params)
+    implied = (corridor.get("market_implied_growth") or {}).get("text")
     facts = v["underlying_facts"]
     margin = (facts["operating_income"] / facts["revenue"] * 100) if facts.get("revenue") and facts.get("operating_income") else None
     basis = "同类公司历史规律" if v["capital_cost_wacc"].get("growth_basis") == "OFFICIAL_BASE_RATES" else "公司自身历史增速"
@@ -258,6 +262,7 @@ def valuation_card(snap: Dict[str, Any], params: Dict[str, Any], trend: Optional
             + (f"，营业利润率 {margin:.1f}%" if margin is not None else "")
             + f"，{facts.get('net_cash_status') or ''}；财报出处：{facts.get('source_filing') or '未注明'}。"
             f"估值模型：{v.get('valuation_model_zh')}，安全边际 {mos:.1f}%。"
+            + (f"{implied}" if implied else "")
         ),
         "pessimistic_deduction": {
             "trigger_event": f"按{basis}的悲观情景：{_drivers(floor)}。",

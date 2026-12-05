@@ -9,7 +9,7 @@
 3. 【期现货与跨市场实物溢价 (Physical vs Paper Gold Premium)】：
    - 监控上海黄金交易所 (SGE) 实物黄金较 COMEX 纸黄金期货的现货溢价率 (Basis Spread)。
 4. 【特级金矿股营运杠杆与现金流弹性测算 (Gold Miners Operating Leverage)】：
-   - 覆盖纽蒙特矿业 (NEM)、巴里克黄金 (GOLD)、阿格尼科鹰 (AEM)；
+   - 覆盖纽蒙特矿业 (NEM)、巴里克矿业 (B，原代码 GOLD)、阿格尼科鹰 (AEM)；
    - 结合综合全维持成本 (AISC, All-In Sustaining Costs) 测算金价每上涨 $100 对金矿股自由现金流与 EPS 的乘数放大效应。
 """
 
@@ -57,9 +57,9 @@ STANDARD_GOLD_MINERS: Dict[str, GoldMinerProfile] = {
         shares_mil=1150.0,
         net_debt_mil=5400.0,
     ),
-    "GOLD": GoldMinerProfile(
-        ticker="GOLD",
-        name_zh="巴里克黄金 (Barrick Gold Corporation)",
+    "B": GoldMinerProfile(
+        ticker="B",
+        name_zh="巴里克矿业 (Barrick Mining Corporation，原代码 GOLD)",
         current_price=20.45,
         aisc_per_oz=1380.0,
         annual_production_koz=4100.0,

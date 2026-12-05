@@ -143,6 +143,7 @@ BASELINE_REVIEW_TOLERANCE = 0.03  # 旧记录买入价与当日归档收盘价�
 REVIEW_VERIFIED = "VERIFIED"
 REVIEW_UNVERIFIED_FILING = "UNVERIFIED_FILING"  # 到期对账写入复盘记录的数据质量标记
 REVIEW_PREMATURE = "PREMATURE_SETTLEMENT"
+REVIEW_LISTED_EXCLUSION = "LISTED_EXCLUSION"  # config/ledger_review_exclusions.json 列明的记录（如代码错配）
 # 到期对账写入复盘记录时注明所用规则的字段名。能追溯买入价出处的预测只由到期对账结案：
 # 复盘记录里没有这个字段的，是被旧的一日对账提前结掉的，不计成绩，到期时照常重新对账。
 SETTLEMENT_RULE_FIELD = "settlement_rule"
@@ -152,6 +153,7 @@ REVIEW_EXCLUSION_REASONS: Dict[str, str] = {
     "NO_REFERENCE": "预测当日没有归档收盘价可对照",
     "BASELINE_MISMATCH": "买入价与当日归档收盘价偏差超过 3%",
     REVIEW_UNVERIFIED_FILING: "估值所用财报未经官方来源核实",
+    REVIEW_LISTED_EXCLUSION: "排除清单列明的记录（如代码错配）",
 }
 
 ReferenceClose = Callable[[str, str, str], Optional[float]]  # (代码, 市场, 预测日期) -> 当日或之前最近收盘价
@@ -187,8 +189,8 @@ def classify_review(row: ReviewRow, reference_close: ReferenceClose) -> str:
         return "TEST_RECORD"
     if row.baseline_source and not row.settlement_rule:
         return REVIEW_PREMATURE
-    if row.data_quality == REVIEW_UNVERIFIED_FILING:
-        return REVIEW_UNVERIFIED_FILING
+    if row.data_quality in (REVIEW_UNVERIFIED_FILING, REVIEW_LISTED_EXCLUSION):
+        return row.data_quality
     ref = reference_close(row.ticker, row.market, row.prediction_date)
     if not ref or ref <= 0:
         return "NO_REFERENCE"

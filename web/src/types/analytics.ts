@@ -639,6 +639,14 @@ export interface ValuationCorridor {
   verdict_grade: string
   valuation_verdict: string
   market_normalized_value?: MarketNormalizedValue | null
+  /** 反推现价要求的未来 5 年现金流增速，并放到三种情景之间说明 */
+  market_implied_growth?: {
+    cash_flow_growth_5y_pct: number | null
+    solve_status: 'SOLVED' | 'ABOVE_RANGE' | 'BELOW_RANGE' | string
+    band: string
+    scenario_equivalent_growth_pct: Record<string, number | null>
+    text: string
+  } | null
 }
 
 export interface AutomatedValuationData {

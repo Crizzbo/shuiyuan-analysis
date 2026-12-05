@@ -113,7 +113,9 @@ class TestCardSelection(unittest.TestCase):
         self.assertNotIn("market_risk_note", build([s])["recommended_stocks"][0])
 
     def test_rating_and_vix_tiers(self):
-        self.assertEqual([dbi.rating_for(x, PARAMS) for x in (40, 25, 3, -1)], ["BUY", "BUY", "HOLD", "REDUCE"])
+        # 安全买入价 75、乐观价 170：现价落在哪一段决定评级
+        self.assertEqual([dbi.rating_for(p, 75.0, 170.0, PARAMS) for p in (60, 75, 120, 170, 171)],
+                         ["BUY", "BUY", "HOLD", "HOLD", "REDUCE"])
         self.assertEqual([dbi.vix_level(x, PARAMS) for x in (12, 18.46, 25, 35)], ["平静", "正常", "偏紧张", "恐慌"])
         self.assertEqual(dbi.money(8536.0, "JP"), "¥8,536.0")
 
