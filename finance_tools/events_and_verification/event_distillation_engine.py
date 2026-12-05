@@ -5,7 +5,8 @@
 1. 从非结构化官方公告与快讯（SEC 8-K/10-K/10-Q、日本央行/美联储/欧洲央行公报、科技巨头官方发布）中提炼微观物理事实与买方研判；
 2. 剥离无用 HTML 标签，解析 SEC 8-K 具体披露 Item 编号并映射为中文商业影响；
 3. 动态穿透关联企业 CIK -> 真实上市 Ticker，赋予即时下钻与 DCF 估值穿透能力；
-4. 杜绝机械复制标题，确保每条事件均有具有买方投研深度的微观因果解读与影响评估。
+4. 摘要只陈述原文能读到的事实（发布机构、原标题、正文摘录、8-K 披露事项），不追加推测性解读；
+   分类按信源地址判定官方公报，其余按标题关键词整词匹配，识别不了的归为综合财经事件。
 """
 
 from __future__ import annotations
@@ -16,6 +17,8 @@ import logging
 from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional, Tuple
+
+from financial_core.engines.event_radar_engine import EventCategory
 
 logger = logging.getLogger(__name__)
 
@@ -164,56 +167,65 @@ class EventDistillationEngine:
                 else:
                     item_zh_list.append(f"Item {num_clean} ({item_desc.strip()[:20]})")
 
-        # 提炼微观影响买方研判
+        # 摘要只陈述申报里能读到的事实（公司、表格类型、披露事项编号），不追加推测
         company_display = f"{company_raw} ({ticker})" if ticker else company_raw
+        cik_note = f" (CIK: {cik_raw})" if cik_raw else ""
         if form_type == "8-K":
             if item_zh_list:
-                items_str = "、".join(item_zh_list[:3])
-                impact = (
-                    f"{company_display} 提交 SEC 8-K 重大临时申报：披露 {items_str}；"
-                    f"涉及关键经营与公司治理事项，直接影响股东权益与业务预期。"
-                )
+                impact = f"{company_display} 提交 8-K 临时报告：披露 {'、'.join(item_zh_list[:3])}。"
             else:
-                impact = (
-                    f"{company_display} 提交 SEC 8-K 官方重大事项申报 (CIK: {cik_raw})；"
-                    f"重点披露公司最新重大经营事件与未公开法定事项。"
-                )
-            category = "State_Policy_Regulatory"
+                impact = f"{company_display} 提交 8-K 临时报告{cik_note}；摘要未列出披露事项编号。"
             duration = "中期 1~6 个月"
         elif form_type == "10-K":
-            impact = (
-                f"{company_display} 正式披露 SEC 年度审计报告 (10-K)：全量财报三表、"
-                f"MD&A管理层讨论与审计底稿已发布，构成基本面情景DCF测算与估值校准依据。"
-            )
+            impact = f"{company_display} 提交 10-K 年度报告（经审计的全年财务报表）。"
             severity = "P1"
-            category = "State_Policy_Regulatory"
-            segments = ["年度财务报表底稿", "公司基本面与估值"]
+            segments = ["年度财务报表"]
             duration = "长期年度基准"
         elif form_type == "10-Q":
-            impact = (
-                f"{company_display} 正式披露 SEC 季度报告 (10-Q)：季度营收利润三表底账就绪，"
-                f"可供穿透存货周转(DIO)、净现金储备与自由现金流波动。"
-            )
+            impact = f"{company_display} 提交 10-Q 季度报告（季度财务报表）。"
             severity = "P1"
-            category = "State_Policy_Regulatory"
-            segments = ["季度财务数据更新", "现金流与存货周转"]
+            segments = ["季度财务报表"]
             duration = "中期 1~3 个月"
         else:
-            impact = f"{company_display} 提交 SEC {form_type} 官方信息披露文档 (CIK: {cik_raw})。"
-            category = "State_Policy_Regulatory"
+            impact = f"{company_display} 提交 {form_type} 申报文件{cik_note}。"
             duration = "短期"
 
-        # 整理干净的正文摘要预览
-        clean_content = self.clean_html_text(content)
-
         return {
-            "category": category,
+            "category": EventCategory.CORPORATE_FILING.value,
             "involved_entities": entities,
             "micro_physical_impact": impact,
             "estimated_duration": duration,
             "affected_business_segments": segments,
             "severity_level": severity,
-            "clean_content": clean_content,
+            "clean_content": self.clean_html_text(content),
+        }
+
+    def _official_release(
+        self,
+        title: str,
+        content: str,
+        *,
+        publisher: str,
+        category: EventCategory,
+        entities: List[str],
+        segments: List[str],
+        severity: str = "P2",
+        duration: str = "中期 1~3 个月",
+        kind: str = "发布",
+    ) -> Dict[str, Any]:
+        """官方信源的统一摘要：发布机构 + 原标题 + 正文前 100 字，不加任何推测性解读。"""
+        clean = self.clean_html_text(content or title)
+        impact = f"{publisher}{kind}：{title}"
+        if clean and clean != title and len(clean) > len(title):
+            impact += f"；正文摘要：{clean[:100].rstrip('· ')}"
+        return {
+            "category": category.value,
+            "involved_entities": entities,
+            "micro_physical_impact": impact + "。",
+            "estimated_duration": duration,
+            "affected_business_segments": segments,
+            "severity_level": severity,
+            "clean_content": clean,
         }
 
     def parse_central_bank_event(
@@ -222,92 +234,36 @@ class EventDistillationEngine:
         content: str,
         source: str,
     ) -> Optional[Dict[str, Any]]:
-        """深度解析全球主要中央银行（美联储、日本央行、欧洲央行）法定公报与言论."""
-        t_low = title.lower()
-        s_low = source.lower()
-
-        # 1. 日本央行 (Bank of Japan / BoJ)
-        if "boj" in s_low or "bank of japan" in s_low or "boj" in t_low or "日本银行" in title:
-            entities = ["日本央行 (BoJ)", "全球外汇与固定收益市场"]
-            segments = ["日本宏观流动性", "日元汇率与套息平仓"]
-            severity = "P1"
-            category = "CentralBank_Liquidity_FX_Shock"
-            duration = "中期 1~3 个月"
-
-            if "monetary policy" in t_low or "statement" in t_low or "货币政策" in title:
-                impact = f"日本央行发布货币政策决议公告：{title}；涉及短期基准利率走廊、收益率曲线控制或国债买入指引变动。"
-            elif "speech" in t_low or "address" in t_low or "演讲" in title or "讲话" in title:
-                impact = f"日本央行审议委员/行长政策演说：{title}；重点阐释对通胀目标持续性与后续加息路径的前瞻指引。"
-            elif "accounts" in t_low or "balance" in t_low or "资产负债" in title:
-                impact = f"日本央行最新资产负债表与活期账户数据：{title}；反映基础货币投放规模与金融体系超额储备动向。"
-                severity = "P2"
+        """按信源识别美联储、日本央行、欧洲央行公报；只按标题词区分公报类型。"""
+        t_low, s_low = title.lower(), source.lower()
+        cb = EventCategory.CENTRAL_BANK_LIQUIDITY
+        if "boj.or.jp" in s_low or re.search(r"\bboj\b|bank of japan", s_low) or "日本银行" in title:
+            if re.search(r"monetary policy|statement", t_low) or "货币政策" in title:
+                kind, sev = "货币政策公告", "P1"
+            elif re.search(r"\bspeech\b|\baddress\b", t_low) or "讲话" in title or "演讲" in title:
+                kind, sev = "官员讲话", "P2"
+            elif re.search(r"\baccounts\b|balance sheet", t_low):
+                kind, sev = "账户与资产负债数据", "P2"
             else:
-                impact = f"日本央行官方发布重要宏观公告：{title}；关注日元流动性传导与金融市场预期差。"
-
-            return {
-                "category": category,
-                "involved_entities": entities,
-                "micro_physical_impact": impact,
-                "estimated_duration": duration,
-                "affected_business_segments": segments,
-                "severity_level": severity,
-                "clean_content": self.clean_html_text(content or title),
-            }
-
-        # 2. 欧洲央行 (ECB)
-        if "ecb" in s_low or "europa.eu" in s_low or "european central bank" in t_low:
-            entities = ["欧洲央行 (ECB)", "欧洲银行与债券市场"]
-            segments = ["欧元区货币市场", "欧洲宏观流动性"]
-            severity = "P1"
-            category = "CentralBank_Liquidity_FX_Shock"
-            duration = "中期 1~3 个月"
-
-            if "wage tracker" in t_low or "wage" in t_low:
-                impact = f"欧洲央行发布劳动力薪资追踪指标：{title}；评估欧元区工资粘性与核心通胀反弹风险。"
-            elif "banking data" in t_low or "financial stability" in t_low:
-                impact = f"欧洲央行发布银行业及金融稳定性报告：{title}；监测主要系统性银行资产质量与信贷抗风险能力。"
-            elif ":" in title and any(w in t_low for w in ["speech", "integrated", "policy", "growth", "money", "stability", "vujčić", "cipollone", "schnabel", "lagarde"]):
-                impact = f"欧洲央行执委/官员政策演说：{title}；就欧元区宏观韧性、地缘碎片化及利率周期走向释放关键信号。"
+                kind, sev = "发布", "P2"
+            return self._official_release(title, content, publisher="日本央行", category=cb,
+                                          entities=["日本央行 (BoJ)"], segments=["日本宏观流动性", "日元汇率"],
+                                          severity=sev, kind=kind)
+        if "ecb.europa.eu" in s_low or "european central bank" in t_low:
+            kind = "官员讲话" if ":" in title else "发布"
+            return self._official_release(title, content, publisher="欧洲央行", category=cb,
+                                          entities=["欧洲央行 (ECB)"], segments=["欧元区货币市场"],
+                                          severity="P2", kind=kind)
+        if "federalreserve.gov" in s_low or re.search(r"\bfomc\b|federal reserve", t_low):
+            if re.search(r"\bfomc\b.*statement|monetary policy", t_low):
+                kind, sev = "货币政策公告", "P1"
+            elif "minutes" in t_low:
+                kind, sev = "议息会议纪要", "P1"
             else:
-                impact = f"欧洲央行官方重要公报：{title}；关注欧元区基准利率预期与流动性变动。"
-
-            return {
-                "category": category,
-                "involved_entities": entities,
-                "micro_physical_impact": impact,
-                "estimated_duration": duration,
-                "affected_business_segments": segments,
-                "severity_level": severity,
-                "clean_content": self.clean_html_text(content or title),
-            }
-
-        # 3. 美联储 (Federal Reserve / Fed)
-        if "federalreserve" in s_low or "federal reserve" in s_low or "fed" in t_low or "fomc" in t_low:
-            entities = ["美联储 (Federal Reserve)", "联邦公开市场委员会 (FOMC)"]
-            segments = ["美元流动性", "全球基准无风险利率"]
-            severity = "P1"
-            category = "CentralBank_Liquidity_FX_Shock"
-            duration = "中长期 1~3 个月"
-
-            if "minutes" in t_low:
-                impact = f"美联储议息会议纪要发布：{title}；详尽揭示货币政策委员会对通胀轨迹、失业率及政策利率走向的争论。"
-            elif "discount rate" in t_low:
-                impact = f"美联储贴现率会议记录：{title}；反映对商业银行向贴现窗口借款意愿与银行体系备付金状况的评估。"
-            elif "resolution plan" in t_low or "banking" in t_low or "capital" in t_low:
-                impact = f"美联储与监管部门银行业规程：{title}；评估大型金融机构处置预案与系统性金融风险防范。"
-            else:
-                impact = f"美联储官方重要发布：{title}；直接传导至美债收益率曲线与跨资产无风险贴现率。"
-
-            return {
-                "category": category,
-                "involved_entities": entities,
-                "micro_physical_impact": impact,
-                "estimated_duration": duration,
-                "affected_business_segments": segments,
-                "severity_level": severity,
-                "clean_content": self.clean_html_text(content or title),
-            }
-
+                kind, sev = "发布", "P2"
+            return self._official_release(title, content, publisher="美联储", category=cb,
+                                          entities=["美联储 (Federal Reserve)"], segments=["美元流动性", "无风险利率"],
+                                          severity=sev, kind=kind)
         return None
 
     def parse_corporate_tech_event(
@@ -316,104 +272,21 @@ class EventDistillationEngine:
         content: str,
         source: str,
     ) -> Optional[Dict[str, Any]]:
-        """深度解析科技龙头企业官方发布 (NVIDIA, Google, Microsoft, Apple, Dow Jones)."""
-        t_low = title.lower()
+        """企业官方博客/新闻室（按信源地址识别，不按标题关键词）与监管机构公报。"""
         s_low = source.lower()
-
-        # 1. 英伟达官方博客 (NVIDIA Blog)
-        if "nvidia" in s_low or "nvidia" in t_low:
-            entities = ["英伟达 (NVDA)", "先进计算与GPU生态"]
-            segments = ["数据中心与AI算力", "半导体生态"]
-            severity = "P1"
-            category = "Supply_Chain_Chokepoint"
-            duration = "中长期 6~12 个月"
-
-            if "geforce now" in t_low or "dlss" in t_low or "game" in t_low:
-                impact = f"英伟达发布游戏与云渲染动态：{title}；推动端侧云游戏订阅及图形增强算法普及。"
-                severity = "P2"
-                segments = ["消费级GPU与云游戏"]
-            elif "care" in t_low or "health" in t_low or "medical" in t_low:
-                impact = f"英伟达发布医疗与智慧健康技术进展：{title}；基于AI算法赋能临床决策与医学影像。"
-                segments = ["医疗健康AI与生命科学"]
-            elif "robot" in t_low or "simulation" in t_low or "isaac" in t_low:
-                impact = f"英伟达发布具身智能与物理仿真进展：{title}；依托物理AI与虚拟环境加速精密机器人开发。"
-                segments = ["具身智能与机器人仿真"]
-            elif "opensource" in t_low or "openshell" in t_low or "kubernetes" in t_low:
-                impact = f"英伟达推进开源AI基础设施：{title}；增强在万卡算力工厂及异构集群编排调度的核心软件生态。"
-                segments = ["算力集群编排与开源生态"]
-            else:
-                impact = f"英伟达官方发布技术与产品进展：{title}；强化其在先进算力基础设施领域的全栈竞争壁垒。"
-
-            return {
-                "category": category,
-                "involved_entities": entities,
-                "micro_physical_impact": impact,
-                "estimated_duration": duration,
-                "affected_business_segments": segments,
-                "severity_level": severity,
-                "clean_content": self.clean_html_text(content or title),
-            }
-
-        # 2. 谷歌官方博客 (Google Blog)
-        if "google" in s_low or "google" in t_low:
-            entities = ["谷歌母公司 (Alphabet)", "生成式AI生态"]
-            segments = ["云计算基础设施", "企业级AI与搜索生态"]
-            impact = f"谷歌官方发布前沿技术与产品动态：{title}；涉及大模型研发、云平台与多模态AI应用落地。"
-            return {
-                "category": "State_Policy_Regulatory",
-                "involved_entities": entities,
-                "micro_physical_impact": impact,
-                "estimated_duration": "长期持续",
-                "affected_business_segments": segments,
-                "severity_level": "P2",
-                "clean_content": self.clean_html_text(content or title),
-            }
-
-        # 3. 微软官方博客 (Microsoft Blog)
-        if "microsoft" in s_low or "microsoft" in t_low:
-            entities = ["微软 (MSFT)", "企业云生态"]
-            segments = ["Azure云基础设施", "企业级SaaS与Copilot"]
-            impact = f"微软官方披露企业技术生态进展：{title}；涉及 Azure 算力、Copilot 与云办公生产力生态。"
-            return {
-                "category": "State_Policy_Regulatory",
-                "involved_entities": entities,
-                "micro_physical_impact": impact,
-                "estimated_duration": "长期持续",
-                "affected_business_segments": segments,
-                "severity_level": "P2",
-                "clean_content": self.clean_html_text(content or title),
-            }
-
-        # 4. 苹果官方新闻室 (Apple Newsroom)
-        if "apple" in s_low or "apple" in t_low:
-            entities = ["苹果公司 (AAPL)", "全球消费电子供应链"]
-            segments = ["高端消费终端", "iOS生态与服务业务"]
-            impact = f"苹果官方新闻发布：{title}；涉及终端硬件迭代、供应链合作或数字服务生态进展。"
-            return {
-                "category": "State_Policy_Regulatory",
-                "involved_entities": entities,
-                "micro_physical_impact": impact,
-                "estimated_duration": "中长期 3~6 个月",
-                "affected_business_segments": segments,
-                "severity_level": "P2",
-                "clean_content": self.clean_html_text(content or title),
-            }
-
-        # 5. 道琼斯 / 华尔街日报大盘与市场要闻
-        if "dj.com" in s_low or "wsj" in s_low or "markets" in s_low:
-            entities = ["全球证券交易市场", "买方机构投资者"]
-            segments = ["股票与债券交易", "跨资产配置"]
-            impact = f"权威财经市场专讯：{title}；关注宏观无风险利率波动、大宗商品供应或标的资产交易情绪变动。"
-            return {
-                "category": "Other_Macro_Event",
-                "involved_entities": entities,
-                "micro_physical_impact": impact,
-                "estimated_duration": "短期 1~5 个交易日",
-                "affected_business_segments": segments,
-                "severity_level": "P2",
-                "clean_content": self.clean_html_text(content or title),
-            }
-
+        for domain, publisher, entities in _OFFICIAL_COMPANY_FEEDS:
+            if domain in s_low:
+                return self._official_release(title, content, publisher=publisher,
+                                              category=EventCategory.CORPORATE_RELEASE,
+                                              entities=list(entities), segments=["公司官方动态"])
+        if "sec.gov/news" in s_low:
+            return self._official_release(title, content, publisher="美国证监会", category=EventCategory.STATE_POLICY,
+                                          entities=["美国证监会 (SEC)"], segments=["证券监管"])
+        if "federalregister.gov" in s_low and "industry-and-security" in s_low:
+            return self._official_release(title, content, publisher="美国商务部工业与安全局",
+                                          category=EventCategory.GEOPOLITICAL,
+                                          entities=["美国商务部工业与安全局 (BIS)"], segments=["出口管制"],
+                                          severity="P1", kind="联邦公报")
         return None
 
     def distill_single_event(
@@ -423,48 +296,69 @@ class EventDistillationEngine:
         source: str = "Official_Feed",
         fallback_category: str = "Other_Macro_Event",
     ) -> Dict[str, Any]:
-        """统一对单一事件执行全息因果提取与结构化提纯，绝不返回与标题相同的机械字符串."""
-        # 1. 尝试 SEC 官方申报解析
-        sec_res = self.parse_sec_filing_event(title, content)
-        if sec_res:
-            return sec_res
+        """对单一事件做结构化摘要：先按信源识别官方公报，其余按标题关键词（整词匹配）归类。
 
-        # 2. 尝试全球央行公报解析
-        cb_res = self.parse_central_bank_event(title, content, source)
-        if cb_res:
-            return cb_res
+        只使用原文能读到的事实；识别不了的归为“综合财经事件”，摘要即原标题与正文摘录。
+        fallback_category 仅在关键词也未命中时使用（读取已存记录时应传默认值，不沿用旧分类）。
+        """
+        res = (self.parse_sec_filing_event(title, content)
+               or self.parse_central_bank_event(title, content, source)
+               or self.parse_corporate_tech_event(title, content, source))
+        if res:
+            return res
 
-        # 3. 尝试龙头企业官方技术发布解析
-        tech_res = self.parse_corporate_tech_event(title, content, source)
-        if tech_res:
-            return tech_res
-
-        # 4. 通用保底结构化提取 (杜绝 micro_physical_impact == title)
-        clean_content = self.clean_html_text(content or title)
         source_clean = re.sub(r"https?://(?:www\.)?([^/]+).*", r"\1", source)
+        category = keyword_category(title) or fallback_category
+        return self._official_release(
+            title, content, publisher=source_clean,
+            category=EventCategory(category) if category in _CATEGORY_VALUES else EventCategory.OTHER_MACRO,
+            entities=mentioned_companies(title) or [source_clean], segments=["综合"])
 
-        # 提取标题中可能存在的公司代码或关键词
-        ticker_match = re.findall(r"\b([A-Z]{1,5})\b", title)
-        known_us_tickers = {"NVDA", "AAPL", "MSFT", "GOOGL", "AMZN", "META", "TSM", "AMD", "AVGO", "INTC", "PLTR", "SPY", "QQQ"}
-        hit_tickers = [t for t in ticker_match if t in known_us_tickers]
 
-        entities = hit_tickers if hit_tickers else [source_clean]
-        segments = ["宏观产业与综合业务"]
+# 企业官方信源：(信源地址片段, 发布机构中文名, 涉及主体)
+_OFFICIAL_COMPANY_FEEDS: Tuple[Tuple[str, str, Tuple[str, ...]], ...] = (
+    ("blogs.nvidia.com", "英伟达官方博客", ("英伟达 (NVDA)", "NVDA")),
+    ("blog.google", "谷歌官方博客", ("谷歌 (GOOGL)", "GOOGL")),
+    ("blogs.microsoft.com", "微软官方博客", ("微软 (MSFT)", "MSFT")),
+    ("apple.com/newsroom", "苹果官方新闻室", ("苹果 (AAPL)", "AAPL")),
+)
 
-        # 综合提纯买方微观解读
-        if clean_content and len(clean_content) > len(title) and clean_content != title:
-            # 采用内容提要作为辅助解读
-            summary_snip = clean_content[:100].rstrip("· ")
-            impact = f"权威信源 ({source_clean}) 发布关键信息：{title}；核心事实摘要：{summary_snip}。"
-        else:
-            impact = f"官方信源 ({source_clean}) 发布最新行业与监管动态：{title}；关注相关业务预期与基本面传导影响。"
+_CATEGORY_VALUES = {c.value for c in EventCategory}
 
-        return {
-            "category": fallback_category,
-            "involved_entities": entities,
-            "micro_physical_impact": impact,
-            "estimated_duration": "中期 1~3 个月",
-            "affected_business_segments": segments,
-            "severity_level": "P2",
-            "clean_content": clean_content,
-        }
+# 关键词归类规则（按顺序取第一条命中）：英文整词匹配（不区分大小写），中文按字面匹配
+_KEYWORD_RULES: Tuple[Tuple[EventCategory, str], ...] = (
+    (EventCategory.ANTITRUST_LITIGATION, r"\bantitrust\b|\bftc\b|\bdoj\b|反垄断"),
+    (EventCategory.LABOR_STRIKES, r"\b(?:workers?|port|dock|rail|union)\s+strikes?\b|\bon strike\b|\bwalkouts?\b|罢工"),
+    (EventCategory.GEOPOLITICAL, r"\bsanctions?\b|\bexport controls?\b|\btariffs?\b|制裁|出口管制|关税"),
+    (EventCategory.CENTRAL_BANK_LIQUIDITY, r"\bfederal reserve\b|\bfomc\b|\brate (?:cut|hike)s?\b|\bpowell\b|\bbank of japan\b|\becb\b|\binflation\b|\bcpi\b|央行|加息|降息"),
+    (EventCategory.SOVEREIGN_DEBT, r"\bdebt ceiling\b|\btreasury auction\b|债务上限"),
+    (EventCategory.PHYSICAL_DISRUPTION, r"\bexplosion\b|\bplant fire\b|\bfactory fire\b|爆炸|火灾|停产"),
+    (EventCategory.COMMODITY_SQUEEZE, r"\bopec\b|\bstrategic petroleum reserve\b|\bbackwardation\b|战略石油储备"),
+)
+
+# 标题中提到的公司（整词匹配）
+_COMPANY_MENTIONS: Tuple[Tuple[str, str], ...] = (
+    (r"\bnvidia\b|\bnvda\b|英伟达", "英伟达 (NVDA)"),
+    (r"\bapple\b|\baapl\b|苹果公司", "苹果 (AAPL)"),
+    (r"\bmicrosoft\b|\bmsft\b|微软", "微软 (MSFT)"),
+    (r"\balphabet\b|\bgoogle\b|\bgoogl\b|谷歌", "谷歌 (GOOGL)"),
+    (r"\bamazon\b|\bamzn\b|亚马逊", "亚马逊 (AMZN)"),
+    (r"\btsmc\b|台积电", "台积电 (TSM)"),
+    (r"\bintel\b|\bintc\b|英特尔", "英特尔 (INTC)"),
+    (r"\bamd\b|超微半导体", "超微半导体 (AMD)"),
+    (r"\btesla\b|\btsla\b|特斯拉", "特斯拉 (TSLA)"),
+    (r"\bmeta platforms\b|\bmeta\b", "Meta (META)"),
+)
+
+
+def keyword_category(text: str) -> Optional[str]:
+    """按关键词规则归类；未命中返回 None。"""
+    for category, pattern in _KEYWORD_RULES:
+        if re.search(pattern, text, re.IGNORECASE):
+            return category.value
+    return None
+
+
+def mentioned_companies(text: str) -> List[str]:
+    """标题中明确提到的公司（中文名 + 代码）。"""
+    return [name for pattern, name in _COMPANY_MENTIONS if re.search(pattern, text, re.IGNORECASE)]

@@ -129,12 +129,16 @@ class TestOfficialNews(unittest.TestCase):
             ("旧闻", "P0", "Mon, 30 Nov 2026 20:00:00 GMT", "https://www.federalreserve.gov/feeds"),
         ]
         with sqlite3.connect(db) as conn:
+            # 入库的摘要与重要性故意写成与新闻无关的模板，验证读取时按原文重算、不沿用
             conn.execute("CREATE TABLE radar_events (title, micro_physical_impact, severity_level, published_at, "
-                         "source_name, url, verification_status)")
-            conn.executemany("INSERT INTO radar_events VALUES (?, '', ?, ?, ?, 'u', 'Confirmed_Fact')", rows)
+                         "source_name, url, verification_status, raw_content)")
+            conn.executemany("INSERT INTO radar_events VALUES (?, '码头工人全线罢工', ?, ?, ?, 'u', 'Confirmed_Fact', '')", rows)
         now = datetime(2026, 12, 4, 8, 0, tzinfo=timezone.utc)
-        titles = {m: [n["title"] for n in dbi.load_official_news(db, now, PARAMS["news"], m)] for m in ("US", "JP")}
-        self.assertEqual(titles, {"US": ["FOMC 声明"], "JP": ["BOJ 研究报告"]})  # 各市场只取本国机构
+        news = {m: dbi.load_official_news(db, now, PARAMS["news"], m) for m in ("US", "JP")}
+        self.assertEqual({m: [n["title"] for n in v] for m, v in news.items()},
+                         {"US": ["FOMC 声明"], "JP": ["BOJ 研究报告"]})  # 各市场只取本国机构
+        self.assertEqual(news["US"][0]["impact"], "美联储发布：FOMC 声明。")
+        self.assertEqual(news["JP"][0]["impact"], "日本央行发布：BOJ 研究报告。")
 
 
 class TestWriteOnceAndPublish(unittest.TestCase):

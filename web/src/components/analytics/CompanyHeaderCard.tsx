@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import type { AutomatedValuationData, CompanyAnalysisData, ComprehensiveFinanceSuiteData } from '../../types/api'
+import type { AutomatedValuationData, CompanyAnalysisData } from '../../types/api'
 import { formatDeviceTime, toChinese } from '../../utils/format'
 import { showToast } from '../../utils/toast'
 import { InfoTooltip, RefreshIcon, Sparkline } from '../common'
@@ -15,7 +15,6 @@ interface CompanyHeaderCardProps {
   curPrice: number
   sym: string
   activeValuation?: AutomatedValuationData | null
-  suite24Data?: ComprehensiveFinanceSuiteData | null
   recollectingTicker: boolean
   onRecollectStock: (ticker: string) => void
   isWatched?: boolean
@@ -35,7 +34,6 @@ export function CompanyHeaderCard({
   curPrice,
   sym,
   activeValuation,
-  suite24Data,
   recollectingTicker,
   onRecollectStock,
   isWatched = false,
@@ -56,30 +54,15 @@ export function CompanyHeaderCard({
   const dioProbe = probes?.inventory_dio_probe
   const kmvDd = probes?.credit_kmv_probe?.distance_to_default_DD
 
-  const sepaModelDetails = useMemo(() => {
-    const m = suite24Data?.models?.find((x) => x.model_id === 'sepa_vcp')
-    return (m?.details as Record<string, unknown> | undefined) ?? undefined
-  }, [suite24Data])
-
+  // 关键位、阶段与交易计划卡同一出处（服务端 build_sepa_trade_plan 写入趋势遥测）
   const sepaTel = ohlcvProbe?.sepa_telemetry
   const high52w = typeof sepaTel?.high_52w === 'number' && sepaTel.high_52w > 0 ? sepaTel.high_52w : null
-  const pivotPx =
-    (typeof sepaModelDetails?.pivot_price === 'number' && sepaModelDetails.pivot_price > 0
-      ? sepaModelDetails.pivot_price
-      : null) ??
-    (typeof sepaTel?.pivot_price === 'number' && sepaTel.pivot_price > 0 ? sepaTel.pivot_price : null)
+  const pivotPx = typeof sepaTel?.pivot_price === 'number' && sepaTel.pivot_price > 0 ? sepaTel.pivot_price : null
   const stopLossPx =
-    typeof sepaModelDetails?.hard_stop_loss_price === 'number' && sepaModelDetails.hard_stop_loss_price > 0
-      ? sepaModelDetails.hard_stop_loss_price
+    typeof sepaTel?.hard_stop_loss_price === 'number' && sepaTel.hard_stop_loss_price > 0
+      ? sepaTel.hard_stop_loss_price
       : null
-  const stageZh =
-    typeof sepaModelDetails?.trend_stage_zh === 'string' && sepaModelDetails.trend_stage_zh
-      ? sepaModelDetails.trend_stage_zh
-      : sepaTel?.is_stage_2 === true
-      ? '第二阶段主升浪'
-      : sepaTel?.signal === 'CONSOLIDATING_OR_BASING'
-      ? '整固/筑底观察'
-      : null
+  const stageZh = typeof sepaTel?.trend_stage_zh === 'string' && sepaTel.trend_stage_zh ? sepaTel.trend_stage_zh : null
   const dcfFair =
     typeof activeValuation?.valuation_corridor?.base_fair_value?.value_per_share === 'number' &&
     activeValuation.valuation_corridor.base_fair_value.value_per_share > 0
@@ -366,7 +349,7 @@ export function CompanyHeaderCard({
           )}
 
           <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono text-[11px]">
-            雷达: {analysis.events_analysis?.recent_events?.length || 0} 篇关联事件
+            雷达: {analysis.events_analysis?.matched_count ?? analysis.events_analysis?.total_events_count ?? 0} 篇关联事件
           </span>
         </div>
 

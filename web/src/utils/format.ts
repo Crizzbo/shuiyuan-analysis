@@ -211,13 +211,17 @@ export function getVerificationBadge(status?: string): { text: string; cls: stri
 }
 
 /**
- * 事件分类英文枚举向优雅买方直觉中文映射 (SSOT)
+ * 事件分类显示名：事件雷达的中文分类名由后端给出（category_zh，SSOT），调用方优先传入它；
+ * 已是中文的直接显示，个别旧接口仍给英文代号时查下表，查不到就不显示，绝不把英文代号露给用户。
  */
 export function formatEventCategory(cat?: string): string {
   if (!cat) return ''
   const c = String(cat).trim()
+  if (/[一-鿿]/.test(c)) return c
   const map: Record<string, string> = {
-    State_Policy_Regulatory: '政策法规',
+    State_Policy_Regulatory: '监管政策',
+    Corporate_Filing_Disclosure: '公司法定申报',
+    Corporate_Official_Release: '公司官方发布',
     CentralBank_Liquidity_FX_Shock: '央行利率',
     Geopolitical_Conflict: '地缘局势',
     Physical_Plant_Disruption: '突发停工',
@@ -235,8 +239,7 @@ export function formatEventCategory(cat?: string): string {
     technology: '前沿技术',
     General: '',
   }
-  if (map[c] !== undefined) return map[c]
-  return c.replace(/_/g, ' ')
+  return map[c] ?? ''
 }
 
 /**

@@ -341,7 +341,6 @@ export function AnalyticsTab({
                 curPrice={curPrice}
                 sym={sym}
                 activeValuation={activeValuation}
-                suite24Data={suite24Data}
                 recollectingTicker={analytics.recollectingTicker}
                 onRecollectStock={analytics.handleRecollectStock}
                 isWatched={watchlist.includes(analysis.ticker)}

@@ -76,7 +76,7 @@ function buildCompareColumn(
       ? `${ind.sector_name_zh} · ${ind.industry_name_zh}${ind.sec_sic ? ` [SIC ${ind.sec_sic}]` : ''}${econ?.typical_markup_ratio ? ` (Hall ${econ.typical_markup_ratio.toFixed(2)}x)` : ''}`
       : '—',
     gmDioText: `毛利 ${gmPct != null ? `${gmPct.toFixed(1)}%` : '—'}${cmp?.gross_margin_verdict ? ` (${cmp.gross_margin_verdict})` : ''} · DIO ${dioDays != null ? `${Math.round(dioDays)}天` : '—'}`,
-    sepaRsText: `${plan?.trend_stage_zh || item.quantitative_probes?.timing_and_ohlcv_probe?.sepa_telemetry?.stage || '—'} · RS ${plan?.rs_rank ?? '—'}`,
+    sepaRsText: `${plan?.trend_stage_zh || item.quantitative_probes?.timing_and_ohlcv_probe?.sepa_telemetry?.trend_stage_zh || '—'} · RS ${plan?.rs_rank ?? '—'}`,
     pricingText: sc?.pricing_power_verdict || '—',
     upstreamText: upstream,
   }

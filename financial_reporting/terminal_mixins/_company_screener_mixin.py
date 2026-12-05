@@ -572,9 +572,9 @@ class _CompanyScreenerMixin:
             entities = [str(x).strip().upper() for x in (ev.get("involved_entities") or []) if str(x).strip()]
             entities_set = set(entities)
             entities_str = " ".join(entities)
+            # 只按涉及主体与原标题匹配；摘要是派生文字，不参与匹配
             title_str = ev.get("title") or ""
-            impact_str = ev.get("micro_physical_impact") or ""
-            haystack = f"{entities_str} {title_str} {impact_str}"
+            haystack = f"{entities_str} {title_str}"
             haystack_lower = haystack.lower()
 
             hit = clean_t in entities_set

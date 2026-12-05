@@ -16,6 +16,7 @@ from financial_core.engines.multi_asset_screening_engine import AssetClassClassi
 from finance_tools.governance_and_pipeline.financial_analysis_gateway import FinancialAnalysisGateway
 from financial_reporting.ai_research_agent import AIEngineAdapter, AIResearchAgent
 from financial_reporting.analysis_snapshot import snapshot_for_display
+from financial_reporting.valuation_anchor import corridor_anchor
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 
 from ._common import (
@@ -37,6 +38,29 @@ from ._company_screener_mixin import _CompanyScreenerMixin
 
 class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
     """个股深度档案、量化探针与实盘仓位风控台 Mixin."""
+
+    def resolve_display_valuation(
+        self, ticker: str, *, quotes_map: Dict[str, Dict[str, Any]], as_of_iso: Optional[str], market: str
+    ) -> tuple:
+        """页面展示用的那一份估值：(估值结果或 None, 无法估值的原因或 None, 来源说明)。
+
+        个股页的估值区间、25 项指标与市场隐含增速都只读这一份（valuation_anchor 取参数）。
+        优先展示当日分析快照（收盘后生成、只追加），保证同一交易日内结论不随打开时间变化；
+        没有对应当前交易日的快照时才现场试算，并在页面标明“实时试算”。
+        """
+        snapshot = snapshot_for_display(self.data_dir, ticker, quotes_map.get(ticker) or {}, market)
+        if snapshot and snapshot["is_current"]:
+            source = {"kind": "SNAPSHOT", **{k: snapshot.get(k) for k in (
+                "trading_date", "generated_at", "valuation_params_version", "snapshot_file")}}
+            return snapshot["valuation"], (snapshot.get("blocked_reason") or {}).get("message"), source
+        source = {"kind": "LIVE", "stale_snapshot_date": (snapshot or {}).get("trading_date")}
+        try:
+            code, payload = self.auto_calculate_company_valuation(ticker, quotes_map=quotes_map, as_of_iso=as_of_iso)
+        except Exception:
+            return None, "自动估值执行失败", source
+        if code == 200 and payload.get("ok"):
+            return payload.get("data"), None, source
+        return None, (payload.get("error") or {}).get("message"), source
 
     def get_company_analysis(self, ticker: str) -> Dict[str, Any]:
         """新方法编排：定量诊断探针 + AI 质性商业解构 + 三态情景估值走廊（严禁机械打分）."""
@@ -320,39 +344,17 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
             as_of_iso=as_of_iso,
             gw=gw,
         )
+        auto_val_res, auto_valuation_issue, valuation_source = self.resolve_display_valuation(
+            clean_ticker, quotes_map=quotes_map, as_of_iso=as_of_iso, market=market
+        )
         reverse_dcf_probe, inventory_probe = build_reverse_dcf_and_dio_probes(
-            self,
             market=market,
             expected_ccy=expected_ccy,
             is_non_corp=is_non_corp,
             nf=nf,
             cur_price=cur_price,
-            quotes_map=quotes_map,
-            as_of_iso=as_of_iso,
+            anchor=corridor_anchor(auto_val_res),
         )
-
-        auto_val_res = None
-        auto_valuation_issue = None
-        # 优先展示当日分析快照（收盘后生成、只追加），保证同一交易日内结论不随打开时间变化；
-        # 没有对应当前交易日的快照时才现场试算，并在页面标明“实时试算”。
-        snapshot = snapshot_for_display(self.data_dir, clean_ticker, quote_info or {}, market)
-        if snapshot and snapshot["is_current"]:
-            auto_val_res = snapshot["valuation"]
-            auto_valuation_issue = (snapshot.get("blocked_reason") or {}).get("message")
-            valuation_source = {"kind": "SNAPSHOT", **{k: snapshot.get(k) for k in (
-                "trading_date", "generated_at", "valuation_params_version", "snapshot_file")}}
-        else:
-            valuation_source = {"kind": "LIVE", "stale_snapshot_date": (snapshot or {}).get("trading_date")}
-            try:
-                val_code, val_payload = self.auto_calculate_company_valuation(
-                    clean_ticker, quotes_map=quotes_map, as_of_iso=as_of_iso
-                )
-                if val_code == 200 and val_payload.get("ok"):
-                    auto_val_res = val_payload.get("data")
-                else:
-                    auto_valuation_issue = (val_payload.get("error") or {}).get("message")
-            except Exception:
-                auto_valuation_issue = "自动估值执行失败"
 
         events_analysis = self.get_company_events(clean_ticker, company_name)
         multi_asset_profile = self._build_multi_asset_profile(

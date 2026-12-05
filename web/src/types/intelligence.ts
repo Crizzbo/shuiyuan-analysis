@@ -40,6 +40,7 @@ export interface TerminalNewsItem {
   published_at: string | null
   source: string
   category?: string
+  category_zh?: string
   severity?: string
   involved_entities?: string[]
   micro_physical_impact?: string

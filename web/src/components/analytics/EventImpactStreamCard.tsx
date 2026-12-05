@@ -82,6 +82,7 @@ export function EventImpactStreamCard({
                 id={evt.event_id}
                 title={evt.title}
                 severity={evt.severity}
+                category={evt.category_zh}
                 verification_status={evt.verification_status}
                 published_at={evt.published_at}
                 micro_physical_impact={evt.micro_physical_impact}

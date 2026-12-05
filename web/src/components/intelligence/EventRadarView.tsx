@@ -470,7 +470,7 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
                     {ev.micro_physical_impact && (
                       <MicroImpactBox
                         impact={ev.micro_physical_impact}
-                        category={ev.category}
+                        category={ev.category_zh || ev.category}
                         title="买方微观研判与传导影响"
                       />
                     )}

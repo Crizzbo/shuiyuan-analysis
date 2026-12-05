@@ -11,6 +11,7 @@ interface MarketBreadthAndSectorsCardProps {
   usAD: MarketStatisticsData['advance_decline']['us']
   jpAD: MarketStatisticsData['advance_decline']['jp']
   histogram: MarketStatisticsData['advance_decline']['histogram']
+  distributionShape?: MarketStatisticsData['advance_decline']['distribution_shape']
   sectors: MarketStatisticsData['sectors']
   ma: MarketStatisticsData['ma_penetration']
   onSelectTicker?: (ticker: string) => void
@@ -20,6 +21,7 @@ export function MarketBreadthAndSectorsCard({
   usAD,
   jpAD,
   histogram,
+  distributionShape,
   sectors,
   ma,
   onSelectTicker,
@@ -159,9 +161,11 @@ export function MarketBreadthAndSectorsCard({
         {/* 7-分档每日涨跌分布直方图 */}
         <div className="space-y-2 pt-2 border-t border-[var(--border-color)]/50">
           <div className="flex items-center justify-between text-xs font-semibold text-[var(--text-secondary)]">
-            <span>全市场个股每日收益率分布直方图 (Return Distribution Histogram)</span>
-            <span className="text-[11px] text-[var(--text-muted)] font-mono font-normal">
-              多头倾斜偏度 (Skewness: Positive)
+            <span>全市场个股当日涨跌幅分布</span>
+            <span className="text-[11px] text-[var(--text-muted)] font-normal">
+              {distributionShape
+                ? `${distributionShape.label}（${distributionShape.sample_count.toLocaleString()} 只）`
+                : '样本不足，暂不判断分布形状'}
             </span>
           </div>
           <div className="grid grid-cols-7 gap-2 pt-1">

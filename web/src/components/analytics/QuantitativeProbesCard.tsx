@@ -159,10 +159,8 @@ export function QuantitativeProbesCard({ probes, assetCategory }: QuantitativePr
                   : 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-500/35'
               }`}
             >
-              {sepa?.is_stage_2 === true
-                ? '第二阶段主升浪'
-                : sepa?.is_stage_2 === false
-                ? '均线整固观察'
+              {typeof sepa?.trend_stage_zh === 'string' && sepa.trend_stage_zh
+                ? sepa.trend_stage_zh
                 : ohlcv?.status === 'HISTORICAL_ARCHIVE_SERIES'
                 ? '历史归档序列'
                 : '待补日线OHLCV'}
@@ -271,12 +269,12 @@ export function QuantitativeProbesCard({ probes, assetCategory }: QuantitativePr
             badgeText = '非企业实体不适用'
             badgeCls = 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-500/35'
             headline = '无企业 FCF 反推结构'
-          } else if (status === 'REQUIRES_JP_RF_BASELINE') {
-            badgeText = '待配置JPY无风险利率'
-            headline = '暂缺 JGB 10Y 官方基准'
-          } else if (status === 'OUT_OF_BOUNDS' || status === 'OUTSIDE_BOUNDS') {
-            badgeText = '超出收敛区间'
-            headline = '隐含增速超出 -40%~+90%'
+          } else if (status === 'REQUIRES_VALUATION') {
+            badgeText = '暂无现金流估值'
+            headline = '不单独推算'
+          } else if (status === 'OUT_OF_BOUNDS') {
+            badgeText = '超出推算区间'
+            headline = '隐含增速超出 -30%~+60%'
           }
           const footerText = rdcf?.summary_zh || rdcf?.note || '需具备真实正向自由现金流、现价与同币种无风险利率方可推演'
           return (

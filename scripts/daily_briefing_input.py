@@ -172,16 +172,22 @@ def load_official_news(db_path: Path, now: datetime, news_params: Dict[str, Any]
     lookback_hours, limit = news_params["lookback_hours"], news_params["max_items"]
     if not db_path.is_file():
         return []
+    from finance_tools.events_and_verification.event_distillation_engine import EventDistillationEngine
+
     with sqlite3.connect(db_path) as conn:
         rows = conn.execute(
-            "SELECT title, micro_physical_impact, severity_level, published_at, source_name, url FROM radar_events "
+            "SELECT title, raw_content, published_at, source_name, url FROM radar_events "
             "WHERE verification_status='Confirmed_Fact'"
         ).fetchall()
     since = now - timedelta(hours=lookback_hours)
     picked = []
-    for title, impact, severity, published, source, url in rows:
+    engine = EventDistillationEngine()
+    for title, raw_content, published, source, url in rows:
         if urlparse(str(source or "")).netloc not in hosts or any(m in str(title or "") for m in markers):
             continue
+        # 摘要与重要性按原文重算（旧记录的入库摘要可能来自关键词模板，不采用）
+        view = engine.distill_single_event(str(title or ""), str(raw_content or ""), str(source or ""))
+        impact, severity = view["micro_physical_impact"], view["severity_level"]
         try:
             at = parsedate_to_datetime(published) if published and not published[:4].isdigit() else datetime.fromisoformat(str(published))
         except (TypeError, ValueError):

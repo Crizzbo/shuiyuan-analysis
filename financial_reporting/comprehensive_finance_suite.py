@@ -111,6 +111,7 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
         resolve_empirical_risk_profile,
         resolve_verified_archive_quote_fallback,
     )
+    from financial_reporting.valuation_anchor import capital_inputs, corridor_anchor
     from financial_reporting.watersource_terminal_service import WatersourceTerminalService
 
     clean_ticker = (ticker or "NVDA").strip().upper()
@@ -224,6 +225,15 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
         preloaded_bars=ohlcv_bars,
     )
     beta, beta_basis, macro_erp = choice.beta, choice.beta_basis, choice.base_erp
+    # 个股页展示的那一份估值（当日快照优先）：有则无风险利率、贝塔与资本成本全部取自它，与估值区间同一口径
+    display_valuation = None
+    if has_real_filings and has_real_price and not is_non_corp and hasattr(svc, "resolve_display_valuation"):
+        display_valuation, _, _ = svc.resolve_display_valuation(clean_ticker, quotes_map=quotes_map, as_of_iso=None, market=market)
+    page_capital = capital_inputs(display_valuation)
+    if page_capital:
+        rf_rate = page_capital["risk_free_rate"]
+        if isinstance(page_capital["beta"], (int, float)):
+            beta = float(page_capital["beta"])
     realized_vol_pct = emp_risk.get("realized_vol_60d_pct")
 
     raw_eff_tax = nf.effective_tax_rate
@@ -311,7 +321,11 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
     base_wacc: Optional[float] = None
     wacc_detail: Dict[str, Any] = {}
     cost_of_debt_basis = "HEURISTIC_SPREAD"
-    if has_real_filings and has_real_price and rf_rate is not None and market_cap_m > 0:
+    if page_capital:
+        wacc_detail = page_capital["wacc_detail"]
+        cost_of_debt_basis = wacc_detail.get("cost_of_debt_basis") or cost_of_debt_basis
+        base_wacc = wacc_detail["value"]
+    elif has_real_filings and has_real_price and rf_rate is not None and market_cap_m > 0:
         try:
             mr = round(rf_rate + macro_erp, 5)
             if interest_exp_m is not None and interest_exp_m >= 0 and debt_m > 0:
@@ -339,44 +353,7 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
         except Exception:
             base_wacc = None
 
-    corridor_dcf_anchor: Optional[Dict[str, Any]] = None
-    if has_real_filings and has_real_price and not is_non_corp and svc is not None and hasattr(svc, "auto_calculate_company_valuation"):
-        try:
-            _, _val_env = svc.auto_calculate_company_valuation(clean_ticker, quotes_map=quotes_map)
-            _val_data = _val_env.get("data", {}) if isinstance(_val_env, dict) else {}
-            if _val_data.get("valuation_mode") == "DCF":
-                _bfv = ((_val_data.get("valuation_corridor") or {}).get("base_fair_value")) or {}
-                _fc = _bfv.get("forecast") or []
-                _gr_pct = _bfv.get("growth_rates_pct") or []
-                _dr_pct = _bfv.get("discount_rate_pct")
-                _tg_pct = _bfv.get("terminal_growth_pct")
-                _vps = _bfv.get("value_per_share")
-                if isinstance(_vps, (int, float)) and _vps > 0 and _fc and _gr_pct and _dr_pct is not None and _tg_pct is not None:
-                    _g0 = float(_gr_pct[0]) / 100.0
-                    _cf1_m = float(_fc[0].get("cash_flow") or 0.0) / scale
-                    _owner_fcf_m = (_cf1_m / (1.0 + _g0)) if (1.0 + _g0) > 0 else fcf_m
-                    _ev_m = float(_bfv.get("enterprise_value") or 0.0) / scale
-                    _eq_m = float(_bfv.get("equity_value") or 0.0) / scale
-                    _fc_m = [
-                        {
-                            "year": int(row.get("year") or (idx + 1)),
-                            "cash_flow": float(row.get("cash_flow") or 0.0) / scale,
-                            "present_value": float(row.get("present_value") or 0.0) / scale,
-                        }
-                        for idx, row in enumerate(_fc)
-                    ]
-                    corridor_dcf_anchor = {
-                        "value_per_share": float(_vps),
-                        "enterprise_value_m": _ev_m,
-                        "equity_value_m": _eq_m,
-                        "discount_rate": round(float(_dr_pct) / 100.0, 4),
-                        "terminal_growth": round(float(_tg_pct) / 100.0, 4),
-                        "growth_rates": [round(float(g) / 100.0, 4) for g in _gr_pct],
-                        "owner_fcf_m": _owner_fcf_m,
-                        "forecast_m": _fc_m,
-                    }
-        except Exception:
-            corridor_dcf_anchor = None
+    corridor_dcf_anchor = corridor_anchor(display_valuation, scale)
 
     return {
         "ticker": clean_ticker,
@@ -445,6 +422,7 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
         "scale": scale,
         "market_cap_m": market_cap_m,
         "ohlcv_bars": ohlcv_bars,
+        "ohlcv_tier": ohlcv_entry[0] if ohlcv_entry else None,
         "corridor_dcf_anchor": corridor_dcf_anchor,
     }
 

@@ -8,6 +8,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from financial_core.engines.data_lifecycle_engine import LifecyclePolicyConfig
+from financial_core.engines.event_radar_engine import EVENT_CATEGORY_ZH
 
 from ._common import ROOT, _parse_event_datetime, _parse_json_list, _safe_read_json, _utc_now_iso
 
@@ -17,6 +18,24 @@ from ._common import ROOT, _parse_event_datetime, _parse_json_list, _safe_read_j
 
 class TerminalEventMixin:
     """事件雷达、突发事件周期提炼与采集管道概览领域 Mixin."""
+
+    def _event_display_view(self, row_d: Dict[str, Any]) -> Dict[str, Any]:
+        """页面展示的分类、摘要、主体与重要性：按原标题、正文与信源现场重算（与采集同一套规则）。
+
+        已入库的旧记录曾由关键词模板摘要器写入与新闻无关的摘要和分类；库是只追加的业务数据，
+        不改写，展示时一律以原文重算的结果为准。按原文指纹缓存，同一进程内每条只算一次。
+        """
+        cache = self.__dict__.setdefault("_event_view_cache", {})
+        key = row_d.get("raw_hash") or row_d.get("event_id")
+        if key not in cache:
+            if not hasattr(self, "_distillation_engine"):
+                from finance_tools.events_and_verification.event_distillation_engine import EventDistillationEngine
+                self._distillation_engine = EventDistillationEngine(self.root)
+            view = self._distillation_engine.distill_single_event(
+                str(row_d.get("title") or ""), str(row_d.get("raw_content") or ""), str(row_d.get("source_name") or ""))
+            view["severity_level"] = str(view.get("severity_level") or "P3").upper()
+            cache[key] = view
+        return cache[key]
     def _read_radar_events_and_cycles(
         self,
         *,
@@ -61,6 +80,7 @@ class TerminalEventMixin:
 
             for r in all_rows:
                 row_d = dict(r)
+                view = self._event_display_view(row_d)
                 pub_raw = str(row_d.get("published_at") or "")
                 pub_date, pub_time, pub_iso, dt_obj = _parse_event_datetime(pub_raw)
 
@@ -68,7 +88,7 @@ class TerminalEventMixin:
                 if pub_date:
                     date_counts[pub_date] = date_counts.get(pub_date, 0) + 1
 
-                sev = str(row_d.get("severity_level") or "P3").upper()
+                sev = view["severity_level"]
                 if sev in sev_counts:
                     sev_counts[sev] += 1
                 vstat = str(row_d.get("verification_status") or "Unknown")
@@ -86,8 +106,8 @@ class TerminalEventMixin:
                             str(row_d.get("event_id", "")),
                             str(row_d.get("title", "")),
                             str(row_d.get("source_name", "")),
-                            str(row_d.get("micro_physical_impact", "")),
-                            str(row_d.get("involved_entities", "")),
+                            view["micro_physical_impact"],
+                            " ".join(view["involved_entities"]),
                         ]
                     ).lower()
                     if kw not in hay:
@@ -123,50 +143,17 @@ class TerminalEventMixin:
                 )
 
                 raw_content = row_d.get("raw_content") or ""
-                micro_impact = row_d.get("micro_physical_impact")
-                entities_list = _parse_json_list(row_d.get("involved_entities"))
-                segments_list = _parse_json_list(row_d.get("affected_business_segments"))
-
-                # 动态提炼守卫：若未提纯或与标题机械相同，即时调用提炼引擎补全买方微观研判
-                if not hasattr(self, "_distillation_engine"):
-                    from finance_tools.events_and_verification.event_distillation_engine import EventDistillationEngine
-                    self._distillation_engine = EventDistillationEngine(self.root)
-
-                clean_content = self._distillation_engine.clean_html_text(raw_content)
-
-                if not micro_impact or micro_impact == row_d.get("title"):
-                    distilled = self._distillation_engine.distill_single_event(
-                        row_d.get("title", ""),
-                        raw_content,
-                        row_d.get("source_name", ""),
-                        fallback_category=row_d.get("category", "Other_Macro_Event"),
-                    )
-                    micro_impact = distilled.get("micro_physical_impact") or micro_impact
-                    if not entities_list or entities_list == ["未知实体"] or entities_list == ["美国证监会 (SEC)"]:
-                        entities_list = distilled.get("involved_entities", entities_list)
-                    if not segments_list or segments_list == ["通用产业"]:
-                        segments_list = distilled.get("affected_business_segments", segments_list)
-
-                cat_zh_map = {
-                    "Monetary_Policy_Central_Bank": "央行货币政策",
-                    "Antitrust_Litigation": "反垄断与诉讼监管",
-                    "Earnings_Guidance_Shock": "财报业绩指引冲击",
-                    "Supply_Chain_Disruption": "产业链供需异动",
-                    "M_and_A_Restructuring": "并购重组与资本运作",
-                    "Geopolitical_Sanctions_Export": "地缘制裁与出口管制",
-                    "Macro_Data_Release": "宏观经济数据发布",
-                    "Product_Tech_Breakthrough": "产品与技术突破",
-                    "Credit_Liquidity_Stress": "信用与流动性压力",
-                    "Regulatory_Policy_Shift": "监管政策转向",
-                    "Other_Macro_Event": "综合财经事件",
-                }
-                raw_cat = str(row_d.get("category") or "Other_Macro_Event")
+                micro_impact = view["micro_physical_impact"]
+                entities_list = view["involved_entities"]
+                segments_list = view["affected_business_segments"]
+                clean_content = view["clean_content"]
+                raw_cat = view["category"]
                 parsed_events.append(
                     {
                         "event_id": row_d.get("event_id"),
                         "title": row_d.get("title"),
                         "category": raw_cat,
-                        "category_zh": cat_zh_map.get(raw_cat, raw_cat.replace("_", " ")),
+                        "category_zh": EVENT_CATEGORY_ZH.get(raw_cat, EVENT_CATEGORY_ZH["Other_Macro_Event"]),
                         "severity": sev,
                         "severity_zh": sev_zh_map.get(sev, "常规资讯"),
                         "severity_tone": sev_tone_map.get(sev, "muted"),
@@ -187,7 +174,7 @@ class TerminalEventMixin:
                         "micro_physical_impact": micro_impact,
                         "involved_entities": entities_list,
                         "affected_business_segments": segments_list,
-                        "estimated_duration": row_d.get("estimated_duration"),
+                        "estimated_duration": view["estimated_duration"],
                         "requires_deep_analysis": bool(row_d.get("requires_deep_analysis")),
                         "raw_content": raw_content,
                         "clean_content": clean_content,

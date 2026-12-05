@@ -199,7 +199,6 @@ export function SepaFunnelAndSentimentCard({
         <div className="grid grid-cols-2 gap-2.5">
           {(() => {
             const backendCards = Array.isArray(sentiment?.cards) && sentiment.cards.length > 0 ? sentiment.cards : null
-            const fgVal = sentiment?.fear_greed_score
             const pcrVal = sentiment?.put_call_ratio
             const volVal = sentiment?.volume_expansion_ratio
             const cards = backendCards
@@ -215,12 +214,12 @@ export function SepaFunnelAndSentimentCard({
               : [
                   {
                     id: 'fg',
-                    title: '恐慌贪婪合成情绪',
-                    value: fgVal !== null && fgVal !== undefined ? String(fgVal) : '—',
-                    sub: sentiment?.fear_greed_gauge || 'VIX 待同步',
-                    valColor: fgVal !== null && fgVal !== undefined ? (fgVal >= 60 ? 'text-emerald-500' : fgVal >= 45 ? 'text-[#3987e5]' : 'text-rose-500') : 'text-slate-500',
-                    detail: '仅基于 ^VIX 与市场涨跌广度客观推导的情绪温度指标。',
-                    param_reflection: `当前读数 ${fgVal ?? '—'} · ${sentiment?.fear_greed_gauge || '待同步'}`,
+                    title: '恐慌贪婪指数',
+                    value: '—',
+                    sub: '暂无可靠来源',
+                    valColor: 'text-slate-500',
+                    detail: '恐慌贪婪指数没有免费、免配置的官方来源，系统未接入，不用恐慌指数换算替代。',
+                    param_reflection: '暂无可靠来源',
                   },
                   {
                     id: 'pcr',
@@ -343,7 +342,7 @@ export function SepaFunnelAndSentimentCard({
                 is_quarantined_rumor={ev.is_quarantined_rumor}
                 published_at={ev.published_at}
                 source_name={ev.source_name}
-                category={ev.category}
+                category={ev.category_zh || ev.category}
                 micro_physical_impact={ev.micro_physical_impact}
                 involved_entities={ev.involved_entities}
                 affected_business_segments={ev.affected_business_segments}

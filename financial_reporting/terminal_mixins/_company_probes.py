@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from financial_core.engines.company_facts_normalizer import NormalizedCompanyFacts
 from financial_core.engines.filing_mapper import OfficialFilingMapper
 from financial_core.engines.sepa_buy_signal_engine import extract_vcp_contractions
+from financial_reporting.valuation_anchor import IMPLIED_GROWTH_BOUNDS, implied_growth
 
 from ._common import resolve_empirical_risk_profile
 
@@ -104,6 +105,76 @@ def build_credit_kmv_probe(
         return {"status": "INSUFFICIENT_INPUTS", "note": str(exc)}
 
 
+def build_sepa_trade_plan(
+    *,
+    clean_ticker: str,
+    market: str,
+    bars: List[Dict[str, Any]],
+    universe_entry: Optional[Dict[str, Any]],
+    ref_price: Optional[float],
+) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
+    """个股趋势诊断与交易计划的唯一出处：(趋势遥测, 交易执行计划)。
+
+    个股页头部关键位、技术买点探针、交易执行计划卡与 25 项指标里的趋势模型都只读这一次结果，
+    买点、止损、所处阶段与收缩足迹不会在不同模块出现不同数字。bars 为日线归档（至少 60 根）。
+    """
+    from financial_core.engines.trade_execution_engine import build_trading_execution_plan
+
+    closes_all = [b["close"] for b in bars]
+    last_c = closes_all[-1]
+    ma50 = round(fmean(closes_all[-50:]), 2)
+    ma150 = round(fmean(closes_all[-150:]), 2) if len(closes_all) >= 150 else round(fmean(closes_all), 2)
+    ma200 = round(fmean(closes_all[-200:]), 2) if len(closes_all) >= 200 else ma150
+    raw_60d_piv = round(max(b["high"] for b in bars[-60:]), 2)
+    scr_piv = (universe_entry or {}).get("pivot_price")
+    scr_rs = (universe_entry or {}).get("rs_rank")
+    pivot_px = (
+        round(float(scr_piv), 2)
+        if isinstance(scr_piv, (int, float)) and scr_piv > 0 and 0.4 <= (last_c / float(scr_piv)) <= 2.5
+        else raw_60d_piv
+    )
+    has_intraday_ohlcv = any((b["high"] > b["low"]) or (b["volume"] > 0) for b in bars[-20:])
+    sepa_record: Dict[str, Any] = {
+        "as_of_date": bars[-1]["date"],
+        "currency": "JPY" if market == "JP" else "USD",
+        "current_price": round(last_c, 2),
+        "pivot_price": pivot_px,
+        "rs_rank": float(scr_rs) if isinstance(scr_rs, (int, float)) else None,
+        "ma_50": ma50,
+        "ma_150": ma150,
+        "ma_200": ma200,
+        "high_52w": round(max(b["high"] for b in bars[-250:]), 2),
+        "low_52w": round(min(b["low"] for b in bars[-250:]), 2),
+        "contractions": extract_vcp_contractions(bars) if has_intraday_ohlcv else [],
+        "price_basis": "ohlcv" if has_intraday_ohlcv else "close_series",
+    }
+    try:
+        plan = build_trading_execution_plan(
+            ticker=clean_ticker,
+            market=market,
+            bars=bars,
+            current_price=ref_price if (isinstance(ref_price, (int, float)) and ref_price > 0) else last_c,
+            sepa_record=sepa_record,
+        )
+    except Exception:
+        plan = None
+    if plan and plan.get("status") == "READY":
+        # 阶段、收缩足迹与买点止损一律以交易计划为准
+        levels = plan.get("price_levels") or {}
+        sepa_record.update({
+            "trend_stage": plan.get("trend_stage"),
+            "trend_stage_zh": plan.get("trend_stage_zh"),
+            "is_stage_2": plan.get("trend_stage") == "Stage_2_Markup",
+            "vcp_contraction_footprint": plan.get("vcp_footprint") if has_intraday_ohlcv else "仅收盘序列 (待同步 OHLCV)",
+            "pivot_price": levels.get("pivot_price") or pivot_px,
+            "hard_stop_loss_price": levels.get("hard_stop_loss_price"),
+            "signal": plan.get("buy_signal"),
+        })
+    else:
+        sepa_record["signal"] = "PLAN_UNAVAILABLE"  # 交易计划生成失败：不给阶段与足迹，页面显示待补
+    return sepa_record, plan
+
+
 def build_ohlcv_sepa_probe(
     *,
     clean_ticker: str,
@@ -148,10 +219,7 @@ def build_ohlcv_sepa_probe(
                 "存在拆股或单位差异，已拦截曲线混算。"
             )
         else:
-            from financial_core.engines.trade_execution_engine import (
-                build_technical_series_with_mas,
-                build_trading_execution_plan,
-            )
+            from financial_core.engines.trade_execution_engine import build_technical_series_with_mas
 
             tech_payload = build_technical_series_with_mas(arch_bars, max_bars=250)
             ohlcv_bars = tech_payload["bars"]
@@ -168,74 +236,22 @@ def build_ohlcv_sepa_probe(
             )
 
             if src_tier == "daily_archive" and len(arch_bars) >= 60:
-                closes_all = [b["close"] for b in arch_bars]
-                last_c = closes_all[-1]
-                ma50 = round(fmean(closes_all[-50:]), 2)
-                ma150 = round(fmean(closes_all[-150:]), 2) if len(closes_all) >= 150 else round(fmean(closes_all), 2)
-                ma200 = round(fmean(closes_all[-200:]), 2) if len(closes_all) >= 200 else ma150
-                ma200_prev = round(fmean(closes_all[-220:-20]), 2) if len(closes_all) >= 220 else ma200
-                high_52w = round(max(b["high"] for b in arch_bars[-250:]), 2)
-                low_52w = round(min(b["low"] for b in arch_bars[-250:]), 2)
-                raw_60d_piv = round(max(b["high"] for b in arch_bars[-60:]), 2)
-                scr_piv = (universe_entry or {}).get("pivot_price")
-                scr_rs = (universe_entry or {}).get("rs_rank")
-                pivot_px = (
-                    round(float(scr_piv), 2)
-                    if isinstance(scr_piv, (int, float)) and scr_piv > 0 and 0.4 <= (last_c / float(scr_piv)) <= 2.5
-                    else raw_60d_piv
+                sepa_record, trading_execution_plan = build_sepa_trade_plan(
+                    clean_ticker=clean_ticker,
+                    market=market,
+                    bars=arch_bars,
+                    universe_entry=universe_entry,
+                    ref_price=ref_quote_px,
                 )
-                is_stage2 = bool(
-                    len(closes_all) >= 150
-                    and last_c > ma50
-                    and ma50 > ma150
-                    and (len(closes_all) < 200 or (ma150 > ma200 and ma200 >= ma200_prev))
-                )
-                has_intraday_ohlcv = any((b["high"] > b["low"]) or (b["volume"] > 0) for b in arch_bars[-20:])
-                if has_intraday_ohlcv:
-                    contractions = extract_vcp_contractions(arch_bars)
-                    if len(contractions) >= 2:
-                        vcp_code = f"{min(12, max(4, len(tail_bars) // 5))}W {int(round(contractions[0]['drop_pct']))}/{int(round(contractions[-1]['drop_pct']))} {len(contractions)}T"
-                    else:
-                        vcp_code = f"{len(tail_bars)}D 实测"
+                if sepa_record["price_basis"] == "ohlcv":
                     ohlcv_status = "SEPA_OHLCV_LIVE"
                     ohlcv_note = f"基于 {len(arch_bars)} 个交易日真实日线 OHLCV（截至 {recent_dates[-1]}）测算均线与波动收敛结构。"
-                    sig_str = "STAGE_2_UPTREND" if is_stage2 else "CONSOLIDATING_OR_BASING"
                 else:
-                    contractions = []
-                    vcp_code = "仅收盘序列 (待同步 OHLCV)"
                     ohlcv_status = "SEPA_CLOSE_TREND_ONLY"
                     ohlcv_note = (
                         f"当前为基于 {len(arch_bars)} 个交易日批量收盘序列（截至 {recent_dates[-1]}）的均线趋势定位，"
                         "未含盘中高低点与真实成交量，暂不测算日内 VCP 收缩与地量抽干。"
                     )
-                    sig_str = "CLOSE_TREND_ALIGNED" if is_stage2 else "CONSOLIDATING_OR_BASING"
-                sepa_record = {
-                    "as_of_date": recent_dates[-1],
-                    "currency": "JPY" if market == "JP" else "USD",
-                    "current_price": round(last_c, 2),
-                    "pivot_price": pivot_px,
-                    "rs_rank": float(scr_rs) if isinstance(scr_rs, (int, float)) else None,
-                    "ma_50": ma50,
-                    "ma_150": ma150,
-                    "ma_200": ma200,
-                    "high_52w": high_52w,
-                    "low_52w": low_52w,
-                    "is_stage_2": is_stage2,
-                    "vcp_contraction_footprint": vcp_code,
-                    "contractions": contractions,
-                    "price_basis": "ohlcv" if has_intraday_ohlcv else "close_series",
-                    "signal": sig_str,
-                }
-                try:
-                    trading_execution_plan = build_trading_execution_plan(
-                        ticker=clean_ticker,
-                        market=market,
-                        bars=arch_bars,
-                        current_price=ref_quote_px if (isinstance(ref_quote_px, (int, float)) and ref_quote_px > 0) else last_c,
-                        sepa_record=sepa_record,
-                    )
-                except Exception:
-                    trading_execution_plan = None
             elif len(arch_bars) >= 5:
                 ohlcv_status = "HISTORICAL_ARCHIVE_SERIES"
                 ohlcv_note = f"当前仅存历史归档 K 线（{archive_period}，共 {len(arch_bars)} 日）；图表真实反映归档期内收盘轨迹，实盘 VCP 需拉取近期日线。"
@@ -380,20 +396,21 @@ def build_forensics_m_score_probe(
 
 
 def build_reverse_dcf_and_dio_probes(
-    service: Any,
     *,
     market: str,
     expected_ccy: str,
     is_non_corp: bool,
     nf: NormalizedCompanyFacts,
     cur_price: Optional[float],
-    quotes_map: Dict[str, Dict[str, Any]],
-    as_of_iso: str,
+    anchor: Optional[Dict[str, Any]],
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    """构造反向 DCF 隐含增速与实体存货周转天数 (DIO) 探针."""
+    """构造市场隐含增速与实体存货周转天数 (DIO) 探针.
+
+    隐含增速只用页面那份估值的折现率、永续增长与起点现金流（anchor，见 valuation_anchor），
+    与 25 项指标里的同名结果是同一次计算；没有可用的现金流折现估值时不单独推算。
+    """
     eval_price = float(cur_price) if (cur_price and float(cur_price) > 0) else 0.0
     sym_pref = "¥" if market == "JP" else "$"
-    num_fcf = nf.free_cash_flow
     num_shares = nf.diluted_shares
 
     if is_non_corp:
@@ -406,51 +423,38 @@ def build_reverse_dcf_and_dio_probes(
             "status": "CURRENCY_MISMATCH_BLOCKED",
             "note": f"财报原币种 [{nf.adr_currency_blocked}] 与盘口币种 [{expected_ccy}] 不一致，已拦截反向 DCF 混算。",
         }
-    elif eval_price > 0 and num_fcf and num_shares and num_fcf > 0 and num_shares > 0:
-        dyn_rf, _, _ = service._resolve_risk_free_baseline(market, quotes_map=quotes_map, as_of_iso=as_of_iso)
-        if dyn_rf is None:
-            reverse_dcf_probe = {
-                "status": "REQUIRES_JP_RF_BASELINE",
-                "note": "暂缺官方 JPY 10年期国债无风险利率基准，已严格隔离美债 ^TNX 跨币种混算（请在估值参数栏手动输入 JGB 无风险利率推演）。",
-            }
-        else:
-            try:
-                from finance_tools.forensics_and_valuation.valuation import reverse_dcf
-
-                net_d = float(nf.total_debt or 0.0) - float(nf.cash or 0.0)
-                t_g = 0.015 if market == "JP" else 0.025
-                discount_r = max(t_g + 0.02, min(0.15, dyn_rf + 0.055))
-                rev_res = reverse_dcf(
-                    target_price=eval_price,
-                    cash_flow=float(num_fcf),
-                    years=5,
-                    discount_rate=discount_r,
-                    terminal_growth=t_g,
-                    shares=float(num_shares),
-                    scope="FCFF",
-                    net_debt=net_d,
-                    lower=-0.4,
-                    upper=0.9,
-                )
-                if rev_res.get("status") == "converged":
-                    implied_g = round(float(rev_res["implied_growth"]) * 100.0, 2)
-                    reverse_dcf_probe = {
-                        "status": "CONVERGED",
-                        "target_price": eval_price,
-                        "currency": "JPY" if market == "JP" else "USD",
-                        "implied_fcf_growth_5y_pct": implied_g,
-                        "discount_rate_pct": round(discount_r * 100.0, 2),
-                        "terminal_growth_pct": round(t_g * 100.0, 2),
-                        "iterations": rev_res.get("iterations", 0),
-                        "summary_zh": f"当前市价 {sym_pref}{eval_price:,.2f} 隐含未来 5 年自由现金流需维持年化 {implied_g}% 复合高增速 (基于 WACC {discount_r*100:.1f}%)",
-                    }
-                else:
-                    reverse_dcf_probe = {
-                        "status": rev_res.get("status", "OUT_OF_BOUNDS"),
-                        "note": "当前股价超出 5 年 -40%~+90% FCF 增速收敛区间",
-                    }
-            except Exception as exc:
-                reverse_dcf_probe = {"status": "INSUFFICIENT_INPUTS", "note": str(exc)}
+    elif anchor is None:
+        reverse_dcf_probe = {
+            "status": "REQUIRES_VALUATION",
+            "note": "该标的暂无可用的现金流折现估值，不单独推算市场隐含增速（避免与估值区间口径不一）。",
+        }
+    elif eval_price > 0 and num_shares and num_shares > 0 and anchor["owner_fcf_m"] > 0:
+        lo, hi = IMPLIED_GROWTH_BOUNDS
+        try:
+            net_d = float(nf.total_debt or 0.0) - float(nf.cash or 0.0)
+            rev_res = implied_growth(eval_price, anchor, float(num_shares), net_d)
+            if rev_res.get("status") == "converged":
+                implied_g = round(float(rev_res["implied_growth"]) * 100.0, 2)
+                reverse_dcf_probe = {
+                    "status": "CONVERGED",
+                    "target_price": eval_price,
+                    "currency": "JPY" if market == "JP" else "USD",
+                    "implied_fcf_growth_5y_pct": implied_g,
+                    "discount_rate_pct": round(anchor["discount_rate"] * 100.0, 2),
+                    "terminal_growth_pct": round(anchor["terminal_growth"] * 100.0, 2),
+                    "iterations": rev_res.get("iterations", 0),
+                    "summary_zh": (
+                        f"当前市价 {sym_pref}{eval_price:,.2f} 隐含未来 5 年自由现金流需维持年化 {implied_g}% 复合增速"
+                        f"（与估值区间同一折现率 {anchor['discount_rate']*100:.1f}%）"
+                    ),
+                }
+            else:
+                reverse_dcf_probe = {
+                    "status": "OUT_OF_BOUNDS",
+                    "note": f"当前股价超出 5 年自由现金流增速 {lo*100:+.0f}%~{hi*100:+.0f}% 的推算区间",
+                }
+        except ValueError as exc:
+            reverse_dcf_probe = {"status": "INSUFFICIENT_INPUTS", "note": str(exc)}
     else:
         reverse_dcf_probe = {
             "status": "REQUIRES_POSITIVE_FCF_AND_PRICE",

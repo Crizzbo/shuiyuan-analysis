@@ -42,7 +42,33 @@ class EventCategory(str, Enum):
     CLIMATE_INSURANCE = "Climate_Catastrophe_Insurance"
     MARITIME_SANCTIONS = "Maritime_Insurance_Sanctions"
     SOVEREIGN_DEBT = "Sovereign_Debt_Liquidity"
+    CORPORATE_FILING = "Corporate_Filing_Disclosure"    # 上市公司法定申报 (8-K/10-K/10-Q 等)
+    CORPORATE_RELEASE = "Corporate_Official_Release"    # 企业官方博客与新闻室发布
     OTHER_MACRO = "Other_Macro_Event"
+
+
+# 分类的中文名称（页面只显示中文名，SSOT；新增分类须同时补这里）
+EVENT_CATEGORY_ZH: Dict[str, str] = {
+    EventCategory.GEOPOLITICAL.value: "地缘政治与出口管制",
+    EventCategory.STATE_POLICY.value: "监管政策",
+    EventCategory.PHYSICAL_DISRUPTION.value: "工厂突发停产",
+    EventCategory.SUPPLY_CHAIN_CHOKEPOINT.value: "供应链咽喉",
+    EventCategory.LABOR_STRIKES.value: "罢工与运输中断",
+    EventCategory.ANTITRUST_LITIGATION.value: "反垄断与诉讼",
+    EventCategory.COMMODITY_SQUEEZE.value: "大宗商品现货紧缺",
+    EventCategory.CENTRAL_BANK_LIQUIDITY.value: "央行与货币政策",
+    EventCategory.ENERGY_GRID.value: "电网与能源供应",
+    EventCategory.CYBER_INFRASTRUCTURE.value: "网络安全与基础设施",
+    EventCategory.BIOSECURITY_EMBARGO.value: "生物安全与医药禁令",
+    EventCategory.CRITICAL_MINERALS.value: "关键矿产出口许可",
+    EventCategory.DEFENSE_PROCUREMENT.value: "国防采购授权",
+    EventCategory.CLIMATE_INSURANCE.value: "气候灾害与保险",
+    EventCategory.MARITIME_SANCTIONS.value: "海运保险与制裁",
+    EventCategory.SOVEREIGN_DEBT.value: "国债与财政流动性",
+    EventCategory.CORPORATE_FILING.value: "公司法定申报",
+    EventCategory.CORPORATE_RELEASE.value: "公司官方发布",
+    EventCategory.OTHER_MACRO.value: "综合财经事件",
+}
 
 
 class SourceCredibilityTier(str, Enum):

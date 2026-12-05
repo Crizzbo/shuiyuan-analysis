@@ -32,6 +32,49 @@ def _resolve_primary_filing_currency(facts: Dict[str, Any]) -> Optional[str]:
     return None
 
 
+SAME_PERIOD_TOLERANCE_DAYS = 25  # 结账日相差在此以内视为同一财年
+SPLIT_SIZED_JUMP = (2.0 / 3.0, 1.5)  # 股数一年内变动超出此范围，按可能的拆股/合股处理
+
+
+def _days_apart(a: str, b: str) -> int:
+    return abs((datetime.fromisoformat(a[:10]) - datetime.fromisoformat(b[:10])).days)
+
+
+def _share_counts_by_filing(namespaces: List[Dict[str, Any]], tags: Tuple[str, ...]) -> List[Tuple[str, Dict[str, float]]]:
+    """每份年报里报告的全年加权股数：[(报送日期, {结账日: 股数})]，按报送日期新到旧。
+
+    一份年报会同时列出最近两三个财年的股数，且拆股后的年报会按拆股后口径重述往年数字；
+    同一份年报内的数字口径一致，用来计算股本同比，才不会把拆股当成增发。
+    """
+    filings: Dict[Tuple[str, str], Tuple[str, Dict[str, float]]] = {}
+    for ns in namespaces:
+        for tag in tags:
+            for items in ((ns.get(tag) or {}).get("units") or {}).values():
+                for it in items:
+                    start, end, val = it.get("start"), it.get("end"), it.get("val")
+                    if (it.get("form") not in ("10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A")
+                            or not start or not end or not isinstance(val, (int, float)) or val <= 0
+                            or _days_apart(start, end) < 300):
+                        continue
+                    key = (tag, str(it.get("accn") or it.get("filed") or ""))
+                    filed, by_end = filings.setdefault(key, (str(it.get("filed") or ""), {}))
+                    by_end[end] = float(val)
+    return sorted(filings.values(), key=lambda f: f[0], reverse=True)
+
+
+def _same_filing_ratio(filings: List[Tuple[str, Dict[str, float]]], prev_end: str, cur_end: str) -> Optional[float]:
+    """最近一份同时报告两个财年股数的年报中，后一年/前一年的比值；找不到时返回 None。"""
+    def pick(by_end: Dict[str, float], target: str) -> Optional[float]:
+        hits = [v for e, v in by_end.items() if _days_apart(e, target) <= SAME_PERIOD_TOLERANCE_DAYS]
+        return hits[0] if hits else None
+
+    for _, by_end in filings:
+        prev_v, cur_v = pick(by_end, prev_end), pick(by_end, cur_end)
+        if prev_v and cur_v:
+            return cur_v / prev_v
+    return None
+
+
 def extract_multi_year_history(
     collector_cls: Any,
     companyfacts: Dict[str, Any],
@@ -122,14 +165,32 @@ def extract_multi_year_history(
             "shares_yoy_pct": None,
         })
 
+    share_filings = _share_counts_by_filing(namespaces, collector_cls.SHARES_TAGS)
+    share_ratios: Dict[int, float] = {}
     for idx in range(1, len(rows)):
         prev, cur = rows[idx - 1], rows[idx]
         if prev["revenue"] and prev["revenue"] > 0 and cur["revenue"] is not None:
             cur["revenue_yoy_pct"] = round(((cur["revenue"] - prev["revenue"]) / prev["revenue"]) * 100.0, 2)
         if prev["free_cash_flow"] and prev["free_cash_flow"] > 0 and cur["free_cash_flow"] is not None:
             cur["fcf_yoy_pct"] = round(((cur["free_cash_flow"] - prev["free_cash_flow"]) / abs(prev["free_cash_flow"])) * 100.0, 2)
-        if prev["diluted_shares"] and prev["diluted_shares"] > 0 and cur["diluted_shares"] is not None:
-            cur["shares_yoy_pct"] = round(((cur["diluted_shares"] - prev["diluted_shares"]) / prev["diluted_shares"]) * 100.0, 2)
+        ratio = _same_filing_ratio(share_filings, prev["period_end"], cur["period_end"])
+        if ratio is None and prev["diluted_shares"] and cur["diluted_shares"]:
+            # 没有同一份年报对照（如只报期末股数）时，变动在拆股量级以内才直接相除；更大的跳变可能是拆股，不硬算
+            raw = cur["diluted_shares"] / prev["diluted_shares"]
+            ratio = raw if SPLIT_SIZED_JUMP[0] < raw < SPLIT_SIZED_JUMP[1] else None
+        if ratio is not None:
+            share_ratios[idx] = ratio
+            cur["shares_yoy_pct"] = round((ratio - 1.0) * 100.0, 2)
+
+    # 往年股数统一折算到最新一年的口径（拆股后可比），仅在逐年都有同一份年报对照时折算
+    for idx in range(len(rows) - 1, 0, -1):
+        cur, prev = rows[idx], rows[idx - 1]
+        if idx not in share_ratios or not cur["diluted_shares"] or not prev["diluted_shares"]:
+            break
+        restated = cur["diluted_shares"] / share_ratios[idx]
+        if abs(restated / prev["diluted_shares"] - 1.0) > 0.01:
+            prev["diluted_shares"] = restated
+            prev["shares_restated_to_latest_basis"] = True
 
     return rows[-max_years:]
 

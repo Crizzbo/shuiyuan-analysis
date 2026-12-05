@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react'
 import { Pagination } from '../Pagination'
 import { EventCard, NewspaperIcon, SearchIcon } from '../common'
-import { formatSourceName } from '../../utils/format'
+import { formatEventCategory, formatSourceName } from '../../utils/format'
 import type { TerminalNewsItem } from '../../types/api'
 
 export interface OfficialNewsStreamProps {
@@ -188,7 +188,7 @@ export const OfficialNewsStream: React.FC<OfficialNewsStreamProps> = ({
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] bg-[var(--surface-color)] border border-sky-200/70 dark:border-sky-800/60 hover:border-sky-300 dark:hover:border-slate-700'
               }`}
             >
-              <span>{cat}</span>
+              <span>{newsItems.find((n) => n.category === cat)?.category_zh || formatEventCategory(cat) || '其他'}</span>
               <span
                 className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
                   newsCategoryFilter === cat ? 'bg-white/20 text-white' : 'bg-sky-50 dark:bg-slate-800 text-sky-700 dark:text-slate-300'
@@ -216,7 +216,7 @@ export const OfficialNewsStream: React.FC<OfficialNewsStreamProps> = ({
               severity={item.severity}
               published_at={item.published_at || undefined}
               source_name={item.source}
-              category={item.category}
+              category={item.category_zh || item.category}
               micro_physical_impact={item.micro_physical_impact}
               involved_entities={item.involved_entities}
               is_distilled={item.is_distilled}

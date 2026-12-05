@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo
 
 from data_ingestion.core import Archive, encode, project_path
 from finance_tools.events_and_verification.event_radar_collector import EventRadarCollector, RadarDatabaseManager
+from financial_core.engines.event_radar_engine import EVENT_CATEGORY_ZH
 from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 from financial_core.engines.market_reconciliation_engine import MarketReconciliationEngine
 from financial_core.engines.universe_filter_engine import (
@@ -405,6 +406,7 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
                         "verification_status": distilled.get("verification_status") or "Pending_Verification",
                         "severity": distilled.get("severity_level") or "P3",
                         "category": distilled.get("category"),
+                        "category_zh": EVENT_CATEGORY_ZH.get(distilled.get("category") or "", ""),
                         "involved_entities": parsed_ent,
                         "micro_physical_impact": distilled.get("micro_physical_impact"),
                         "is_distilled": bool(distilled),

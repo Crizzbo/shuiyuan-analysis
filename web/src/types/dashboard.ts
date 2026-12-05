@@ -286,6 +286,7 @@ export interface MarketStatisticsData {
       pct: number
       tone: 'up' | 'down' | 'neutral'
     }>
+    distribution_shape?: { label: string; quartile_skew: number; sample_count: number } | null
   }
   ma_penetration: {
     above_20d_pct: number

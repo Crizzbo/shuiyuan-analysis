@@ -358,7 +358,9 @@ export interface CompanyAnalysisData {
         contractions?: Array<{ drop_pct: number; duration_days: number }>
         vcp_contraction_footprint?: string
         signal?: string
-        stage?: string
+        trend_stage?: string
+        trend_stage_zh?: string
+        hard_stop_loss_price?: number
         [key: string]: unknown
       }
       recent_closes?: number[]
@@ -430,6 +432,7 @@ export interface CompanyAnalysisData {
       event_id: string
       title: string
       category: string
+      category_zh?: string
       severity: string
       published_at: string
       published_date?: string

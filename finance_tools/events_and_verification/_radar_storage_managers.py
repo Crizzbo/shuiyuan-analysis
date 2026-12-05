@@ -371,21 +371,33 @@ class RadarDatabaseManager:
             return results
 
     def get_events_map_by_title(self) -> Dict[str, Dict[str, Any]]:
-        """按标题索引已落盘事件的元数据映射表，供调度器与新闻流快速注记。"""
+        """按标题索引已落盘事件的元数据映射表，供调度器与新闻流快速注记。
+
+        分类、重要性、涉及主体与摘要按原标题、正文与信源现场重算（旧记录的入库摘要可能来自关键词模板，不采用）。
+        """
         radar_map: Dict[str, Dict[str, Any]] = {}
         if not self.db_path.exists():
             return radar_map
         try:
             import re
+            engine = EventDistillationEngine()
             with sqlite3.connect(f"file:{self.db_path.as_posix()}?mode=ro", uri=True) as conn:
                 conn.row_factory = sqlite3.Row
                 cursor = conn.cursor()
                 cursor.execute(
-                    "SELECT title, category, severity_level, verification_status, involved_entities, micro_physical_impact FROM radar_events"
+                    "SELECT title, source_name, raw_content, verification_status FROM radar_events"
                 )
                 for row in cursor.fetchall():
                     raw_t = row["title"] or ""
-                    d = dict(row)
+                    view = engine.distill_single_event(raw_t, row["raw_content"] or "", row["source_name"] or "")
+                    d = {
+                        "title": raw_t,
+                        "verification_status": row["verification_status"],
+                        "category": view["category"],
+                        "severity_level": view["severity_level"],
+                        "involved_entities": view["involved_entities"],
+                        "micro_physical_impact": view["micro_physical_impact"],
+                    }
                     radar_map[raw_t] = d
                     norm_k = re.sub(r"\s+", " ", raw_t).strip().lower()
                     if norm_k:

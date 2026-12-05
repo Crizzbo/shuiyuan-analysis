@@ -189,7 +189,7 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
           <div className="space-y-1.5">
             <MicroImpactBox
               impact={activeEvent.micro_physical_impact || '暂无结构化微观业务传导分析'}
-              category={activeEvent.category}
+              category={activeEvent.category_zh || activeEvent.category}
               title="业务冲击与微观传导分析"
             />
           </div>

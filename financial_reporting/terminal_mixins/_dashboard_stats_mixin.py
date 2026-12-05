@@ -22,6 +22,32 @@ from ._common import (
 )
 
 
+
+
+DISTRIBUTION_SHAPE_MIN_SAMPLES = 30   # 样本少于此数不判断分布形状
+DISTRIBUTION_SYMMETRIC_BAND = 0.1     # 四分位偏度绝对值在此以内视为大致对称（取值范围 -1~1）
+
+
+def _return_distribution_shape(returns: List[float]) -> Optional[Dict[str, Any]]:
+    """当日全市场个股涨跌幅的分布形状，样本不足时返回 None。
+
+    用四分位偏度（上四分位、下四分位相对中位数的距离差），不用三阶矩偏度：
+    全市场上万只股票里只要有一两只异常涨跌（如低价股翻倍），三阶矩偏度就会被拉到上百，失去意义。
+    """
+    n = len(returns)
+    if n < DISTRIBUTION_SHAPE_MIN_SAMPLES:
+        return None
+    s = sorted(returns)
+    q1, q2, q3 = s[n // 4], s[n // 2], s[(3 * n) // 4]
+    spread = q3 - q1
+    skew = ((q3 - q2) - (q2 - q1)) / spread if spread > 0 else 0.0
+    if skew > DISTRIBUTION_SYMMETRIC_BAND:
+        label = "右偏：上涨一侧拉得更开"
+    elif skew < -DISTRIBUTION_SYMMETRIC_BAND:
+        label = "左偏：下跌一侧拉得更开"
+    else:
+        label = "大致对称"
+    return {"label": label, "quartile_skew": round(skew, 2), "sample_count": n}
 
 class _DashboardStatsMixin:
     """核心资产估值决策卡、全盘宽度与 SEPA 漏斗情绪统计 Mixin."""
@@ -237,6 +263,8 @@ class _DashboardStatsMixin:
             {"range": "< -3%", "count": sum(1 for r in all_returns if r < -3.0), "pct": round(sum(1 for r in all_returns if r < -3.0) / tot_rets * 100.0, 1), "tone": "down"},
         ]
 
+        distribution_shape = _return_distribution_shape(all_returns)
+
         # 基于真实日线闭合柱线 (daily_archive) 计算客观均线渗透率与 52 周新高/新低家数（优先读 SQLite 预计算均线标志）
         summary_flags = getattr(self, "_ohlcv_summary_flags", None) or {}
         ma_eligible = {20: 0, 50: 0, 150: 0, 200: 0}
@@ -426,21 +454,17 @@ class _DashboardStatsMixin:
                 "catalyst_driver": f"{vcp_raw or 'VCP收敛'} · 距高 -{pull_pct:.1f}% · 地量 {dry_pct:.0f}%",
             })
 
-        # 动态情绪四联卡 (仅使用真实可观测数据：^VIX 合成恐慌贪婪 + 真实 OHLCV 量能倍率；未接入源如实披露)
+        # 动态情绪四联卡 (仅使用真实可观测数据：真实 OHLCV 量能倍率；未接入源如实披露)
         vix_raw = (quotes_map.get("^VIX") or {}).get("price")
         if vix_raw is None:
             vix_ent = ohlcv_index.get("^VIX")
             vix_raw = vix_ent[1][-1]["close"] if (vix_ent and vix_ent[1]) else None
         vix_val = float(vix_raw) if isinstance(vix_raw, (int, float)) and math.isfinite(vix_raw) and vix_raw > 0 else None
-        fg_score = int(max(15, min(85, round(100.0 - (vix_val - 12.0) * 3.2)))) if vix_val is not None else None
-        if fg_score is None:
-            fg_gauge = "VIX 待拉取"
-            fg_status = "PENDING_VIX"
-            fg_color = "text-slate-500"
-        else:
-            fg_gauge = "贪婪蓄势 (Greed)" if fg_score >= 60 else ("中性博弈 (Neutral)" if fg_score >= 45 else "恐慌防御 (Fear)")
-            fg_status = "GREED_ACCUMULATING" if fg_score >= 60 else ("NEUTRAL_BALANCE" if fg_score >= 45 else "FEAR_DEFENSIVE")
-            fg_color = "text-emerald-500" if fg_score >= 60 else ("text-[#3987e5]" if fg_score >= 45 else "text-rose-500")
+        # 恐慌贪婪指数没有免费、免配置的可靠来源；不用恐慌指数 (VIX) 换算冒充（与日报同一口径：暂无可靠来源）
+        fg_score = None
+        fg_gauge = "暂无可靠来源"
+        fg_status = "PENDING_SOURCE"
+        fg_color = "text-slate-500"
 
         # 真实全 OHLCV 日线成交量倍率均值（相对前 50 日均量）
         seen_vol_syms: set[str] = set()
@@ -502,7 +526,8 @@ class _DashboardStatsMixin:
         inflow_str = "—"
 
         return {
-            "advance_decline": {"us": us_breadth, "jp": jp_breadth, "histogram": histogram},
+            "advance_decline": {"us": us_breadth, "jp": jp_breadth, "histogram": histogram,
+                                "distribution_shape": distribution_shape},
             "ma_penetration": {
                 "above_20d_pct": ma20_pct,
                 "above_50d_pct": ma50_pct,
@@ -548,15 +573,15 @@ class _DashboardStatsMixin:
                 "cards": [
                     {
                         "id": "fg",
-                        "title": "恐慌贪婪合成情绪",
-                        "value": str(fg_score) if fg_score is not None else "—",
+                        "title": "恐慌贪婪指数",
+                        "value": "—",
                         "status": fg_status,
-                        "status_zh": fg_gauge.split()[0],
+                        "status_zh": fg_gauge,
                         "sub": fg_gauge,
                         "val_color": fg_color,
                         "detail": (
-                            f"仅基于实时/归档标普恐慌指数 (^VIX 现值 {vix_val:.2f}) 推导的市场情绪温度计。"
-                            if vix_val is not None else "暂无有效 ^VIX 报价，等待同步行情快照。"
+                            "恐慌贪婪指数没有免费、免配置的官方来源，系统未接入，不用恐慌指数换算替代。"
+                            + (f"标普恐慌指数现值 {vix_val:.2f}。" if vix_val is not None else "")
                         ),
                     },
                     {

@@ -71,7 +71,7 @@ const DEFAULT_MARKET_STATS: MarketStatisticsData = {
   },
   capital_and_sentiment: {
     fear_greed_score: null,
-    fear_greed_gauge: '待同步 VIX',
+    fear_greed_gauge: '暂无可靠来源',
     put_call_ratio: null,
     put_call_signal: '待接入期权/PCR数据源',
     institutional_net_inflow_str: '—',
@@ -309,6 +309,7 @@ export function DashboardTab({
             usAD={stats.advance_decline.us}
             jpAD={stats.advance_decline.jp}
             histogram={stats.advance_decline.histogram}
+            distributionShape={stats.advance_decline.distribution_shape}
             sectors={stats.sectors}
             ma={stats.ma_penetration}
             onSelectTicker={onSelectTicker}
