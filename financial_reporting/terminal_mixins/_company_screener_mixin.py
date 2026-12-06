@@ -6,6 +6,7 @@ import json
 import math
 from pathlib import Path
 from statistics import fmean
+import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -21,6 +22,11 @@ from financial_reporting.screener_valuation_indexer import (
     load_screener_valuation_index,
 )
 from ._common import TICKER_ZH_FALLBACK, _safe_read_json, _utc_now_iso, resolve_empirical_risk_profile, universe_counts
+from ._quotes_ohlcv_mixin import _archive_content_sig
+
+# 全市场名录同一时间只建一次：重启后首建要解析上千份 SEC 底账（冷盘可达一分钟），
+# 启动预热与用户请求同时到达时，后到的排队取刚建好的结果，不再重复解析
+_UNIVERSE_BUILD_LOCK = threading.Lock()
 
 
 
@@ -37,7 +43,6 @@ class _CompanyScreenerMixin:
         sec_p = self.data_dir / "pipeline_state" / "sec_collection_progress.json"
         qual_p = self.data_dir / "screening" / "qualified_candidates.json"
         q_db = self.root / ".cache" / "terminal" / "queue.sqlite3"
-        q_wal = self.root / ".cache" / "terminal" / "queue.sqlite3-wal"
 
         def _mt(p: Path) -> int:
             try:
@@ -45,22 +50,30 @@ class _CompanyScreenerMixin:
             except OSError:
                 return 0
 
-        return (_mt(raw_dir), _mt(sec_p), _mt(qual_p), _mt(q_db), _mt(q_wal))
+        # 调度库按日线归档内容判断（任务状态写入不算变化）；60 秒过期另由 _cached_universe 控制
+        return (_mt(raw_dir), _mt(sec_p), _mt(qual_p), _archive_content_sig(q_db))
 
-    def _get_full_universe_index(self) -> List[Dict[str, Any]]:
-        sig_now = self._compute_universe_cache_sig()
-        now_m = time.monotonic()
+    def _cached_universe(self, sig_now: Tuple[Any, ...]) -> Optional[List[Dict[str, Any]]]:
+        """签名一致且建成不到 60 秒（行情时效文字随时间变化）的名录；否则 None。"""
         with self._lock:
             cached = getattr(self, "_universe_cache", None)
             cached_meta = getattr(self, "_universe_cache_meta", None)
-            if (
-                cached is not None
-                and cached_meta is not None
-                and cached_meta[0] == sig_now
-                and (now_m - cached_meta[1]) < 60.0
-            ):
+            if cached is not None and cached_meta is not None and cached_meta[0] == sig_now                     and (time.monotonic() - cached_meta[1]) < 60.0:
                 return cached
+        return None
 
+    def _get_full_universe_index(self) -> List[Dict[str, Any]]:
+        cached = self._cached_universe(self._compute_universe_cache_sig())
+        if cached is not None:
+            return cached
+        with _UNIVERSE_BUILD_LOCK:
+            sig_now = self._compute_universe_cache_sig()
+            cached = self._cached_universe(sig_now)  # 排队期间别人可能已建好
+            if cached is not None:
+                return cached
+            return self._build_full_universe_index(sig_now)
+
+    def _build_full_universe_index(self, sig_now: Tuple[Any, ...]) -> List[Dict[str, Any]]:
         def _resolve_usdjpy_fx(qmap: Dict[str, Any]) -> float:
             q_fx = qmap.get("USDJPY") or {}
             px = q_fx.get("price") or q_fx.get("raw_price") or q_fx.get("previous_close")

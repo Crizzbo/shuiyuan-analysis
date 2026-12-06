@@ -25,6 +25,16 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 EXCLUSIONS_PATH = PROJECT_ROOT / "config" / "terminal-evidence-exclusions.json"
 
 _READINESS_CACHE: Dict[str, Any] = {}
+# 行情文件写后不改：每个文件的判定结果（标的与成交时间；不合格为 None）按目录、文件名缓存，
+# 完备度缓存过期重扫时只解析新增文件。读不出（正在写入或损坏）的文件不缓存，下次再读。
+_QUOTE_OBSERVATIONS: Dict[str, Dict[str, Optional[Tuple[str, datetime]]]] = {}
+_QUOTE_FILE_PATTERN = re.compile(r"^\d{8}T\d{6}_\d+Z_([A-Za-z0-9_.^=-]+)_market_quote\.json$")
+_UNREADABLE = object()
+_VALID_QUOTE_SOURCES = frozenset({
+    "google_finance_verified_quote",
+    "verified_market_quote_ingestion",
+    "google_sheets_concurrent_collector",
+})
 
 # 完备度分组（按此顺序展示）：美股、日股按各自收盘判定；外汇近乎全天交易，单独成组
 MARKET_NAMES_ZH = {"US": "美股", "JP": "日股", "FX": "外汇"}
@@ -67,6 +77,34 @@ def is_excluded_quote(path: Path, payload: Dict[str, Any]) -> bool:
         price is not None and isinstance(quotes, dict) and len(quotes) == 1
         and any(isinstance(row, dict) and row.get("current_price") == price for row in quotes.values())
     )
+
+
+def _quote_observation(path: Path) -> Any:
+    """判定一份行情文件：合格返回 (标的, 成交时间)，不合格返回 None，读不出返回 _UNREADABLE。
+
+    只看文件本身（来源、排除名单、标的一致、有效正价、可解析的时间戳），与扫描时刻无关，结果可按文件缓存。
+    """
+    match = _QUOTE_FILE_PATTERN.fullmatch(path.name)
+    if not match:
+        return None
+    ticker = match.group(1).upper()
+    try:
+        payload = json.loads(path.read_bytes())
+    except (OSError, ValueError):
+        return _UNREADABLE
+    try:
+        if payload.get("source") not in _VALID_QUOTE_SOURCES or is_excluded_quote(path, payload):
+            return None
+        quote = payload.get("quotes", {}).get(ticker)
+        if not isinstance(quote, dict) or quote.get("ticker") != ticker or quote.get("is_valid") is not True:
+            return None
+        price = quote.get("current_price")
+        if type(price) not in (int, float) or not math.isfinite(price) or price <= 0:
+            return None
+        observed, _ = QuoteFreshnessGateway.parse_iso_or_tz_timestamp(quote.get("timestamp_iso") or "")
+    except (AttributeError, TypeError, ValueError):
+        return None
+    return ticker, observed
 
 
 @dataclass(frozen=True)
@@ -196,34 +234,24 @@ class DataReadinessTracker:
 
     def _scan_newest_valid_quotes(self, now: datetime) -> Dict[str, datetime]:
         """每个标的最新一条有效报价的成交时间（排除演示批次、无效价与未来时间）。"""
-        pattern = re.compile(r"^\d{8}T\d{6}_\d+Z_([A-Za-z0-9_.^=-]+)_market_quote\.json$")
+        cache = _QUOTE_OBSERVATIONS.setdefault(str(self.raw_dir), {})
+        names = set()
         newest: Dict[str, datetime] = {}
         for path in self.raw_dir.glob("*_market_quote.json"):
-            match = pattern.fullmatch(path.name)
-            if not match:
+            names.add(path.name)
+            if path.name not in cache:
+                hit = _quote_observation(path)
+                if hit is _UNREADABLE:
+                    continue
+                cache[path.name] = hit
+            hit = cache[path.name]
+            if hit is None or hit[1] > now:  # 未来时间按扫描时刻判定，不进缓存
                 continue
-            ticker = match.group(1).upper()
-            try:
-                payload = json.loads(path.read_text(encoding="utf-8"))
-                if (payload.get("source") not in (
-                        "google_finance_verified_quote",
-                        "verified_market_quote_ingestion",
-                        "google_sheets_concurrent_collector",
-                ) or is_excluded_quote(path, payload)):
-                    continue
-                quote = payload.get("quotes", {}).get(ticker)
-                if not isinstance(quote, dict) or quote.get("ticker") != ticker or quote.get("is_valid") is not True:
-                    continue
-                price = quote.get("current_price")
-                if type(price) not in (int, float) or not math.isfinite(price) or price <= 0:
-                    continue
-                observed, _ = QuoteFreshnessGateway.parse_iso_or_tz_timestamp(quote.get("timestamp_iso") or "")
-                if observed > now:
-                    continue
-            except (OSError, AttributeError, TypeError, ValueError):
-                continue
+            ticker, observed = hit
             if ticker not in newest or observed > newest[ticker]:
                 newest[ticker] = observed
+        for gone in cache.keys() - names:
+            del cache[gone]
         return newest
 
     def _merge_market_close(self, newest: Dict[str, datetime], now: datetime) -> None:

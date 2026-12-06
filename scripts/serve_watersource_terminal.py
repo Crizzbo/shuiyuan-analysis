@@ -753,11 +753,18 @@ def main() -> None:
     )
     server.service.scheduler = scheduler
     scheduler.start()
-    threading.Thread(
-        target=lambda: (server.service.get_dashboard_summary(), server.service.get_data_integrity_audit()),
-        name="terminal-summary-warmup",
-        daemon=True,
-    ).start()
+    def _warmup() -> None:
+        """启动预热：大盘、数据审计，以及个股页与候选列表共用的完备度快照和全市场名录
+        （重启后首建要解析上千份底账），在后台先建好，首个打开页面的人不用等。各项失败互不影响。"""
+        svc = server.service
+        for step in (svc.get_dashboard_summary, svc.get_data_integrity_audit,
+                     svc._read_readiness_snapshot, svc._get_full_universe_index):
+            try:
+                step()
+            except Exception:
+                logging.getLogger("WatersourceHTTPServer").exception(f"启动预热 {step.__name__} 失败")
+
+    threading.Thread(target=_warmup, name="terminal-summary-warmup", daemon=True).start()
     actual_host, actual_port = server.server_address
     url = f"http://{actual_host}:{actual_port}/"
     print(f"[WaterSource Terminal] 服务已启动: {url}")
