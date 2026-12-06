@@ -281,6 +281,36 @@ def red_flags(snap: Dict[str, Any], params: Dict[str, Any]) -> Tuple[Optional[st
             "风险提示：" + "；".join(notes) + f"（{basis}）" if notes else None)
 
 
+def industry_deviation_note(snap: Dict[str, Any], params: Dict[str, Any]) -> Optional[str]:
+    """行业偏离提示（日报参数 industry_deviation）：毛利率比行业常态下沿低 gross_margin_gap_points 个百分点以上，
+    或库存周转天数超过行业警戒线。只提示、不拦截、不影响估值。周期行业毛利、矿山工艺库存与营业成本未披露的不提示
+    （对比结果的状态字段已区分）。快照里没有行业对比（旧快照）返回 None。
+    """
+    bench = snap.get("industry_benchmark") or {}
+    rule = params["industry_deviation"]
+    name = bench.get("industry_name_zh") or "所属行业"
+    items: List[str] = []
+    floor = (bench.get("industry_gross_margin_range_pct") or [None])[0]
+    gm = bench.get("actual_gross_margin_pct")
+    if bench.get("gross_margin_status") == "BELOW" and gm is not None and floor is not None \
+            and floor - gm >= rule["gross_margin_gap_points"]:
+        items.append(f"毛利率 {gm:.1f}%，低于{name}常态下沿 {floor:.0f}%")
+    if bench.get("dio_status") == "WARNING" and bench.get("actual_dio_days") is not None:
+        items.append(f"库存周转 {bench['actual_dio_days']:.0f} 天，超过{name}警戒线 {bench['industry_dio_warning_days']:.0f} 天")
+    if not items:
+        return None
+    return "行业对比：" + "；".join(items) + f"。需复核原因，不拦截（{rule['basis_zh']}）"
+
+
+def dossier_basis_note(snap: Dict[str, Any]) -> Optional[str]:
+    """公司深度档案文字停在较早财年时注明（档案改写需大模型，暂缓；先让读者知道档案文字未随最新年报更新）。"""
+    basis = snap.get("dossier_basis") or {}
+    if not basis.get("cited_fiscal_year") or not basis.get("latest_fiscal_year"):
+        return None
+    return (f"公司深度档案的业务与财务描述停在 FY{basis['cited_fiscal_year']}，最新已审计年报为 FY{basis['latest_fiscal_year']}；"
+            "本卡估值与数字按最新官方财报，档案文字待更新")
+
+
 def valuation_card(snap: Dict[str, Any], params: Dict[str, Any], trend: Optional[str]) -> Dict[str, Any]:
     """一只股票的估值快照 → 日报卡片字段（推荐卡与入账共用同一口径）。"""
     v = snap["valuation"]
@@ -308,6 +338,8 @@ def valuation_card(snap: Dict[str, Any], params: Dict[str, Any], trend: Optional
         action += f"趋势面：{trend}。"
     flag_block, flag_note = red_flags(snap, params)
     flag_text = flag_block or flag_note
+    industry_note = industry_deviation_note(snap, params)
+    dossier_note = dossier_basis_note(snap)
     normalized = corridor.get("market_normalized_value") or {}
     risk_note = None
     if normalized.get("value_per_share") is not None and normalized["value_per_share"] < base["value_per_share"] * 0.995:
@@ -346,6 +378,8 @@ def valuation_card(snap: Dict[str, Any], params: Dict[str, Any], trend: Optional
         "tactical_action": action,
         **({"market_risk_note": risk_note} if risk_note else {}),
         **({"risk_flag_note": flag_text} if flag_text else {}),
+        **({"industry_note": industry_note} if industry_note else {}),
+        **({"dossier_note": dossier_note} if dossier_note else {}),
         "_margin_of_safety_pct": mos,
         "_safe_entry": safe,
     }
@@ -419,6 +453,8 @@ def screening_checkup_item(pick: Dict[str, Any], snap: Optional[Dict[str, Any]],
         valuation += "。"
     if snap is not None:
         flags.extend(text for text in red_flags(snap, params) if text)
+        if industry_deviation_note(snap, params):
+            flags.append(industry_deviation_note(snap, params))
     if corridor.get("base_fair_value") and pick.get("sibling_tickers"):
         flags.append(f"同一家公司另有交易代码 {'、'.join(pick['sibling_tickers'])}，估值按全公司股本计算；"
                      "若为跟踪股或权益不同的股份类别，每股价值需人工复核")

@@ -42,18 +42,40 @@ def quote_trading_date(quote: Dict[str, Any], market: str) -> Optional[str]:
     return instant.astimezone(MARKET_TZ.get(market, timezone.utc)).date().isoformat()
 
 
-def risk_probe_summary(svc: Any, ticker: str) -> Dict[str, Any]:
-    """公司页定量探针里的财务造假筛查（Beneish）与违约距离（KMV）结果摘要，供日报红旗拦截使用。
+EMPTY_PAGE_FACTS = {"industry_benchmark": None, "dossier_basis": None}
+BENCHMARK_FIELDS = ("gross_margin_status", "actual_gross_margin_pct", "industry_gross_margin_range_pct",
+                    "cost_of_revenue_basis", "dio_status", "actual_dio_days", "industry_dio_warning_days")
 
-    与公司页同一出处（get_company_analysis），页面与日报不会出现两套数字；取不到时如实记 UNAVAILABLE。
+
+def company_page_summary(svc: Any, ticker: str) -> Dict[str, Any]:
+    """读一次公司页（get_company_analysis），摘出日报要用的两类事实，页面与日报不会出现两套数字：
+    - risk_probes：财务造假筛查（Beneish）与违约距离（KMV）结果，供红旗拦截；
+    - industry_benchmark：与行业常态的毛利率、库存周转对比（含状态字段），供行业偏离提示；
+    - dossier_basis：公司深度档案文字引用的最近财年早于最新已审计年报时，记两者财年（档案未过时为 None）。
+    取不到时如实记 UNAVAILABLE / None，不阻断估值快照。
     """
     try:
         envelope = svc.get_company_analysis(ticker)
-    except Exception as exc:  # 探针失败不阻断估值快照
-        return {"status": "UNAVAILABLE", "note": str(exc)[:200]}
+    except Exception as exc:  # 公司页失败不阻断估值快照
+        return {"risk_probes": {"status": "UNAVAILABLE", "note": str(exc)[:200]}, **EMPTY_PAGE_FACTS}
     if not isinstance(envelope, dict):  # 快照落盘前在边界核对一次返回格式
-        return {"status": "UNAVAILABLE", "note": "公司页返回格式异常"}
-    probes = (envelope.get("data") or {}).get("quantitative_probes") or {}
+        return {"risk_probes": {"status": "UNAVAILABLE", "note": "公司页返回格式异常"}, **EMPTY_PAGE_FACTS}
+    data = envelope.get("data") or {}
+    profile = data.get("industry_profile") or {}
+    cmp = profile.get("company_vs_industry") or None
+    benchmark = None if cmp is None else {
+        "industry_id": profile.get("industry_id"),
+        "industry_name_zh": profile.get("industry_name_zh"),
+        **{k: cmp.get(k) for k in BENCHMARK_FIELDS},
+    }
+    notice = (data.get("ai_qualitative_analysis") or {}).get("basis_notice") or None
+    dossier_basis = None if notice is None else {
+        k: notice.get(k) for k in ("cited_fiscal_year", "latest_fiscal_year", "latest_period_end")}
+    return {"risk_probes": _risk_probes(data.get("quantitative_probes") or {}), "industry_benchmark": benchmark,
+            "dossier_basis": dossier_basis}
+
+
+def _risk_probes(probes: Dict[str, Any]) -> Dict[str, Any]:
     forensics = probes.get("forensics_m_score_probe") or {}
     credit = probes.get("credit_kmv_probe") or {}
     return {
@@ -78,6 +100,7 @@ def build_snapshot(svc: Any, ticker: str) -> Dict[str, Any]:
     code, envelope = svc.auto_calculate_company_valuation(clean, quotes_map=quotes_map, as_of_iso=as_of_iso)
     ok = code == 200 and envelope.get("ok")
     error = envelope.get("error") or {}
+    page = company_page_summary(svc, clean) if ok else {"risk_probes": None, **EMPTY_PAGE_FACTS}
     snapshot = {
         "schema": SCHEMA,
         "ticker": clean,
@@ -89,7 +112,9 @@ def build_snapshot(svc: Any, ticker: str) -> Dict[str, Any]:
         "status": "VALUED" if ok else "BLOCKED",
         "valuation": envelope.get("data") if ok else None,
         "blocked_reason": None if ok else {"code": error.get("code"), "message": error.get("message")},
-        "risk_probes": risk_probe_summary(svc, clean) if ok else None,
+        "risk_probes": page["risk_probes"],
+        "industry_benchmark": page["industry_benchmark"],
+        "dossier_basis": page["dossier_basis"],
     }
     snapshot["content_sha256"] = _content_hash(snapshot)
     return snapshot

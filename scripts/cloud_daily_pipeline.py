@@ -206,6 +206,8 @@ def render_briefing_html(data: dict) -> str:
 
             {f'<div style="color: #fbbf24; font-size: 12.5px; line-height: 1.5; margin-bottom: 12px;">{s["market_risk_note"]}</div>' if s.get("market_risk_note") else ""}
             {f'<div style="color: #fbbf24; font-size: 12.5px; line-height: 1.5; margin-bottom: 12px;">{s["risk_flag_note"]}</div>' if s.get("risk_flag_note") else ""}
+            {f'<div style="color: #fbbf24; font-size: 12.5px; line-height: 1.5; margin-bottom: 12px;">{s["industry_note"]}</div>' if s.get("industry_note") else ""}
+            {f'<div style="color: #94a3b8; font-size: 12px; line-height: 1.5; margin-bottom: 12px;">{s["dossier_note"]}</div>' if s.get("dossier_note") else ""}
             <div style="background: rgba(56, 189, 248, 0.08); border-left: 3px solid #38bdf8; padding: 10px 14px; border-radius: 4px; color: #e0f2fe; font-size: 13px; font-weight: 600;">
                 战术配置策略：{s['tactical_action']}
             </div>

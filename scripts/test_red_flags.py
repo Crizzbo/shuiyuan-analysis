@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from financial_reporting.analysis_snapshot import risk_probe_summary  # noqa: E402
+from financial_reporting.analysis_snapshot import company_page_summary  # noqa: E402
 from scripts import daily_briefing_input as dbi  # noqa: E402
 from scripts.test_daily_briefing_and_settlement import build, snap  # noqa: E402
 
@@ -111,12 +111,12 @@ class _Svc:
 
 class TestSnapshotProbeSummary(unittest.TestCase):
     def test_summary_and_failure(self):
-        out = risk_probe_summary(_Svc(), "NVDA")
+        out = company_page_summary(_Svc(), "NVDA")["risk_probes"]
         self.assertEqual(out["status"], "RECORDED")
         self.assertEqual(out["forensics"]["m_score"], -1.0)
         self.assertNotIn("variables", out["forensics"])  # 只记判断所需字段
         self.assertEqual(out["credit"]["distance_to_default"], 6.2)
-        broken = risk_probe_summary(_BrokenSvc(), "NVDA")
+        broken = company_page_summary(_BrokenSvc(), "NVDA")["risk_probes"]
         self.assertEqual(broken["status"], "UNAVAILABLE")
         self.assertIn("探针数据缺失", broken["note"])
 
