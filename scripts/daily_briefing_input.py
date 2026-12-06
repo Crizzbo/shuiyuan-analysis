@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 import json
@@ -42,6 +43,7 @@ PROGRAM_TAG = "【程序生成】"
 # 财报不是官方来源（人工整理、来源不明）的估值不进推荐卡、也不入预测账本；
 # 到期对账按此前缀识别此前已入账的同类记录，标为“财报未核实”并不计入成绩（scripts/settle_predictions.py）
 UNVERIFIED_FILING_REASON = "财报不是官方年报来源"
+SCREENING_TAG = "【初筛入选】"  # 入账卡片的战术说明以此开头，账本里可直接辨认来源
 
 
 def load_params() -> Dict[str, Any]:
@@ -304,6 +306,87 @@ def card_exclusion(snap: Dict[str, Any], card: Dict[str, Any], params: Dict[str,
     return None
 
 
+def screening_checkup_item(pick: Dict[str, Any], snap: Optional[Dict[str, Any]], market: str,
+                           params: Dict[str, Any]) -> Dict[str, Any]:
+    """初筛入选的一只公司：趋势说了什么、估值说了什么、两者是否一致（scripts/screening_intake.py 选出）。"""
+    rule = params["screening_intake"]
+    price, pivot, rs = pick.get("latest_price"), pick.get("pivot_price"), pick.get("rs_rank")
+    trend = f"{pick['stage_zh']}：收盘 {money(price, market)}"
+    if pivot:
+        trend += f"，距突破价 {price2(pivot, market)} 还差 {gap(pivot, price)}" if price < pivot else f"，已站上突破价 {price2(pivot, market)}"
+    if rs is not None:
+        trend += f"，相对强度强于约 {min(round(rs), 99)}% 的股票"
+    trend += "。"
+    v = (snap or {}).get("valuation") or {}
+    corridor = v.get("valuation_corridor") or {}
+    rating, flags = None, []
+    if snap is None:
+        verdict_key, valuation = "NEEDS_FILING", "缺官方财报，暂不估值。"
+    elif snap.get("status") != "VALUED":
+        verdict_key = "NO_VALUATION"
+        valuation = f"暂时无法估值：{(snap.get('blocked_reason') or {}).get('message') or '原因未注明'}。"
+    elif corridor.get("base_fair_value"):
+        card = valuation_card(snap, params, None)
+        floor, base, target = (corridor[k]["value_per_share"] for k in ("conservative_floor", "base_fair_value", "optimistic_target"))
+        rating = rating_for(snap["quote"]["price"], card["_safe_entry"], target, params)
+        verdict_key = rating
+        implied = (corridor.get("market_implied_growth") or {}).get("text") or ""
+        valuation = (f"估值评级{RATING_ZH[rating]}：悲观 {price2(floor, market)} / 中性 {price2(base, market)} / 乐观 {price2(target, market)}，"
+                     f"安全买入价 {price2(card['_safe_entry'], market)}。{implied}")
+        facts = v.get("underlying_facts") or {}
+        if v.get("valuation_mode") == "DCF" and facts.get("revenue") and facts.get("operating_income") is not None:
+            margin = facts["operating_income"] / facts["revenue"] * 100
+            if margin < rule["review_low_margin_pct"]:
+                flags.append(f"最近财年营业利润率仅 {margin:.1f}%，可能含一次性减值或费用，现金流折现结果需人工复核")
+    else:
+        verdict_key = "RELATIVE"
+        facts, ratios, mult = v.get("underlying_facts") or {}, v.get("profitability_ratios") or {}, v.get("valuation_multiples") or {}
+        revenue = facts.get("revenue")
+        valuation = "亏损或自由现金流为负，不做现金流折现：" + (
+            f"最近财年营收 {big_money(revenue, market)}" if revenue else "尚无营收（研发阶段）")
+        if ratios.get("operating_margin_pct") is not None:
+            valuation += f"，营业利润率 {ratios['operating_margin_pct']:.1f}%"
+        if mult.get("ev_to_sales") is not None:
+            valuation += f"，企业价值约为营收的 {mult['ev_to_sales']:.1f} 倍"
+        valuation += "。"
+    if corridor.get("base_fair_value") and pick.get("sibling_tickers"):
+        flags.append(f"同一家公司另有交易代码 {'、'.join(pick['sibling_tickers'])}，估值按全公司股本计算；"
+                     "若为跟踪股或权益不同的股份类别，每股价值需人工复核")
+    if v and not is_official_filing((v.get("underlying_facts") or {}).get("filing_provenance")):
+        flags.append(UNVERIFIED_FILING_REASON)
+    return {
+        "ticker": pick["ticker"],
+        "company_name": v.get("company_name") or pick["company_name"],
+        "stage_zh": pick["stage_zh"],
+        "trend": trend,
+        "valuation": valuation,
+        "verdict": rule["verdicts"][verdict_key],
+        "verdict_code": verdict_key,
+        "rating": rating,
+        "review_flags": flags,
+    }
+
+
+def screening_checkup(intake: Dict[str, Any], snapshots: Dict[str, Dict[str, Any]], params: Dict[str, Any]) -> Dict[str, Any]:
+    """日报“初筛入选·估值体检”一节：逐只说明趋势与估值是否一致，并如实列出未入选原因与待补财报。"""
+    market = intake["market"]
+    items = [screening_checkup_item(p, snapshots.get(p["ticker"]), market, params) for p in intake["selected"]]
+    counts = Counter(i["verdict_code"] for i in items)
+    parts = [f"{label} {counts[key]} 只" for key, label in (
+        ("BUY", "趋势与估值一致"), ("HOLD", "估值不便宜"), ("REDUCE", "超出乐观情景"), ("RELATIVE", "亏损期无价格区间"),
+        ("NO_VALUATION", "暂无估值"), ("NEEDS_FILING", "缺官方财报")) if counts[key]]
+    skipped = intake.get("skipped") or {}
+    return {
+        "trading_date": intake["trading_date"],
+        "summary": (f"{PROGRAM_TAG}当日初筛入选 {len(items)} 只：{'、'.join(parts) or '无'}。"
+                    + (f"未入选：{'、'.join(f'{k} {v} 只' for k, v in skipped.items())}。" if skipped else "")
+                    + "趋势判断只用价格与成交量，估值只用官方财报；两者结论不同时如实并列，不替你取舍。"),
+        "items": items,
+        "needs_filing": intake.get("needs_filing") or [],
+        "skipped": skipped,
+    }
+
+
 # ---------------------------------------------------------------------------
 # 组装日报输入
 # ---------------------------------------------------------------------------
@@ -341,14 +424,24 @@ def build_briefing_input(
     news: List[Dict[str, Any]],
     macro: Optional[Dict[str, MacroReading]] = None,
     params: Optional[Dict[str, Any]] = None,
+    intake: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """按 schemas/daily_briefing.schema.json 生成一份日报输入；tracked_valuations 只入账、不渲染。"""
+    """按 schemas/daily_briefing.schema.json 生成一份日报输入；tracked_valuations 只入账、不渲染。
+
+    intake（scripts/screening_intake.py 的当日入选名单）存在时，另出“初筛入选·估值体检”一节（screening_checkup），
+    有三情景价格且财报来自官方的入选公司记入 screening_valuations，与推荐卡同口径入账、标为初筛入选。
+    """
     params = params or load_params()
     trends = trend_status(inputs["screening"], market)
+    intake_tickers = set((intake or {}).get("has_filing") or [])
+    intake_snaps: Dict[str, Dict[str, Any]] = {}
 
     cards, tracked, excluded, unverified = [], [], {}, []
     for snap in inputs["snapshots"]:
         if snap.get("status") != "VALUED" or snap.get("trading_date") != day or not snap["quote"].get("source_file"):
+            continue
+        if snap["ticker"] in intake_tickers:
+            intake_snaps[snap["ticker"]] = snap
             continue
         if not (snap["valuation"].get("valuation_corridor") or {}).get("base_fair_value"):
             excluded[snap["ticker"]] = f"估值方式 {snap['valuation'].get('valuation_model_zh') or snap['valuation'].get('valuation_mode')} 没有三情景价格，不入账"
@@ -366,7 +459,15 @@ def build_briefing_input(
     tracked.extend(cards[params["cards"]["max_cards"]:])
     cards = cards[:params["cards"]["max_cards"]]
     tracked.sort(key=lambda c: c["ticker"])
-    for card in cards + tracked:
+    screening_cards = []
+    for pick in (intake or {}).get("selected") or []:
+        snap = intake_snaps.get(pick["ticker"])
+        if (snap and (snap["valuation"].get("valuation_corridor") or {}).get("base_fair_value")
+                and is_official_filing(snap["valuation"]["underlying_facts"].get("filing_provenance"))):
+            card = valuation_card(snap, params, f"初筛{pick['stage_zh']}")
+            card["tactical_action"] = SCREENING_TAG + card["tactical_action"]
+            screening_cards.append(card)
+    for card in cards + tracked + screening_cards:
         card.pop("_margin_of_safety_pct")
         card.pop("_safe_entry")
 
@@ -388,6 +489,8 @@ def build_briefing_input(
         f"估值面：{valuation_text}。今日推荐 {len(cards)} 只：{card_text}；"
         f"另有 {len(tracked)} 只核心股票的估值一并记入预测账本，{params['settlement']['horizon_trading_days']} 个交易日后自动对账。"
         + (f"{len(unverified)} 只（{'、'.join(sorted(unverified))}）财报未经官方来源核实，估值不入账。" if unverified else "")
+        + (f"当日初筛入选 {len(intake['selected'])} 只，其中 {len(screening_cards)} 只的估值记入账本并标为初筛入选，"
+           "趋势与估值的对照见“初筛入选·估值体检”。" if intake else "")
         + "本段由程序按规则生成，未做主观判断；数字均来自本地当日归档。"
     )
 
@@ -411,6 +514,8 @@ def build_briefing_input(
         "ai_executive_summary": summary,
         "recommended_stocks": cards,
         "tracked_valuations": tracked,
+        **({"screening_checkup": screening_checkup(intake, intake_snaps, params),
+            "screening_valuations": screening_cards} if intake else {}),
         "generation": {
             "generator": "scripts/daily_briefing_input.py",
             "params_version": params["version"],
@@ -441,8 +546,12 @@ def publish_daily_briefing(
     now: Optional[datetime] = None,
     archive_db: Path = PROJECT_ROOT / ".cache" / "terminal" / "queue.sqlite3",
     run_pipeline: Any = None,
+    intake: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """生成（或复用）当日日报输入，再交给日报流水线校验价格出处、记入预测账本并渲染。"""
+    """生成（或复用）当日日报输入，再交给日报流水线校验价格出处、记入预测账本并渲染。
+
+    intake 为当日初筛入选名单（scripts/screening_intake.run_intake），入选公司的快照一并读入；同一交易日日报只生成一次。
+    """
     from scripts.market_close_pipeline import snapshot_tickers
 
     if run_pipeline is None:
@@ -455,11 +564,12 @@ def publish_daily_briefing(
         quotes, _as_of = svc._read_latest_raw_quotes()
         payload = build_briefing_input(
             market, day,
-            inputs=load_day_inputs(Path(data_dir), market, day, snapshot_tickers(market)),
+            inputs=load_day_inputs(Path(data_dir), market, day, snapshot_tickers(market) + list((intake or {}).get("has_filing") or [])),
             quotes=quotes,
             news=load_official_news(Path(data_dir) / "ledger" / "event_radar.sqlite3", now, params["news"], market),
             macro=load_macro_snapshot(archive_db, as_of_day=day),
             params=params,
+            intake=intake,
         )
         created = write_once(path, payload)
     payload = json.loads(path.read_text(encoding="utf-8"))
@@ -469,6 +579,7 @@ def publish_daily_briefing(
         "input_created": created,
         "cards": [c["ticker"] for c in payload["recommended_stocks"]],
         "tracked": len(payload.get("tracked_valuations") or []),
+        "screening_valuations": [c["ticker"] for c in payload.get("screening_valuations") or []],
         "ledger_entries": len(receipt.get("ledger_entries") or []),
         "status": receipt.get("status"),
         "artifacts": receipt.get("artifacts_generated"),

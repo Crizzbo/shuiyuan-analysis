@@ -73,3 +73,56 @@
 报价日期以交易所当地日期判断，纽约盘后跨 UTC 零点仍属同一当地日期。进入后续开市时段后，先前时段的报价降为前收盘基准，不能继续标为盘中现价。真实节假日和提前收盘日历仍按发布矩阵单独验收。
 
 归档写入与读取必须保留原始采样时间戳，并传播 QuoteFreshnessGateway 的 is_valid、is_fresh_today 和 session_status。缺少采样时间时不得使用读取时间补齐。档案门面缺少时间戳时标为 invalid_timestamp。归档成功与报价具有当前使用资格分别判断。
+
+## 初筛入选·估值体检（2026-12-06 起，日报参数 2026-12-06.1）
+
+### 1. 解决的问题
+全市场初筛每天选出上千只多头趋势公司，其中少数到达买点；但估值快照原先只做固定核心名单，选出来的公司没有估值、不进日报，复盘也无从检验初筛。本节把初筛结果接入估值、日报与预测账本。
+
+### 2. 数据流（收盘后流水线 `scripts/market_close_pipeline.py`）
+
+```mermaid
+flowchart LR
+    A[全名录收盘价] --> B[市场校准与核心名单快照]
+    B --> C[收盘价并入日线归档]
+    C --> D[当日全市场初筛<br/>调度器注入 _execute_stock_screening]
+    D --> E[入选名单<br/>scripts/screening_intake.py]
+    E -->|有官方财报| F[写当日估值快照]
+    E -->|缺官方财报| G[登记浏览器补数清单]
+    F --> H[日报：初筛入选·估值体检]
+    F -->|有三情景价格| I[预测账本<br/>战术说明以【初筛入选】开头]
+    I --> J[到期对账<br/>复盘记录 origin=SCREENING_INTAKE]
+```
+
+初筛必须在日线并入之后跑，否则用的是前一交易日的日线；初筛或入选估值失败只记录原因，不影响运行状态，日报照常生成、只是少这一节。
+
+### 3. 入选规则（参数 `config/daily_briefing_params.json` → `screening_intake`）
+
+| 顺序 | 规则 | 未通过时的计数名 |
+|---|---|---|
+| 1 | 初筛所用日线截至当日 | 日线未更新到当日 |
+| 2 | 不是宽基或行业基金 | 基金不做公司估值 |
+| 3 | 不在核心名单（已有推荐卡与入账） | 已在核心名单 |
+| 4 | 美股在纽交所或纳斯达克挂牌 | 未在纽交所或纳斯达克挂牌 |
+| 5 | 股价、50 日平均成交额达到当地门槛 | 股价低于门槛 / 日均成交额不足 |
+| 6 | 买点就绪全部入选；观察池只取相对强度 ≥ `min_rs_rank`，按现价离突破价由近到远排 | 相对强度不足 |
+| 7 | 合计不超过 `max_names`（观察池不超过 `max_watchlist`） | 超出当日名额 |
+
+有官方财报（美股 SEC 归档）的生成估值快照；日股目前没有官方财报归档，入选公司全部登记补数清单，只出趋势结论。
+
+### 4. 日报输出（`scripts/daily_briefing_input.py`）
+
+| 字段 | 内容 |
+|---|---|
+| `screening_checkup.summary` | 入选数量、按结论分类计数、未入选原因计数 |
+| `screening_checkup.items[]` | 每只公司：`trend`（买点状态、距突破价、相对强度）、`valuation`（三情景价格、安全买入价、现价隐含增速，或亏损期的营收与倍数）、`verdict`（结论用语见 `screening_intake.verdicts`）、`review_flags`（营业利润率低于 `review_low_margin_pct`、同一家公司另有交易代码（跟踪股或股份类别，估值按全公司股本）、或财报非官方来源时提示复核） |
+| `screening_checkup.needs_filing` | 缺官方财报、已登记补数清单的代码 |
+| `screening_valuations[]` | 与推荐卡同格式的入账卡片，只收有三情景价格且财报来自官方的入选公司 |
+
+趋势与估值结论不一致时（常见：趋势到买点但现价已超出乐观情景）如实并列，不替使用者取舍。日报页（`scripts/cloud_daily_pipeline.render_screening_checkup_html`）在推荐卡之后单列这一节。
+
+### 5. 复盘统计
+`scripts/settle_predictions.screening_origin_loader` 按当日日报输入的 `screening_valuations` 认定来源；到期对账的复盘记录写入 `origin`（`SCREENING_INTAKE` / `CORE`），对账摘要单列“其中初筛入选 N 条”，便于分别检验初筛与估值的准确度。
+
+### 6. 回归测试
+`scripts/test_screening_intake.py`：入选门槛与计数、观察池排序与名额、财报分流、流水线写快照与补数清单、日报一节与入账标注、对账来源统计。

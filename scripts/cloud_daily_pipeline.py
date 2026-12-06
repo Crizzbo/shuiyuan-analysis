@@ -211,6 +211,8 @@ def render_briefing_html(data: dict) -> str:
         </div>
         """
 
+    screening_html = render_screening_checkup_html(data.get("screening_checkup"))
+
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -357,6 +359,7 @@ def render_briefing_html(data: dict) -> str:
 
         <div class="section-title">重点标的独立富文本三态推演卡片</div>
         {stocks_html}
+        {screening_html}
 
         <div style="text-align: center; color: #64748b; font-size: 12px; margin-top: 40px; padding-top: 20px; border-top: 1px solid rgba(255,255,255,0.06);">
             水源智能投研系统 · 密码学 SHA-256 账本存证与不可篡改时间链条保护 · 内部专用机密文档
@@ -365,6 +368,40 @@ def render_briefing_html(data: dict) -> str:
 </body>
 </html>
 """
+
+
+VERDICT_COLOR = {"BUY": "#34d399", "HOLD": "#fbbf24", "REDUCE": "#f87171", "RELATIVE": "#a78bfa",
+                 "NO_VALUATION": "#94a3b8", "NEEDS_FILING": "#94a3b8"}
+
+
+def render_screening_checkup_html(section: Optional[dict]) -> str:
+    """日报“初筛入选·估值体检”一节：每只公司一行趋势、一行估值、一句结论；没有入选名单时不出这一节。"""
+    if not section:
+        return ""
+    esc = lambda value: html.escape(str(value))  # noqa: E731
+    rows = ""
+    for item in section["items"]:
+        color = VERDICT_COLOR.get(item["verdict_code"], "#94a3b8")
+        flags = "".join(f'<div style="color: #fbbf24; font-size: 12.5px; margin-top: 4px;">需复核：{esc(f)}</div>' for f in item["review_flags"])
+        rows += f"""
+        <div style="background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(255,255,255,0.08); border-left: 3px solid {color}; border-radius: 6px; padding: 14px 16px; margin-bottom: 12px;">
+            <div style="margin-bottom: 6px;">
+                <span style="font-size: 16px; font-weight: 800; color: #38bdf8; margin-right: 8px;">{esc(item['ticker'])}</span>
+                <span style="font-size: 14px; font-weight: 600; color: #f8fafc;">{esc(item['company_name'])}</span>
+                <span style="margin-left: 8px; color: #94a3b8; font-size: 12px;">{esc(item['stage_zh'])}</span>
+            </div>
+            <div style="color: #cbd5e1; font-size: 13px; line-height: 1.6;"><strong style="color: #e2e8f0;">趋势：</strong>{esc(item['trend'])}</div>
+            <div style="color: #cbd5e1; font-size: 13px; line-height: 1.6;"><strong style="color: #e2e8f0;">估值：</strong>{esc(item['valuation'])}</div>
+            <div style="color: {color}; font-size: 13px; font-weight: 700; margin-top: 4px;">结论：{esc(item['verdict'])}</div>
+            {flags}
+        </div>"""
+    pending = (f'<div style="color: #94a3b8; font-size: 12.5px; margin-top: 8px;">待补官方财报：{esc("、".join(section["needs_filing"]))}</div>'
+               if section.get("needs_filing") else "")
+    return f"""
+        <div class="section-title">初筛入选 · 估值体检</div>
+        <div class="exec-summary" style="font-size: 13.5px;">{esc(section['summary'])}</div>
+        {rows}
+        {pending}"""
 
 
 def _read_price(text: str, market: str) -> float:
@@ -472,8 +509,8 @@ def run_pipeline(market: str = "ALL", as_of_date: Optional[str] = None, render_p
         if data["header"]["report_date"] != today_str or data["header"]["market"] != mkt:
             raise ValueError(f"{mkt} 日报输入市场或日期不一致")
         snapshots = []
-        # 推荐卡与只入账不渲染的估值（tracked_valuations）同口径入账
-        for s in data["recommended_stocks"] + data.get("tracked_valuations", []):
+        # 推荐卡、只入账不渲染的估值（tracked_valuations）与初筛入选估值（screening_valuations）同口径入账
+        for s in data["recommended_stocks"] + data.get("tracked_valuations", []) + data.get("screening_valuations", []):
             base_price = _verify_card(s, mkt, now)
             snapshots.append(HistoricalPredictionSnapshot(
                 prediction_id=f"PRED-{today_str.replace('-', '')}-{mkt}-{s['ticker']}",

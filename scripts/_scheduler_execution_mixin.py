@@ -684,7 +684,7 @@ class _SchedulerExecutionMixin:
             self._log(conn, run["task"], status, message, run["run_id"])
 
     def _execute_market_close(self, run):
-        """收盘后流水线：全名录收盘价 → 市场校准 → 核心个股估值快照 → 并入日线归档（见 scripts/market_close_pipeline.py）。"""
+        """收盘后流水线：全名录收盘价 → 市场校准 → 核心个股估值快照 → 并入日线归档 → 当日初筛与入选公司估值（见 scripts/market_close_pipeline.py）。"""
         from scripts.daily_archive_merge import merge_close_into_archive
         from scripts.market_close_pipeline import run_close_pipeline
 
@@ -696,6 +696,7 @@ class _SchedulerExecutionMixin:
 
         return run_close_pipeline(
             run["task"][:2], data_dir=PROJECT_ROOT / "data", merge_archive=merge_archive,
+            screen=lambda: self._execute_stock_screening(run),  # 日线并入后用当日数据初筛，入选公司随即估值
             progress=lambda message: self._record_item(run, "RUNNING", message),
         )
 

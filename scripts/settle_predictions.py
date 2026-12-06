@@ -95,6 +95,21 @@ def unverified_filing_loader(briefings_dir: Path = BRIEFINGS_DIR) -> Callable[[s
     return load
 
 
+def screening_origin_loader(briefings_dir: Path = BRIEFINGS_DIR) -> Callable[[str, str], frozenset]:
+    """(市场, 预测日期) -> 当日日报输入里记为初筛入选（screening_valuations）的代码集合；复盘时单独统计。"""
+    cache: Dict[tuple, frozenset] = {}
+
+    def load(market: str, day: str) -> frozenset:
+        key = (market, day)
+        if key not in cache:
+            path = Path(briefings_dir) / day / f"{market}_briefing_input.json"
+            rows = json.loads(path.read_text(encoding="utf-8")).get("screening_valuations") or [] if path.is_file() else []
+            cache[key] = frozenset(str(r["ticker"]) for r in rows)
+        return cache[key]
+
+    return load
+
+
 def maturity_day(market: str, prediction_date: str, horizon: int) -> str:
     day = date.fromisoformat(prediction_date)
     for _ in range(horizon):
@@ -119,12 +134,20 @@ def settle_market(
     params: Dict[str, Any],
     unverified: Callable[[str, str], frozenset],
     exclusions: Optional[Dict[str, str]] = None,
+    origins: Optional[Callable[[str, str], frozenset]] = None,
 ) -> Dict[str, Any]:
-    """对账该市场全部到期预测；返回各类数量与本次结案的明细。unverified 见 unverified_filing_loader。"""
+    """对账该市场全部到期预测；返回各类数量与本次结案的明细。
+
+    unverified 见 unverified_filing_loader；origins 见 screening_origin_loader（复盘记录标注来源：初筛入选或核心名单）。
+    """
+    from scripts.screening_intake import ORIGIN as SCREENING_ORIGIN
+
+    origins = origins or (lambda _m, _d: frozenset())
     horizon = params["settlement"]["horizon_trading_days"]
     staleness = params["settlement"]["max_price_staleness_days"]
     bench_bars = series(market, params["benchmarks"][market])
-    counts = {"settled": 0, "not_due": 0, "untraceable": 0, "no_price": 0, "unverified_filing": 0, "listed_exclusion": 0}
+    counts = {"settled": 0, "not_due": 0, "untraceable": 0, "no_price": 0, "unverified_filing": 0, "listed_exclusion": 0,
+              "screening_settled": 0}
     exclusions = listed_exclusions() if exclusions is None else exclusions
     settled: List[Dict[str, Any]] = []
     if not bench_bars:
@@ -180,7 +203,10 @@ def settle_market(
             SETTLEMENT_RULE_FIELD: RULE_VERSION,
             "cognitive_bias_audit": "",
             "bayesian_prior_shift": 0.0,
+            "origin": SCREENING_ORIGIN if p.ticker in origins(market, p.prediction_date) else "CORE",
         }
+        if review["origin"] == SCREENING_ORIGIN:
+            counts["screening_settled"] += 1
         if p.ticker in unverified(market, p.prediction_date):
             review["data_quality"] = REVIEW_UNVERIFIED_FILING
             counts["unverified_filing"] += 1
@@ -192,7 +218,7 @@ def settle_market(
         counts["settled"] += 1
         settled.append({"prediction_id": p.prediction_id, "ticker": p.ticker, "realized_return_pct": review["realized_return_pct"],
                         "excess_alpha_pct": review["excess_alpha_pct"], "corridor_status": corridor,
-                        "data_quality": review.get("data_quality")})
+                        "data_quality": review.get("data_quality"), "origin": review["origin"]})
 
     integrity = ledger.verify_integrity()
     if not integrity.is_valid:
@@ -201,7 +227,10 @@ def settle_market(
 
 
 def settlement_message(summary: Dict[str, Any]) -> str:
-    text = f"到期对账 {summary['settled']} 条，在途 {summary['not_due']} 条"
+    text = f"到期对账 {summary['settled']} 条"
+    if summary.get("screening_settled"):
+        text += f"（其中初筛入选 {summary['screening_settled']} 条）"
+    text += f"，在途 {summary['not_due']} 条"
     if summary.get("unverified_filing"):
         text += f"（其中财报未核实 {summary['unverified_filing']} 条，不计入复盘成绩）"
     if summary["no_price"]:

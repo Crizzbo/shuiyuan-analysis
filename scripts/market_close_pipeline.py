@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""收盘后流水线：全名录收盘价采集 → 市场校准 → 核心名单估值快照 → 并入日线归档 → 每日研报与预测入账 → 到期对账。
+"""收盘后流水线：全名录收盘价采集 → 市场校准 → 核心名单估值快照 → 并入日线归档 → 当日初筛与入选公司估值 → 每日研报与预测入账 → 到期对账。
 
 由定时任务 US_CLOSE / JP_CLOSE 调用：收盘 30 分钟后起每个整点尝试一次，直到当日完成。
 - 完成 = 市场校准已生成（运行状态 SUCCESS）；调度器据此不再为该交易日排队；
@@ -7,6 +7,8 @@
 - 收盘汇总已完整、只差校准与快照：跳过采集，直接校准；
 - 个别股票未生成快照（缺有效行情等数据问题，重试无益）：仍算完成，在结果中列出；
 - 日线归档并入（scripts/daily_archive_merge.py）不影响运行状态：被限流时剩余量价刷新留到下次收盘后；
+- 日线并入后先跑当日全市场初筛（由调度器注入），再按 scripts/screening_intake.py 为入选公司生成估值快照、
+  缺官方财报的登记补数清单；两步失败都不影响运行状态，日报照常生成，只是少一节“初筛入选·估值体检”；
 - 每日研报（scripts/daily_briefing_input.py）与到期对账（scripts/settle_predictions.py）在校准完成后进行，
   失败时本次记为部分完成、下个整点重试；日报输入同一交易日只生成一次，重试沿用，入账内容不变；
 - 最后按当日校准重算该市场列表页估值索引（financial_reporting/screener_valuation_indexer.py），
@@ -82,6 +84,8 @@ def run_close_pipeline(
     publish_briefing: Optional[Callable[..., Dict[str, Any]]] = None,
     settle: Optional[Callable[[str], Dict[str, Any]]] = None,
     refresh_index: Optional[Callable[..., Dict[str, Any]]] = None,
+    screen: Optional[Callable[[], Tuple[str, Dict[str, Any]]]] = None,
+    intake_runner: Optional[Callable[..., Dict[str, Any]]] = None,
     progress: Callable[[str], None] = lambda _msg: None,
 ) -> Tuple[str, Dict[str, Any]]:
     """返回 (运行状态, 结果)；运行状态为 SUCCESS / PARTIAL_SUCCESS / BLOCKED。"""
@@ -142,9 +146,14 @@ def run_close_pipeline(
 
     from scripts.settle_predictions import settlement_message
 
+    intake = _screen_and_intake(market, day, svc=svc, data_dir=data_dir, screen=screen, intake_runner=intake_runner,
+                                progress=progress, result=result)
+    if intake is not None:
+        message += f"；{intake['message']}"
     try:
         progress(f"{market} {day} 生成每日研报并记入预测账本")
-        briefing = publish_briefing(market, day, svc=svc, data_dir=data_dir, now=now)
+        extra = {"intake": intake} if intake and intake.get("selected") else {}
+        briefing = publish_briefing(market, day, svc=svc, data_dir=data_dir, now=now, **extra)
         progress(f"{market} 预测账本到期对账")
         settlement = settle(market)
     except Exception as exc:  # 定时任务边界：如实记录失败原因，下个整点重试
@@ -166,10 +175,38 @@ def run_close_pipeline(
     }
 
 
+def _screen_and_intake(market: str, day: str, *, svc: Any, data_dir: Path,
+                       screen: Optional[Callable[[], Tuple[str, Dict[str, Any]]]],
+                       intake_runner: Optional[Callable[..., Dict[str, Any]]],
+                       progress: Callable[[str], None], result: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """当日初筛 → 入选公司估值；任一步失败只记录原因，返回 None 时日报不出“初筛入选”一节。"""
+    from scripts.daily_briefing_input import load_params
+    from scripts.screening_intake import intake_message, run_intake
+
+    if screen is not None:
+        progress(f"{market} {day} 全市场初筛")
+        try:
+            status, res = screen()
+            result["screening"] = {"status": status, "message": res.get("message")}
+        except Exception as exc:  # 定时任务边界：初筛失败不拦日报
+            result["screening"] = {"status": "FAILED", "message": f"{type(exc).__name__}: {exc}"}
+    try:
+        intake = (intake_runner or run_intake)(svc, market, day, data_dir=data_dir, params=load_params(), progress=progress)
+    except Exception as exc:  # 定时任务边界：入选估值失败不拦日报
+        result["intake"] = {"error": f"{type(exc).__name__}: {exc}"}
+        return None
+    intake["message"] = intake_message(intake)
+    result["intake"] = {k: intake.get(k) for k in ("selected", "has_filing", "needs_filing", "snapshots_written",
+                                                    "snapshots_failed", "skipped", "message")}
+    return intake
+
+
 def _settle_with_project_ledger(market: str) -> Dict[str, Any]:
     from financial_core.engines.prediction_ledger import PredictionLedger
     from scripts.daily_briefing_input import load_params
-    from scripts.settle_predictions import archive_series_loader, settle_market, unverified_filing_loader
+    from scripts.settle_predictions import (
+        archive_series_loader, screening_origin_loader, settle_market, unverified_filing_loader,
+    )
 
     return settle_market(PredictionLedger(), market, series=archive_series_loader(), params=load_params(),
-                         unverified=unverified_filing_loader())
+                         unverified=unverified_filing_loader(), origins=screening_origin_loader())

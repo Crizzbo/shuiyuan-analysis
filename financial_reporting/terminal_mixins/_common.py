@@ -372,7 +372,7 @@ def detect_sec_foreign_filing_currency_mismatch(
 _SEC_LISTING_CACHE: Dict[Tuple[str, int], Dict[str, Dict[str, Any]]] = {}
 
 
-def _sec_listing_registry(data_dir: Path) -> Dict[str, Dict[str, Any]]:
+def sec_listing_registry(data_dir: Path) -> Dict[str, Dict[str, Any]]:
     """股票代码 → {cik, exchanges}（SEC 行业登记底账），按文件修改时间缓存。"""
     path = data_dir / "universe" / "sec_sic_registry.json"
     try:
@@ -387,6 +387,9 @@ def _sec_listing_registry(data_dir: Path) -> Dict[str, Dict[str, Any]]:
             for t, r in records.items() if isinstance(r, dict)
         }
     return _SEC_LISTING_CACHE[key]
+
+
+_sec_listing_registry = sec_listing_registry  # 旧名，模块内调用沿用
 
 
 def build_industry_peers_and_benchmark(
