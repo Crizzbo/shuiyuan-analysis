@@ -335,7 +335,7 @@ class TerminalValuationMixin:
             if fcf is None and filing["operating_cash_flow"] is not None and filing["capex"] is not None:
                 fcf = filing["operating_cash_flow"] - abs(filing["capex"])
             shares = nf.diluted_shares
-            if any(value is None for value in (op_inc, net_inc, gross_prof, cash, fcf, shares)) or shares <= 0:
+            if any(value is None for value in (op_inc, net_inc, cash, fcf, shares)) or shares <= 0:
                 raise ValueError("等待补全现金流、资本结构或股本")
             if debt is None and not debt_unverified_equity_only and not is_financial_ind:
                 raise ValueError("等待补全资本结构或有息债务")

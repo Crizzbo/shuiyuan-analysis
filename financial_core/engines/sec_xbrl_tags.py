@@ -38,6 +38,13 @@ COGS_TAGS: Tuple[str, ...] = (
     "CostOfSales",
 )
 
+# 只申报“营业成本（不含折旧摊销）”的公司（餐饮、矿业、部分硬件）：常规科目缺失时才用，毛利率比常规口径偏高，须注明
+COGS_EXCL_DA_TAGS: Tuple[str, ...] = (
+    "CostOfGoodsAndServiceExcludingDepreciationDepletionAndAmortization",
+    "CostOfGoodsSoldExcludingDepreciationDepletionAndAmortization",
+)
+COGS_BASIS_EXCL_DA = "EXCLUDING_DEPRECIATION_AND_AMORTIZATION"
+
 OP_INCOME_TAGS: Tuple[str, ...] = (
     "OperatingIncomeLoss",
     "ProfitLossFromOperatingActivities",

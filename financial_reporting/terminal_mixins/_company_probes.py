@@ -477,17 +477,18 @@ def build_reverse_dcf_and_dio_probes(
         elif num_gp is not None:
             cogs = num_rev - num_gp
             cogs_basis = "REVENUE_MINUS_GP"
-        else:
-            cogs = num_rev * 0.55
-            cogs_basis = "DEFAULT_45PCT_GM_PROXY"
+        else:  # 营业成本与毛利均未披露：不拿假设毛利率估算天数
+            cogs = 0.0
+            cogs_basis = "COST_OF_REVENUE_UNDISCLOSED"
         dio = round((num_inv / cogs) * 365.0, 1) if cogs > 0 else None
         inventory_probe = {
-            "status": "COMPUTED",
+            "status": "COMPUTED" if dio is not None else "COST_OF_REVENUE_UNDISCLOSED",
             "inventory_val": num_inv,
             "cogs_basis": cogs_basis,
             "estimated_dio_days": dio,
             "inventory_to_revenue_pct": round((num_inv / num_rev) * 100.0, 2),
-            "dio_health": "DIO 处于健康周转区间" if (dio and dio < 150) else "DIO 存货偏高需防范滞销与跌价",
+            "dio_health": ("营业成本未披露，无法计算存货周转天数" if dio is None
+                           else "DIO 处于健康周转区间" if dio < 150 else "DIO 存货偏高需防范滞销与跌价"),
         }
     else:
         inventory_probe = {

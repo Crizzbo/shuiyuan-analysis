@@ -115,7 +115,7 @@ def compute_profitability_ratios(
     calc_fn: Callable[[str, Dict[str, Any]], Dict[str, Any]],
     *,
     rev: float,
-    gross_prof: float,
+    gross_prof: Optional[float],
     op_inc: float,
     net_inc: float,
     assets: float,
@@ -129,7 +129,7 @@ def compute_profitability_ratios(
             ratios["roe_pct"] = round(calc_fn("financial_ratio", {"operation": "roe", "numerator": net_inc, "denominator": equity})["result"]["value"] * 100.0, 2)
         if assets > 0 and net_inc != 0:
             ratios["roa_pct"] = round(calc_fn("financial_ratio", {"operation": "roa", "numerator": net_inc, "denominator": assets})["result"]["value"] * 100.0, 2)
-        if rev > 0 and gross_prof > 0:
+        if rev > 0 and gross_prof is not None and gross_prof > 0:
             ratios["gross_margin_pct"] = round(calc_fn("financial_ratio", {"operation": "gross_margin", "numerator": gross_prof, "denominator": rev})["result"]["value"] * 100.0, 2)
         if rev > 0 and op_inc != 0:
             ratios["operating_margin_pct"] = round(calc_fn("financial_ratio", {"operation": "operating_margin", "numerator": op_inc, "denominator": rev})["result"]["value"] * 100.0, 2)

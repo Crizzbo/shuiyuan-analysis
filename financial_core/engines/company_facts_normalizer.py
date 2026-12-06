@@ -278,6 +278,9 @@ def build_normalized_company_facts(
     rev = _parse_field(tbl, "revenue", "operating_revenue")
     cogs = _parse_field(tbl, "cost_of_revenue")
     gp = _parse_field(tbl, "gross_profit")
+    if cogs is None and gp == 0.0:  # 旧采集器在营业成本缺失时把毛利记成 0，按未披露处理
+        gp = None
+        tbl["gross_profit"] = None
     op_inc = _parse_field(tbl, "operating_income")
     net_inc = _parse_field(tbl, "net_income")
     ocf = _parse_field(tbl, "operating_cash_flow")

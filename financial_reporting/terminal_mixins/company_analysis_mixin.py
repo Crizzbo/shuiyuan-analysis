@@ -403,6 +403,7 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
             num_cogs_eff,
             float(actual_dio_val) if isinstance(actual_dio_val, (int, float)) else None,
             limit=8,
+            cost_basis=(nf.normalized_table or {}).get("cost_of_revenue_basis"),
         )
         return self._envelope(
             {

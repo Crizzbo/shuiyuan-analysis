@@ -219,8 +219,13 @@ export interface CompanyAnalysisData {
     company_vs_industry?: {
       actual_gross_margin_pct?: number | null
       gross_margin_verdict?: string | null
+      gross_margin_status?: 'ABOVE' | 'WITHIN' | 'BELOW' | 'CYCLICAL' | 'UNDISCLOSED' | null
+      industry_gross_margin_range_pct?: [number, number] | null
+      cost_of_revenue_basis?: string | null
       actual_dio_days?: number | null
       dio_verdict?: string | null
+      dio_status?: 'HEALTHY' | 'SLOW' | 'WARNING' | 'PROCESS_INVENTORY' | null
+      industry_dio_warning_days?: number | null
     } | null
   }
   industry_peers?: IndustryPeerItem[]
@@ -421,7 +426,7 @@ export interface CompanyAnalysisData {
     inventory_dio_probe?: {
       status?: string
       inventory_val?: number
-      estimated_dio_days?: number
+      estimated_dio_days?: number | null
       inventory_to_revenue_pct?: number
       dio_health?: string
       note?: string

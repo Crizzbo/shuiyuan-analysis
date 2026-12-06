@@ -89,6 +89,7 @@ class SecExtractedFinancialFacts:
     prior_fiscal_year_end: Optional[str] = None
     revenue_prior: Optional[float] = None
     gross_profit_prior: Optional[float] = None
+    cost_of_revenue_basis: Optional[str] = None  # None 为常规口径；COGS_BASIS_EXCL_DA 为不含折旧摊销
     operating_income_prior: Optional[float] = None
     net_income_prior: Optional[float] = None
     total_assets_prior: Optional[float] = None
@@ -442,6 +443,12 @@ class OfficialSecEdgarCollector:
 
         rev_val = _series_val_for_date(rev_series, best_end, strict=False) or 0.0
         cogs_val = _series_val_for_date(cogs_series, best_end, strict=False) or 0.0
+        cogs_basis: Optional[str] = None
+        if cogs_val <= 0:
+            excl_da_series = get_all_series(_tags.COGS_EXCL_DA_TAGS, prefer_ccy=primary_ccy)
+            excl_da_val = _series_val_for_date(excl_da_series, best_end, strict=False) or 0.0
+            if excl_da_val > 0:
+                cogs_series, cogs_val, cogs_basis = excl_da_series, excl_da_val, _tags.COGS_BASIS_EXCL_DA
         op_inc_val = _series_val_for_date(op_inc_series, best_end, strict=False) or 0.0
         net_inc_val = _series_val_for_date(net_inc_series, best_end, strict=False) or 0.0
 
@@ -595,6 +602,7 @@ class OfficialSecEdgarCollector:
             revenue=rev_val,
             cost_of_revenue=cogs_val,
             gross_profit=gross_profit,
+            cost_of_revenue_basis=cogs_basis,
             operating_income=op_inc_val,
             net_income=net_inc_val,
             operating_cash_flow=cfo_val,
@@ -672,7 +680,9 @@ class OfficialSecEdgarCollector:
             "stockholders_equity": facts.stockholders_equity,
             "revenue": facts.revenue,
             "cost_of_revenue": facts.cost_of_revenue if facts.cost_of_revenue > 0 else None,
-            "gross_profit": facts.gross_profit,
+            # 营业成本未披露时毛利同样未披露（不记成 0，否则会被当成 0% 毛利率）
+            "gross_profit": facts.gross_profit if facts.cost_of_revenue > 0 else None,
+            "cost_of_revenue_basis": facts.cost_of_revenue_basis,
             "operating_income": facts.operating_income,
             "operating_income_basis": facts.operating_income_basis,
             "net_income": facts.net_income,

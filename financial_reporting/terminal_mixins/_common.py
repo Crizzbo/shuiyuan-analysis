@@ -426,9 +426,17 @@ def build_industry_peers_and_benchmark(
     cogs: Optional[float],
     dio_days: Optional[float],
     limit: int = 8,
+    cost_basis: Optional[str] = None,
 ) -> Tuple[List[Dict[str, Any]], Optional[Dict[str, Any]]]:
-    """抽取同细分行业可比竞对公司快照，并将标的实际毛利/DIO与行业经济基线对标."""
+    """抽取同细分行业可比竞对公司快照，并将标的实际毛利/DIO与行业经济基线对标.
+
+    gross_margin_status：ABOVE 高于常态带、WITHIN 带内、BELOW 低于下沿、CYCLICAL 周期行业（只列数不判断）、
+    UNDISCLOSED 营业成本未披露；dio_status：HEALTHY、SLOW、WARNING、PROCESS_INVENTORY（矿山工艺库存，不按积压判断）。
+    周期行业名单与说明取估值参数 cyclical 节（与周期估值规则同一份名单）。
+    """
     from financial_core.engines.industry_taxonomy_bridge import IndustryTaxonomyBridge
+    from financial_core.engines.sec_xbrl_tags import COGS_BASIS_EXCL_DA
+    from financial_core.engines.valuation_params import load_valuation_params
 
     bridge = IndustryTaxonomyBridge()
     rep_tickers = set(bridge.get_representative_tickers(ind_rep.industry_id, limit=None))
@@ -485,34 +493,60 @@ def build_industry_peers_and_benchmark(
     eco = getattr(ind_rep, "economic_structure", None) or {}
     guard = getattr(ind_rep, "financial_guardrails", None) or {}
     gm_rng = eco.get("typical_gross_margin_range_pct") or [20.0, 50.0]
+    cyclical = load_valuation_params()["cyclical"]
+    industry_id = getattr(ind_rep, "industry_id", "") or ""
     actual_gm_pct: Optional[float] = None
     gm_verdict: Optional[str] = None
-    if rev is not None and rev > 0 and cogs is not None and cogs >= 0:
+    gm_status: Optional[str] = None
+    if rev is not None and rev > 0 and cogs is None:
+        gm_status, gm_verdict = "UNDISCLOSED", "营业成本未披露，无法与行业对比"
+    elif rev is not None and rev > 0 and cogs is not None and cogs >= 0:
         actual_gm_pct = round(((rev - cogs) / rev) * 100.0, 1)
-        if actual_gm_pct >= gm_rng[1]:
+        if industry_id in cyclical["industries"]:
+            gm_status = "CYCLICAL"
+            gm_verdict = (f"{actual_gm_pct:.1f}%，行业常态 {gm_rng[0]:.0f}%~{gm_rng[1]:.0f}%；"
+                          f"{cyclical['benchmark_gross_margin_note_zh']}")
+        elif actual_gm_pct >= gm_rng[1]:
+            gm_status = "ABOVE"
             gm_verdict = f"领先行业常态上沿 ({actual_gm_pct:.1f}% vs {gm_rng[0]:.0f}%~{gm_rng[1]:.0f}%)，具备强定价溢价"
         elif actual_gm_pct >= gm_rng[0]:
+            gm_status = "WITHIN"
             gm_verdict = f"处于行业常态毛利带 ({actual_gm_pct:.1f}% vs {gm_rng[0]:.0f}%~{gm_rng[1]:.0f}%)"
         else:
+            gm_status = "BELOW"
             gm_verdict = f"低于行业下沿 ({actual_gm_pct:.1f}% < {gm_rng[0]:.0f}%)，需警惕成本挤压或竞争恶化"
+        if cost_basis == COGS_BASIS_EXCL_DA:
+            gm_verdict += "（营业成本不含折旧摊销，毛利率比常规口径偏高）"
 
     dio_verdict: Optional[str] = None
+    dio_status: Optional[str] = None
     dio_ok = float(guard.get("dio_healthy_days") or 0.0)
     dio_warn = float(guard.get("dio_warning_days") or 0.0)
     if dio_days is not None and dio_days > 0 and dio_warn > 0:
-        if dio_days <= dio_ok:
+        if industry_id in cyclical["process_inventory_industries"]:
+            dio_status = "PROCESS_INVENTORY"
+            dio_verdict = f"{dio_days:.0f} 天；{cyclical['benchmark_inventory_note_zh']}"
+        elif dio_days <= dio_ok:
+            dio_status = "HEALTHY"
             dio_verdict = f"周转健康 ({dio_days:.0f} 天 <= 行业健康线 {dio_ok:.0f} 天)"
         elif dio_days <= dio_warn:
+            dio_status = "SLOW"
             dio_verdict = f"周转偏慢 ({dio_days:.0f} 天，接近警戒线 {dio_warn:.0f} 天)"
         else:
+            dio_status = "WARNING"
             dio_verdict = f"库存积压预警 ({dio_days:.0f} 天 > 警戒线 {dio_warn:.0f} 天)"
 
     benchmark = {
         "actual_gross_margin_pct": actual_gm_pct,
         "gross_margin_verdict": gm_verdict,
+        "gross_margin_status": gm_status,
+        "industry_gross_margin_range_pct": [gm_rng[0], gm_rng[1]],
+        "cost_of_revenue_basis": cost_basis,
         "actual_dio_days": round(dio_days, 1) if dio_days is not None else None,
         "dio_verdict": dio_verdict,
-    } if (actual_gm_pct is not None or dio_days is not None) else None
+        "dio_status": dio_status,
+        "industry_dio_warning_days": dio_warn or None,
+    } if (gm_status is not None or dio_days is not None) else None
     return peers, benchmark
 
 

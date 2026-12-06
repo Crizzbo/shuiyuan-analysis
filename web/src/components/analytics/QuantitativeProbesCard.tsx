@@ -301,7 +301,8 @@ export function QuantitativeProbesCard({ probes, assetCategory }: QuantitativePr
         {(() => {
           const dio = probes?.inventory_dio_probe
           const isNonCorpDio = isNonCorp || dio?.status === 'NOT_APPLICABLE_NON_CORPORATE'
-          const hasDio = dio?.estimated_dio_days !== undefined
+          const hasDio = dio?.estimated_dio_days != null
+          const costUndisclosed = dio?.status === 'COST_OF_REVENUE_UNDISCLOSED'
           return (
             <div className="ice-block rounded-xl p-4 flex flex-col justify-between">
               <div>
@@ -316,7 +317,7 @@ export function QuantitativeProbesCard({ probes, assetCategory }: QuantitativePr
                           : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
                     }`}
                   >
-                    {isNonCorpDio ? '非企业实体不适用' : hasDio ? '供应链运转健康' : '轻资产/无实体存货'}
+                    {isNonCorpDio ? '非企业实体不适用' : hasDio ? '已测算' : costUndisclosed ? '营业成本未披露' : '轻资产/无实体存货'}
                   </span>
                 </div>
                 <div className="text-base font-bold font-mono text-[var(--text-primary)] mt-2">
@@ -324,13 +325,13 @@ export function QuantitativeProbesCard({ probes, assetCategory }: QuantitativePr
                     ? '不适用实体存货周转'
                     : hasDio
                       ? `周转 ${dio?.estimated_dio_days} 天 (营收占比 ${dio?.inventory_to_revenue_pct}%)`
-                      : '轻资产/未披露存货'}
+                      : costUndisclosed
+                        ? '无法测算周转天数'
+                        : '轻资产/未披露存货'}
                 </div>
               </div>
               <div className="text-[11px] text-[var(--text-secondary)] mt-2 pt-2 border-t border-[var(--border-color)]/40 truncate">
-                {dio?.inventory_to_revenue_pct !== undefined
-                  ? `存货运营良好：${dio?.dio_health || '无下游压货或大额存货跌价风险'}`
-                  : dio?.note || '无实体库存或三表未单独拆分'}
+                {dio?.dio_health || dio?.note || '无实体库存或三表未单独拆分'}
               </div>
             </div>
           )
