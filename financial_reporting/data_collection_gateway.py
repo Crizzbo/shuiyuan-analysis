@@ -26,7 +26,7 @@ from financial_core.engines.quote_freshness_gateway import (
     QuoteVerificationResult,
 )
 from financial_core.engines.sec_edgar_collector import OfficialSecEdgarCollector
-from financial_core.engines.sec_trailing_twelve_months import build_trailing_twelve_months
+from financial_core.engines.sec_trailing_twelve_months import annual_shares_after_corporate_action, build_trailing_twelve_months
 from financial_core.engines.valuation_params import load_valuation_params
 from financial_core.engines.tiered_universe_manager import TieredUniverseManager
 
@@ -301,6 +301,11 @@ class UnifiedDataCollectionGateway:
                 build_trailing_twelve_months(raw_facts, patch["raw_financials_table"], basis_rules)
                 if basis_rules["use_trailing_twelve_months"] else (None, "参数关闭最近四季口径，沿用年报")
             )
+            if ttm_table is None:  # 沿用年报时股本按最新报告封面核对（拆股后报价已是新股数）
+                cover_shares, shares_note = annual_shares_after_corporate_action(raw_facts, patch["raw_financials_table"], basis_rules)
+                if cover_shares is not None:
+                    patch["raw_financials_table"] = {**patch["raw_financials_table"], "shares": cover_shares}
+                    basis_note = f"{basis_note}；{shares_note}"
             res_obj = {
                 "overview": {
                     "ticker": clean_ticker,

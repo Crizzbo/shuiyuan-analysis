@@ -38,13 +38,18 @@ def calibration_root(data_dir: Path) -> Path:
 
 def build_market_calibration(svc: Any, market: str) -> Dict[str, Any]:
     """用该市场全部有效行情的成分股生成校准内容（不落盘）。"""
-    from financial_reporting.terminal_mixins._common import resolve_empirical_risk_profile
+    from financial_reporting.terminal_mixins._common import resolve_empirical_risk_profile, sec_primary_listing
 
     params = load_valuation_params()
     mi = params["market_implied"]
     shrink = params["cost_of_capital"]["beta_shrinkage"]
     quotes_map, as_of_iso = svc._read_latest_raw_quotes()
     members = {t: q for t, q in quotes_map.items() if q.get("is_valid") and q.get("market") == market}
+    # 同一家公司的优先股、票据、其他股份类别与场外重复挂牌共用母公司现金流，只按主交易代码计一次
+    primary = sec_primary_listing(Path(svc.data_dir)) if market == "US" else {}
+    secondary = sorted(t for t in members if primary.get(t, t) != t)
+    for t in secondary:
+        members.pop(t)
 
     streams: List[CashFlowStream] = []
     betas: Dict[str, List[BetaEstimate]] = defaultdict(list)
@@ -104,6 +109,8 @@ def build_market_calibration(svc: Any, market: str) -> Dict[str, Any]:
         "admitted_filing_provenances": sorted(admitted),
         # 估值可用、但三表不是官方底账而未计入反推的公司数
         "excluded_unofficial_filings": unofficial,
+        # 同一家公司的非主交易代码（优先股、票据、其他股份类别、场外重复挂牌），未计入反推
+        "excluded_secondary_listings": len(secondary),
         "risk_free_rate": risk_free,
         "implied_return": implied,
         "implied_erp": implied_erp,

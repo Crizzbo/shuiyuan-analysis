@@ -186,6 +186,32 @@ def _quarter_shares(namespaces: List[Dict[str, Any]], annual_end: date, annual_s
     return None
 
 
+def annual_shares_after_corporate_action(companyfacts: Dict[str, Any], annual_table: Dict[str, Any],
+                                         rules: Dict[str, Any]) -> Tuple[Optional[float], Optional[str]]:
+    """沿用年报时核对股本：年报稀释股本与年报之后最新一份报告封面的流通股相差超过 share_cover_max_ratio 倍
+    （拆股、合股或申报单位错误；例：BKNG 2026 年 1 拆 25，年报 3,264 万股、现价已是拆股后价格），
+    返回 (最新封面流通股, 说明)；否则 (None, None)。报价按最新股数计，股本须与之一致。
+    """
+    shares = annual_table.get("shares")
+    try:
+        annual_end = _day(annual_table["period"])
+    except (KeyError, ValueError):
+        return None, None
+    if not shares:
+        return None, None
+    dei = [(companyfacts.get("facts") or {}).get("dei") or {}]
+    cover = _latest(dei, "EntityCommonStockSharesOutstanding", "shares",
+                    lambda i: _day(i["end"]) > annual_end and float(i.get("val") or 0) > 0)
+    if cover is None:
+        return None, None
+    latest = float(cover["val"])
+    limit = rules["share_cover_max_ratio"]
+    if 1 / limit <= latest / float(shares) <= limit:
+        return None, None
+    return latest, (f"年报稀释股本 {float(shares):,.0f} 与最新报告封面流通股 {latest:,.0f}（{cover['end']}）相差过大"
+                    "（拆股、合股或申报单位错误），按封面流通股计")
+
+
 def build_trailing_twelve_months(companyfacts: Dict[str, Any], annual_table: Dict[str, Any],
                                  rules: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], str]:
     """在年报估值表基础上生成“最近四个季度”估值表。

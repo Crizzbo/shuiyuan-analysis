@@ -391,6 +391,31 @@ def sec_listing_registry(data_dir: Path) -> Dict[str, Dict[str, Any]]:
 
 _sec_listing_registry = sec_listing_registry  # 旧名，模块内调用沿用
 
+_PRIMARY_LISTING_CACHE: Dict[Tuple[str, int], Dict[str, str]] = {}
+
+
+def sec_primary_listing(data_dir: Path) -> Dict[str, str]:
+    """股票代码 → 同一家公司（CIK）的主交易代码。
+
+    主交易代码取 SEC 官方 company_tickers 名单里该公司排在最前的代码（SEC 按市值排序，普通股在前；
+    优先股、票据、场外重复挂牌如 F-PB、T-PA、BHPLF 排在后面）。按文件修改时间缓存。
+    """
+    path = data_dir / "universe" / "sec_company_tickers.json"
+    try:
+        key = (str(path), path.stat().st_mtime_ns)
+    except OSError:
+        return {}
+    if key not in _PRIMARY_LISTING_CACHE:
+        first: Dict[Any, str] = {}
+        mapping: Dict[str, str] = {}
+        for row in (_safe_read_json(path, {}) or {}).values():
+            if isinstance(row, dict) and row.get("ticker") and row.get("cik_str") is not None:
+                ticker = str(row["ticker"]).upper()
+                mapping[ticker] = first.setdefault(row["cik_str"], ticker)
+        _PRIMARY_LISTING_CACHE.clear()
+        _PRIMARY_LISTING_CACHE[key] = mapping
+    return _PRIMARY_LISTING_CACHE[key]
+
 
 def build_industry_peers_and_benchmark(
     svc: Any,
