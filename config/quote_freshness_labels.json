@@ -1,0 +1,17 @@
+{
+  "version": "2026-12-06.1",
+  "说明": "行情时效标签的唯一规则（financial_reporting/quote_freshness_label.py 读取）。页面只显示后端按本表生成的标签，不自带映射。不认识的状态一律显示“时效未知”，不再默认成“前收盘基准”；行情过期显示“行情已过期”，不再混称“前收盘基准”。日期按该市场当地时间换算。改动请升级 version。",
+  "market_timezones": {
+    "US": {"tz": "America/New_York", "label_zh": "美东时间"},
+    "JP": {"tz": "Asia/Tokyo", "label_zh": "东京时间"}
+  },
+  "statuses": {
+    "FRESH": {"label_zh": "盘中", "tone": "live", "with_time": true},
+    "PREVIOUS_CLOSE": {"label_zh": "前收盘基准", "tone": "baseline"},
+    "ARCHIVED_DAILY": {"label_zh": "本地日线收盘", "tone": "baseline"},
+    "STALE_BLOCKED": {"label_zh": "行情已过期", "tone": "stale"},
+    "NOT_CONFIGURED": {"label_zh": "未接入数据源", "tone": "missing"},
+    "NO_QUOTE": {"label_zh": "暂无行情", "tone": "missing"}
+  },
+  "unknown": {"label_zh": "时效未知", "tone": "missing"}
+}

@@ -1,0 +1,141 @@
+{
+  "rules_version": "2026-12-06.1",
+  "说明": "页面用语检查底数（scripts/verify_display_honesty.py --tighten 生成，只降不升，勿手改调高）。",
+  "counts": {
+    "finance_tools/governance_and_pipeline/universe_definitions.py": {
+      "hype_terms": 14
+    },
+    "web/src/components/analytics/CompanyHeaderCard.tsx": {
+      "hype_terms": 2,
+      "raw_number_format": 50,
+      "literal_fallback_conclusion": 5
+    },
+    "web/src/components/analytics/MultiAssetPenetrationCard.tsx": {
+      "hype_terms": 3,
+      "raw_number_format": 15
+    },
+    "web/src/components/analytics/QuantitativeProbesCard.tsx": {
+      "hype_terms": 1,
+      "raw_number_format": 3,
+      "literal_fallback_conclusion": 6
+    },
+    "web/src/components/analytics/QuantMetricsSuiteCard.tsx": {
+      "hype_terms": 3,
+      "raw_number_format": 3,
+      "literal_fallback_conclusion": 3
+    },
+    "web/src/components/AnalyticsTab.tsx": {
+      "hype_terms": 2,
+      "raw_number_format": 3
+    },
+    "web/src/components/collection/BatchQuotesWorkbench.tsx": {
+      "hype_terms": 1,
+      "raw_number_format": 11,
+      "freshness_label_literal": 1
+    },
+    "web/src/components/collection/ProductionTaskMatrix.tsx": {
+      "hype_terms": 1
+    },
+    "web/src/components/analytics/AnalyticsCompareModal.tsx": {
+      "raw_number_format": 12
+    },
+    "web/src/components/analytics/CandidateListSidebar.tsx": {
+      "raw_number_format": 13
+    },
+    "web/src/components/analytics/DcfManualCalculatorForm.tsx": {
+      "raw_number_format": 1
+    },
+    "web/src/components/analytics/DcfValuationCorridorCard.tsx": {
+      "raw_number_format": 22,
+      "literal_fallback_conclusion": 3
+    },
+    "web/src/components/analytics/EventImpactStreamCard.tsx": {
+      "raw_number_format": 2
+    },
+    "web/src/components/analytics/FinancialHistoryAndMultiplesSection.tsx": {
+      "raw_number_format": 17
+    },
+    "web/src/components/analytics/IndustrySupplyChainCard.tsx": {
+      "raw_number_format": 6
+    },
+    "web/src/components/analytics/TradeExecutionPlannerCard.tsx": {
+      "raw_number_format": 10,
+      "literal_fallback_conclusion": 1
+    },
+    "web/src/components/analytics/TradingKlineChartCard.tsx": {
+      "raw_number_format": 14,
+      "literal_fallback_conclusion": 1
+    },
+    "web/src/components/analytics/ValuationRangeRuler.tsx": {
+      "raw_number_format": 6
+    },
+    "web/src/components/audit/AuditRulesAndAnomaliesPanel.tsx": {
+      "raw_number_format": 1
+    },
+    "web/src/components/audit/LedgerScorecardStrip.tsx": {
+      "raw_number_format": 1
+    },
+    "web/src/components/collection/DataInventoryOverview.tsx": {
+      "raw_number_format": 16
+    },
+    "web/src/components/collection/KlineCalibrationPanel.tsx": {
+      "raw_number_format": 3
+    },
+    "web/src/components/collection/MacroMicroOrchestratorCard.tsx": {
+      "raw_number_format": 1,
+      "literal_fallback_conclusion": 1
+    },
+    "web/src/components/CollectionTab.tsx": {
+      "raw_number_format": 3,
+      "literal_fallback_conclusion": 1
+    },
+    "web/src/components/common/CommandPalette.tsx": {
+      "raw_number_format": 1
+    },
+    "web/src/components/common/ContractionWaveform.tsx": {
+      "raw_number_format": 7,
+      "literal_fallback_conclusion": 1
+    },
+    "web/src/components/common/Sparkline.tsx": {
+      "raw_number_format": 3
+    },
+    "web/src/components/common/TickerHoverCard.tsx": {
+      "raw_number_format": 2
+    },
+    "web/src/components/ComplianceAuditTab.tsx": {
+      "raw_number_format": 10
+    },
+    "web/src/components/dashboard/MacroCompassCard.tsx": {
+      "raw_number_format": 2,
+      "freshness_label_literal": 4
+    },
+    "web/src/components/dashboard/MacroMultiAssetMatrixCard.tsx": {
+      "raw_number_format": 1
+    },
+    "web/src/components/dashboard/SepaFunnelAndSentimentCard.tsx": {
+      "raw_number_format": 9,
+      "literal_fallback_conclusion": 1
+    },
+    "web/src/components/dashboard/SepaValueBreakoutBoard.tsx": {
+      "raw_number_format": 11
+    },
+    "web/src/components/LogsTab.tsx": {
+      "raw_number_format": 1
+    },
+    "web/src/components/Pagination.tsx": {
+      "raw_number_format": 2
+    },
+    "web/src/components/collection/FilingsReplenishmentPanel.tsx": {
+      "literal_fallback_conclusion": 1
+    },
+    "web/src/components/DashboardTab.tsx": {
+      "literal_fallback_conclusion": 1
+    },
+    "web/src/components/intelligence/EventDetailDrawer.tsx": {
+      "literal_fallback_conclusion": 2
+    },
+    "web/src/components/IntelligenceTab.tsx": {
+      "literal_fallback_conclusion": 1
+    }
+  }
+}

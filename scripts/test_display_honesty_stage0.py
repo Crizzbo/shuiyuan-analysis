@@ -58,7 +58,7 @@ class TestWatchlistConfirm(unittest.TestCase):
                 self.assertTrue(lines)
                 self.assertTrue(all("onConfirm=" in ln for ln in lines), lines)
         self.assertEqual(text.count("<ConfirmButton"), 3)
-        self.assertIn("confirmLabel={`按 ${fmtCur(closePrice(pos)", text)
+        self.assertIn("confirmLabel={`按 ${formatMoney(closePrice(pos), pos.market)} 平仓？`}", text)
 
     def test_confirm_button_does_not_block_page(self):
         text = src("common/ConfirmButton.tsx")

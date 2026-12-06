@@ -137,9 +137,57 @@ export function toChinese(key?: string | null): string {
 }
 
 /**
- * 格式化数值展示
+ * 数字统一格式（2026-12-06 起）：缺值一律显示“—”，不显示 0、NaN 或空白；均带千分位。
+ * 金额按市场取币种与小数位（美股 $ 两位小数、日股 ¥ 取整）；市场不明时不加币种符号。
+ * 页面组件不再直接调用 toFixed / toLocaleString，由 scripts/verify_display_honesty.py 检查。
  */
-export const numberFormatter = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 4 })
+export const MISSING_VALUE = '—'
+
+const MONEY_STYLE: Record<string, { symbol: string; digits: number }> = {
+  US: { symbol: '$', digits: 2 },
+  JP: { symbol: '¥', digits: 0 },
+}
+const UNKNOWN_MONEY_STYLE = { symbol: '', digits: 2 }
+
+interface NumberStyle {
+  digits?: number
+  signed?: boolean
+}
+
+const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+
+const moneyStyle = (market?: string | null) => MONEY_STYLE[String(market ?? '').toUpperCase()] ?? UNKNOWN_MONEY_STYLE
+
+// 四舍五入后为 0 的不带正负号，避免出现“-0”“+0.00”
+function signOf(v: number, digits: number, signed: boolean): string {
+  if (Number(Math.abs(v).toFixed(digits)) === 0) return ''
+  return v < 0 ? '-' : signed ? '+' : ''
+}
+
+export function currencySymbol(market?: string | null): string {
+  return moneyStyle(market).symbol
+}
+
+/** 千分位数字；signed 时正数带“+”。 */
+export function formatNumber(v: number | null | undefined, { digits = 0, signed = false }: NumberStyle = {}): string {
+  if (!isFiniteNumber(v)) return MISSING_VALUE
+  const body = Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })
+  return `${signOf(v, digits, signed)}${body}`
+}
+
+/** 金额：按市场取币种符号与小数位；signed 时正数带“+”，负数为“-$1,234.50”。 */
+export function formatMoney(v: number | null | undefined, market?: string | null, { digits, signed = false }: NumberStyle = {}): string {
+  if (!isFiniteNumber(v)) return MISSING_VALUE
+  const style = moneyStyle(market)
+  const places = digits ?? style.digits
+  return `${signOf(v, places, signed)}${style.symbol}${formatNumber(Math.abs(v), { digits: places })}`
+}
+
+/** 百分比：输入已是百分数（12.3 表示 12.3%）。 */
+export function formatPct(v: number | null | undefined, { digits = 1, signed = false }: NumberStyle = {}): string {
+  const body = formatNumber(v, { digits, signed })
+  return body === MISSING_VALUE ? body : `${body}%`
+}
 
 /**
  * 获取执行状态样式与中文

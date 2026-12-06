@@ -1,5 +1,6 @@
 import type { MarketStatisticsData } from '../../types/api'
 import type { BreadthTone } from '../../types/dashboard'
+import { formatNumber } from '../../utils/format'
 import {
   BarChartIcon,
   InfoTooltip,
@@ -118,12 +119,12 @@ export function MarketBreadthAndSectorsCard({
             <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-muted)] pt-0.5">
               <span className="text-rose-600 dark:text-rose-400 font-semibold inline-flex items-center gap-1">
                 <TrendUpIcon className="w-2.5 h-2.5 stroke-[3] text-rose-600 dark:text-rose-400" />
-                <span>上涨 {usAD.advancers.toLocaleString()} ({usAD.advancers_pct}%)</span>
+                <span>上涨 {formatNumber(usAD.advancers)} ({usAD.advancers_pct}%)</span>
               </span>
-              <span className="text-[var(--text-muted)]">━ 平盘 {usAD.unchanged.toLocaleString()}</span>
+              <span className="text-[var(--text-muted)]">━ 平盘 {formatNumber(usAD.unchanged)}</span>
               <span className="text-blue-600 dark:text-sky-400 font-semibold inline-flex items-center gap-1">
                 <TrendDownIcon className="w-2.5 h-2.5 stroke-[3] text-blue-600 dark:text-sky-400" />
-                <span>下跌 {usAD.decliners.toLocaleString()} ({usAD.decliners_pct}%)</span>
+                <span>下跌 {formatNumber(usAD.decliners)} ({usAD.decliners_pct}%)</span>
               </span>
             </div>
             <div className="text-[10px] text-[var(--text-secondary)] bg-[var(--surface-color)] px-2.5 py-1 rounded border border-[var(--border-color)]/50 flex justify-between">
@@ -164,12 +165,12 @@ export function MarketBreadthAndSectorsCard({
             <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-muted)] pt-0.5">
               <span className="text-rose-600 dark:text-rose-400 font-semibold inline-flex items-center gap-1">
                 <TrendUpIcon className="w-2.5 h-2.5 stroke-[3] text-rose-600 dark:text-rose-400" />
-                <span>上涨 {jpAD.advancers.toLocaleString()} ({jpAD.advancers_pct}%)</span>
+                <span>上涨 {formatNumber(jpAD.advancers)} ({jpAD.advancers_pct}%)</span>
               </span>
-              <span className="text-[var(--text-muted)]">━ 平盘 {jpAD.unchanged.toLocaleString()}</span>
+              <span className="text-[var(--text-muted)]">━ 平盘 {formatNumber(jpAD.unchanged)}</span>
               <span className="text-blue-600 dark:text-sky-400 font-semibold inline-flex items-center gap-1">
                 <TrendDownIcon className="w-2.5 h-2.5 stroke-[3] text-blue-600 dark:text-sky-400" />
-                <span>下跌 {jpAD.decliners.toLocaleString()} ({jpAD.decliners_pct}%)</span>
+                <span>下跌 {formatNumber(jpAD.decliners)} ({jpAD.decliners_pct}%)</span>
               </span>
             </div>
             <div className="text-[10px] text-[var(--text-secondary)] bg-[var(--surface-color)] px-2.5 py-1 rounded border border-[var(--border-color)]/50 flex justify-between">
@@ -185,7 +186,7 @@ export function MarketBreadthAndSectorsCard({
             <span>全市场个股当日涨跌幅分布</span>
             <span className="text-[11px] text-[var(--text-muted)] font-normal">
               {distributionShape
-                ? `${distributionShape.label}（${distributionShape.sample_count.toLocaleString()} 只）`
+                ? `${distributionShape.label}（${formatNumber(distributionShape.sample_count)} 只）`
                 : '样本不足，暂不判断分布形状'}
             </span>
           </div>
@@ -218,7 +219,7 @@ export function MarketBreadthAndSectorsCard({
                         {bucket.pct}%
                       </div>
                       <div className="text-[9px] text-[var(--text-muted)] font-mono truncate">
-                        {bucket.count.toLocaleString()} 家
+                        {formatNumber(bucket.count)} 家
                       </div>
                     </div>
                   </div>
@@ -311,7 +312,7 @@ export function MarketBreadthAndSectorsCard({
                 <div className="text-right">
                   <div className="text-[9px] text-[var(--text-muted)]">量能倍率</div>
                   <div className="text-xs font-mono font-semibold text-[var(--text-primary)]">
-                    {typeof sec.volume_ratio === 'number' ? `${sec.volume_ratio.toFixed(2)}x` : '—'}
+                    {typeof sec.volume_ratio === 'number' ? `${formatNumber(sec.volume_ratio, { digits: 2 })}x` : '—'}
                   </div>
                 </div>
                 <div className="min-w-[80px] text-right">

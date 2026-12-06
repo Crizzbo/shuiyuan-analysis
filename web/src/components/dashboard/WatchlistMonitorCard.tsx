@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react'
 import { api } from '../../services/api'
 import type { TradePositionItem, TraderWorkspaceSummary, WatchlistMonitorItem } from '../../types/api'
 import { getErrorMessage, showToast } from '../../utils/toast'
-import { ConfirmButton, Sparkline, ValuationIndexPill } from '../common'
+import { ConfirmButton, FreshnessBadge, Sparkline, ValuationIndexPill } from '../common'
+import { currencySymbol, formatMoney, formatNumber, formatPct } from '../../utils/format'
 import { valuationIndexNote, valuationIndexState } from '../../utils/valuationIndex'
 import { mosBadge } from '../../utils/marketTone'
 
@@ -39,11 +40,6 @@ const POS_ALERT_BADGE: Record<string, string> = {
   IN_PROFIT: 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800',
   HOLD: 'bg-slate-100 dark:bg-slate-800 text-[var(--text-secondary)] border-[var(--border-color)]',
   CLOSED: 'bg-slate-100 dark:bg-slate-900 text-[var(--text-muted)] border-[var(--border-color)]',
-}
-
-function fmtCur(v: number | null | undefined, sym: string, isJp: boolean): string {
-  if (v == null || !Number.isFinite(v)) return '—'
-  return isJp ? `${sym}${Math.round(v).toLocaleString()}` : `${sym}${v.toFixed(2)}`
 }
 
 export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
@@ -133,7 +129,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
         showToast({ type: 'error', title: '保存价格预警失败', message: res.error?.message || '请检查输入数值' })
         return
       }
-      showToast({ type: 'success', title: `${ticker} 价格预警已更新`, message: '将在自选盯盘栏实时监测突破或跌破触发' })
+      showToast({ type: 'success', title: `${ticker} 价格预警已更新`, message: '打开或刷新自选盯盘时，按最新收盘价比对是否突破上限或跌破下限' })
       setAlertEditTicker(null)
       setMonitorRefreshSeq((s) => s + 1)
     } catch (err) {
@@ -152,7 +148,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
       if (res.ok && res.data) {
         setPositions(Array.isArray(res.data.positions) ? res.data.positions : [])
         setWsSummary(res.data.summary || null)
-        showToast({ type: 'success', title: `${pos.ticker} 已记录平仓复盘`, message: `按参考平仓价 ${exitPx} 归入闭环复盘台账` })
+        showToast({ type: 'success', title: `${pos.ticker} 已记录平仓`, message: `平仓价 ${formatMoney(exitPx, pos.market)}，已移入已平仓记录` })
       } else {
         showToast({ type: 'error', title: '平仓记录失败', message: res.error?.message || '请重试' })
       }
@@ -170,7 +166,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
       if (res.ok && res.data) {
         setPositions(Array.isArray(res.data.positions) ? res.data.positions : [])
         setWsSummary(res.data.summary || null)
-        showToast({ type: 'success', title: '持仓记录已删除', message: '实盘跟踪持仓台账与统计汇总已同步更新' })
+        showToast({ type: 'success', title: '持仓记录已删除', message: '持仓统计已按删除后的记录重算' })
       } else {
         showToast({ type: 'error', title: '删除持仓失败', message: res.error?.message || '请重试' })
       }
@@ -213,7 +209,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
             <span>自选盯盘看盘台 ({watchlist.length})</span>
             {openPositions.length > 0 && (
               <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-mono">
-                实盘持仓 {openPositions.length}
+                持仓 {openPositions.length}
               </span>
             )}
             {closedPositions.length > 0 && (
@@ -290,18 +286,16 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
         <div className="pt-2 border-t border-[var(--border-color)]/50 space-y-2.5">
           {watchlist.length === 0 ? (
             <div className="py-3 text-center text-[11px] text-[var(--text-muted)]">
-              自选盯盘列表为空：输入股票代码并点击「+ 自选」或在个股页点击 ☆ 标星即可实时盯盘。
+              自选盯盘列表为空：输入股票代码并点击「+ 自选」或在个股页点击 ☆ 标星即可加入盯盘。
             </div>
           ) : loading ? (
-            <div className="py-3 text-center text-[11px] text-[var(--text-muted)]">正在对齐自选看盘行情与枢轴警戒…</div>
+            <div className="py-3 text-center text-[11px] text-[var(--text-muted)]">正在读取自选行情…</div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
               {visibleItems.map((row) => {
-                const sym = row.market === 'JP' ? '¥' : '$'
-                const isJp = row.market === 'JP'
                 const isUp = (row.change_percent ?? 0) >= 0
-                const pxStr = fmtCur(row.price, sym, isJp)
-                const pivStr = fmtCur(row.pivot_price, sym, isJp)
+                const pxStr = formatMoney(row.price, row.market)
+                const pivStr = formatMoney(row.pivot_price, row.market)
                 const editingAlert = alertEditTicker === row.ticker
                 return (
                   <div
@@ -345,14 +339,16 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                                 : 'text-blue-600 dark:text-sky-400'
                           }`}
                         >
-                          {row.change_percent == null ? '—' : `${isUp ? '+' : ''}${row.change_percent.toFixed(2)}%`}
+                          {formatPct(row.change_percent, { digits: 2, signed: true })}
                         </div>
                       </div>
                     </div>
 
+                    <FreshnessBadge freshness={row.freshness} className="self-start" />
+
                     <div className="flex items-center justify-between gap-2">
                       {row.sparkline_data && row.sparkline_data.length >= 2 ? (
-                        <Sparkline data={row.sparkline_data} width={78} height={22} currencySymbol={sym} />
+                        <Sparkline data={row.sparkline_data} width={78} height={22} currencySymbol={currencySymbol(row.market)} />
                       ) : (
                         <span className="text-[10px] text-[var(--text-muted)] font-mono">无走势序列</span>
                       )}
@@ -375,7 +371,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                               : row.above_ma50 === false
                                 ? '破MA50'
                                 : '—'
-                            : `距 ${row.dist_to_pivot_pct >= 0 ? '+' : ''}${row.dist_to_pivot_pct.toFixed(1)}%`}
+                            : `距 ${formatPct(row.dist_to_pivot_pct, { signed: true })}`}
                         </div>
                       </div>
                     </div>
@@ -430,14 +426,14 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                         <ValuationIndexPill item={row} className="text-[9px]" />
                         {row.margin_of_safety_pct != null && Number.isFinite(row.margin_of_safety_pct) && (
                           <span
-                            title={`估值基准 ${row.fair_value ?? '—'} · ROIC ${row.roic_pct != null ? `${row.roic_pct.toFixed(1)}%` : '—'} · ${valuationIndexNote(row)}`}
+                            title={`估值基准 ${formatMoney(row.fair_value, row.market)} · ROIC ${formatPct(row.roic_pct)} · ${valuationIndexNote(row)}`}
                             className={`text-[9px] font-mono px-1 py-0.2 rounded border ${
                               valuationIndexState(row) !== 'UNVERIFIED' && (row.margin_of_safety_pct >= 15 || row.margin_of_safety_pct < -15)
                                 ? mosBadge(row.margin_of_safety_pct)
                                   : 'bg-slate-50 dark:bg-slate-800/70 text-[var(--text-muted)] border-[var(--border-color)]'
                             }`}
                           >
-                            MoS {row.margin_of_safety_pct >= 0 ? '+' : ''}{row.margin_of_safety_pct.toFixed(0)}%
+                            MoS {formatPct(row.margin_of_safety_pct, { digits: 0, signed: true })}
                           </span>
                         )}
                       </div>
@@ -486,7 +482,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-bold text-[var(--text-primary)]">
-                    实盘跟踪持仓台账 ({openPositions.length} 笔在途)
+                    持仓记录 ({openPositions.length} 笔持有中)
                   </span>
                   {closedPositions.length > 0 && (
                     <button
@@ -510,17 +506,17 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                   <div className="flex flex-wrap items-center gap-3 font-mono text-[10px] text-[var(--text-secondary)]">
                     {wsSummary.win_rate_pct != null && (
                       <span className="text-emerald-700 dark:text-emerald-300 font-bold">
-                        胜率 {wsSummary.win_rate_pct}% · 均R {wsSummary.avg_r_multiple ?? '—'}R
+                        胜率 {formatPct(wsSummary.win_rate_pct)} · 均R {formatNumber(wsSummary.avg_r_multiple, { digits: 2 })}R
                       </span>
                     )}
                     {wsSummary.us.deployed_capital > 0 && (
                       <span>
-                        美股在途 ${wsSummary.us.deployed_capital.toLocaleString()} · 止损 −${wsSummary.us.risk_at_stop.toLocaleString()}
+                        美股已投入 {formatMoney(wsSummary.us.deployed_capital, 'US', { digits: 0 })} · 止损风险 {formatMoney(wsSummary.us.risk_at_stop, 'US', { digits: 0 })}
                       </span>
                     )}
                     {wsSummary.jp.deployed_capital > 0 && (
                       <span>
-                        日股在途 ¥{Math.round(wsSummary.jp.deployed_capital).toLocaleString()} · 止损 −¥{Math.round(wsSummary.jp.risk_at_stop).toLocaleString()}
+                        日股已投入 {formatMoney(wsSummary.jp.deployed_capital, 'JP')} · 止损风险 {formatMoney(wsSummary.jp.risk_at_stop, 'JP')}
                       </span>
                     )}
                   </div>
@@ -530,8 +526,6 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
               {openPositions.length > 0 && (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
                   {openPositions.map((pos) => {
-                    const isJp = pos.market === 'JP'
-                    const sym = isJp ? '¥' : '$'
                     const isProfit = (pos.unrealized_pnl ?? 0) >= 0
                     return (
                       <div
@@ -548,29 +542,29 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                           <div className="flex items-center gap-1.5 font-mono">
                             <span className="font-bold text-[var(--text-primary)]">{pos.ticker}</span>
                             <span className="text-[10px] text-[var(--text-secondary)]">
-                              {pos.shares.toLocaleString()}股
+                              {formatNumber(pos.shares)}股
                             </span>
                             <span className={`text-[9px] px-1.5 py-0.2 rounded border font-sans font-semibold ${POS_ALERT_BADGE[pos.alert_tag] || POS_ALERT_BADGE.HOLD}`}>
                               {pos.alert_zh}
                             </span>
                           </div>
                           <div className="text-[10px] font-mono text-[var(--text-muted)]">
-                            成本 {fmtCur(pos.entry_price, sym, isJp)} → 现价 {fmtCur(pos.current_price, sym, isJp)} · 止损 {fmtCur(pos.stop_price, sym, isJp)}
-                            {pos.chandelier_stop_price ? ` · 22D ${fmtCur(pos.chandelier_stop_price, sym, isJp)}` : ''}
+                            成本 {formatMoney(pos.entry_price, pos.market)} → 现价 {formatMoney(pos.current_price, pos.market)} · 止损 {formatMoney(pos.stop_price, pos.market)}
+                            {pos.chandelier_stop_price ? ` · 22D ${formatMoney(pos.chandelier_stop_price, pos.market)}` : ''}
                           </div>
                         </div>
                         <div className="text-right font-mono shrink-0 flex items-center gap-2">
                           <div>
                             <div className={`text-xs font-bold ${isProfit ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-sky-400'}`}>
-                              {pos.unrealized_pnl == null ? '—' : `${isProfit ? '+' : ''}${fmtCur(pos.unrealized_pnl, sym, isJp)}`}
+                              {formatMoney(pos.unrealized_pnl, pos.market, { signed: true })}
                             </div>
                             <div className="text-[10px] text-[var(--text-muted)]">
-                              {pos.r_multiple != null ? `${pos.r_multiple >= 0 ? '+' : ''}${pos.r_multiple}R` : '—'}
+                              {pos.r_multiple != null ? `${formatNumber(pos.r_multiple, { digits: 2, signed: true })}R` : '—'}
                             </div>
                           </div>
                           <ConfirmButton
                             label="平仓"
-                            confirmLabel={`按 ${fmtCur(closePrice(pos), sym, isJp)} 平仓？`}
+                            confirmLabel={`按 ${formatMoney(closePrice(pos), pos.market)} 平仓？`}
                             title={`${pos.ticker} 按当前市价平仓归档`}
                             onConfirm={() => void handleClosePosition(pos)}
                             className="px-2 py-0.5 rounded text-[10px] font-sans bg-[var(--bg-card)] border border-[var(--border-color)] hover:border-rose-400 hover:text-rose-600 cursor-pointer"
@@ -585,8 +579,6 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
               {showClosedJournal && closedPositions.length > 0 && (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 pt-1">
                   {closedPositions.map((pos) => {
-                    const isJp = pos.market === 'JP'
-                    const sym = isJp ? '¥' : '$'
                     const isWin = (pos.unrealized_pnl ?? 0) > 0
                     return (
                       <div
@@ -596,20 +588,20 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
                             <span className="font-bold text-[var(--text-primary)]">{pos.ticker}</span>
-                            <span>{pos.shares.toLocaleString()}股</span>
+                            <span>{formatNumber(pos.shares)}股</span>
                             <span className="text-[var(--text-muted)]">已平仓</span>
                           </div>
                           <div className="text-[var(--text-muted)]">
-                            {fmtCur(pos.entry_price, sym, isJp)} → {fmtCur(pos.exit_price, sym, isJp)}
+                            {formatMoney(pos.entry_price, pos.market)} → {formatMoney(pos.exit_price, pos.market)}
                           </div>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
                           <div className="text-right">
                             <div className={`font-bold ${isWin ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-sky-400'}`}>
-                              {pos.unrealized_pnl == null ? '—' : `${isWin ? '+' : ''}${fmtCur(pos.unrealized_pnl, sym, isJp)}`}
+                              {formatMoney(pos.unrealized_pnl, pos.market, { signed: true })}
                             </div>
                             <div className="text-[var(--text-muted)]">
-                              {pos.r_multiple != null ? `${pos.r_multiple >= 0 ? '+' : ''}${pos.r_multiple}R` : '—'}
+                              {pos.r_multiple != null ? `${formatNumber(pos.r_multiple, { digits: 2, signed: true })}R` : '—'}
                             </div>
                           </div>
                           <ConfirmButton

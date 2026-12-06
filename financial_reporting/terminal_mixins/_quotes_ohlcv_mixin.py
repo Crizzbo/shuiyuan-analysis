@@ -19,6 +19,7 @@ from financial_core.pipeline.information_pipeline_board_engine import MACRO_INDI
 from finance_tools.governance_and_pipeline.data_readiness_tracker import is_excluded_quote
 from finance_tools.governance_and_pipeline.market_close_store import close_quotes, close_root, load_latest_market_close
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
+from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels
 
 from ._common import (
     JP_CORE_EQUITIES,
@@ -690,6 +691,7 @@ class _QuotesOhlcvMixin:
         from financial_reporting.screener_valuation_indexer import load_screener_valuation_index
 
         val_idx = load_screener_valuation_index(self.data_dir)
+        freshness_labels = load_freshness_labels()
         rows: List[Dict[str, Any]] = []
         for tk in cleaned:
             q = quotes_map.get(tk) or {}
@@ -809,17 +811,23 @@ class _QuotesOhlcvMixin:
                 alert_zh = f"价值×突破双共振 (MoS +{mos_pct:.0f}%)"
                 alert_triggered = True
 
+            data_status = q.get("data_status") or ("ARCHIVED_DAILY" if bars else "NO_QUOTE")
+            quote_ts = q.get("timestamp_iso") if cur_px is not None else None
             rows.append({
                 "ticker": tk,
                 "market": mkt,
                 "currency": curr,
-                "company_name": c_name,
+                # 显示名优先取报告层整理过的中文名表；行情记录里存的旧名带有未经核实的夸大描述
+                "company_name": TICKER_ZH_FALLBACK.get(tk) or c_name,
                 "asset_category": asset_cat.value,
                 "is_non_corporate": is_non_corp,
                 "price": round(float(cur_px), 2) if cur_px is not None else None,
-                "quote_timestamp": q.get("timestamp_iso") if cur_px is not None else None,
+                "quote_timestamp": quote_ts,
                 "change_percent": round(float(chg_pct), 2) if chg_pct is not None else None,
-                "data_status": q.get("data_status") or ("ARCHIVED_DAILY" if bars else "NO_QUOTE"),
+                "data_status": data_status,
+                # 时效标签按 config/quote_freshness_labels.json 生成；没有有效价格时一律标“暂无行情”
+                "freshness": freshness_label(data_status if cur_px is not None else "NO_QUOTE", quote_ts, mkt,
+                                             freshness_labels),
                 "session_type": q.get("session_type") or "previous_close_baseline",
                 "sepa_stage": sepa_meta.get("_stage", "NONE"),
                 "vcp_code": sepa_meta.get("vcp_code"),
