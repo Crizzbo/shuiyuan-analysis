@@ -13,6 +13,7 @@ from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngi
 from financial_core.engines.prediction_ledger import PredictionLedger
 from finance_tools.governance_and_pipeline.macro_snapshot import ARCHIVE_DB_REL, load_macro_snapshot
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
+from financial_reporting.market_breadth_reading import high_low_reading, load_breadth_params, ma_tier_readings
 
 from ._common import (
     TICKER_ZH_FALLBACK,
@@ -308,11 +309,10 @@ class _DashboardStatsMixin:
                 elif last_c <= lo52 * 1.01:
                     new_lows_52w += 1
 
-        up_ratio = round(sum(1 for r in all_returns if r > 0) / tot_rets * 100.0, 1)
-        ma20_pct = round(ma_above[20] / ma_eligible[20] * 100.0, 1) if ma_eligible[20] > 0 else up_ratio
-        ma50_pct = round(ma_above[50] / ma_eligible[50] * 100.0, 1) if ma_eligible[50] > 0 else up_ratio
-        ma150_pct = round(ma_above[150] / ma_eligible[150] * 100.0, 1) if ma_eligible[150] > 0 else up_ratio
-        ma200_pct = round(ma_above[200] / ma_eligible[200] * 100.0, 1) if ma_eligible[200] > 0 else up_ratio
+        # 均线站上率与解读按 config/market_breadth_params.json 落档；样本不足时不给读数（不再拿当日上涨家数占比顶替）
+        breadth_params = load_breadth_params()
+        ma_tiers = ma_tier_readings(ma_above, ma_eligible, breadth_params)
+        ma20_pct, ma50_pct, ma150_pct, ma200_pct = (t["pct"] for t in ma_tiers)
 
         new_highs = new_highs_52w
         new_lows = new_lows_52w
@@ -535,19 +535,8 @@ class _DashboardStatsMixin:
                 "above_50d_pct": ma50_pct,
                 "above_150d_pct": ma150_pct,
                 "above_200d_pct": ma200_pct,
-                "tiers": [
-                    {"id": "ma20", "title": "20 日均线渗透率", "pct": ma20_pct, "status": "OVERBOUGHT_MOMENTUM" if ma20_pct > 70 else "HEALTHY", "status_zh": "短线亢奋冲刺" if ma20_pct > 70 else "短线健康运行", "role": "短期爆发冲刺力", "detail": f"基于本地最新真实报价时序动态核算，当前全盘站上短线均线比例为 {ma20_pct}%。"},
-                    {"id": "ma50", "title": "50 日均线渗透率", "pct": ma50_pct, "status": "HEALTHY_UPTREND", "status_zh": "波段牛市顺风", "role": "中期波段生命线", "detail": f"基于机构加仓防线动态测算，当前站上率为 {ma50_pct}%。"},
-                    {"id": "ma150", "title": "150 日均线渗透率", "pct": ma150_pct, "status": "STAGE2_ALIGNED", "status_zh": "形态确立主升", "role": "趋势形态确立线", "detail": f"SEPA 主升浪趋势形态过滤，当前形态确立率为 {ma150_pct}%。"},
-                    {"id": "ma200", "title": "200 日均线渗透率", "pct": ma200_pct, "status": "BULL_EXPANSION", "status_zh": "牛市广度扩张", "role": "长期牛熊分水岭", "detail": f"全球公认长期牛熊分水岭，当前全市场广度指标为 {ma200_pct}%。"},
-                ],
-                "high_low": {
-                    "new_52w_highs": new_highs,
-                    "new_52w_lows": new_lows,
-                    "net_expansion": net_exp,
-                    "regime": "净扩张阶段 · 牛市动量健康" if net_exp >= 0 else "净收缩防御 · 结构整理",
-                    "status_code": "NET_EXPANSION_HEALTHY" if net_exp >= 0 else "NET_CONTRACTION",
-                },
+                "tiers": ma_tiers,
+                "high_low": high_low_reading(new_highs, new_lows, ma_eligible[200], breadth_params),
             },
             "sectors": sectors_list,
             "sepa_funnel": {

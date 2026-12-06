@@ -1,4 +1,5 @@
 import type { MarketStatisticsData } from '../../types/api'
+import type { BreadthTone } from '../../types/dashboard'
 import {
   BarChartIcon,
   InfoTooltip,
@@ -15,6 +16,26 @@ interface MarketBreadthAndSectorsCardProps {
   sectors: MarketStatisticsData['sectors']
   ma: MarketStatisticsData['ma_penetration']
   onSelectTicker?: (ticker: string) => void
+}
+
+// 解读的色调由后端按读数落档给出（config/market_breadth_params.json），页面只负责着色
+const TONE_BAR: Record<BreadthTone, string> = {
+  positive: 'bg-gradient-to-r from-sky-500 to-blue-600',
+  neutral: 'bg-slate-400',
+  negative: 'bg-amber-500',
+  hot: 'bg-rose-500',
+}
+const TONE_TEXT: Record<BreadthTone, string> = {
+  positive: 'text-sky-700 dark:text-sky-300',
+  neutral: 'text-[var(--text-secondary)]',
+  negative: 'text-amber-600 dark:text-amber-400',
+  hot: 'text-rose-600 dark:text-rose-400',
+}
+const TONE_BADGE: Record<BreadthTone, string> = {
+  positive: 'bg-sky-500/10 text-sky-600 dark:text-sky-300 border-sky-500/30',
+  neutral: 'bg-slate-500/10 text-[var(--text-secondary)] border-slate-500/30',
+  negative: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30',
+  hot: 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30',
 }
 
 export function MarketBreadthAndSectorsCard({
@@ -320,47 +341,14 @@ export function MarketBreadthAndSectorsCard({
               </p>
             </div>
           </div>
-          <span className="text-xs px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-500 border border-emerald-500/30 font-semibold">
+          <span className={`text-xs px-2.5 py-1 rounded-full border font-semibold ${TONE_BADGE[ma.high_low.tone ?? 'neutral']}`}>
             {ma.high_low.regime}
           </span>
         </div>
 
         {/* 四大均线渗透条 */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {[
-            {
-              id: 'ma20',
-              title: '20 日均线渗透率',
-              pct: ma.above_20d_pct,
-              role: '短期爆发冲刺力',
-              detail: '全市场站上 20 日均线的个股比例。衡量超短期市场爆发动量与日内冲刺力，渗透率超过 70% 表明短线极度亢奋，需注意技术性超买回踩。',
-              param_reflection: '站上20日线标的占比反映超短线进攻动量，当前读数处于中高位反映短期买方情绪处于健康爆发通道。',
-            },
-            {
-              id: 'ma50',
-              title: '50 日均线渗透率',
-              pct: ma.above_50d_pct,
-              role: '中期波段生命线',
-              detail: '全市场站上 50 日移动平均线的个股比例。50日线是公募与对冲基金主力的核心加仓成本防线，站上率 > 50% 是判定中级波段牛市顺风环境的基础契约。',
-              param_reflection: '站上50日线标的占比超 50%，反映主流公募基金与对冲基金正在波段加仓，主升浪获得中期机构底仓支撑。',
-            },
-            {
-              id: 'ma150',
-              title: '150 日均线渗透率',
-              pct: ma.above_150d_pct,
-              role: '趋势形态确立线',
-              detail: '全市场站上 150 日中长期移动平均线的个股比例。米纳尔维尼 SEPA 趋势模板核心过滤条件，表明标的经历充分筑底后正式进入第二阶段主升浪结构。',
-              param_reflection: '站上150日线标的占比突破 60%，反映全市场已有超六成股票完成筑底并确立第二阶段中长期上升通道。',
-            },
-            {
-              id: 'ma200',
-              title: '200 日均线渗透率',
-              pct: ma.above_200d_pct,
-              role: '长期牛熊分水岭',
-              detail: '全市场站上 200 日长期移动平均线的个股比例。全球机构投资者公认的宏观牛熊分水岭，> 50% 意味着全市场广度处于牛市健康扩张期，个股突破成功率显著提高。',
-              param_reflection: '全市场站上200日长期牛熊线标的比例超 60%，反映全盘牛市广度健康坚实，非少数巨头虚胖拉升。',
-            },
-          ].map((item) => {
+          {(ma.tiers ?? []).map((item) => {
             return (
               <div
                 key={item.id}
@@ -386,30 +374,29 @@ export function MarketBreadthAndSectorsCard({
                       </span>
                     </div>
                     <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
-                      {item.detail}
+                      {item.definition_zh}
                     </p>
-                    {item.param_reflection && (
-                      <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
-                        <span className="font-semibold text-sky-700 dark:text-sky-300">【参数反映情况】：</span>
-                        {item.param_reflection}
-                      </div>
-                    )}
+                    <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
+                      <span className="font-semibold text-sky-700 dark:text-sky-300">【当前读数】：</span>
+                      {item.reflection_zh}
+                    </div>
                     <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/40 flex items-center justify-between text-[10px] text-[var(--text-muted)] font-mono">
-                      <span>当前渗透率: <strong className="text-[var(--text-primary)]">{item.pct}%</strong></span>
-                      <span>基准: <span className={item.pct >= 50 ? 'text-sky-700 dark:text-sky-300 font-semibold' : 'text-amber-500 font-semibold'}>{item.pct >= 50 ? '多头优势' : '空头承压'}</span></span>
+                      <span>样本: <strong className="text-[var(--text-primary)]">{item.eligible_count} 只</strong></span>
+                      <span className={`font-semibold ${TONE_TEXT[item.tone]}`}>{item.status_zh}</span>
                     </div>
                   </InfoTooltip>
                 </div>
 
-                <div className="text-xl font-black font-mono text-[var(--text-primary)]">
-                  {item.pct}%
+                <div className="flex items-baseline justify-between gap-1">
+                  <span className="text-xl font-black font-mono text-[var(--text-primary)]">
+                    {item.pct != null ? `${item.pct}%` : '—'}
+                  </span>
+                  <span className={`text-[10px] font-semibold truncate ${TONE_TEXT[item.tone]}`}>{item.status_zh}</span>
                 </div>
                 <div className="w-full bg-slate-200/80 dark:bg-slate-800 h-2 rounded-full overflow-hidden">
                   <div
-                    className={`h-full rounded-full transition-all duration-500 ${
-                      item.pct >= 50 ? 'bg-gradient-to-r from-sky-500 to-blue-600' : 'bg-amber-500'
-                    }`}
-                    style={{ width: `${item.pct}%` }}
+                    className={`h-full rounded-full transition-all duration-500 ${TONE_BAR[item.tone]}`}
+                    style={{ width: `${item.pct ?? 0}%` }}
                   />
                 </div>
               </div>
@@ -442,14 +429,14 @@ export function MarketBreadthAndSectorsCard({
                     </span>
                   </div>
                   <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
-                    新高持续压制新低，表明牛市趋势内部流动性宽裕，假跌风险低。
+                    {ma.high_low.definition_zh}
                   </p>
                   <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
-                    <span className="font-semibold text-sky-700 dark:text-sky-300">【参数反映情况】：</span>
-                    当前净{ma.high_low.net_expansion >= 0 ? '扩展' : '收缩'}为 {ma.high_low.net_expansion >= 0 ? '+' : ''}{ma.high_low.net_expansion} 席（52周新高 {ma.high_low.new_52w_highs} 席 vs 52周新低 {ma.high_low.new_52w_lows} 席），{ma.high_low.net_expansion >= 0 ? '新高持续处于净主导地位，反映市场整体赚钱效应充沛。' : '新低家数暂时占优，结构分化防御权重上升，宜严控突破试仓频率。'}
+                    <span className="font-semibold text-sky-700 dark:text-sky-300">【当前读数】：</span>
+                    {ma.high_low.reflection_zh}
                   </div>
                   <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/40 flex items-center justify-between text-[10px] text-[var(--text-muted)] font-mono">
-                    <span>统计范围: 双市场全量</span>
+                    <span>样本: {ma.high_low.eligible_count ?? '—'} 只</span>
                     <span>净差: {ma.high_low.net_expansion >= 0 ? '+' : ''}{ma.high_low.net_expansion}</span>
                   </div>
                 </InfoTooltip>

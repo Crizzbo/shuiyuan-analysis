@@ -289,15 +289,22 @@ export interface MarketStatisticsData {
     distribution_shape?: { label: string; quartile_skew: number; sample_count: number } | null
   }
   ma_penetration: {
-    above_20d_pct: number
-    above_50d_pct: number
-    above_150d_pct: number
-    above_200d_pct: number
+    above_20d_pct: number | null
+    above_50d_pct: number | null
+    above_150d_pct: number | null
+    above_200d_pct: number | null
+    /** 后端按读数落档生成（config/market_breadth_params.json），页面只显示 */
+    tiers?: BreadthTier[]
     high_low: {
       new_52w_highs: number
       new_52w_lows: number
       net_expansion: number
       regime: string
+      status_code?: string
+      tone?: BreadthTone
+      eligible_count?: number
+      definition_zh?: string
+      reflection_zh?: string
     }
   }
   sectors: Array<{
@@ -470,3 +477,19 @@ export interface EventsData {
 }
 
 // 6. 采集中心
+
+export type BreadthTone = 'positive' | 'neutral' | 'negative' | 'hot'
+
+export interface BreadthTier {
+  id: string
+  window: number
+  title: string
+  role: string
+  definition_zh: string
+  pct: number | null
+  eligible_count: number
+  status: string
+  tone: BreadthTone
+  status_zh: string
+  reflection_zh: string
+}
