@@ -125,7 +125,7 @@ def _latest_quarter(namespaces: List[Dict[str, Any]], unit: str, annual_end: dat
     if not any_quarterly:
         return None, "没有季报（境外申报公司只按年报披露），沿用年报"
     if not ends:
-        return None, "本地底账里年报之后的季报尚未归档，沿用年报"
+        return None, "年报之后暂无季报（新季报发布并归档后自动改用），沿用年报"
     for end in sorted(ends, reverse=True):
         sheet = _quarter_balance(namespaces, unit, end, rules["balance_tolerance"])
         if sheet is not None:

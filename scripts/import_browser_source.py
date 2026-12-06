@@ -7,7 +7,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from data_ingestion.browser_source import import_document
+from data_ingestion.browser_source import import_document, import_sec_companyfacts
 from data_ingestion.core import Archive, project_path
 
 
@@ -19,7 +19,9 @@ def main():
     archive = Archive()
     try:
         receipt = json.loads(project_path(args.receipt).read_text(encoding="utf-8"))
-        print(json.dumps(import_document(args.download, receipt, archive), ensure_ascii=False, indent=2))
+        # format=json：SEC 官方 companyfacts 底账，导入后替换估值读取的 data/official_filings/sec/CIK##########.json
+        importer = import_sec_companyfacts if receipt.get("format") == "json" else import_document
+        print(json.dumps(importer(args.download, receipt, archive), ensure_ascii=False, indent=2))
     finally:
         archive.close()
 

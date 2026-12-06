@@ -114,7 +114,7 @@ class TestTrailingTwelveMonths(unittest.TestCase):
         cases.append((no_quarter, ANNUAL, "没有季报"))
         stale = copy.deepcopy(no_quarter)
         stale["facts"]["us-gaap"]["Assets"]["units"]["USD"].append({"end": "2025-06-30", "val": 1800.0, "form": "10-Q", "filed": "2025-08-01"})
-        cases.append((stale, ANNUAL, "尚未归档"))
+        cases.append((stale, ANNUAL, "暂无季报"))
         unbalanced = _companyfacts()
         unbalanced["facts"]["us-gaap"]["Liabilities"]["units"]["USD"][1]["val"] = 1200.0
         cases.append((unbalanced, ANNUAL, "不平账"))

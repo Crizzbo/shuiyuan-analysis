@@ -307,6 +307,8 @@ class IndustryTaxonomyBridge:
             **{k: "hardware" for k in ("AAPL", "DELL", "HPQ", "STX", "WDC", "SONY", "6758")},
             **{k: "banks" for k in ("JPM", "BAC", "WFC", "C", "GS", "MS", "8306", "8316")},
             **{k: "autos" for k in ("TSLA", "TM", "F", "GM", "RACE", "7203", "7267")},
+            # 金矿与贵金属：巴里克 2026-12 起用代码 B（SEC 登记名 BARRICK MINING CORP，底账无行业代码）
+            **{k: "mining" for k in ("B", "NEM", "AEM", "WPM", "FNV")},
         }
         if t in explicit_ticker_map:
             return self._RECORDS[explicit_ticker_map[t]]

@@ -134,6 +134,7 @@ SHORT_TERM_DEBT_TAGS: Tuple[str, ...] = (
     "ShortTermBorrowings",
     "LongTermDebtCurrent",
     "CurrentBorrowings",
+    "CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings",  # IFRS（如巴里克 40-F）
 )
 
 LONG_TERM_DEBT_TAGS: Tuple[str, ...] = (
@@ -141,6 +142,7 @@ LONG_TERM_DEBT_TAGS: Tuple[str, ...] = (
     "LongTermDebtAndCapitalLeaseObligations",
     "LongTermDebt",
     "NoncurrentBorrowings",
+    "LongtermBorrowings",  # IFRS（如巴里克 40-F）
 )
 
 DEPRECIATION_TAGS: Tuple[str, ...] = (
