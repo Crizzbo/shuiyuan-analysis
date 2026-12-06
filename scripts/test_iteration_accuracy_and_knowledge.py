@@ -67,7 +67,8 @@ class TestKnowledgeLibraryAndTerminalAccuracy(unittest.TestCase):
         val = d.get("automated_valuation")
         if val:
             self.assertEqual(val.get("currency"), "JPY")
-            self.assertIn("JGB", str(val.get("underlying_facts", {}).get("risk_free_rate_label", "")))
+            # 日股用日本 10 年期国债利率（标签已去工程代号：旧版“JGB 10Y 官方 MOF”，现为“日本财务省 日本 10 年期国债”）
+            self.assertIn("日本 10 年期国债", str(val.get("underlying_facts", {}).get("risk_free_rate_label", "")))
         kmv = (d.get("quantitative_probes") or {}).get("credit_kmv_probe") or {}
         if kmv.get("status") == "CALCULATED_VERIFIED":
             self.assertEqual(kmv.get("symbol"), "8035")

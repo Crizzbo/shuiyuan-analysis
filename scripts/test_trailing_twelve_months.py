@@ -3,6 +3,7 @@
 - 流量科目 = 年报全年 + 本财年至今 − 上年同期，三个数同一科目；资产负债表、现金、股本取最新季报；
 - 没有季报、季报未归档、季报不平账、营收科目与年报不一致、必需科目缺失时沿用年报并写明原因；
 - 季报未拆的费用细项按营收比例折算；现金只用年报同一科目；
+- 季报股本与同一份季报封面流通股相差超过 2 倍（申报单位错误，WAT 2026 年季报）时改用封面流通股；
 - 股东自由现金流先扣股权激励、再判断是否向净利润收敛，股权激励只扣一次；日报按口径写“最近四个季度 / 最近财年”。
 只用内存构造的 SEC 底账与项目配置，不读写 data/。
 """
@@ -137,6 +138,22 @@ class TestTrailingTwelveMonths(unittest.TestCase):
         table, note = build_trailing_twelve_months(facts, dict(ANNUAL), RULES)
         self.assertEqual(table["cash"], 300.0)
         self.assertIn("季报现金无同口径科目", note)
+
+    def test_share_unit_error_uses_cover_count(self):
+        def with_cover(single_quarter):
+            facts = _companyfacts()
+            rows = facts["facts"]["us-gaap"]["WeightedAverageNumberOfDilutedSharesOutstanding"]["units"]["shares"]
+            rows[-1]["val"] = single_quarter
+            facts["facts"]["dei"] = {"EntityCommonStockSharesOutstanding": {"units": {"shares": [
+                {"end": "2026-07-25", "val": 97.5, "form": "10-Q", "filed": "2026-08-01", "accn": "Q2"},
+                {"end": "2026-02-10", "val": 50.0, "form": "10-K", "filed": "2026-02-20", "accn": "K1"}]}}}
+            return build_trailing_twelve_months(facts, dict(ANNUAL), RULES)
+        table, note = with_cover(98.0)  # 相符：用季报稀释股本
+        self.assertEqual(table["shares"], 98.0)
+        self.assertNotIn("封面流通股", note)
+        table, note = with_cover(98_000.0)  # 单位错 1000 倍：改用同一份季报封面数（不取年报封面）
+        self.assertEqual(table["shares"], 97.5)
+        self.assertIn("疑似申报单位错误", note)
 
     def test_operating_income_derived_when_annual_derived(self):
         facts = _companyfacts()

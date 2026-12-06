@@ -8,6 +8,8 @@ SEC 官方底账里同时存有季报（10-Q），本模块用同一份底账算
    季报里现金流量表只披露“年初至今累计”，所以不用单季相加。
 2. 资产负债表、现金、有息负债与稀释股本取最新季报当日数据，且季报资产负债表须平账；
    现金、负债、股本优先沿用年报所用的同一科目，找不到同口径的就保留年报数并注明。
+   季报股本再与同一份季报封面的流通股数核对：相差超过 share_cover_max_ratio 倍视为申报单位错误
+   （例：WAT 2026 年季报把 9,820 万股申报成 982 亿股），改用封面流通股并注明。
 3. 季报未拆的费用细项（营业成本、折旧摊销、股权激励、无形资产投入、销售管理费用）按营收比例折算年报数；
    利息费用缺季报数时沿用年报；所得税与税前利润都有季报数时重算实际税率，否则沿用年报税率。
 4. 三年营收增速、上年对比科目（供财务造假筛查）仍为年报口径，不在这里改。
@@ -267,6 +269,13 @@ def build_trailing_twelve_months(companyfacts: Dict[str, Any], annual_table: Dic
     elif float(annual_table.get("total_debt") or 0.0) > 0:
         notes.append("季报有息负债无同口径科目，沿用年报")
     shares = _quarter_shares(namespaces, annual_end, annual_table.get("shares"), q_end)
+    cover = _latest([facts.get("dei") or {}], "EntityCommonStockSharesOutstanding", "shares",
+                    lambda i: i.get("accn") == accn and float(i.get("val") or 0) > 0)
+    limit = rules["share_cover_max_ratio"]
+    if shares is not None and cover is not None and not (1 / limit <= shares / float(cover["val"]) <= limit):
+        notes.append(f"季报稀释股本 {shares:,.0f} 与同一份季报封面流通股 {float(cover['val']):,.0f} 相差过大"
+                     "（疑似申报单位错误），改用封面流通股")
+        shares = float(cover["val"])
     if shares is not None:
         table["shares"] = shares
     else:
