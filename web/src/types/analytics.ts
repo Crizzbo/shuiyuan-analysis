@@ -219,7 +219,7 @@ export interface CompanyAnalysisData {
     company_vs_industry?: {
       actual_gross_margin_pct?: number | null
       gross_margin_verdict?: string | null
-      gross_margin_status?: 'ABOVE' | 'WITHIN' | 'BELOW' | 'CYCLICAL' | 'UNDISCLOSED' | null
+      gross_margin_status?: 'ABOVE' | 'WITHIN' | 'BELOW' | 'CYCLICAL' | 'UNDISCLOSED' | 'NOT_APPLICABLE' | null
       industry_gross_margin_range_pct?: [number, number] | null
       cost_of_revenue_basis?: string | null
       actual_dio_days?: number | null

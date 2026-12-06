@@ -304,11 +304,14 @@ class IndustryTaxonomyBridge:
             **{k: "pharma" for k in ("PFE", "JNJ", "LLY", "ABBV", "NVO", "MRK", "VTRS", "BMY")},
             **{k: "food_beverage" for k in ("000858", "600519", "000568", "KO", "PEP", "BUD", "MDLZ")},
             **{k: "software" for k in ("MSFT", "ORCL", "CRM", "SAP", "ADBE", "SNOW", "PLTR", "PTC", "NOW", "INTU", "BRZE", "TOST")},
-            **{k: "hardware" for k in ("AAPL", "DELL", "HPQ", "STX", "WDC", "SONY", "6758")},
+            # IONQ：SEC 登记为计算机系统集成（7373），主营销售量子计算机整机与算力，按科技硬件对比
+            **{k: "hardware" for k in ("AAPL", "DELL", "HPQ", "STX", "WDC", "SONY", "6758", "IONQ")},
             **{k: "banks" for k in ("JPM", "BAC", "WFC", "C", "GS", "MS", "8306", "8316")},
             **{k: "autos" for k in ("TSLA", "TM", "F", "GM", "RACE", "7203", "7267")},
             # 金矿与贵金属：巴里克 2026-12 起用代码 B（SEC 登记名 BARRICK MINING CORP，底账无行业代码）
             **{k: "mining" for k in ("B", "NEM", "AEM", "WPM", "FNV")},
+            # 软银集团：东证业种为信息通信业，实质为投资控股公司（与 GICS 综合控股的归法一致）
+            "9984": "asset_management",
         }
         if t in explicit_ticker_map:
             return self._RECORDS[explicit_ticker_map[t]]

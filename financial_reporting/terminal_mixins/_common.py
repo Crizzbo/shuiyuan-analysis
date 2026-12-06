@@ -431,12 +431,20 @@ def build_industry_peers_and_benchmark(
     """抽取同细分行业可比竞对公司快照，并将标的实际毛利/DIO与行业经济基线对标.
 
     gross_margin_status：ABOVE 高于常态带、WITHIN 带内、BELOW 低于下沿、CYCLICAL 周期行业（只列数不判断）、
-    UNDISCLOSED 营业成本未披露；dio_status：HEALTHY、SLOW、WARNING、PROCESS_INVENTORY（矿山工艺库存，不按积压判断）。
+    UNDISCLOSED 营业成本未披露、NOT_APPLICABLE 主营在知识库里没有合适基准（config/industry_peer_exclusions.json）；dio_status：HEALTHY、SLOW、WARNING、PROCESS_INVENTORY（矿山工艺库存，不按积压判断）。
     周期行业名单与说明取估值参数 cyclical 节（与周期估值规则同一份名单）。
     """
     from financial_core.engines.industry_taxonomy_bridge import IndustryTaxonomyBridge
     from financial_core.engines.sec_xbrl_tags import COGS_BASIS_EXCL_DA
     from financial_core.engines.valuation_params import load_valuation_params
+
+    exclusions = _safe_read_json(ROOT / "config" / "industry_peer_exclusions.json", {})
+    no_benchmark = ((exclusions.get("benchmark_not_applicable") or {}).get("tickers") or {}).get(clean_ticker)
+    if no_benchmark:  # 主营在知识库里没有合适基准：不列同行、不做对比
+        return [], {"gross_margin_status": "NOT_APPLICABLE", "dio_status": None, "actual_gross_margin_pct": None,
+                    "actual_dio_days": None, "dio_verdict": None, "industry_gross_margin_range_pct": None,
+                    "industry_dio_warning_days": None, "cost_of_revenue_basis": None,
+                    "gross_margin_verdict": f"主营为{no_benchmark}，行业知识库没有合适基准，不做行业对比"}
 
     bridge = IndustryTaxonomyBridge()
     rep_tickers = set(bridge.get_representative_tickers(ind_rep.industry_id, limit=None))
@@ -444,7 +452,7 @@ def build_industry_peers_and_benchmark(
     if hasattr(svc, "_get_full_universe_index") and rep_tickers:
         universe = svc._get_full_universe_index() or []
         listing = _sec_listing_registry(Path(svc.data_dir))
-        excl = (_safe_read_json(ROOT / "config" / "industry_peer_exclusions.json", {}).get("industries") or {}).get(ind_rep.industry_id) or {}
+        excl = (exclusions.get("industries") or {}).get(ind_rep.industry_id) or {}
         excl_tickers = {str(t).upper() for t in excl.get("tickers") or []}
         excl_words = [str(w).lower() for w in excl.get("name_keywords") or []]
         seen_companies = {listing.get(clean_ticker, {}).get("cik") or clean_ticker}
