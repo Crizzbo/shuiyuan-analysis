@@ -39,6 +39,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from finance_tools.logging import setup_terminal_logging
 from financial_reporting.watersource_terminal_service import WatersourceTerminalService
 from scripts import env_discovery
+from scripts._scheduler_config import refresh_domains
 from scripts.terminal_scheduler import AUTOMATIC_TASKS, TASKS, TerminalScheduler
 
 
@@ -731,7 +732,8 @@ def main() -> None:
 
     def _on_scheduler_status(run_id: str, task: str, status: str, result: Dict[str, Any]) -> None:
         nonlocal last_snap_broadcast
-        server.service._broadcast_sse("collection_update", {"task": task, "run_id": run_id, "status": status, "result": result})
+        server.service._broadcast_sse("collection_update", {"task": task, "run_id": run_id, "status": status, "result": result,
+                                                            "domains": refresh_domains(task)})
         if status in ("SUCCESS", "FINISHED", "IDLE", "PARTIAL_SUCCESS"):
             server.service._dashboard_summary_cache = None
             server.service._audit_integrity_cache = None

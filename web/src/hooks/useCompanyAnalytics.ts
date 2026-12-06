@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { AnalyticsFilterPreset } from '../App'
 import { api } from '../services/api'
@@ -64,6 +64,11 @@ export function useCompanyAnalytics({
   const [baseLoadedRfPct, setBaseLoadedRfPct] = useState<number>(4.42)
   const [tuning, setTuning] = useState(false)
   const [overrideValuation, setOverrideValuation] = useState<AutomatedValuationData | null>(null)
+  // 正在调估值（打开了敏感性面板或已有自定义估值）时，后台推送引起的刷新只更新数据，不动输入与自定义结果
+  const customizingRef = useRef(false)
+  useEffect(() => {
+    customizingRef.current = Boolean(overrideValuation) || showSensitivity
+  }, [overrideValuation, showSensitivity])
   const [recollectingTicker, setRecollectingTicker] = useState(false)
 
   const syncValuationInputs = useCallback((data: CompanyAnalysisData | null) => {
@@ -191,10 +196,11 @@ export function useCompanyAnalytics({
   )
 
   const applyAnalysisResponse = useCallback(
-    (res: Awaited<ReturnType<typeof api.getCompanyAnalysis>>) => {
+    (res: Awaited<ReturnType<typeof api.getCompanyAnalysis>>, background = false) => {
       if (res.ok) {
         setAnalysis(res.data)
         setAnalysisError(null)
+        if (background && customizingRef.current) return
         setOverrideValuation(null)
         setShowSensitivity(false)
         syncValuationInputs(res.data)
@@ -206,10 +212,10 @@ export function useCompanyAnalytics({
   )
 
   const loadAnalysis = useCallback(
-    async (ticker: string, signal?: AbortSignal) => {
+    async (ticker: string, signal?: AbortSignal, background = false) => {
       try {
         const res = await api.getCompanyAnalysis(ticker, signal)
-        if (!signal?.aborted) applyAnalysisResponse(res)
+        if (!signal?.aborted) applyAnalysisResponse(res, background)
       } catch (err) {
         if (!signal?.aborted) setAnalysisError(getErrorMessage(err))
       } finally {
@@ -236,10 +242,15 @@ export function useCompanyAnalytics({
     return () => controller.abort()
   }, [loadCandidates, currentPage, searchTrigger, refreshKey])
 
+  // 同一标的、刷新计数变了 = 后台推送引起的刷新；换标的或首次加载按完整加载处理
+  const lastLoadRef = useRef<{ ticker: string; refreshKey?: number } | null>(null)
   useEffect(() => {
     if (!selectedTicker) return
     const controller = new AbortController()
-    void loadAnalysis(selectedTicker, controller.signal)
+    const last = lastLoadRef.current
+    const background = last?.ticker === selectedTicker && last.refreshKey !== refreshKey
+    lastLoadRef.current = { ticker: selectedTicker, refreshKey }
+    void loadAnalysis(selectedTicker, controller.signal, background)
     void loadSuite24(selectedTicker, controller.signal)
     return () => controller.abort()
   }, [selectedTicker, refreshKey, loadAnalysis, loadSuite24])

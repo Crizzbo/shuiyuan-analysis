@@ -135,6 +135,16 @@ TASK_METADATA = {
         "serves_stock_analysis": "为指定个股一站式补齐所有分析所需数据并完成自动估值",
     },
 }
+REFRESH_DOMAINS_PATH = PROJECT_ROOT / "config" / "terminal_refresh_domains.json"
+
+
+def refresh_domains(task: str) -> Optional[List[str]]:
+    """任务完成后哪类数据变了（推送给前端，各页按需刷新）；查不到返回 None，前端按全部数据处理。"""
+    cfg = json.loads(REFRESH_DOMAINS_PATH.read_text(encoding="utf-8"))
+    dimension = TASK_METADATA.get(task, {}).get("dimension")
+    return cfg["dimension_domains"].get(dimension) or cfg["task_domains"].get(task)
+
+
 BENCHMARKS = {
     "US": ("SPY", "QQQ", "DIA", "IWM", "SMH", "^VIX"),
     "JP": ("1306.T", "^N225"),

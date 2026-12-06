@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from contextlib import closing
 from datetime import date, datetime, timezone
 import json
 import math
@@ -64,23 +65,24 @@ def _norm_hist_bars(records: Any) -> List[Dict[str, Any]]:
 
 _SHARED_OHLCV_ARCHIVE_CACHE: Dict[str, Any] = {}
 _SHARED_OHLCV_LOCK = threading.RLock()
+# 最新行情索引同一时刻只重建一次：并发请求排队取同一结果，不再各自扫描上万份文件
+_RAW_QUOTES_LOCK = threading.RLock()
 
 
-def _db_file_stat_sig(db_path: Path) -> Optional[Tuple[Any, ...]]:
-    """Capture .sqlite3 alongside -wal and -shm stats so WAL writes invalidate caches immediately."""
-    try:
-        st_main = db_path.stat()
-    except OSError:
+def _archive_content_sig(db_path: Path) -> Optional[Tuple[int, int]]:
+    """日线归档表 market_archive 的内容签名（行数, 最大 rowid）；库或表不存在返回 None。
+
+    所有写入都是 INSERT OR REPLACE，任何写入都会抬高最大 rowid，签名即可判断归档是否变化，不再另设过期时间。
+    此前按库文件与 -wal/-shm 的修改时间签名：同库的任务状态、心跳一写，日线索引（约 4 秒）就整份重建。
+    """
+    if not db_path.is_file():
         return None
-    parts: List[Any] = [st_main.st_mtime_ns, st_main.st_size]
-    for suffix in ("-wal", "-shm"):
-        side = db_path.with_name(db_path.name + suffix)
-        try:
-            st_s = side.stat()
-            parts.extend((st_s.st_mtime_ns, st_s.st_size))
-        except OSError:
-            parts.extend((0, 0))
-    return tuple(parts)
+    try:
+        with closing(sqlite3.connect(str(db_path), timeout=2.0)) as conn:
+            row = conn.execute("SELECT COUNT(*), COALESCE(MAX(rowid), 0) FROM market_archive").fetchone()
+    except sqlite3.Error:
+        return None
+    return int(row[0]), int(row[1])
 
 
 class _QuotesOhlcvMixin:
@@ -89,31 +91,20 @@ class _QuotesOhlcvMixin:
     def _load_ohlcv_archive_index(self) -> Dict[str, Tuple[str, List[Dict[str, Any]]]]:
         """加载本地日线 OHLCV 归档索引，按标的返回 (source_tier, sorted_bars)."""
         now_epoch = time.time()
-        archive_sig: Tuple[Any, ...] = ("", None, 0, 0)
+        archive_sig: Tuple[Any, ...] = ("", 0, 0)
         for rel_db in (
             ".cache/terminal/queue.sqlite3",
             ".cache/terminal/terminal_scheduler.sqlite3",
         ):
-            p = self.root / rel_db
-            f_sig = _db_file_stat_sig(p)
-            if f_sig is None:
-                continue
-            try:
-                with sqlite3.connect(str(p), timeout=2.0) as conn:
-                    row_sig = conn.execute(
-                        "SELECT COUNT(*), COALESCE(MAX(rowid), 0) FROM market_archive"
-                    ).fetchone()
-                    if row_sig:
-                        archive_sig = (rel_db, f_sig, int(row_sig[0] or 0), int(row_sig[1] or 0))
+            content_sig = _archive_content_sig(self.root / rel_db)
+            if content_sig is not None:
+                archive_sig = (rel_db, *content_sig)
                 break
-            except Exception:
-                continue
         root_key = str(self.root)
         with _SHARED_OHLCV_LOCK:
             cache = getattr(self, "_ohlcv_archive_cache", None) or _SHARED_OHLCV_ARCHIVE_CACHE.get(root_key)
             if (
                 cache
-                and (now_epoch - cache.get("cached_at", 0.0)) < 300.0
                 and cache.get("root") == root_key
                 and cache.get("archive_sig") == archive_sig
             ):
@@ -222,12 +213,12 @@ class _QuotesOhlcvMixin:
 
     @classmethod
     def _load_db_archive_path_map(cls, db_path: Path, sig: Tuple[Any, ...]) -> Dict[str, List[str]]:
-        """按文件 mtime/size/-wal 与 TTL 缓存 market_archive 路径映射."""
+        """按 market_archive 内容签名缓存“代码 → 日线文件路径”映射（签名见 _archive_content_sig）."""
         key = str(db_path)
         now_m = time.monotonic()
         with cls._SINGLE_OHLCV_LOCK:
             cached = cls._ARCHIVE_PATH_INDEX_CACHE.get(key)
-            if cached and cached[1] == sig and (now_m - cached[0]) < 120.0:
+            if cached and cached[1] == sig:
                 cls._ARCHIVE_PATH_INDEX_CACHE.move_to_end(key)
                 return cached[2]
         mapping: Dict[str, List[str]] = {}
@@ -258,13 +249,13 @@ class _QuotesOhlcvMixin:
         clean = str(ticker or "").strip().upper().removesuffix(".T").removesuffix("_T")
         cand_syms = tuple({ticker.strip().upper(), clean, f"{clean}.T"})
         db_paths = [self.root / rel for rel in (".cache/terminal/queue.sqlite3", ".cache/terminal/terminal_scheduler.sqlite3")]
-        db_sigs: List[Tuple[Path, Optional[Tuple[Any, ...]]]] = [(p, _db_file_stat_sig(p)) for p in db_paths]
+        db_sigs: List[Tuple[Path, Optional[Tuple[int, int]]]] = [(p, _archive_content_sig(p)) for p in db_paths]
         sig_key = tuple(s for _, s in db_sigs)
         cache_key = (str(self.root), clean)
         now = time.monotonic()
         with self._SINGLE_OHLCV_LOCK:
             hit = self._SINGLE_OHLCV_CACHE.get(cache_key)
-            if hit and hit[1] == sig_key and (now - hit[0]) < 120.0:
+            if hit and hit[1] == sig_key:
                 self._SINGLE_OHLCV_CACHE.move_to_end(cache_key)
                 return hit[2]
 
@@ -420,11 +411,33 @@ class _QuotesOhlcvMixin:
         close_sig = max((d.stat().st_mtime for d in close_dir.iterdir() if d.is_dir()), default=0.0) if close_dir.is_dir() else 0.0
         dir_mtime = (dir_mtime, close_sig)
 
-        now_epoch = time.time()
-        cache = getattr(self, "_raw_quotes_cache", None)
-        if cache and cache.get("mtime") == dir_mtime and cache.get("raw_dir") == str(raw_dir) and (now_epoch - cache.get("cached_at", 0.0)) < 120.0:
-            return cache["formatted_quotes"], cache["as_of_iso"]
+        with _RAW_QUOTES_LOCK:
+            cache = getattr(self, "_raw_quotes_cache", None)
+            # 时效状态（盘中 / 前收盘 / 过期）随时间变化，整理结果仍只保留 120 秒；文件解析另有按文件名的长期缓存
+            if cache and cache.get("mtime") == dir_mtime and cache.get("raw_dir") == str(raw_dir) and (time.time() - cache.get("cached_at", 0.0)) < 120.0:
+                return cache["formatted_quotes"], cache["as_of_iso"]
+            return self._rebuild_latest_raw_quotes(raw_dir, dir_mtime)
 
+    def _quote_payload(self, path: Path) -> Optional[Dict[str, Any]]:
+        """读一份行情文件。正式行情目录只追加、写后不改，解析结果按文件路径缓存，同一文件只读一次；
+        读不出（正在写入或损坏）不缓存，下次再读。"""
+        cache: Dict[str, Dict[str, Any]] = self.__dict__.setdefault("_raw_payload_cache", {})
+        key = str(path)
+        hit = cache.get(key)
+        if hit is not None:
+            return hit
+        try:
+            payload = json.loads(path.read_bytes())
+        except (OSError, ValueError):
+            return None
+        if not isinstance(payload, dict):
+            return None
+        cache[key] = payload
+        return payload
+
+    def _rebuild_latest_raw_quotes(self, raw_dir: Path, dir_mtime: Tuple[float, float]) -> Tuple[Dict[str, Dict[str, Any]], str]:
+        """重建“每只资产最新报价”索引：目录每次全量列名，只读尚未解析过的文件。"""
+        now_epoch = time.time()
         # 仅对同一标的选取文件名时间戳最新的文件再行读取 JSON，避免重复读数万份旧批次文件
         candidate_files_by_ticker: Dict[str, Tuple[str, Path]] = {}
         latest_batch_iso = ""
@@ -432,6 +445,7 @@ class _QuotesOhlcvMixin:
         # 批次时间晚于当前时间的文件不可能是已发生的行情（时钟回拨或按历史时点回看时出现），一律不读
         now_prefix = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
         excluded_stamps = excluded_quote_stamps()
+        checked_names: set = set()
 
         with os.scandir(raw_dir) as it:
             for entry in it:
@@ -445,11 +459,9 @@ class _QuotesOhlcvMixin:
                     continue
                 if ts_prefix in excluded_stamps:
                     p = Path(entry.path)
-                    try:
-                        payload_check = json.loads(p.read_bytes())
-                    except (OSError, ValueError):
-                        payload_check = {}
-                    if isinstance(payload_check, dict) and is_excluded_quote(p, payload_check):
+                    payload_check = self._quote_payload(p)
+                    checked_names.add(str(p))
+                    if payload_check is not None and is_excluded_quote(p, payload_check):
                         continue
                 prev = candidate_files_by_ticker.get(tk_hint)
                 if prev is None or ts_prefix >= prev[0]:
@@ -457,13 +469,14 @@ class _QuotesOhlcvMixin:
                 if ts_prefix > latest_batch_iso:
                     latest_batch_iso = ts_prefix
 
+        # 解析缓存只留本轮仍会用到的文件（各标的最新一份与排除核对过的文件），旧批次随之释放
+        keep = checked_names | {str(fp) for _, fp in candidate_files_by_ticker.values()}
+        self._raw_payload_cache = {k: v for k, v in self.__dict__.get("_raw_payload_cache", {}).items() if k in keep}
+
         latest_by_ticker: Dict[str, Tuple[str, Dict[str, Any], str]] = {}
         for ts_prefix, fp in candidate_files_by_ticker.values():
-            try:
-                payload = json.loads(fp.read_bytes())
-            except (OSError, ValueError):
-                continue
-            if not isinstance(payload, dict):
+            payload = self._quote_payload(fp)
+            if payload is None:
                 continue
             acquired_at = str(payload.get("acquired_at") or "")
             source_name = str(payload.get("source") or "google_finance_raw")
@@ -591,7 +604,7 @@ class _QuotesOhlcvMixin:
         self._raw_quotes_cache = {
             "raw_dir": str(raw_dir),
             "mtime": dir_mtime,
-            "cached_at": now_epoch,
+            "cached_at": now_epoch,  # 本轮重建开始时刻
             "formatted_quotes": formatted_quotes,
             "as_of_iso": as_of_iso,
         }

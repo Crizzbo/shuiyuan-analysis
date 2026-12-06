@@ -143,8 +143,9 @@ class _SchedulerScreeningMixin:
         if updates:
             try:
                 with self._connect() as conn:
+                    # 整行重写（INSERT OR REPLACE）而非原地 UPDATE：抬高 rowid，读取方据此判断日线归档已变化
                     conn.executemany(
-                        "UPDATE market_archive SET result=? WHERE market=? AND symbol=?", updates
+                        "INSERT OR REPLACE INTO market_archive (result, market, symbol) VALUES (?, ?, ?)", updates
                     )
             except sqlite3.Error:
                 pass
