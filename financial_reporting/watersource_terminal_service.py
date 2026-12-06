@@ -309,6 +309,7 @@ class WatersourceTerminalService(
             "ledger_valid": ledger_valid,
             "ledger_error": ledger_err,
             "ledger_total_predictions": ledger_stats.get("total_predictions", 0),
+            "ledger_verifiable_predictions": ledger_stats.get("verifiable_predictions", 0),
             "workspace_db_ok": bool(ws_health.get("ok")),
             "watchlist_count": ws_health.get("watchlist_count", 0),
             "open_positions_count": ws_health.get("open_positions", 0),

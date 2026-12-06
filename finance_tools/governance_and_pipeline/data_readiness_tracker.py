@@ -14,13 +14,15 @@ import os
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 import re
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, FrozenSet, List, Optional, Set, Tuple
 
 from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+EXCLUSIONS_PATH = PROJECT_ROOT / "config" / "terminal-evidence-exclusions.json"
 
 _READINESS_CACHE: Dict[str, Any] = {}
 
@@ -37,16 +39,32 @@ def readiness_group(ticker: str) -> str:
     return QuoteFreshnessGateway.market_of_ticker(ticker)
 
 
+@lru_cache(maxsize=1)
+def _quote_exclusions() -> Tuple[Dict[str, float], Tuple[Tuple[str, str], ...]]:
+    """排除名单（单一来源 config/terminal-evidence-exclusions.json）：(逐个核价的文件, 整批排除的 (前缀, 来源))。"""
+    cfg = json.loads(EXCLUSIONS_PATH.read_text(encoding="utf-8"))
+    return cfg["quote_files"], tuple((prefix, g["source"]) for g in cfg["quote_batches"] for prefix in g["prefixes"])
+
+
+def excluded_quote_stamps() -> FrozenSet[str]:
+    """被排除行情的批次时间（文件名前 15 位 YYYYMMDDTHHMMSS）：扫描目录时先按文件名初筛，命中再读内容确认。"""
+    files, batches = _quote_exclusions()
+    return frozenset(name[:15] for name in files) | frozenset(prefix[:15] for prefix, _ in batches)
+
+
 def is_excluded_quote(path: Path, payload: Dict[str, Any]) -> bool:
-    """识别曾写入正式目录的演示行情批次。"""
-    if not path.name.startswith("20261113T060000_"):
-        return False
-    exclusions = json.loads((PROJECT_ROOT / "config/terminal-evidence-exclusions.json").read_text(encoding="utf-8"))
-    price = exclusions["quote_files"].get(path.name)
+    """识别曾写入正式目录、不得作为证据的演示与演练行情。
+
+    quote_batches：文件名前缀与来源都吻合即整批排除（2026-11-07 至 11-22 按写死价格写入的整批行情）；
+    quote_files：逐个文件核对价格，只含一条报价且价格与名单一致才排除（2026-11-13 演示批次、11-22 混合批次）。
+    """
+    files, batches = _quote_exclusions()
+    if any(path.name.startswith(prefix) and payload.get("source") == source for prefix, source in batches):
+        return True
+    price = files.get(path.name)
     quotes = payload.get("quotes")
     return (
-        price is not None and payload.get("source") == "google_finance_verified_quote"
-        and isinstance(quotes, dict) and len(quotes) == 1
+        price is not None and isinstance(quotes, dict) and len(quotes) == 1
         and any(isinstance(row, dict) and row.get("current_price") == price for row in quotes.values())
     )
 

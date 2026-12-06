@@ -41,8 +41,9 @@ class TestBatchUniverseReplenisher(unittest.TestCase):
             self.assertIn(meta["market"], ("US", "JP"))
             self.assertIn("currency", meta)
             self.assertIn(meta["currency"], ("USD", "JPY"))
-            self.assertIsInstance(meta["price"], (int, float))
-            self.assertGreater(meta["price"], 0.0)
+            # 名单不登记价格：写死参考价曾被演练写进正式行情目录（2026-11-21/22），已删除
+            self.assertNotIn("price", meta)
+            self.assertNotIn("prev_close", meta)
 
         for b_name, b_meta in BASKET_DEFINITIONS.items():
             self.assertIn("title", b_meta)
@@ -56,35 +57,29 @@ class TestBatchUniverseReplenisher(unittest.TestCase):
         self.assertIn("basket_breakdown", status)
         self.assertEqual(status["basket_breakdown"]["all_priority"]["covered_count"], 0)
 
+    def assertNothingWritten(self):
+        self.assertEqual(list(self.replenisher.raw_dir.iterdir()), [])
+        self.assertEqual(list(self.replenisher.manifest_dir.iterdir()), [])
+
     def test_replenish_custom_tickers(self):
-        """测试按自定义代码列表执行仿真演练补数并验证落盘."""
+        """演练只返回分批计划：不取数、不写行情、不写收据."""
+        from unittest.mock import patch
+
         targets = ["SCHD", "TLT", "ARM"]
-        res = self.replenisher.replenish(tickers=targets, batch_size=2, dry_run=True)
+        with patch("data_ingestion.providers.fetch_yahoo_spark_batch", side_effect=AssertionError("演练不得取数")):
+            res = self.replenisher.replenish(tickers=targets, batch_size=2, dry_run=True)
+        self.assertEqual(res["status"], "DRY_RUN_PLAN")
         self.assertEqual(res["total_requested"], 3)
-        self.assertEqual(res["success_count"], 3)
-        self.assertEqual(res["failed_count"], 0)
-
-        # 验证落盘文件
-        raw_files = list(self.replenisher.raw_dir.glob("*_market_quote.json"))
-        self.assertEqual(len(raw_files), 3)
-
-        # 验证每个文件通过 JSON 解析与合规结构
-        for rf in raw_files:
-            content = json.loads(rf.read_text(encoding="utf-8"))
-            self.assertIn("quotes", content)
-            self.assertIn("source", content)
-            self.assertEqual(content["source"], "batch_offline_universe_replenisher")
+        self.assertEqual(res["batches"], [["SCHD", "TLT"], ["ARM"]])
+        self.assertNothingWritten()
 
     def test_replenish_basket_core_etfs(self):
-        """测试按特定资产篮子进行仿真补数."""
+        """按资产篮子演练：计划覆盖篮内全部标的，仍不落盘."""
         res = self.replenisher.replenish(basket_name="gold_metals", dry_run=True)
+        self.assertEqual(res["status"], "DRY_RUN_PLAN")
         self.assertEqual(res["total_requested"], 8)
-        self.assertEqual(res["success_count"], 8)
-        self.assertEqual(res["failed_count"], 0)
-
-        # 检查收据
-        receipts = list(self.replenisher.manifest_dir.glob("replenishment_receipt_*.json"))
-        self.assertEqual(len(receipts), 1)
+        self.assertEqual(sum(len(b) for b in res["batches"]), 8)
+        self.assertNothingWritten()
 
     def test_live_mode_never_writes_fake_100_fallback(self):
         """实采模式下缺失标的必须如实失败，严禁写入 $100 / ¥1000 静态假数据."""

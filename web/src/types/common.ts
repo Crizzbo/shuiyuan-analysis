@@ -24,6 +24,8 @@ export interface HealthData {
   ledger_valid: boolean
   ledger_error: string | null
   ledger_total_predictions: number
+  /** 附有行情出处、可回查当日基准价的记录数（早期记录没有出处） */
+  ledger_verifiable_predictions: number
   latest_data_ts: string
   ready_asset_count: number
   pipeline_state: string

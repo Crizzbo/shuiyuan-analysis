@@ -8,7 +8,7 @@ import type {
   SettingsData,
 } from '../types/api'
 import { api } from '../services/api'
-import { formatDeviceTime } from '../utils/format'
+import { formatDeviceTime, formatNumber } from '../utils/format'
 import { getErrorMessage, showToast } from '../utils/toast'
 import {
   CheckIcon,
@@ -449,7 +449,9 @@ export function ComplianceAuditTab({ onNavigateToAnalytics }: ComplianceAuditTab
               <div className="bg-cyan-500 h-full rounded-full" style={{ width: '100%' }} />
             </div>
             <div className="flex justify-between items-center text-[10px] text-[var(--text-muted)] font-mono">
-              <span>{(ledger?.total_predictions ?? 0).toLocaleString()} 笔存证</span>
+              <span title="可核实：记账时附有行情出处、可回查当日基准价的记录。其余为早期记录，缺少出处，只保留不删除">
+                {formatNumber(ledger?.total_predictions)} 笔存证，其中可核实 {formatNumber(ledger?.verifiable_predictions)} 笔
+              </span>
               <span className="text-cyan-700 dark:text-cyan-300 font-bold">SHA-256 完整</span>
             </div>
           </div>

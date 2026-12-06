@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from financial_core.pipeline.information_pipeline_board_engine import MACRO_INDICATORS_TEMPLATE_SPECS
-from finance_tools.governance_and_pipeline.data_readiness_tracker import is_excluded_quote
+from finance_tools.governance_and_pipeline.data_readiness_tracker import excluded_quote_stamps, is_excluded_quote
 from finance_tools.governance_and_pipeline.market_close_store import close_quotes, close_root, load_latest_market_close
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels
@@ -64,7 +64,6 @@ def _norm_hist_bars(records: Any) -> List[Dict[str, Any]]:
 
 _SHARED_OHLCV_ARCHIVE_CACHE: Dict[str, Any] = {}
 _SHARED_OHLCV_LOCK = threading.RLock()
-_LEGACY_EXCLUDED_BATCH_PREFIXES = ("20261113T060000",)
 
 
 def _db_file_stat_sig(db_path: Path) -> Optional[Tuple[Any, ...]]:
@@ -432,6 +431,7 @@ class _QuotesOhlcvMixin:
         pattern = re.compile(r"^(\d{8}T\d{6})_\d+Z_(.+?)(?:_v\d+)?_market_quote\.json$")
         # 批次时间晚于当前时间的文件不可能是已发生的行情（时钟回拨或按历史时点回看时出现），一律不读
         now_prefix = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+        excluded_stamps = excluded_quote_stamps()
 
         with os.scandir(raw_dir) as it:
             for entry in it:
@@ -443,7 +443,7 @@ class _QuotesOhlcvMixin:
                 ts_prefix, tk_hint = m.group(1), m.group(2)
                 if ts_prefix > now_prefix:
                     continue
-                if ts_prefix in _LEGACY_EXCLUDED_BATCH_PREFIXES:
+                if ts_prefix in excluded_stamps:
                     p = Path(entry.path)
                     try:
                         payload_check = json.loads(p.read_bytes())

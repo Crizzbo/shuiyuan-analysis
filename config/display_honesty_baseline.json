@@ -103,7 +103,7 @@
       "raw_number_format": 2
     },
     "web/src/components/ComplianceAuditTab.tsx": {
-      "raw_number_format": 10
+      "raw_number_format": 9
     },
     "web/src/components/dashboard/MacroCompassCard.tsx": {
       "raw_number_format": 2,

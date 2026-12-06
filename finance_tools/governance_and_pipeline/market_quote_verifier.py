@@ -23,8 +23,15 @@ except ImportError:
     openpyxl = None
 
 ROOT = Path(__file__).resolve().parents[2]
+PRODUCTION_DATA_ROOT = ROOT / "data"
 
 from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
+from finance_tools.governance_and_pipeline.data_readiness_tracker import is_excluded_quote
+
+
+def is_production_data_root(data_root: Path) -> bool:
+    """data_root 是否就是项目正式数据目录 data/：演练与测试一律不得写入。"""
+    return Path(data_root).resolve() == PRODUCTION_DATA_ROOT.resolve()
 
 
 class QuotePrecisionError(ValueError):
@@ -306,6 +313,8 @@ class MarketQuoteVerifier:
                             continue
 
                 data = json.loads(q_file.read_text(encoding="utf-8"))
+                if isinstance(data, dict) and is_excluded_quote(q_file, data):
+                    continue  # 演示与演练写入的假价，按时点回看时也不能取用
                 price: Optional[float] = None
                 currency: str = default_curr
                 ts_iso: str = ""

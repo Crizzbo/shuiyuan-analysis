@@ -1,5 +1,5 @@
 import type { HealthData } from '../types/api'
-import { formatDeviceTime } from '../utils/format'
+import { formatDeviceTime, formatNumber } from '../utils/format'
 import { BrandLogo } from './common/BrandLogo'
 import { BookOpenIcon, SearchIcon, SunIcon, MoonIcon } from './common/Icons'
 
@@ -53,8 +53,10 @@ export function Header({
                 服务: {health?.service_connected ? '正常在线' : '离线'}
               </span>
               <span>·</span>
-              <span>
-                投研存证: {health?.ledger_valid ? `正常 (${health.ledger_total_predictions} 条记录)` : health ? '校验异常' : '待检测'}
+              <span title="可核实：记账时附有行情出处、可回查当日基准价的记录。其余为早期记录，缺少出处，只保留不删除">
+                投研存证: {health?.ledger_valid
+                  ? `正常 (${formatNumber(health.ledger_total_predictions)} 条，其中可核实 ${formatNumber(health.ledger_verifiable_predictions)} 条)`
+                  : health ? '校验异常' : '待检测'}
               </span>
               <span>·</span>
               <span className="px-2.5 py-0.5 rounded bg-sky-50/70 dark:bg-sky-950/50 text-sky-800 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800/70 font-mono font-medium flex items-center gap-1">

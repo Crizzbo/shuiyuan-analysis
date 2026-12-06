@@ -48,6 +48,7 @@ from finance_tools.governance_and_pipeline.market_quote_verifier import (
     QuotePrecisionError,
     QuoteVerificationError,
     VerifiedQuote,
+    is_production_data_root,
 )
 from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from finance_tools.governance_and_pipeline.universe_definitions import (
@@ -332,7 +333,10 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
         shard: SheetShard,
         simulated_prices: Optional[Dict[str, float]] = None,
     ) -> Dict[str, Any]:
-        """纯本地权威基准价仿真执行 (零网络依赖，用于并发验证与离线归档)."""
+        """纯本地仿真执行（零网络依赖，只用于并发验证）：价格取 simulated_prices，未给时为固定占位值。
+
+        资产名单已不登记参考价（2026-12-06），仿真结果只允许写入临时或演练目录，见 collect_all 的守卫。
+        """
         now_utc = datetime.now(timezone.utc)
         results = []
         for item in shard.tickers:
@@ -698,6 +702,9 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
         收集到的行情均由 MarketQuoteVerifier 和 QuoteFreshnessGateway 门禁验真，
         并规范化只追加写入 data/google-finance/raw/。
         """
+        if dry_run and is_production_data_root(self.data_root):
+            # 演练价格是仿真值，只能写临时或演练目录；命令行 --dry-run 会改用 .cache/rehearsal/data
+            raise ValueError("演练模式不能写入正式行情目录 data/google-finance/raw，请指定临时数据目录")
         start_time = time.time()
         target_shards = shards or self.create_shards()
         workers = max_workers or self.max_workers

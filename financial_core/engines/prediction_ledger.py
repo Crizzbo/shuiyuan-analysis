@@ -687,7 +687,7 @@ class PredictionLedger:
         """获取账本统计底账.
 
         Returns:
-            包含预测总量、结果总量、复盘总量与状态分布的统计字典.
+            包含预测总量、可核实预测数、结果总量、复盘总量与状态分布的统计字典.
         """
         with self._connection() as conn:
             cursor = conn.cursor()
@@ -699,6 +699,10 @@ class PredictionLedger:
 
             cursor.execute("SELECT COUNT(*) as cnt FROM retrospective_reviews")
             total_reviews = cursor.fetchone()["cnt"]
+
+            # 可核实：记账时附有行情出处（写入时已核对出处里的基准价）；早期记录没有出处，只保留不删除
+            cursor.execute("SELECT COUNT(*) as cnt FROM predictions WHERE baseline_source <> ''")
+            verifiable_predictions = cursor.fetchone()["cnt"]
 
             cursor.execute(
                 "SELECT COUNT(DISTINCT ticker) as cnt FROM predictions"
@@ -713,6 +717,7 @@ class PredictionLedger:
 
             return {
                 "total_predictions": total_predictions,
+                "verifiable_predictions": verifiable_predictions,
                 "total_outcomes": total_outcomes,
                 "total_reviews": total_reviews,
                 "unique_tickers": unique_tickers,

@@ -180,6 +180,8 @@ export interface SettingsData {
     integrity_valid: boolean
     integrity_error: string | null
     total_predictions: number
+    /** 附有行情出处、可回查当日基准价的记录数 */
+    verifiable_predictions: number
     total_outcomes: number
     total_reviews: number
     unique_tickers: number

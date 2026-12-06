@@ -676,7 +676,11 @@ def main():
 
     args = parser.parse_args()
 
-    collector = ConcurrentSheetsQuoteCollector(max_workers=args.workers)
+    # 演练写到项目内演练目录（已被 git 忽略），绝不写正式行情目录
+    rehearsal_root = PROJECT_ROOT / ".cache" / "rehearsal" / "data" if args.dry_run else None
+    collector = ConcurrentSheetsQuoteCollector(max_workers=args.workers, data_root=rehearsal_root)
+    if rehearsal_root is not None:
+        print(f"[演练] 仿真行情写入 {rehearsal_root.relative_to(PROJECT_ROOT).as_posix()}，不进入正式行情目录")
 
     if args.full_universe:
         print("\n" + "=" * 90)

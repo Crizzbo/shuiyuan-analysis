@@ -1,4 +1,67 @@
 {
+  "说明": "曾写入正式目录、不得作为证据的行情与事件（2026-12-06 盘点：2026-11-07 至 11-22 按写死价格写入的行情共 28 批、518 个文件）。quote_batches 按来源与文件名前缀整批排除；quote_files 逐个文件核对价格（2026-11-13 演示批次与 2026-11-22 混合批次中按写死价写入的日股与宏观行情）。读取方统一用 finance_tools/governance_and_pipeline/data_readiness_tracker.py 的 is_excluded_quote 判定。只追加，不删除；文件本身保留在原目录不动。",
+  "quote_batches": [
+    {
+      "source": "authoritative_macro_and_tech_universe_quotes",
+      "prefixes": [
+        "20261107T122847_",
+        "20261107T124149_",
+        "20261114T102006_",
+        "20261114T105424_",
+        "20261114T112224_",
+        "20261115T220402_",
+        "20261116T141305_",
+        "20261116T141345_",
+        "20261116T174642_",
+        "20261118T144834_"
+      ],
+      "files": 245,
+      "reason_zh": "指数与科技股行情脚本（scripts/collect_index_and_ai_quotes.py）从不取数，把写死价格按当时交易时段的时间戳写入正式行情目录；脚本已停用、写死价格已删除"
+    },
+    {
+      "source": "google_finance_verified_quote",
+      "prefixes": [
+        "20261116T174131_",
+        "20261116T175013_",
+        "20261116T175652_",
+        "20261116T185711_",
+        "20261116T185742_",
+        "20261116T191007_",
+        "20261116T191406_",
+        "20261116T191540_",
+        "20261122T062459_"
+      ],
+      "files": 65,
+      "reason_zh": "整批价格与写死参考价一致（同一价格在 11-16 与 11-22 两批重复出现），非实采行情"
+    },
+    {
+      "source": "batch_offline_universe_replenisher",
+      "prefixes": [
+        "20261121T104901_",
+        "20261121T150709_",
+        "20261122T043927_"
+      ],
+      "files": 73,
+      "reason_zh": "补数脚本演练模式按资产名单里写死的参考价写入正式行情目录；演练已改为只列计划，名单已删除参考价"
+    },
+    {
+      "source": "google_sheets_concurrent_collector",
+      "prefixes": [
+        "20261122T125650_",
+        "20261122T125748_"
+      ],
+      "files": 99,
+      "reason_zh": "并发采集器演练仿真按写死参考价写入正式行情目录；演练已禁止写正式目录"
+    },
+    {
+      "source": "google_sheets_imported_csv",
+      "prefixes": [
+        "20261122T125650_"
+      ],
+      "files": 2,
+      "reason_zh": "与同批仿真一起写入的写死参考价"
+    }
+  ],
   "quote_files": {
     "20261113T060000_100000Z_SPY_market_quote.json": 598.8,
     "20261113T060000_101000Z_QQQ_market_quote.json": 512.45,
@@ -23,7 +86,41 @@
     "20261113T060000_120000Z_IREN_market_quote.json": 11.2,
     "20261113T060000_121000Z_8035_market_quote.json": 26850.0,
     "20261113T060000_122000Z_6857_market_quote.json": 8920.0,
-    "20261113T060000_123000Z_9984_market_quote.json": 9380.0
+    "20261113T060000_123000Z_9984_market_quote.json": 9380.0,
+    "20261122T131707_630637Z_1306_market_quote.json": 3726.5,
+    "20261122T131718_982827Z_1306_market_quote.json": 3726.5,
+    "20261122T131718_982827Z_6501_market_quote.json": 4020.0,
+    "20261122T131718_982827Z_6857_market_quote.json": 9850.0,
+    "20261122T131718_982827Z_7203_market_quote.json": 2910.5,
+    "20261122T131718_982827Z_7974_market_quote.json": 8360.0,
+    "20261122T131718_982827Z_8035_market_quote.json": 8263.0,
+    "20261122T131718_982827Z_9984_market_quote.json": 11200.0,
+    "20261122T131718_982827Z_DXY_market_quote.json": 105.8,
+    "20261122T131718_982827Z_USDJPY_market_quote.json": 154.2,
+    "20261122T131718_982827Z_^TNX_market_quote.json": 4.42,
+    "20261122T131718_982827Z_^VIX_market_quote.json": 28.18,
+    "20261122T132750_328595Z_1306_market_quote.json": 3726.5,
+    "20261122T132750_328595Z_6501_market_quote.json": 4020.0,
+    "20261122T132750_328595Z_6857_market_quote.json": 9850.0,
+    "20261122T132750_328595Z_7203_market_quote.json": 2910.5,
+    "20261122T132750_328595Z_7974_market_quote.json": 8360.0,
+    "20261122T132750_328595Z_8035_market_quote.json": 8263.0,
+    "20261122T132750_328595Z_9984_market_quote.json": 11200.0,
+    "20261122T132750_328595Z_DXY_market_quote.json": 105.8,
+    "20261122T132750_328595Z_USDJPY_market_quote.json": 154.2,
+    "20261122T132750_328595Z_^TNX_market_quote.json": 4.42,
+    "20261122T132750_328595Z_^VIX_market_quote.json": 28.18,
+    "20261122T132753_353296Z_1306_market_quote.json": 3726.5,
+    "20261122T132753_372536Z_8035_market_quote.json": 8263.0,
+    "20261122T132753_373468Z_6857_market_quote.json": 9850.0,
+    "20261122T132753_373972Z_9984_market_quote.json": 11200.0,
+    "20261122T132753_385310Z_7203_market_quote.json": 2910.5,
+    "20261122T132753_386342Z_6501_market_quote.json": 4020.0,
+    "20261122T132753_386855Z_7974_market_quote.json": 8360.0,
+    "20261122T132753_387370Z_^VIX_market_quote.json": 28.18,
+    "20261122T132753_388956Z_DXY_market_quote.json": 105.8,
+    "20261122T132753_389474Z_USDJPY_market_quote.json": 154.2,
+    "20261122T132753_390014Z_^TNX_market_quote.json": 4.42
   },
   "radar_events": {
     "EVT_20261113_001": "a1f9e2830c24b91739c91350a418be29d1829e01829183921893821938192831",
