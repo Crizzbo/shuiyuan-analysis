@@ -1,5 +1,8 @@
 import type { CompanyAnalysisData, CompanyKnowledgeContext } from '../../types/api'
 
+// 档案缺某项时如实写明未覆盖，不代写结论（此前会补上“供应商深度绑定、健康可控”等未经核实的判断）。
+const NOT_COVERED_ZH = '公司深度档案暂未覆盖此项'
+
 interface MoatAndSupplyChainCardProps {
   aiQual: CompanyAnalysisData['ai_qualitative_analysis'] | null | undefined
   knowledgeContext?: CompanyKnowledgeContext | null
@@ -77,7 +80,7 @@ export function MoatAndSupplyChainCard({
           <div>
             <div className="text-xs font-semibold text-[var(--text-secondary)] mb-1">盈利模式与业务架构</div>
             <div className="text-xs text-[var(--text-secondary)] leading-relaxed bg-[var(--bg-card)] p-3.5 rounded-lg border border-[var(--border-color)]/60">
-              {aiQual?.business_model || '核心商业模型由高附加值产品与服务矩阵驱动，具备内生现金流创造力。'}
+              {aiQual?.business_model || <span className="text-[var(--text-muted)]">{NOT_COVERED_ZH}</span>}
             </div>
           </div>
 
@@ -165,7 +168,7 @@ export function MoatAndSupplyChainCard({
             <span className="text-[10px] text-rose-600 dark:text-rose-400 font-mono">供给约束</span>
           </div>
           <div className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
-            {upSup?.core_suppliers || '核心供应商深度绑定，交付周期与备件采购处于健康可控区间。'}
+            {upSup?.core_suppliers || <span className="text-[var(--text-muted)]">{NOT_COVERED_ZH}</span>}
           </div>
           {upSup?.supplier_concentration && (
             <div className="text-[11px] text-[var(--text-muted)] pt-1 border-t border-[var(--border-color)]/40">
@@ -188,7 +191,7 @@ export function MoatAndSupplyChainCard({
             <span className="text-[10px] text-sky-600 dark:text-sky-400 font-mono">议价与回款</span>
           </div>
           <div className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
-            {downCust?.customer_structure || '前五大客户集中度处于行业良性区间，回款周期与信用条款稳健。'}
+            {downCust?.customer_structure || <span className="text-[var(--text-muted)]">{NOT_COVERED_ZH}</span>}
           </div>
           {downCust?.top5_customer_concentration && (
             <div className="text-[11px] text-[var(--text-muted)] pt-1 border-t border-[var(--border-color)]/40">

@@ -12,6 +12,7 @@ export * from './TickerHoverCard';
 export * from './InfoTooltip';
 export * from './ErrorBoundary';
 export * from './ValuationIndexPill';
+export * from './ConfirmButton';
 
 
 

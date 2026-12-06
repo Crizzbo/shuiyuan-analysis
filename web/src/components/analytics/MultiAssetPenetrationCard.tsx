@@ -316,7 +316,7 @@ export const MultiAssetPenetrationCard: React.FC<MultiAssetPenetrationCardProps>
               </div>
               <div className="p-3 rounded-lg bg-[var(--surface-color)] border border-[var(--border-color)] space-y-1">
                 <div className="text-[var(--text-secondary)]">金库物理托管地与安全性</div>
-                <div className="font-semibold text-[var(--text-primary)]">{profile.commodity_profile.vault_location || '伦敦地下高安全金库'}</div>
+                <div className="font-semibold text-[var(--text-primary)]">{profile.commodity_profile.vault_location || '未披露'}</div>
                 <div className="text-[11px] text-[var(--text-muted)] mt-0.5">{profile.commodity_profile.inflation_hedge_rating}</div>
               </div>
             </div>

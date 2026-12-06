@@ -303,6 +303,7 @@ export interface MarketStatisticsData {
       status_code?: string
       tone?: BreadthTone
       eligible_count?: number
+      role?: string
       definition_zh?: string
       reflection_zh?: string
     }

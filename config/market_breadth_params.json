@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-06.1",
+  "version": "2026-12-06.2",
   "说明": "大盘页“均线站上率与 52 周新高新低”的解读规则（financial_reporting/market_breadth_reading.py 读取）。解读按读数落在哪一档生成，页面只显示、不自带结论。分档为主观规则，非统计结果；50 日线 45%/60% 与 52 周净新高 +50/-100 的分界与大盘六维综合研判（holistic_market_synthesis_engine）一致，改动须两处同步。有足够历史的股票少于 min_eligible 只时不给读数（此前会用当日上涨家数占比顶替）。改动请升级 version。",
   "min_eligible": 30,
   "tiers": [
@@ -57,6 +57,7 @@
     }
   ],
   "high_low": {
+    "role": "新高新低对比",
     "definition_zh": "收盘价在 52 周最高价 1% 以内计为接近新高，在 52 周最低价 1% 以内计为接近新低（需至少 200 个交易日历史）；净差 = 新高家数 − 新低家数。",
     "strong_net": 50,
     "weak_net": -100,

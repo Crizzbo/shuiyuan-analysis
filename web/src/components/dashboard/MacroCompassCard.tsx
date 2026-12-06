@@ -1,4 +1,4 @@
-import type { HolisticMarketSynthesis, MarketQuoteItem, MarketRegimeData, MarketStatisticsData } from '../../types/api'
+import type { HolisticMarketSynthesis, MarketQuoteItem, MarketRegimeData } from '../../types/api'
 import {
   CompassIcon,
   InfoTooltip,
@@ -51,11 +51,16 @@ interface MacroCompassCardProps {
   holisticSynthesis?: HolisticMarketSynthesis
   benchmarkIndices: BenchmarkIndexItem[]
   macroGauges: MacroGaugeItem[]
-  usAD: MarketStatisticsData['advance_decline']['us']
-  jpAD: MarketStatisticsData['advance_decline']['jp']
-  ma: MarketStatisticsData['ma_penetration']
   onNavigateTab: (tabId: string) => void
   onSelectTicker?: (ticker: string) => void
+}
+
+// 大盘研判色调由后端 regime_tone 决定（dashboard_mixin 按六维合成落档），页面不自带结论与读数。
+const REGIME_TONE_BADGE: Record<string, string> = {
+  critical: 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800',
+  warning: 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800',
+  accent: 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800',
+  good: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800',
 }
 
 function getStatusBadge(status?: string) {
@@ -82,9 +87,6 @@ export function MacroCompassCard({
   holisticSynthesis,
   benchmarkIndices,
   macroGauges,
-  usAD,
-  jpAD,
-  ma,
   onNavigateTab,
   onSelectTicker,
 }: MacroCompassCardProps) {
@@ -111,7 +113,7 @@ export function MacroCompassCard({
         </div>
         <div className="flex items-center gap-2">
           <span className="text-xs px-2.5 py-1 rounded-full bg-[var(--bg-card)] text-[var(--text-secondary)] border border-[var(--border-color)] font-mono">
-            基准: {benchmarkDate || '2026-11-14'} ({benchmarkNote || '前收盘基准'})
+            基准: {benchmarkDate || '日期未返回'}{benchmarkNote ? ` (${benchmarkNote})` : ''}
           </span>
         </div>
       </div>
@@ -119,14 +121,20 @@ export function MacroCompassCard({
       {/* 买方顶层定性结论条 */}
       <div className="bg-[var(--bg-card)] rounded-xl p-3.5 border border-[var(--border-color)]/60 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-[var(--text-primary)]">
-              大盘定性：{marketRegime?.regime_title || '高息中枢定价约束 · 结构性主升浪分化扩散'}
+          {marketRegime ? (
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold text-[var(--text-primary)]">
+                大盘定性：{marketRegime.regime_title}
+              </span>
+              <span className={`text-[10px] px-2 py-0.5 rounded font-semibold border ${REGIME_TONE_BADGE[marketRegime.regime_tone] ?? REGIME_TONE_BADGE.accent}`}>
+                {marketRegime.regime_status_zh}
+              </span>
+            </div>
+          ) : (
+            <span className="text-xs text-[var(--text-muted)]">
+              大盘研判暂不可用：后端没有返回本日读数，此处不显示结论
             </span>
-            <span className="text-[10px] px-2 py-0.5 rounded font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-              {marketRegime?.regime_status_zh || '波动警戒 (VIX 28.18)'}
-            </span>
-          </div>
+          )}
           <button
             type="button"
             onClick={() => onNavigateTab('intelligence')}
@@ -136,15 +144,19 @@ export function MacroCompassCard({
             <span>&rarr;</span>
           </button>
         </div>
-        <div className="flex items-start gap-1.5 text-xs text-[var(--text-secondary)] font-medium">
-          <LightBulbIcon className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
-          <span>策略指引：{marketRegime?.strategy_guidance || '全市场涨跌比处于 1.8 偏多顺风区间，但宏观利率锚高位压制估值倍数；仓位上限维持 3-4 成精选布局，聚焦通过 SEPA 严筛的 VCP 紧绷收缩标的。'}</span>
-        </div>
-        <div className="text-[11px] text-[var(--text-muted)] font-mono pt-1 border-t border-[var(--border-color)]/40 flex flex-wrap gap-x-4 gap-y-1">
-          <span>美股涨跌比 (ADR): {marketRegime?.adr_us || `${usAD.ad_ratio} (中位数 ${usAD.median_return_pct})`}</span>
-          <span>日股涨跌比 (ADR): {marketRegime?.adr_jp || `${jpAD.ad_ratio} (中位数 ${jpAD.median_return_pct})`}</span>
-          <span>52周净新高: {marketRegime?.net_highs_52w || `+${ma.high_low.net_expansion} 席`}</span>
-        </div>
+        {marketRegime && (
+          <>
+            <div className="flex items-start gap-1.5 text-xs text-[var(--text-secondary)] font-medium">
+              <LightBulbIcon className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
+              <span>策略指引：{marketRegime.strategy_guidance}</span>
+            </div>
+            <div className="text-[11px] text-[var(--text-muted)] font-mono pt-1 border-t border-[var(--border-color)]/40 flex flex-wrap gap-x-4 gap-y-1">
+              <span>美股涨跌比 (ADR): {marketRegime.adr_us}</span>
+              <span>日股涨跌比 (ADR): {marketRegime.adr_jp}</span>
+              <span>52周净新高: {marketRegime.net_highs_52w}</span>
+            </div>
+          </>
+        )}
 
         {holisticSynthesis && (
           <div className="pt-2.5 mt-1 border-t border-[var(--border-color)]/50 space-y-2.5">

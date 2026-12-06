@@ -57,13 +57,14 @@ class TestHighLow(unittest.TestCase):
         weak = high_low_reading(20, 180, 900, PARAMS)
         self.assertEqual((weak["status_code"], weak["regime"]), ("NET_CONTRACTION", "新低明显占优"))
         self.assertIn("净差 -160", weak["reflection_zh"])
+        self.assertEqual(weak["role"], "新高新低对比")  # 标签取自配置，不再固定写“多头广度指标”
         self.assertEqual(high_low_reading(5, 0, 10, PARAMS)["status_code"], "NO_DATA")
 
 
 class TestNoHardcodedConclusions(unittest.TestCase):
     def test_component_has_no_fixed_readings(self):
         src = (ROOT / "web" / "src" / "components" / "dashboard" / "MarketBreadthAndSectorsCard.tsx").read_text(encoding="utf-8")
-        for phrase in ("超 60%", "超 50%", "牛市广度健康", "假跌风险低", "多头优势", "param_reflection"):
+        for phrase in ("超 60%", "超 50%", "牛市广度健康", "假跌风险低", "多头优势", "param_reflection", "多头广度指标"):
             self.assertNotIn(phrase, src)
 
     def test_mixin_no_longer_substitutes_up_ratio(self):

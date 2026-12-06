@@ -424,8 +424,8 @@ export function MarketBreadthAndSectorsCard({
                     <span className="font-bold text-xs text-[var(--text-primary)]">
                       52 周新高净扩展
                     </span>
-                    <span className="text-[9px] px-1.5 py-0.2 rounded bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 border border-rose-200 dark:border-rose-800 font-medium shrink-0">
-                      多头广度指标
+                    <span className={`text-[9px] px-1.5 py-0.2 rounded border font-medium shrink-0 ${TONE_BADGE[ma.high_low.tone ?? 'neutral']}`}>
+                      {ma.high_low.role ?? '新高新低对比'}
                     </span>
                   </div>
                   <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">

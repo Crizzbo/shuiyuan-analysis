@@ -169,21 +169,21 @@ export function QuantMetricsSuiteCard({
                   id: 'coverage',
                   title: '分析指标覆盖',
                   value: `${suite24Data.total_models} 项指标`,
-                  sub: '多维度交叉核算',
+                  sub: `${calculatedTotal} 项已算出读数`,
                   valColor: 'text-[var(--text-primary)]',
                   role: '指标完整度',
                   detail: '覆盖估值定价、资本成本、偿债预警、财报质量、流动性与现金流造血。',
-                  param_reflection: '多维度核心财务与估值指标交叉验证，提供综合分析依据。',
+                  param_reflection: `共 ${suite24Data.total_models} 项，其中 ${calculatedTotal} 项已用官方财报或日线算出读数，其余缺数据或不适用，逐项状态见“计算模型边界”。`,
                 },
                 {
                   id: 'latency',
                   title: '数据测算响应',
                   value: `${suite24Data.total_execution_ms.toFixed(1)} ms`,
-                  sub: '本地实时计算',
+                  sub: '本机计算耗时',
                   valColor: 'text-[var(--text-primary)]',
                   role: '计算性能',
-                  detail: '由底层量化计算引擎执行完成，无远程请求延迟。',
-                  param_reflection: '毫秒级本地实时响应，确保分析数据时效性。',
+                  detail: '由底层量化计算引擎在本机算出，不发起网络请求。',
+                  param_reflection: `本次在本机计算共耗时 ${suite24Data.total_execution_ms.toFixed(1)} 毫秒。耗时只说明计算快慢，与行情、财报是否最新无关，数据日期以页面标注为准。`,
                 },
                 {
                   id: 'boundary',
@@ -452,10 +452,12 @@ export function QuantMetricsSuiteCard({
                                     </div>
                                   )}
 
-                                  <div className="text-[11px] text-[var(--text-secondary)] leading-relaxed bg-[var(--bg-card)]/80 p-2 rounded-lg border border-[var(--border-color)]/60 space-y-1">
-                                    <span className="text-[10px] font-bold text-[var(--text-primary)] block">【核心参数反映情况】：</span>
-                                    <p>{m.core_param_reflection || '指标各输入参数均经严格官方财报映射与时序清洗，当前读数在基准情景下反映企业正常稳态营运。'}</p>
-                                  </div>
+                                  {m.core_param_reflection && (
+                                    <div className="text-[11px] text-[var(--text-secondary)] leading-relaxed bg-[var(--bg-card)]/80 p-2 rounded-lg border border-[var(--border-color)]/60 space-y-1">
+                                      <span className="text-[10px] font-bold text-[var(--text-primary)] block">【核心参数反映情况】：</span>
+                                      <p>{m.core_param_reflection}</p>
+                                    </div>
+                                  )}
                                 </InfoTooltip>
                               </div>
 

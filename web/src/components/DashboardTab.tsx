@@ -293,9 +293,6 @@ export function DashboardTab({
             holisticSynthesis={data?.holistic_synthesis}
             benchmarkIndices={benchmarkIndices}
             macroGauges={macroGauges}
-            usAD={stats.advance_decline.us}
-            jpAD={stats.advance_decline.jp}
-            ma={stats.ma_penetration}
             onNavigateTab={onNavigateTab}
             onSelectTicker={onSelectTicker}
           />

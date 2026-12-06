@@ -2,9 +2,13 @@ import React, { useEffect, useState } from 'react'
 import { api } from '../../services/api'
 import type { TradePositionItem, TraderWorkspaceSummary, WatchlistMonitorItem } from '../../types/api'
 import { getErrorMessage, showToast } from '../../utils/toast'
-import { Sparkline, ValuationIndexPill } from '../common'
+import { ConfirmButton, Sparkline, ValuationIndexPill } from '../common'
 import { valuationIndexNote, valuationIndexState } from '../../utils/valuationIndex'
 import { mosBadge } from '../../utils/marketTone'
+
+// 平仓参考价：有当前价用当前价，否则用买入价；确认按钮显示的价格与实际提交共用此函数。
+const closePrice = (pos: TradePositionItem) =>
+  pos.current_price && pos.current_price > 0 ? pos.current_price : pos.entry_price
 
 interface WatchlistMonitorCardProps {
   watchlist: string[]
@@ -138,7 +142,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
   }
 
   const handleClosePosition = async (pos: TradePositionItem) => {
-    const exitPx = pos.current_price && pos.current_price > 0 ? pos.current_price : pos.entry_price
+    const exitPx = closePrice(pos)
     try {
       const res = await api.mutateTraderPositions({
         action: 'close',
@@ -460,17 +464,13 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                           🔔
                         </button>
                         {onToggleWatchlist && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              onToggleWatchlist(row.ticker)
-                            }}
-                            title="移出自选盯盘"
+                          <ConfirmButton
+                            label="×"
+                            confirmLabel="确认移出"
+                            title={`把 ${row.ticker} 移出自选盯盘`}
+                            onConfirm={() => onToggleWatchlist(row.ticker)}
                             className="text-[10px] text-[var(--text-muted)] hover:text-rose-600 px-1 cursor-pointer"
-                          >
-                            ×
-                          </button>
+                          />
                         )}
                       </div>
                     </div>
@@ -568,17 +568,13 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                               {pos.r_multiple != null ? `${pos.r_multiple >= 0 ? '+' : ''}${pos.r_multiple}R` : '—'}
                             </div>
                           </div>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              void handleClosePosition(pos)
-                            }}
+                          <ConfirmButton
+                            label="平仓"
+                            confirmLabel={`按 ${fmtCur(closePrice(pos), sym, isJp)} 平仓？`}
+                            title={`${pos.ticker} 按当前市价平仓归档`}
+                            onConfirm={() => void handleClosePosition(pos)}
                             className="px-2 py-0.5 rounded text-[10px] font-sans bg-[var(--bg-card)] border border-[var(--border-color)] hover:border-rose-400 hover:text-rose-600 cursor-pointer"
-                            title="按当前市价平仓归档"
-                          >
-                            平仓
-                          </button>
+                          />
                         </div>
                       </div>
                     )
@@ -616,14 +612,13 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                               {pos.r_multiple != null ? `${pos.r_multiple >= 0 ? '+' : ''}${pos.r_multiple}R` : '—'}
                             </div>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => void handleDeletePosition(pos.position_id)}
+                          <ConfirmButton
+                            label="删除"
+                            confirmLabel="确认删除"
+                            title={`删除 ${pos.ticker} 这条已平仓记录，删除后不能恢复`}
+                            onConfirm={() => void handleDeletePosition(pos.position_id)}
                             className="px-1.5 py-0.5 rounded font-sans border border-[var(--border-color)] hover:border-rose-400 hover:text-rose-600 text-[var(--text-muted)] cursor-pointer"
-                            title="删除该条历史归档记录"
-                          >
-                            删除
-                          </button>
+                          />
                         </div>
                       </div>
                     )

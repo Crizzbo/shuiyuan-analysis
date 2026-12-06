@@ -49,7 +49,7 @@ def high_low_reading(new_highs: int, new_lows: int, eligible: int, params: Dict[
     rule = params["high_low"]
     net = new_highs - new_lows
     base = {"new_52w_highs": new_highs, "new_52w_lows": new_lows, "net_expansion": net, "eligible_count": eligible,
-            "definition_zh": rule["definition_zh"]}
+            "role": rule["role"], "definition_zh": rule["definition_zh"]}
     if eligible < params["min_eligible"]:
         return {**base, "status_code": "NO_DATA", "tone": "neutral", "regime": "历史不足",
                 "reflection_zh": f"有 200 日以上历史的股票只有 {eligible} 只，样本不足，暂不判断"}
