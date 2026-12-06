@@ -24,6 +24,7 @@ export const PAGE_REFRESH_DOMAINS = {
   collection: 'all',
   analytics: ['quotes', 'valuation', 'daily_bars', 'screening', 'filings', 'events'],
   logs: 'all',
+  settings: ['audit'],
 } as const satisfies Record<string, readonly RefreshDomain[] | 'all'>
 export type RefreshPage = keyof typeof PAGE_REFRESH_DOMAINS
 

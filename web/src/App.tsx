@@ -410,7 +410,10 @@ export default function App() {
           )}
 
           {tab === 'settings' && (
-            <ComplianceAuditTab onNavigateToAnalytics={handleSelectTicker} />
+            <ComplianceAuditTab
+              refreshKey={pageRefreshKey('settings', refreshCounters)}
+              onNavigateToAnalytics={handleSelectTicker}
+            />
           )}
           </Suspense>
         </ErrorBoundary>

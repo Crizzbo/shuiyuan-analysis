@@ -22,10 +22,11 @@ import { AuditRulesAndAnomaliesPanel, type RemediationActionType } from './audit
 import { LedgerScorecardStrip } from './audit/LedgerScorecardStrip'
 
 interface ComplianceAuditTabProps {
+  refreshKey?: number
   onNavigateToAnalytics?: (ticker: string) => void
 }
 
-export function ComplianceAuditTab({ onNavigateToAnalytics }: ComplianceAuditTabProps = {}) {
+export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: ComplianceAuditTabProps = {}) {
   const [settings, setSettings] = useState<SettingsData | null>(null)
   const [healthData, setHealthData] = useState<HealthData | null>(null)
   const [auditReport, setAuditReport] = useState<FullComplianceAuditReport | null>(null)
@@ -84,7 +85,7 @@ export function ComplianceAuditTab({ onNavigateToAnalytics }: ComplianceAuditTab
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [loadLedger])
+  }, [loadLedger, refreshKey])
 
   const [auditLoading, setAuditLoading] = useState(true)
 
@@ -129,7 +130,7 @@ export function ComplianceAuditTab({ onNavigateToAnalytics }: ComplianceAuditTab
       })
 
     return () => controller.abort()
-  }, [])
+  }, [refreshKey])
 
   const handleRunFullAudit = async () => {
     if (runningAudit) return

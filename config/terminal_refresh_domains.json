@@ -1,6 +1,6 @@
 {
   "version": "2026-12-06.1",
-  "说明": "后台任务完成时，推送里写明哪类数据变了（domains），前端各页只在用到的数据变了时刷新（web/src/config/refreshDomains.ts）。按任务的数据维度（scripts/_scheduler_config.py TASK_METADATA.dimension）对应；没有数据维度的任务看 task_domains；都查不到时推送不写 domains，前端按“全部数据可能变了”处理。新增数据类别须两处同步。改动请升级 version。",
+  "说明": "后台任务完成时，推送里写明哪类数据变了（domains），前端各页只在用到的数据变了时刷新（web/src/utils/refreshDomains.ts）。按任务的数据维度（scripts/_scheduler_config.py TASK_METADATA.dimension）对应；没有数据维度的任务看 task_domains；都查不到时推送不写 domains，前端按“全部数据可能变了”处理。新增数据类别须两处同步。改动请升级 version。",
   "dimension_domains": {
     "PRICE": ["quotes"],
     "PRICE_FULL": ["quotes"],
