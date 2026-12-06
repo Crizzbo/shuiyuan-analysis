@@ -21,6 +21,7 @@ from financial_core.engines.reit_and_relative_valuation import (
 from financial_core.engines.base_rate_paths import nopat_conversion
 from financial_core.engines.valuation_params import is_official_filing, load_valuation_params
 from financial_core.engines.valuation_corridor_builder import (
+    add_back_growth_capex,
     build_growth_and_discount_scenarios,
     calibrate_owner_fcf,
     compute_profitability_ratios,
@@ -453,7 +454,15 @@ class TerminalValuationMixin:
 
         raw_depreciation = nf.depreciation
         raw_capex_val = nf.capex
-        # 当年现金转化率按报表自由现金流计算（与历史规律表同口径），再作用于下方校准后的股东自由现金流
+        reported_fcf = fcf
+        # 扩张期资本开支只按折旧扣维持性开支；现金转化率随之按调整后现金流计算，避免“起点低 → 逐年回升”再算一遍
+        growth_capex = None
+        if adj_cash_flow is None:
+            fcf, growth_capex = add_back_growth_capex(
+                fcf=fcf, capex=raw_capex_val, depreciation=raw_depreciation, operating_income=op_inc, net_income=net_inc,
+                industry_id=resolved_ind.industry_id, currency_symbol=currency_symbol, diagnostics=valuation_diagnostics,
+            )
+        # 当年现金转化率按（调整后的）自由现金流计算，再作用于下方校准后的股东自由现金流
         start_conversion = None if adj_cash_flow is not None else nopat_conversion(fcf, op_inc, rev)
         fcf, intangible_capex_adjusted, sbc_adjusted = calibrate_owner_fcf(
             fcf=fcf,
@@ -598,6 +607,10 @@ class TerminalValuationMixin:
             "filing_verified": is_official_filing(raw_table.get("provenance")),
             "period_end": period_end,
             **basis,
+            # 扩张期资本开支加回金额（None 表示未触发）；报表自由现金流为资本开支全额扣除后的数
+            "growth_capex_added_back": growth_capex,
+            "capex_to_depreciation": round(abs(raw_capex_val) / raw_depreciation, 2) if growth_capex else None,
+            "reported_free_cash_flow": reported_fcf,
             "revenue_cagr_3y": raw_rev_cagr,
             "free_cash_flow": fcf,
             "free_cash_flow_formatted": f"{currency_symbol}{fcf / 1e9:.2f} B" if abs(fcf) >= 1e9 else f"{currency_symbol}{fcf / 1e6:.2f} M",

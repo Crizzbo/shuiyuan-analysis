@@ -228,6 +228,14 @@ def basis_label(facts: Dict[str, Any]) -> str:
     return facts.get("financial_basis_label") or "最近财年"
 
 
+def growth_capex_note(facts: Dict[str, Any]) -> Optional[str]:
+    """扩张期资本开支的提醒（估值参数 maintenance_capex）：资本开支远超折旧时估值只按折旧扣维持性开支；未触发返回 None。"""
+    if not facts.get("growth_capex_added_back"):
+        return None
+    return (f"资本开支处于扩张期（为折旧摊销的 {facts['capex_to_depreciation']:.1f} 倍），估值只按折旧扣维持性开支，"
+            "超出部分视为扩张投入；若扩张投入带不来相应增长，估值偏高")
+
+
 def valuation_card(snap: Dict[str, Any], params: Dict[str, Any], trend: Optional[str]) -> Dict[str, Any]:
     """一只股票的估值快照 → 日报卡片字段（推荐卡与入账共用同一口径）。"""
     v = snap["valuation"]
@@ -244,6 +252,7 @@ def valuation_card(snap: Dict[str, Any], params: Dict[str, Any], trend: Optional
     rating = rating_for(price, safe, target["value_per_share"], params)
     implied = (corridor.get("market_implied_growth") or {}).get("text")
     facts = v["underlying_facts"]
+    capex_note = growth_capex_note(facts)
     margin = (facts["operating_income"] / facts["revenue"] * 100) if facts.get("revenue") and facts.get("operating_income") else None
     basis = "同类公司历史规律" if v["capital_cost_wacc"].get("growth_basis") == "OFFICIAL_BASE_RATES" else "公司自身历史增速"
     if price <= safe:
@@ -270,6 +279,7 @@ def valuation_card(snap: Dict[str, Any], params: Dict[str, Any], trend: Optional
             + f"，{facts.get('net_cash_status') or ''}；财报出处：{facts.get('source_filing') or '未注明'}。"
             f"估值模型：{v.get('valuation_model_zh')}，安全边际 {mos:.1f}%。"
             + (f"{implied}" if implied else "")
+            + (f"{capex_note}。" if capex_note else "")
         ),
         "pessimistic_deduction": {
             "trigger_event": f"按{basis}的悲观情景：{_drivers(floor)}。",
@@ -343,6 +353,8 @@ def screening_checkup_item(pick: Dict[str, Any], snap: Optional[Dict[str, Any]],
             margin = facts["operating_income"] / facts["revenue"] * 100
             if margin < rule["review_low_margin_pct"]:
                 flags.append(f"{basis_label(facts)}营业利润率仅 {margin:.1f}%，可能含一次性减值或费用，现金流折现结果需人工复核")
+        if growth_capex_note(facts):
+            flags.append(growth_capex_note(facts))
     else:
         verdict_key = "RELATIVE"
         facts, ratios, mult = v.get("underlying_facts") or {}, v.get("profitability_ratios") or {}, v.get("valuation_multiples") or {}

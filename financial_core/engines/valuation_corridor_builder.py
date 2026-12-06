@@ -20,6 +20,42 @@ from .base_rate_paths import (
 from .valuation_params import load_valuation_params, pick_by_membership
 
 
+def add_back_growth_capex(
+    *,
+    fcf: float,
+    capex: Optional[float],
+    depreciation: Optional[float],
+    operating_income: Optional[float],
+    net_income: Optional[float],
+    industry_id: str,
+    currency_symbol: str,
+    diagnostics: List[str],
+) -> Tuple[float, Optional[float]]:
+    """扩张期资本开支：资本开支远超折旧时，超出折旧的部分视为扩张投入，估值只按折旧扣维持性开支.
+
+    规则（参数 maintenance_capex，2026-12-06.2 起，主观规则，非统计结果）：资本开支超过折旧摊销的
+    capex_to_depreciation_trigger 倍、营业利润为正、且不属周期行业（采矿等的开发投入用于弥补资源消耗，
+    不算扩张）时，自由现金流加回（资本开支 − 折旧）。报表自由现金流已超过净利润
+    skip_when_fcf_over_net_income 倍的不调整：这类现金流由放贷、营运资金等驱动，随后会按稳态现金转化收敛，
+    资本开支口径对它没有意义。返回 (调整后自由现金流, 加回金额或 None)。
+    """
+    rules = load_valuation_params()["maintenance_capex"]
+    if (capex is None or depreciation is None or depreciation <= 0 or (operating_income or 0.0) <= 0
+            or industry_id in load_valuation_params()["cyclical"]["industries"]
+            or (net_income or 0.0) > 0 and fcf > net_income * rules["skip_when_fcf_over_net_income"]):
+        return fcf, None
+    spend = abs(capex)
+    if spend <= depreciation * rules["capex_to_depreciation_trigger"]:
+        return fcf, None
+    growth = round(spend - depreciation, 2)
+    diagnostics.append(
+        f"扩张期资本开支：资本开支 {currency_symbol}{spend / 1e9:.2f}B 是折旧摊销 {currency_symbol}{depreciation / 1e9:.2f}B 的 "
+        f"{spend / depreciation:.1f} 倍，超出折旧的 {currency_symbol}{growth / 1e9:.2f}B 视为扩张投入，估值只按折旧扣维持性开支；"
+        "若扩张投入带不来相应增长，估值会偏高"
+    )
+    return round(fcf + growth, 2), growth
+
+
 def calibrate_owner_fcf(
     *,
     fcf: float,
