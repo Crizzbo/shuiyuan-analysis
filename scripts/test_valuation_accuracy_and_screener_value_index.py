@@ -127,7 +127,11 @@ class TestValuationAccuracyAndScreenerValueIndex(unittest.TestCase):
 
         c_bhc, r_bhc = self.svc.auto_calculate_company_valuation("BHC", skip_ledger_verify=True)
         self.assertEqual(c_bhc, 200)
-        self.assertLess(float(r_bhc["data"]["valuation_corridor"]["base_fair_value"]["value_per_share"]), 5.0)
+        bhc_corridor = r_bhc["data"]["valuation_corridor"]
+        # 高杠杆防护：有息负债约为市值 6 倍，悲观情景下债务吞没全部股权价值（有限责任下界 0），中性价低于现价。
+        # 2026-12-06 起估值改用最近四个季度，中性价随官方季报现金流变化，不再写死金额门槛。
+        self.assertEqual(float(bhc_corridor["conservative_floor"]["value_per_share"]), 0.0)
+        self.assertLess(float(bhc_corridor["margin_of_safety_pct"]), 0.0)
 
         c_sony, r_sony = self.svc.auto_calculate_company_valuation("6758", skip_ledger_verify=True)
         self.assertEqual(c_sony, 200)

@@ -105,6 +105,13 @@ class SecExtractedFinancialFacts:
     operating_income_basis: str = "REPORTED"  # REPORTED：年报单列；PRETAX_PLUS_INTEREST：未单列，按税前利润 + 利息费用推算
 
 
+def effective_tax_rate(tax_expense: Optional[float], pretax_income: Optional[float]) -> Optional[float]:
+    """实际税率 = 所得税 / 税前利润；税前亏损或税额异常（超过税前利润六成）时不给，结果限在 5%~45%。"""
+    if tax_expense is None or pretax_income is None or pretax_income <= 0 or not 0.0 <= tax_expense <= pretax_income * 0.60:
+        return None
+    return round(max(0.05, min(0.45, tax_expense / pretax_income)), 4)
+
+
 class OfficialSecEdgarCollector:
     """官方 SEC EDGAR 财务事实采集与三表对齐提取引擎."""
 
@@ -336,29 +343,12 @@ class OfficialSecEdgarCollector:
             namespaces = [custom_ns] if custom_ns is not None else [us_gaap, ifrs]
             return cls._collect_annual_series(tag_list, namespaces, prefer_currency=prefer_ccy)
 
-        assets_series = get_all_series(("Assets", "TotalAssets"))
-        liab_series = get_all_series(("Liabilities", "TotalLiabilities", "NoncurrentLiabilitiesAndCurrentLiabilities"))
-        equity_total_series = get_all_series((
-            "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
-            "Equity",
-            "TotalEquity",
-        ))
-        equity_parent_series = get_all_series((
-            "StockholdersEquity",
-            "CommonStockholdersEquity",
-            "EquityAttributableToOwnersOfParent",
-        ))
-        temp_equity_series = get_all_series((
-            "TemporaryEquityCarryingAmountIncludingPortionAttributableToNoncontrollingInterests",
-            "TemporaryEquityCarryingAmountAttributableToParent",
-            "RedeemableNoncontrollingInterestEquityCarryingAmount",
-        ))
-        liab_and_equity_series = get_all_series((
-            "LiabilitiesAndStockholdersEquity",
-            "EquityAndLiabilities",
-            "TotalEquityAndLiabilities",
-            "LiabilitiesAndEquity",
-        ))
+        assets_series = get_all_series(_tags.ASSETS_TAGS)
+        liab_series = get_all_series(_tags.LIABILITIES_TAGS)
+        equity_total_series = get_all_series(_tags.EQUITY_TOTAL_TAGS)
+        equity_parent_series = get_all_series(_tags.EQUITY_PARENT_TAGS)
+        temp_equity_series = get_all_series(_tags.TEMP_EQUITY_TAGS)
+        liab_and_equity_series = get_all_series(_tags.LIABILITIES_AND_EQUITY_TAGS)
 
         if not assets_series:
             raise IncompleteFilingFactError(f"标的 [{ticker or entity_name}] SEC 底账缺少 Assets 科目")
@@ -499,9 +489,7 @@ class OfficialSecEdgarCollector:
         # 4. 扩展提取当前年份真实税率、利息费用、债务期限拆分、营运资本与 SBC 等明细
         tax_exp = get_optional_for_date(cls.TAX_EXPENSE_TAGS, best_end)
         pretax_inc = get_optional_for_date(cls.PRETAX_INCOME_TAGS, best_end)
-        eff_tax: Optional[float] = None
-        if tax_exp is not None and pretax_inc is not None and pretax_inc > 0 and 0.0 <= tax_exp <= pretax_inc * 0.60:
-            eff_tax = round(max(0.05, min(0.45, tax_exp / pretax_inc)), 4)
+        eff_tax = effective_tax_rate(tax_exp, pretax_inc)
 
         interest_exp = get_optional_for_date(cls.INTEREST_EXPENSE_TAGS, best_end)
         if interest_exp is not None:

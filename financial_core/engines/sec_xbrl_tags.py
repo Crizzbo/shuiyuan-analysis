@@ -184,3 +184,28 @@ SBC_TAGS: Tuple[str, ...] = (
     "AllocatedShareBasedCompensationExpense",
     "ShareBasedCompensation",
 )
+
+# 资产负债表平账科目（年报与季报平账校验共用）
+ASSETS_TAGS: Tuple[str, ...] = ("Assets", "TotalAssets")
+LIABILITIES_TAGS: Tuple[str, ...] = ("Liabilities", "TotalLiabilities", "NoncurrentLiabilitiesAndCurrentLiabilities")
+EQUITY_TOTAL_TAGS: Tuple[str, ...] = (
+    "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+    "Equity",
+    "TotalEquity",
+)
+EQUITY_PARENT_TAGS: Tuple[str, ...] = (
+    "StockholdersEquity",
+    "CommonStockholdersEquity",
+    "EquityAttributableToOwnersOfParent",
+)
+TEMP_EQUITY_TAGS: Tuple[str, ...] = (
+    "TemporaryEquityCarryingAmountIncludingPortionAttributableToNoncontrollingInterests",
+    "TemporaryEquityCarryingAmountAttributableToParent",
+    "RedeemableNoncontrollingInterestEquityCarryingAmount",
+)
+LIABILITIES_AND_EQUITY_TAGS: Tuple[str, ...] = (
+    "LiabilitiesAndStockholdersEquity",
+    "EquityAndLiabilities",
+    "TotalEquityAndLiabilities",
+    "LiabilitiesAndEquity",
+)

@@ -26,6 +26,8 @@ from financial_core.engines.quote_freshness_gateway import (
     QuoteVerificationResult,
 )
 from financial_core.engines.sec_edgar_collector import OfficialSecEdgarCollector
+from financial_core.engines.sec_trailing_twelve_months import build_trailing_twelve_months
+from financial_core.engines.valuation_params import load_valuation_params
 from financial_core.engines.tiered_universe_manager import TieredUniverseManager
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -263,7 +265,12 @@ class UnifiedDataCollectionGateway:
 
     @classmethod
     def load_sec_archived_dossier(cls, ticker: str) -> Optional[Dict[str, Any]]:
-        """从本地 SEC 官方底账二级归档中检索并动态提取三表平账档案."""
+        """从本地 SEC 官方底账二级归档中检索并动态提取三表平账档案.
+
+        raw_financials_table 为最近年报口径（财务造假筛查、报表页按年对比用）；
+        trailing_twelve_months_table 为最近四个季度口径（估值优先用），没有可用季报时为 None，
+        financial_basis_note 写明用了哪个口径或为何沿用年报。
+        """
         clean_ticker = ticker.upper().strip()
         manager = TieredUniverseManager.get_instance()
         record = manager.lookup(clean_ticker, market="US")
@@ -275,13 +282,14 @@ class UnifiedDataCollectionGateway:
             return None
 
         try:
-            st_ns = cache_file.stat().st_mtime_ns
+            basis_rules = load_valuation_params()["financial_basis"]
+            cache_key = (cache_file.stat().st_mtime_ns, load_valuation_params()["version"])  # 底账或估值参数变了都重算
             sec_cache = getattr(cls, "_SEC_ARCHIVED_CACHE", None)
             if sec_cache is None:
                 sec_cache = {}
                 cls._SEC_ARCHIVED_CACHE = sec_cache
             cached = sec_cache.get(clean_ticker)
-            if cached and cached[0] == st_ns:
+            if cached and cached[0] == cache_key:
                 return dict(cached[1])
             raw_facts = json.loads(cache_file.read_text(encoding="utf-8"))
             extracted = OfficialSecEdgarCollector.extract_aligned_financial_facts(
@@ -289,6 +297,10 @@ class UnifiedDataCollectionGateway:
                 ticker=clean_ticker,
             )
             patch = OfficialSecEdgarCollector.convert_to_dossier_patch(extracted)
+            ttm_table, basis_note = (
+                build_trailing_twelve_months(raw_facts, patch["raw_financials_table"], basis_rules)
+                if basis_rules["use_trailing_twelve_months"] else (None, "参数关闭最近四季口径，沿用年报")
+            )
             res_obj = {
                 "overview": {
                     "ticker": clean_ticker,
@@ -300,8 +312,10 @@ class UnifiedDataCollectionGateway:
                 },
                 "financial_unit": "usd",
                 **patch,
+                "trailing_twelve_months_table": ttm_table,
+                "financial_basis_note": basis_note,
             }
-            sec_cache[clean_ticker] = (st_ns, res_obj)
+            sec_cache[clean_ticker] = (cache_key, res_obj)
             return dict(res_obj)
         except Exception:
             return None
@@ -318,6 +332,8 @@ class UnifiedDataCollectionGateway:
             if sec_patch:
                 merged = dict(d)
                 merged["raw_financials_table"] = sec_patch["raw_financials_table"]
+                merged["trailing_twelve_months_table"] = sec_patch.get("trailing_twelve_months_table")
+                merged["financial_basis_note"] = sec_patch.get("financial_basis_note")
                 if "facts" in sec_patch:
                     merged_facts = dict(merged.get("facts", {}))
                     merged_facts.update(sec_patch["facts"])

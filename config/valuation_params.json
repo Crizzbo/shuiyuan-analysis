@@ -1,8 +1,18 @@
 {
-  "version": "2026-12-05.1",
+  "version": "2026-12-06.1",
   "说明": "个股现金流折现估值的全部假设参数（单一来源）。由 financial_core/engines/valuation_params.py 读取；估值结果与每日分析快照都记录本版本号。修改任何数值都必须同时升版本号。",
   "calibration_status": "部分校准（2026-12-04.5）：美股增长路径与三种情景改按 SEC 官方年报历史规律表（config/valuation_base_rates.json，含留出检验与幸存者偏差说明）；三种情景只改变经营结果，折现率与永续增速统一（2026-12-04.5 起，此前四项假设同向叠加使区间过宽）；中性公允价的风险溢价每日由全市场价格反推（只计官方财报的公司）；贝塔收缩、成熟期折现为方法修正；日股增长路径、杠杆与折现率加减项仍为旧经验值，未经回测拟合。2026-12-05.1 起周期行业不外推商品价格带来的营收增长、保守情景按周期中位现金流（见 cyclical 节，主观规则，非统计结果）。",
   "forecast_years": 10,
+  "financial_basis": {
+    "说明": "2026-12-06.1 起：美股估值优先用最近四个季度（年报全年 + 本财年至今 − 上年同期，取自同一份 SEC 官方底账里的季报），资产负债表、现金、负债与股本取最新季报当日数据。年报之后尚无季报、季报科目对不齐或资产负债表不平账时沿用年报。三年营收增速与财务造假筛查仍按年报。计算见 financial_core/engines/sec_trailing_twelve_months.py。",
+    "use_trailing_twelve_months": true,
+    "min_days_after_annual": 60,
+    "max_days_after_annual": 300,
+    "date_tolerance_days": 10,
+    "balance_tolerance": 0.001,
+    "annual_match_tolerance": 0.01,
+    "annual_match_说明": "季报营收所用科目的年报全年数与年报估值表营收相差超过此比例，视为口径不一致，沿用年报"
+  },
   "discount": {
     "说明": "折现率与永续增速。中性情景折现率 = max(永续增速+最小间隔, 市场隐含回报下的加权资本成本)；市场估值回落参考价另受“无风险利率+资产风险溢价”下限约束。",
     "terminal_growth": {"US": 0.025, "JP": 0.015},

@@ -277,7 +277,15 @@ class TerminalValuationMixin:
 
         # 2. 从官方财报底账提取三表事实（非企业实体拦截）
         dossier = UnifiedDataCollectionGateway.load_verified_batch_dossier(clean_ticker)
-        raw_table = (dossier or {}).get("raw_financials_table") or {}
+        # 估值优先用最近四个季度（有可用季报时），否则用最近年报；口径写入估值结果
+        ttm_table = (dossier or {}).get("trailing_twelve_months_table")
+        raw_table = ttm_table or (dossier or {}).get("raw_financials_table") or {}
+        basis = {
+            "financial_basis": "TTM" if ttm_table else "ANNUAL",
+            "financial_basis_label": f"最近四个季度（截至 {ttm_table['period']}）" if ttm_table else "最近财年",
+            "annual_period": (ttm_table or {}).get("annual_period"),
+            "financial_basis_note": (dossier or {}).get("financial_basis_note"),
+        }
         comp_hint = str(quote_info.get("company_name") or (dossier or {}).get("overview", {}).get("company_name") or "")
         if AssetClassClassifier.is_non_corporate_instrument(clean_ticker, comp_hint):
             return self.error_envelope(
@@ -405,6 +413,8 @@ class TerminalValuationMixin:
         currency_symbol = "$" if currency == "USD" else "¥"
         small_cap_add = 0.0
         valuation_diagnostics = []
+        if basis["financial_basis_note"]:
+            valuation_diagnostics.append(basis["financial_basis_note"])
         if adr_fx_diag:
             valuation_diagnostics.append(adr_fx_diag)
         if jp_enrich_diag:
@@ -587,6 +597,7 @@ class TerminalValuationMixin:
             "filing_provenance": raw_table.get("provenance") or "UNVERIFIED",
             "filing_verified": is_official_filing(raw_table.get("provenance")),
             "period_end": period_end,
+            **basis,
             "revenue_cagr_3y": raw_rev_cagr,
             "free_cash_flow": fcf,
             "free_cash_flow_formatted": f"{currency_symbol}{fcf / 1e9:.2f} B" if abs(fcf) >= 1e9 else f"{currency_symbol}{fcf / 1e6:.2f} M",

@@ -223,6 +223,11 @@ def _drivers(scenario: Dict[str, Any]) -> str:
     return f"{head}，折现率 {scenario['discount_rate_pct']:.1f}%，永续增速 {scenario['terminal_growth_pct']:.1f}%"
 
 
+def basis_label(facts: Dict[str, Any]) -> str:
+    """估值用的财务口径：最近四个季度或最近财年（2026-12-06 前的旧快照没有此字段，按年报）。"""
+    return facts.get("financial_basis_label") or "最近财年"
+
+
 def valuation_card(snap: Dict[str, Any], params: Dict[str, Any], trend: Optional[str]) -> Dict[str, Any]:
     """一只股票的估值快照 → 日报卡片字段（推荐卡与入账共用同一口径）。"""
     v = snap["valuation"]
@@ -260,7 +265,7 @@ def valuation_card(snap: Dict[str, Any], params: Dict[str, Any], trend: Optional
         "margin_of_safety_trigger": f"{price2(safe, market)} 以下分批建仓（{safe_basis}）",
         "rating": f"{RATING_ZH[rating]} ({rating})",
         "business_intro": (
-            f"{v.get('industry_name_zh') or '行业未分类'}。最近财年营收 {big_money(facts.get('revenue'), market)}"
+            f"{v.get('industry_name_zh') or '行业未分类'}。{basis_label(facts)}营收 {big_money(facts.get('revenue'), market)}"
             + (f"，营业利润率 {margin:.1f}%" if margin is not None else "")
             + f"，{facts.get('net_cash_status') or ''}；财报出处：{facts.get('source_filing') or '未注明'}。"
             f"估值模型：{v.get('valuation_model_zh')}，安全边际 {mos:.1f}%。"
@@ -337,13 +342,13 @@ def screening_checkup_item(pick: Dict[str, Any], snap: Optional[Dict[str, Any]],
         if v.get("valuation_mode") == "DCF" and facts.get("revenue") and facts.get("operating_income") is not None:
             margin = facts["operating_income"] / facts["revenue"] * 100
             if margin < rule["review_low_margin_pct"]:
-                flags.append(f"最近财年营业利润率仅 {margin:.1f}%，可能含一次性减值或费用，现金流折现结果需人工复核")
+                flags.append(f"{basis_label(facts)}营业利润率仅 {margin:.1f}%，可能含一次性减值或费用，现金流折现结果需人工复核")
     else:
         verdict_key = "RELATIVE"
         facts, ratios, mult = v.get("underlying_facts") or {}, v.get("profitability_ratios") or {}, v.get("valuation_multiples") or {}
         revenue = facts.get("revenue")
         valuation = "亏损或自由现金流为负，不做现金流折现：" + (
-            f"最近财年营收 {big_money(revenue, market)}" if revenue else "尚无营收（研发阶段）")
+            f"{basis_label(facts)}营收 {big_money(revenue, market)}" if revenue else "尚无营收（研发阶段）")
         if ratios.get("operating_margin_pct") is not None:
             valuation += f"，营业利润率 {ratios['operating_margin_pct']:.1f}%"
         if mult.get("ev_to_sales") is not None:

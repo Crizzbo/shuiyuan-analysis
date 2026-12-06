@@ -32,7 +32,11 @@ def calibrate_owner_fcf(
     currency_symbol: str,
     diagnostics: List[str],
 ) -> Tuple[float, bool, bool]:
-    """执行无形资本开支扣减、单期营运资金扰动收敛及 SBC 全额扣减校准."""
+    """股东自由现金流校准，依次：扣无形资产投入 → 扣股权激励 → 单期营运资金扰动向净利润收敛.
+
+    先扣股权激励再判断是否收敛（2026-12-06 起）：股权激励是已知的非现金成本，扣掉后仍远超净利润的部分才算营运资金扰动；
+    收敛锚用的净利润里已含股权激励费用，所以收敛后不会再扣一次。
+    """
     intangible_adjusted = False
     sbc_adjusted = False
     if adj_cash_flow is not None:
@@ -52,6 +56,13 @@ def calibrate_owner_fcf(
             f"经济自由现金流校准：D&A 远超 PP&E 资本开支，已扣减经常性无形/用户资产新增支出 ({currency_symbol}{intangible_capex / 1e6:.1f}M)"
         )
 
+    if sbc is not None and sbc > 0 and out_fcf > 0 and sbc > out_fcf * 0.18:
+        out_fcf = round(out_fcf - sbc, 2)
+        sbc_adjusted = True
+        diagnostics.append(
+            f"真实股东自由现金流 (Owner FCF) 校准：股权激励 (SBC {currency_symbol}{sbc / 1e6:.1f}M) 占报表 FCF 偏高，已全额扣减稀释成本"
+        )
+
     if net_inc > 0 and out_fcf > net_inc * 3.5 and (depreciation or 0.0) < out_fcf * 0.25:
         raw_orig = out_fcf
         out_fcf = round(
@@ -60,13 +71,6 @@ def calibrate_owner_fcf(
         )
         diagnostics.append(
             f"营运资金异常扰动校准：单期 FCF ({currency_symbol}{raw_orig / 1e6:.1f}M) 远超净利润 ({raw_orig / net_inc:.1f}x) 且非由 D&A 驱动，已按稳态现金转化 ({currency_symbol}{out_fcf / 1e6:.1f}M) 收敛"
-        )
-
-    if sbc is not None and sbc > 0 and out_fcf > 0 and sbc > out_fcf * 0.18:
-        out_fcf = round(out_fcf - sbc, 2)
-        sbc_adjusted = True
-        diagnostics.append(
-            f"真实股东自由现金流 (Owner FCF) 校准：股权激励 (SBC {currency_symbol}{sbc / 1e6:.1f}M) 占报表 FCF 偏高，已全额扣减稀释成本"
         )
     return out_fcf, intangible_adjusted, sbc_adjusted
 
