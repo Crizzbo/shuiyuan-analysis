@@ -42,6 +42,33 @@ def quote_trading_date(quote: Dict[str, Any], market: str) -> Optional[str]:
     return instant.astimezone(MARKET_TZ.get(market, timezone.utc)).date().isoformat()
 
 
+def risk_probe_summary(svc: Any, ticker: str) -> Dict[str, Any]:
+    """公司页定量探针里的财务造假筛查（Beneish）与违约距离（KMV）结果摘要，供日报红旗拦截使用。
+
+    与公司页同一出处（get_company_analysis），页面与日报不会出现两套数字；取不到时如实记 UNAVAILABLE。
+    """
+    try:
+        envelope = svc.get_company_analysis(ticker)
+    except Exception as exc:  # 探针失败不阻断估值快照
+        return {"status": "UNAVAILABLE", "note": str(exc)[:200]}
+    if not isinstance(envelope, dict):  # 快照落盘前在边界核对一次返回格式
+        return {"status": "UNAVAILABLE", "note": "公司页返回格式异常"}
+    probes = (envelope.get("data") or {}).get("quantitative_probes") or {}
+    forensics = probes.get("forensics_m_score_probe") or {}
+    credit = probes.get("credit_kmv_probe") or {}
+    return {
+        "status": "RECORDED",
+        "forensics": {k: forensics.get(k) for k in (
+            "status", "m_score", "risk_rating", "is_manipulation_suspect", "flagged_dimensions")},
+        "credit": {
+            "status": credit.get("status"),
+            "distance_to_default": credit.get("distance_to_default_DD"),
+            "credit_health_status": credit.get("credit_health_status"),
+            "is_black_swan_alert": credit.get("is_black_swan_alert"),
+        },
+    }
+
+
 def build_snapshot(svc: Any, ticker: str) -> Dict[str, Any]:
     """用唯一估值实现（auto_calculate_company_valuation）为一只股票生成快照内容（不落盘）。"""
     clean = ticker.strip().upper()
@@ -62,6 +89,7 @@ def build_snapshot(svc: Any, ticker: str) -> Dict[str, Any]:
         "status": "VALUED" if ok else "BLOCKED",
         "valuation": envelope.get("data") if ok else None,
         "blocked_reason": None if ok else {"code": error.get("code"), "message": error.get("message")},
+        "risk_probes": risk_probe_summary(svc, clean) if ok else None,
     }
     snapshot["content_sha256"] = _content_hash(snapshot)
     return snapshot

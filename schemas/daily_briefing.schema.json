@@ -129,6 +129,7 @@
           },
           "tactical_action": { "type": "string" },
           "market_risk_note": { "type": "string", "description": "市场估值回落参考：经营按中性情景、折现按长期常规风险溢价时的中性价（与三情景分开列示）" },
+          "risk_flag_note": { "type": "string", "description": "风险红旗或提示：违约距离落入困境级、财务造假筛查超过可疑线（是否含核心异常项）；阈值为公开文献标准，未经本项目样本校准" },
           "sepa_signal": {
             "type": ["object", "null"],
             "description": "米奈尔维尼 SEPA 买方时机决策与技术足迹全息对象"

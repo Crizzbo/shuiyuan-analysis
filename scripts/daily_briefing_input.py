@@ -30,6 +30,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from financial_core.engines.forensics_and_trailing_exit_engine import ForensicsAndTrailingExitEngine  # noqa: E402
 from financial_core.engines.valuation_params import is_official_filing  # noqa: E402
 from finance_tools.governance_and_pipeline.macro_snapshot import MacroReading, load_macro_snapshot  # noqa: E402
 
@@ -236,6 +237,50 @@ def growth_capex_note(facts: Dict[str, Any]) -> Optional[str]:
             "超出部分视为扩张投入；若扩张投入带不来相应增长，估值偏高")
 
 
+CREDIT_GRADE_ZH = {"DISTRESSED_CCC": "财务困境级", "CRITICAL_DEFAULT_D": "濒临违约级"}
+
+
+def _dimension_zh(item: str) -> str:
+    """“应收账款增速异常远超营业收入(DSRI)” → 去掉括号里的指标代号，只留中文描述。"""
+    return item.split("(")[0].strip()
+
+
+def red_flags(snap: Dict[str, Any], params: Dict[str, Any]) -> Tuple[Optional[str], Optional[str]]:
+    """风险红旗（日报参数 red_flags，方案 A）。返回 (拦截原因, 提示)；都为 None 表示未亮灯或快照里没有探针结果。
+
+    - 拦截：违约距离落入财务困境级或濒临违约级（模型自身判级）；或财务造假筛查超过可疑线，
+      且连续两年财报下亮了核心异常项（应收账款、利润与现金流背离、资产资本化）之一；
+    - 只提示：造假筛查超线但没有核心异常项（多为营收高增长推高分数），或只有单期财报。
+    阈值取公开文献标准，未经本项目历史样本校准。
+    """
+    probes = snap.get("risk_probes") or {}
+    if probes.get("status") != "RECORDED":
+        return None, None
+    rule = params["red_flags"]
+    blocks: List[str] = []
+    notes: List[str] = []
+    credit = probes.get("credit") or {}
+    if credit.get("is_black_swan_alert") and credit.get("distance_to_default") is not None:
+        grade = CREDIT_GRADE_ZH.get(credit.get("credit_health_status"), "违约风险偏高")
+        blocks.append(f"违约距离 {credit['distance_to_default']:.2f}（{grade}，负债相对市值和股价波动偏重）")
+    forensics = probes.get("forensics") or {}
+    if forensics.get("is_manipulation_suspect") and forensics.get("m_score") is not None:
+        line = ForensicsAndTrailingExitEngine.CRITICAL_M_THRESHOLD
+        dims = forensics.get("flagged_dimensions") or []
+        core = [_dimension_zh(d) for d in dims if any(f"({code})" in d for code in rule["core_dimensions"])]
+        head = f"财务造假筛查分数 {forensics['m_score']:.2f} 超过可疑线 {line}"
+        if core and forensics.get("status") == "COMPUTED_VERIFIED":
+            blocks.append(f"{head}，且{'、'.join(core)}")
+        else:
+            detail = ("只有单期财报，无法核对同比变化" if forensics.get("status") != "COMPUTED_VERIFIED"
+                      else ("亮灯项为" + "、".join(_dimension_zh(d) for d in dims) + "，不属于核心造假迹象") if dims
+                      else "未见具体异常项（这类情况多由营收高增长推高分数）")
+            notes.append(f"{head}，但{detail}，不拦截，留意即可")
+    basis = rule["basis_zh"]
+    return ("风险红旗：" + "；".join(blocks) + f"（{basis}）" if blocks else None,
+            "风险提示：" + "；".join(notes) + f"（{basis}）" if notes else None)
+
+
 def valuation_card(snap: Dict[str, Any], params: Dict[str, Any], trend: Optional[str]) -> Dict[str, Any]:
     """一只股票的估值快照 → 日报卡片字段（推荐卡与入账共用同一口径）。"""
     v = snap["valuation"]
@@ -261,6 +306,8 @@ def valuation_card(snap: Dict[str, Any], params: Dict[str, Any], trend: Optional
         action = f"现价高于安全买入价 {price2(safe, market)}（还差 {gap(safe, price)}），等待回落后再分批买入。"
     if trend:
         action += f"趋势面：{trend}。"
+    flag_block, flag_note = red_flags(snap, params)
+    flag_text = flag_block or flag_note
     normalized = corridor.get("market_normalized_value") or {}
     risk_note = None
     if normalized.get("value_per_share") is not None and normalized["value_per_share"] < base["value_per_share"] * 0.995:
@@ -298,6 +345,7 @@ def valuation_card(snap: Dict[str, Any], params: Dict[str, Any], trend: Optional
         },
         "tactical_action": action,
         **({"market_risk_note": risk_note} if risk_note else {}),
+        **({"risk_flag_note": flag_text} if flag_text else {}),
         "_margin_of_safety_pct": mos,
         "_safe_entry": safe,
     }
@@ -312,6 +360,9 @@ def card_exclusion(snap: Dict[str, Any], card: Dict[str, Any], params: Dict[str,
     facts = v["underlying_facts"]
     if v.get("valuation_mode") != "DCF":
         return "非现金流折现估值"
+    blocked, _note = red_flags(snap, params)
+    if blocked:
+        return blocked
     if not facts.get("revenue") or not facts.get("operating_income") or facts["operating_income"] <= 0:
         return "财报底账缺营收或营业利润（估值可能失真，需人工复核）"
     if snap["quote"]["price"] > card["_safe_entry"] * (1.0 + params["cards"]["near_entry_tolerance"]):
@@ -366,6 +417,8 @@ def screening_checkup_item(pick: Dict[str, Any], snap: Optional[Dict[str, Any]],
         if mult.get("ev_to_sales") is not None:
             valuation += f"，企业价值约为营收的 {mult['ev_to_sales']:.1f} 倍"
         valuation += "。"
+    if snap is not None:
+        flags.extend(text for text in red_flags(snap, params) if text)
     if corridor.get("base_fair_value") and pick.get("sibling_tickers"):
         flags.append(f"同一家公司另有交易代码 {'、'.join(pick['sibling_tickers'])}，估值按全公司股本计算；"
                      "若为跟踪股或权益不同的股份类别，每股价值需人工复核")
