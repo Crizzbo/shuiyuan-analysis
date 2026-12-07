@@ -402,23 +402,11 @@ export function cleanEntityList(entities?: string | string[], max: number = 3): 
   return result
 }
 
-const ENTITY_NAME_TICKER_ALIAS: Record<string, string> = {
-  苹果: 'AAPL',
-  英伟达: 'NVDA',
-  台积电: 'TSM',
-  微软: 'MSFT',
-  谷歌: 'GOOGL',
-  博通: 'AVGO',
-  特斯拉: 'TSLA',
-  亚马逊: 'AMZN',
-  META: 'META',
-  丰田: '7203',
-  丰田汽车: '7203',
-  东京电子: '8035',
-  爱德万测试: '6857',
-  软银: '9984',
-  软银集团: '9984',
-  日立: '6501',
+// 公司简称 → 代码：由 services/companyNames.ts 拉到后端名称表后写入，这里不另写名字
+let entityTickerAliases: Record<string, string> = {}
+
+export function setEntityTickerAliases(aliases: Record<string, string>): void {
+  entityTickerAliases = aliases
 }
 
 const NON_STOCK_ENTITIES = new Set([
@@ -439,8 +427,9 @@ export function extractCanonicalTicker(raw?: string | null): string {
     return parenMatch[1].trim().toUpperCase()
   }
   const upper = s.toUpperCase()
-  if (ENTITY_NAME_TICKER_ALIAS[s] || ENTITY_NAME_TICKER_ALIAS[upper]) {
-    return ENTITY_NAME_TICKER_ALIAS[s] || ENTITY_NAME_TICKER_ALIAS[upper]
+  const aliased = entityTickerAliases[s] || entityTickerAliases[upper]
+  if (aliased) {
+    return aliased
   }
   if (/^[A-Za-z0-9.\-^]{1,12}$/.test(s)) {
     return upper

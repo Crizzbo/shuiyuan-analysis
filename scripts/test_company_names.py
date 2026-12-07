@@ -134,6 +134,16 @@ class TestPagesUseNameTable(unittest.TestCase):
         rows = self.svc.get_watchlist_monitor(["NVDA"])["data"]["items"]
         self.assertEqual(rows[0]["company_name"], "英伟达")
 
+    def test_name_index_for_frontend(self):
+        data = self.svc.get_company_names()["data"]
+        self.assertEqual(data["names"]["NVDA"], "英伟达")
+        self.assertEqual(data["aliases"]["英伟达"], "NVDA")
+        self.assertEqual(data["aliases"]["丰田"], "7203")          # 检索补充词
+        self.assertEqual(data["aliases"]["软银"], "9984")          # 软银公司（9434）另有简称，“软银”只指软银集团
+        self.assertNotIn("伯克希尔·哈撒韦 B 类股", data["aliases"])  # BRK.B 与 BRKB 同名，跳转会有歧义，不收
+        self.assertIn("英伟达", cn.company_aliases("NVDA"))
+        self.assertIn("NVIDIA CORP", cn.company_aliases("NVDA"))
+
     def test_valuation_list_uses_table_and_industry(self):
         items = {i["ticker"]: i for i in self.svc.get_finance_companies()["data"]["companies"] if i["is_core"]}
         gw = FinancialAnalysisGateway.get_instance()

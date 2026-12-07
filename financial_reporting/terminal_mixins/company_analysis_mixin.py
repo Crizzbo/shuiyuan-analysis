@@ -13,7 +13,7 @@ from financial_core.engines.company_facts_normalizer import (
     scale_sec_history_and_quarter_for_adr,
 )
 from financial_core.engines.multi_asset_screening_engine import AssetClassClassifier
-from finance_tools.governance_and_pipeline.company_names import company_identity, display_name
+from finance_tools.governance_and_pipeline.company_names import company_identity, company_name_index, display_name
 from finance_tools.governance_and_pipeline.financial_analysis_gateway import FinancialAnalysisGateway
 from financial_reporting.ai_research_agent import AIEngineAdapter, AIResearchAgent
 from financial_reporting.analysis_snapshot import snapshot_for_display
@@ -66,6 +66,10 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
         if code == 200 and payload.get("ok"):
             return payload.get("data"), None, source
         return None, (payload.get("error") or {}).get("message"), source
+
+    def get_company_names(self) -> Dict[str, Any]:
+        """名称表只读接口：前端的悬停卡、快捷标的与事件实体跳转都用这一份名字。"""
+        return self._envelope(company_name_index(), as_of="", source="config/company_names.json", status="OK")
 
     def get_company_analysis(self, ticker: str) -> Dict[str, Any]:
         """新方法编排：定量诊断探针 + AI 质性商业解构 + 三态情景估值走廊（严禁机械打分）."""

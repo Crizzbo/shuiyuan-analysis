@@ -383,6 +383,7 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
                 "/api/indicators/latest": svc.get_latest_indicators,
                 "/api/collection/overview": svc.get_collection_overview,
                 "/api/finance/companies": svc.get_finance_companies,
+                "/api/companies/names": svc.get_company_names,
                 "/api/pipeline/status": svc.get_pipeline_status,
                 "/api/pipeline/runs": svc.get_pipeline_runs,
                 "/api/settings": svc.get_settings,

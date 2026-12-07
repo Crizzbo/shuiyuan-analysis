@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api } from '../services/api'
+import { useCompanyNames } from '../services/companyNames'
 import type { TaskSchedulerInfo } from '../types/api'
 import { getErrorMessage, showToast } from '../utils/toast'
 
@@ -10,15 +11,7 @@ interface Props {
   onSelectTicker?: (ticker: string) => void
 }
 
-const QUICK_TICKERS = [
-  { ticker: 'NVDA', label: '英伟达 (算力龙头)', market: 'US' },
-  { ticker: 'AAPL', label: '苹果 (消费电子)', market: 'US' },
-  { ticker: 'MSFT', label: '微软 (企业智能云)', market: 'US' },
-  { ticker: '8035', label: '东京电子 (半导体制造设备)', market: 'JP' },
-  { ticker: '6857', label: '爱德万 (芯片测试设备)', market: 'JP' },
-  { ticker: 'TSM', label: '台积电 (先进制程代工)', market: 'US' },
-  { ticker: 'GOOGL', label: '谷歌 (基础大模型与云)', market: 'US' },
-]
+const QUICK_TICKERS = ['NVDA', 'AAPL', 'MSFT', '8035', '6857', 'TSM', 'GOOGL']
 
 export function TaskDispatcherPanel({ schedulerInfo, onTaskCompleted, onManage, onSelectTicker }: Props) {
   const [busy, setBusy] = useState(false)
@@ -26,6 +19,7 @@ export function TaskDispatcherPanel({ schedulerInfo, onTaskCompleted, onManage, 
   const [customTicker, setCustomTicker] = useState('NVDA')
   const [singleStockBusy, setSingleStockBusy] = useState(false)
   const [expanded, setExpanded] = useState(false)
+  const { names } = useCompanyNames()
 
   const active = schedulerInfo?.active_runs ?? []
   const automatic = schedulerInfo?.automatic_enabled ?? false
@@ -322,17 +316,18 @@ export function TaskDispatcherPanel({ schedulerInfo, onTaskCompleted, onManage, 
 
               <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-muted)] pl-2">
                 <span>快捷标的：</span>
-                {QUICK_TICKERS.map(item => (
+                {QUICK_TICKERS.map(ticker => (
                   <button
-                    key={item.ticker}
+                    key={ticker}
                     type="button"
+                    title={names[ticker] ?? ticker}
                     onClick={() => {
-                      setCustomTicker(item.ticker)
-                      void handleCollectSingleStock(item.ticker)
+                      setCustomTicker(ticker)
+                      void handleCollectSingleStock(ticker)
                     }}
                     className="px-2 py-0.5 rounded-md bg-[var(--surface-color)] hover:bg-sky-50 dark:hover:bg-slate-800 border border-sky-200/70 dark:border-sky-800/60 text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300 cursor-pointer transition-all font-mono"
                   >
-                    {item.ticker}
+                    {ticker}
                   </button>
                 ))}
               </div>

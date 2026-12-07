@@ -13,7 +13,7 @@ import json
 import time
 import unicodedata
 from pathlib import Path
-from typing import Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from financial_core.engines.tiered_universe_manager import TieredUniverseManager
 
@@ -24,6 +24,25 @@ NAMES_PATH = ROOT / "config" / "company_names.json"
 # 全市场列表一次要查上万个名字，每次都读文件状态太慢，所以每秒最多核对一次文件是否改过。
 _NAMES_CACHE: Dict[Path, Tuple[Tuple[int, int], Dict[str, str], float]] = {}
 _RECHECK_SECONDS = 1.0
+
+# 检索补充词：新闻和事件实体里常用、但与名称表简称不同的叫法（英文常用名、中文短称、主要产品名）。
+# 公司的名称表简称与官方登记名自动算作别名，这里不重复写。
+SEARCH_KEYWORDS: Dict[str, Tuple[str, ...]] = {
+    "NVDA": ("NVIDIA", "BLACKWELL"),
+    "TSM": ("TSMC",),
+    "MSFT": ("MICROSOFT", "AZURE"),
+    "AAPL": ("APPLE", "IPHONE"),
+    "GOOGL": ("谷歌", "GOOGLE", "ALPHABET"),
+    "AMZN": ("AMAZON", "AWS"),
+    "META": ("FACEBOOK",),
+    "AMD": ("超微半导体",),
+    "INTC": ("INTEL",),
+    "8035": ("TOKYO ELECTRON",),
+    "6758": ("索尼", "SONY"),
+    "7203": ("丰田", "TOYOTA"),
+    "9984": ("软银", "SOFTBANK"),
+    "6501": ("日立", "HITACHI"),
+}
 
 
 def normalize_ticker(ticker: str) -> str:
@@ -91,3 +110,24 @@ def company_identity(ticker: str, market: Optional[str] = None) -> Dict[str, Opt
 def display_name(ticker: str, market: Optional[str] = None) -> str:
     """页面显示名：名称表简称 > 官方登记名 > 代码。"""
     return company_identity(ticker, market)["display_name"]  # type: ignore[return-value]
+
+
+def company_aliases(ticker: str, market: Optional[str] = None) -> List[str]:
+    """事件检索用的别名：名称表简称、官方登记名，再加检索补充词。"""
+    identity = company_identity(ticker, market)
+    words = [identity["name_zh"], identity["official_name"], *SEARCH_KEYWORDS.get(identity["ticker"] or "", ())]
+    return [w for w in dict.fromkeys(words) if w]
+
+
+def company_name_index() -> Dict[str, Any]:
+    """给前端的名称索引。names：{代码: 名称表简称}；aliases：{简称或检索补充词: 代码}，
+    同一个词对应两家以上公司（如同一公司的 A/B 类股）时不收，避免跳错公司。"""
+    names = load_company_names()
+    owners: Dict[str, set] = {}
+    for code, name_zh in names.items():
+        owners.setdefault(name_zh, set()).add(code)
+    for code, words in SEARCH_KEYWORDS.items():
+        for word in words:
+            owners.setdefault(word, set()).add(code)
+    aliases = {word: next(iter(codes)) for word, codes in owners.items() if len(codes) == 1}
+    return {"names": dict(names), "aliases": aliases}
