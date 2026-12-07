@@ -148,6 +148,7 @@ export interface BenchmarkIndexItem {
   is_up: boolean
   data_status: string
   data_status_zh: string
+  freshness?: QuoteFreshness | null
   role: string
   detail: string
   param_reflection?: string
@@ -173,6 +174,7 @@ export interface MacroGaugeItem {
   param_reflection?: string
   data_status: string
   data_status_zh: string
+  freshness?: QuoteFreshness | null
 }
 
 export interface MacroMultiAssetItem {
@@ -192,6 +194,7 @@ export interface MacroMultiAssetItem {
   is_up: boolean
   data_status: string
   data_status_zh: string
+  freshness?: QuoteFreshness | null
   sparkline_data?: number[]
 }
 

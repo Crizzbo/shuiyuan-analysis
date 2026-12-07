@@ -3,6 +3,8 @@
 - 日期按市场当地时间换算：美股 21:00 UTC 为美东 16:00 收盘，日股 06:30 UTC 为东京 15:30 收盘，均归 2026-12-04；
 - 盘中标签带当地时间；行情过期标“行情已过期”，不再混称“前收盘基准”；
 - 不认识的状态标“时效未知”，不默认成“前收盘基准”；没有时间只给标签。
+- 2026-12-07.1：官方数据源逐个列名（财政部、日本财务省、劳工统计局月度不再统称“官方日度数据”）；
+  大盘基准指数、多资产矩阵、宏观指标三处不再各自写映射，统一附带 freshness；价格取自本地日线时标“本地日线收盘”。
 只用内存数据，不读写 data/。
 """
 
@@ -47,6 +49,37 @@ class TestFreshnessLabel(unittest.TestCase):
         self.assertEqual(freshness_label("NO_QUOTE", None, "US", LABELS)["text_zh"], "暂无行情")
         self.assertEqual(freshness_label("PREVIOUS_CLOSE", "不是时间", "US", LABELS)["text_zh"], "前收盘基准")
         self.assertEqual(freshness_label("PREVIOUS_CLOSE", "2026-12-04T16:00:00", "US", LABELS)["as_of_date"], "2026-12-04")
+
+
+class TestOfficialSources(unittest.TestCase):
+    def test_each_official_source_named(self):
+        cases = {
+            "OFFICIAL_TREASURY_DAILY": "美国财政部日度数据",
+            "OFFICIAL_MOF_DAILY": "日本财务省日度数据",
+            "OFFICIAL_BLS_MONTHLY": "美国劳工统计局月度数据",
+            "CBOE_OFFICIAL_DAILY": "CBOE 官方日度数据",
+            "REALIZED_VOL_PROXY": "以 21 日实际波动率代替",
+            "VERIFICATION_ERROR": "行情核验失败",
+        }
+        for status, label in cases.items():
+            self.assertEqual(freshness_label(status, "2026-12-04", "US", LABELS)["text_zh"], f"{label} · 2026-12-04")
+
+
+class TestDashboardUsesLabels(unittest.TestCase):
+    def test_backend_has_no_private_maps(self):
+        src = (ROOT / "financial_reporting" / "terminal_mixins" / "dashboard_mixin.py").read_text(encoding="utf-8")
+        for stale_map in ("status_zh_map", "def _status_zh", '"STALE_BLOCKED": "前收盘基准"'):
+            self.assertNotIn(stale_map, src)
+        self.assertEqual(src.count('"freshness": freshness'), 2)  # 基准指数、多资产矩阵
+        self.assertIn('return {"data_status_zh": label["label_zh"], "freshness": label}', src)  # 宏观指标
+
+    def test_pages_show_backend_label(self):
+        compass = (ROOT / "web/src/components/dashboard/MacroCompassCard.tsx").read_text(encoding="utf-8")
+        self.assertNotIn("function getStatusBadge", compass)
+        self.assertEqual(compass.count("<FreshnessBadge freshness={idx.freshness}"), 2)
+        self.assertIn("<FreshnessBadge freshness={g.freshness}", compass)
+        matrix = (ROOT / "web/src/components/dashboard/MacroMultiAssetMatrixCard.tsx").read_text(encoding="utf-8")
+        self.assertIn("<FreshnessBadge freshness={row.freshness}", matrix)
 
 
 class TestWatchlistUsesLabels(unittest.TestCase):

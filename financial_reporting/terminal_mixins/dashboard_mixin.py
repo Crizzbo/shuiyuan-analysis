@@ -13,6 +13,7 @@ from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngi
 from financial_core.engines.holistic_market_synthesis_engine import synthesize_holistic_market_thinking
 from financial_core.engines.prediction_ledger import PredictionLedger
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
+from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels
 
 from ._common import (
     TICKER_ZH_FALLBACK,
@@ -114,6 +115,7 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
         ]
 
         ohlcv_index = self._load_ohlcv_archive_index()
+        labels = load_freshness_labels()
         result = []
         for meta in benchmarks_meta:
             ticker = meta["ticker"]
@@ -121,16 +123,6 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             raw_p = (q.get("price") if q and q.get("price") is not None else (q.get("raw_price") if q else None)) if q else None
             price_val = float(raw_p) if isinstance(raw_p, (int, float)) and raw_p > 0 else None
             sym = meta["symbol"]
-
-            data_status = (q.get("data_status") if q else None) or ("NO_QUOTE" if price_val is None else "PREVIOUS_CLOSE")
-            status_zh_map = {
-                "FRESH": "盘中实时",
-                "PREVIOUS_CLOSE": "前收盘基准",
-                "STALE_BLOCKED": "前收盘基准",
-                "NOT_CONFIGURED": "待配置源",
-                "NO_QUOTE": "待补行情",
-            }
-            data_status_zh = status_zh_map.get(data_status, "前收盘基准")
             spark = self._build_price_sparkline(
                 ticker,
                 current_price=price_val,
@@ -139,8 +131,15 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
                 is_valid_current=bool(q and q.get("is_valid", True)),
                 archive_index=ohlcv_index,
             )
+            # 时效标签按 config/quote_freshness_labels.json 生成；价格取自本地日线时标“本地日线收盘”并写明日期
             if price_val is None and spark["sparkline_data"]:
                 price_val = float(spark["sparkline_data"][-1])
+                data_status, as_of = "ARCHIVED_DAILY", (spark["sparkline_dates"] or [None])[-1]
+            elif price_val is None:
+                data_status, as_of = "NO_QUOTE", None
+            else:
+                data_status, as_of = (q.get("data_status") or "PREVIOUS_CLOSE"), q.get("timestamp_iso")
+            freshness = freshness_label(data_status, as_of, meta["market"], labels)
             formatted_price = f"{sym}{price_val:,.2f}" if price_val is not None else "—"
 
             chg_num = q.get("change") if q else None
@@ -169,7 +168,8 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
                 "change_pct": chg_pct_str,
                 "is_up": is_up_val,
                 "data_status": data_status,
-                "data_status_zh": data_status_zh,
+                "data_status_zh": freshness["label_zh"],
+                "freshness": freshness,
                 "role": meta["role"],
                 "detail": meta["detail"],
                 "param_reflection": meta["param_reflection"],
@@ -198,14 +198,7 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             ("IAU", "iShares 黄金", "黄金贵金属", "低费率主权避险替代", "US", "USD", "$"),
             ("SCHD", "红利现金流", "红利防御", "高股息质量轮动防守", "US", "USD", "$"),
         ]
-        status_zh_map = {
-            "FRESH": "盘中实时",
-            "PREVIOUS_CLOSE": "前收盘基准",
-            "STALE_BLOCKED": "前收盘基准",
-            "ARCHIVED_DAILY": "本地日线归档",
-            "NOT_CONFIGURED": "待配置源",
-            "NO_QUOTE": "待同步",
-        }
+        labels = load_freshness_labels()
         rows: List[Dict[str, Any]] = []
         loader = getattr(self, "_load_single_ticker_ohlcv", None)
         for tk, name_zh, grp, role, mkt, curr, sym in asset_specs:
@@ -250,7 +243,10 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
                 ma50 = sum(closes[-50:]) / 50.0
                 above_ma50 = bool(closes[-1] >= ma50)
 
-            d_status = (q.get("data_status") if q and q.get("is_valid") else None) or ("ARCHIVED_DAILY" if bars else ("PREVIOUS_CLOSE" if price_val is not None else "NO_QUOTE"))
+            live = bool(q and q.get("is_valid") and raw_p is not None)
+            d_status = (q.get("data_status") or "PREVIOUS_CLOSE") if live else ("ARCHIVED_DAILY" if price_val is not None else "NO_QUOTE")
+            d_as_of = q.get("timestamp_iso") if live else (bars[-1].get("date") if bars else (spark["sparkline_dates"] or [None])[-1])
+            freshness = freshness_label(d_status, d_as_of, mkt, labels)
             fmt_p = (f"{sym}{round(price_val):,}" if mkt == "JP" else f"{sym}{price_val:,.2f}") if price_val is not None else "—"
             chg_str = f"{'+' if chg_pct >= 0 else ''}{chg_pct:.2f}%" if isinstance(chg_pct, (int, float)) else "—"
             rows.append({
@@ -269,7 +265,8 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
                 "above_ma50": above_ma50,
                 "is_up": bool((chg_pct or 0) >= 0),
                 "data_status": d_status,
-                "data_status_zh": status_zh_map.get(d_status, "归档基准"),
+                "data_status_zh": freshness["label_zh"],
+                "freshness": freshness,
                 "sparkline_data": spark["sparkline_data"] or closes[-25:],
             })
         return rows
@@ -298,17 +295,12 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
                 return float(val), (status or "PREVIOUS_CLOSE"), as_of
             return None, "NO_QUOTE", as_of
 
-        def _status_zh(st: str) -> str:
-            if str(st).startswith("OFFICIAL"):
-                return "官方日度数据"
-            return {
-                "FRESH": "实时",
-                "PREVIOUS_CLOSE": "前收盘基准",
-                "STALE_BLOCKED": "前收盘基准",
-                "ARCHIVED_BASELINE": "归档基准",
-                "REALIZED_VOL_PROXY": "21日已实现波动率",
-                "NO_QUOTE": "待接入",
-            }.get(st, "前收盘基准")
+        labels = load_freshness_labels()
+
+        def _fresh(st: str, as_of: str, market: str) -> Dict[str, Any]:
+            """时效字段：data_status_zh 与 freshness 同出 config/quote_freshness_labels.json，不认识的状态标“时效未知”。"""
+            label = freshness_label(st, as_of or None, market, labels)
+            return {"data_status_zh": label["label_zh"], "freshness": label}
 
         vix_val, vix_st, vix_dt = _pick_num("^VIX")
         tnx_val, tnx_st, tnx_dt = _pick_num("^TNX")
@@ -354,7 +346,7 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
                     if vix_val is not None else "当前 ^VIX 暂无可用最新报价，等待下轮行情快照同步后恢复。"
                 ),
                 "data_status": vix_st,
-                "data_status_zh": _status_zh(vix_st),
+                **_fresh(vix_st, vix_dt, "US"),
             },
             {
                 "id": "^TNX",
@@ -371,7 +363,7 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
                     if tnx_val is not None else "暂无美国财政部官方 10 年期收益率归档或盘面报价，等待同步。"
                 ),
                 "data_status": tnx_st,
-                "data_status_zh": _status_zh(tnx_st),
+                **_fresh(tnx_st, tnx_dt, "US"),
             },
             {
                 "id": "DXY",
@@ -388,7 +380,7 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
                     if dxy_val is not None else "当前 DXY 暂无可用公开报价，等待行情同步。"
                 ),
                 "data_status": dxy_st,
-                "data_status_zh": _status_zh(dxy_st),
+                **_fresh(dxy_st, dxy_dt, "US"),
             },
             {
                 "id": "T10Y2Y",
@@ -405,7 +397,7 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
                     if spread_bps is not None else "当前 US Treasury / FRED 美债利差尚无有效归档记录，等待宏观指标更新。"
                 ),
                 "data_status": spread_st,
-                "data_status_zh": _status_zh(spread_st),
+                **_fresh(spread_st, spread_dt, "US"),
             },
             {
                 "id": "^N225VI",
@@ -428,7 +420,7 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
                     )
                 ),
                 "data_status": n225_st,
-                "data_status_zh": _status_zh(n225_st),
+                **_fresh(n225_st, n225_dt, "JP"),
             },
             {
                 "id": "EFFR",
@@ -445,7 +437,7 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
                     if effr_val is not None else "当前 EFFR 暂无最新归档观测值，等待 FRED CSV 下轮拉取更新。"
                 ),
                 "data_status": effr_st,
-                "data_status_zh": _status_zh(effr_st),
+                **_fresh(effr_st, effr_dt, "US"),
             },
             {
                 "id": "JGB10Y",
@@ -462,7 +454,7 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
                     if jgb_val is not None else "尚未归档日本财务省最新 JGB 10Y 官方利率基准。"
                 ),
                 "data_status": jgb_st,
-                "data_status_zh": _status_zh(jgb_st),
+                **_fresh(jgb_st, jgb_dt, "JP"),
             },
             {
                 "id": "SEPA_BREADTH",
@@ -476,7 +468,7 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
                 "detail": "两段式 0-Token SEPA/VCP 初筛统计：穿透全市场万余家上市公司近一年 OHLCV 日线，识别第二阶段多头与成交量极致萎缩枢轴买点。",
                 "param_reflection": f"{sepa_sig}（更新时点 {sepa_dt[:10] or '近期'}）。",
                 "data_status": sepa_st,
-                "data_status_zh": _status_zh(sepa_st),
+                **_fresh(sepa_st, sepa_dt, "US"),
             },
         ]
 

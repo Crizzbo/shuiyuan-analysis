@@ -1,6 +1,8 @@
-import type { HolisticMarketSynthesis, MarketQuoteItem, MarketRegimeData } from '../../types/api'
+import type { HolisticMarketSynthesis, MarketQuoteItem, MarketRegimeData, QuoteFreshness } from '../../types/api'
+import { MISSING_VALUE, formatMoney, formatNumber } from '../../utils/format'
 import {
   CompassIcon,
+  FreshnessBadge,
   InfoTooltip,
   LightBulbIcon,
   Sparkline,
@@ -22,6 +24,7 @@ interface BenchmarkIndexItem {
   is_up: boolean
   data_status: string
   data_status_zh: string
+  freshness?: QuoteFreshness | null
   formatted_price?: string
   sparkline_data?: number[]
   sparkline_dates?: string[]
@@ -42,6 +45,7 @@ interface MacroGaugeItem {
   param_reflection?: string
   data_status?: string
   data_status_zh?: string
+  freshness?: QuoteFreshness | null
 }
 
 interface MacroCompassCardProps {
@@ -61,23 +65,6 @@ const REGIME_TONE_BADGE: Record<string, string> = {
   warning: 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800',
   accent: 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800',
   good: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800',
-}
-
-function getStatusBadge(status?: string) {
-  switch (status) {
-    case 'FRESH':
-      return { text: '盘中实时', cls: 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/35' }
-    case 'PREVIOUS_CLOSE':
-      return { text: '前收盘基准', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700' }
-    case 'STALE_BLOCKED':
-      return { text: '前收盘基准', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700' }
-    case 'NOT_CONFIGURED':
-      return { text: '待配置源', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700' }
-    case 'NO_QUOTE':
-      return { text: '待补行情', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700' }
-    default:
-      return { text: '前收盘基准', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700' }
-  }
 }
 
 export function MacroCompassCard({
@@ -173,7 +160,7 @@ export function MacroCompassCard({
                 </span>
               </div>
               <span className="text-[11px] font-mono text-[var(--text-muted)]">
-                置信分 {holisticSynthesis.composite_score >= 0 ? '+' : ''}{holisticSynthesis.composite_score.toFixed(2)} · {holisticSynthesis.stop_loss_policy_zh}
+                置信分 {formatNumber(holisticSynthesis.composite_score, { digits: 2, signed: true })} · {holisticSynthesis.stop_loss_policy_zh}
               </span>
             </div>
             <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
@@ -196,7 +183,7 @@ export function MacroCompassCard({
                   <div className="flex items-center justify-between gap-1">
                     <span className="text-[11px] font-bold text-[var(--text-primary)] truncate">{p.name_zh}</span>
                     <span className="text-[10px] font-mono text-[var(--text-muted)] shrink-0">
-                      {p.score >= 0 ? '+' : ''}{p.score.toFixed(2)}
+                      {formatNumber(p.score, { digits: 2, signed: true })}
                     </span>
                   </div>
                   <div className="text-[10px] text-[var(--text-muted)] leading-snug">{p.responsibility_zh}</div>
@@ -222,9 +209,8 @@ export function MacroCompassCard({
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {benchmarkIndices.map((idx) => {
             const q = idx.quote
-            const badge = getStatusBadge(idx.data_status || q?.data_status)
             const isUp = idx.is_up ?? true
-            const chgPct = idx.change_pct || '+0.00%'
+            const chgPct = idx.change_pct || MISSING_VALUE
 
             return (
               <div
@@ -248,9 +234,7 @@ export function MacroCompassCard({
                     </span>
 
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <span className={`text-[9px] px-1.5 py-0.2 rounded border font-medium whitespace-nowrap ${badge.cls}`}>
-                        {idx.data_status_zh || badge.text}
-                      </span>
+                      <FreshnessBadge freshness={idx.freshness} />
 
                       <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
                         <InfoTooltip
@@ -284,7 +268,7 @@ export function MacroCompassCard({
                         <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/60 flex items-center justify-between text-[10px] text-[var(--text-muted)] font-mono">
                           <span>市场: {idx.market}</span>
                           <span>货币: {idx.currency}</span>
-                          <span>时效: {idx.data_status_zh || badge.text}</span>
+                          <FreshnessBadge freshness={idx.freshness} />
                         </div>
                       </InfoTooltip>
                       </span>
@@ -296,7 +280,7 @@ export function MacroCompassCard({
                   </div>
 
                   <div className="text-lg font-black font-mono mt-1.5 tracking-tight truncate">
-                    {idx.formatted_price || q?.formatted_price || (q?.price != null ? `${idx.symbol}${q.price}` : '—')}
+                    {idx.formatted_price || q?.formatted_price || formatMoney(q?.price, idx.market)}
                   </div>
 
                   <div className="flex items-center justify-between gap-2 mt-1 text-[11px] font-mono font-bold">
@@ -404,7 +388,7 @@ export function MacroCompassCard({
                 </div>
 
                 <div className="mt-1.5 flex items-center justify-between gap-1 pt-1 border-t border-[var(--border-color)]/40">
-                  <span className="text-[9px] text-[var(--text-muted)] font-mono truncate">{g.id}</span>
+                  <FreshnessBadge freshness={g.freshness} className="truncate min-w-0" />
                   <span className={`text-[9px] px-1 py-0.2 rounded font-medium border ${
                     g.tone === 'warning' ? 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-500/35' :
                     g.tone === 'good' ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-500/35' :

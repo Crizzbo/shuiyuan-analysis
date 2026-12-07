@@ -1,6 +1,7 @@
 import React from 'react'
 import type { MacroMultiAssetItem } from '../../types/api'
-import { Sparkline } from '../common'
+import { FreshnessBadge, Sparkline } from '../common'
+import { formatPct } from '../../utils/format'
 import { trendText } from '../../utils/marketTone'
 
 interface MacroMultiAssetMatrixCardProps {
@@ -76,13 +77,14 @@ export const MacroMultiAssetMatrixCard: React.FC<MacroMultiAssetMatrixCardProps>
                   <div className={`font-mono text-[10px] font-semibold ${chgTone}`}>
                     {row.change_pct_str}
                   </div>
+                  <FreshnessBadge freshness={row.freshness} className="mt-0.5" />
                 </div>
               </div>
 
               <div className="flex items-center justify-between gap-2 pt-1 border-t border-[var(--border-color)]/40">
                 <div className="flex items-center gap-1.5 text-[10px] font-mono">
                   <span className={momTone}>
-                    20D {row.momentum_20d_pct != null ? `${row.momentum_20d_pct >= 0 ? '+' : ''}${row.momentum_20d_pct.toFixed(1)}%` : '—'}
+                    20 日 {formatPct(row.momentum_20d_pct, { digits: 1, signed: true })}
                   </span>
                   <span className="text-[var(--text-muted)]">·</span>
                   <span
@@ -94,7 +96,7 @@ export const MacroMultiAssetMatrixCard: React.FC<MacroMultiAssetMatrixCardProps>
                           : 'text-[var(--text-muted)]'
                     }
                   >
-                    {row.above_ma50 === true ? 'MA50↑' : row.above_ma50 === false ? 'MA50↓' : row.data_status_zh}
+                    {row.above_ma50 === true ? '站上 50 日线' : row.above_ma50 === false ? '跌破 50 日线' : '50 日线 —'}
                   </span>
                 </div>
                 {row.sparkline_data && row.sparkline_data.length >= 2 ? (
@@ -104,9 +106,7 @@ export const MacroMultiAssetMatrixCard: React.FC<MacroMultiAssetMatrixCardProps>
                     height={18}
                     currencySymbol={row.symbol}
                   />
-                ) : (
-                  <span className="text-[9px] font-mono text-[var(--text-muted)]">{row.data_status_zh}</span>
-                )}
+                ) : null}
               </div>
             </button>
           )

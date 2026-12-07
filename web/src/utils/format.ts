@@ -189,6 +189,12 @@ export function formatPct(v: number | null | undefined, { digits = 1, signed = f
   return body === MISSING_VALUE ? body : `${body}%`
 }
 
+/** 倍数（估值倍数、量比等）：12.3x；缺值“—”。 */
+export function formatMultiple(v: number | null | undefined, { digits = 1 }: NumberStyle = {}): string {
+  const body = formatNumber(v, { digits })
+  return body === MISSING_VALUE ? body : `${body}x`
+}
+
 /**
  * 获取执行状态样式与中文
  */

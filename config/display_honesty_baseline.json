@@ -1,5 +1,5 @@
 {
-  "rules_version": "2026-12-06.1",
+  "rules_version": "2026-12-07.1",
   "说明": "页面用语检查底数（scripts/verify_display_honesty.py --tighten 生成，只降不升，勿手改调高）。",
   "counts": {
     "finance_tools/governance_and_pipeline/universe_definitions.py": {
@@ -105,20 +105,6 @@
     "web/src/components/ComplianceAuditTab.tsx": {
       "raw_number_format": 9
     },
-    "web/src/components/dashboard/MacroCompassCard.tsx": {
-      "raw_number_format": 2,
-      "freshness_label_literal": 4
-    },
-    "web/src/components/dashboard/MacroMultiAssetMatrixCard.tsx": {
-      "raw_number_format": 1
-    },
-    "web/src/components/dashboard/SepaFunnelAndSentimentCard.tsx": {
-      "raw_number_format": 9,
-      "literal_fallback_conclusion": 1
-    },
-    "web/src/components/dashboard/SepaValueBreakoutBoard.tsx": {
-      "raw_number_format": 11
-    },
     "web/src/components/LogsTab.tsx": {
       "raw_number_format": 1
     },
@@ -126,9 +112,6 @@
       "raw_number_format": 2
     },
     "web/src/components/collection/FilingsReplenishmentPanel.tsx": {
-      "literal_fallback_conclusion": 1
-    },
-    "web/src/components/DashboardTab.tsx": {
       "literal_fallback_conclusion": 1
     },
     "web/src/components/intelligence/EventDetailDrawer.tsx": {

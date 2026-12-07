@@ -160,7 +160,7 @@ export function DashboardTab({
         showToast({
           type: 'error',
           title: '提交采集失败',
-          message: res.error?.message || '未能完成事件雷达脉冲采集',
+          message: res.error?.message || '事件采集未完成',
         })
       }
     } catch (err) {
@@ -221,6 +221,7 @@ export function DashboardTab({
     is_up: b.is_up,
     data_status: b.data_status,
     data_status_zh: b.data_status_zh,
+    freshness: b.freshness,
     sparkline_data: b.sparkline_data,
     sparkline_dates: b.sparkline_dates,
     sparkline_basis: b.sparkline_basis,
@@ -235,7 +236,7 @@ export function DashboardTab({
       formatted_price: b.formatted_price,
       is_valid: b.price !== null && b.price > 0,
       data_status: b.data_status,
-      timestamp_formatted: b.data_status_zh,
+      timestamp_formatted: b.freshness?.text_zh ?? b.data_status_zh,
     } as MarketQuoteItem,
   }))
 
@@ -252,6 +253,7 @@ export function DashboardTab({
     param_reflection: g.param_reflection,
     data_status: g.data_status,
     data_status_zh: g.data_status_zh,
+    freshness: g.freshness,
   }))
 
   return (

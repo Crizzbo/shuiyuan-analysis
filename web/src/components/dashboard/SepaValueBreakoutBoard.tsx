@@ -5,6 +5,7 @@ import type { AnalyticsFilterPreset } from '../../App'
 import { getErrorMessage, showToast } from '../../utils/toast'
 import { mosText, trendText } from '../../utils/marketTone'
 import { ValuationIndexPill } from '../common'
+import { formatMoney, formatMultiple, formatPct } from '../../utils/format'
 import { valuationIndexNote, valuationIndexState } from '../../utils/valuationIndex'
 
 interface SepaValueBreakoutBoardProps {
@@ -189,7 +190,7 @@ export function SepaValueBreakoutBoard({
         <div className="py-8 text-center text-xs text-[var(--text-muted)]">正在载入全市场 SEPA 与基本面估值共振排名...</div>
       ) : rows.length === 0 ? (
         <div className="py-6 text-center text-xs text-[var(--text-muted)] border border-dashed border-[var(--border-color)] rounded-lg">
-          当前筛选条件 ({market} · {maxBudgetJpy ? `≤¥${maxBudgetJpy.toLocaleString()}` : '不限预算'}) 暂无同时满足低估且突破就绪的标的，可切换至“美股 US”或点击右上角“刷新估值榜”
+          当前筛选条件 ({market} · {maxBudgetJpy ? `≤${formatMoney(maxBudgetJpy, 'JP')}` : '不限预算'}) 暂无同时满足低估且突破就绪的标的，可切换至“美股 US”或点击右上角“刷新估值榜”
         </div>
       ) : (
         <div className="overflow-x-auto">
@@ -210,7 +211,6 @@ export function SepaValueBreakoutBoard({
             </thead>
             <tbody>
               {rows.map((item) => {
-                const sym = item.currency === 'JPY' ? '¥' : '$'
                 const mos = item.margin_of_safety_pct
                 const indexState = valuationIndexState(item)
                 return (
@@ -238,12 +238,12 @@ export function SepaValueBreakoutBoard({
                         {item.industry_name_zh || '待分类'}
                         {item.sec_sic ? ` · SIC ${item.sec_sic}` : ''}
                         {item.affordable_shares != null && item.affordable_shares > 0
-                          ? ` · 当前预算可买 ${item.affordable_shares} 股 (约¥${Math.round(item.min_entry_cost_jpy || 0).toLocaleString()})`
+                          ? ` · 当前预算可买 ${item.affordable_shares} 股 (约${formatMoney(item.min_entry_cost_jpy, 'JP')})`
                           : ''}
                       </div>
                     </td>
                     <td className="py-2 px-2 text-right font-mono font-semibold text-[var(--text-primary)]">
-                      {item.latest_price != null ? `${sym}${Number(item.latest_price).toLocaleString(undefined, { maximumFractionDigits: 2 })}` : '—'}
+                      {formatMoney(item.latest_price, item.market)}
                     </td>
                     <td
                       title={valuationIndexNote(item) || undefined}
@@ -251,17 +251,17 @@ export function SepaValueBreakoutBoard({
                     >
                       {indexState === 'STALE'
                         ? <ValuationIndexPill item={item} className="text-[10px]" />
-                        : item.fair_value != null ? `${sym}${Number(item.fair_value).toLocaleString(undefined, { maximumFractionDigits: 2 })}` : '—'}
+                        : formatMoney(item.fair_value, item.market)}
                       {indexState === 'UNVERIFIED' && <div><ValuationIndexPill item={item} className="text-[9px]" /></div>}
                     </td>
                     <td className={`py-2 px-2 text-right font-mono font-bold ${indexState === 'OK' ? mosText(mos) : 'text-[var(--text-muted)]'}`}>
-                      {mos != null ? `${mos >= 0 ? '+' : ''}${mos.toFixed(1)}%` : '—'}
+                      {formatPct(mos, { digits: 1, signed: true })}
                     </td>
                     <td className="py-2 px-2 text-right font-mono text-[var(--text-secondary)]">
-                      {item.ev_to_ebit != null ? `${item.ev_to_ebit.toFixed(1)}x` : '—'}
+                      {formatMultiple(item.ev_to_ebit)}
                     </td>
                     <td className="py-2 px-2 text-right font-mono text-[var(--text-secondary)]">
-                      {item.fcf_yield_pct != null ? `${item.fcf_yield_pct.toFixed(1)}%` : '—'}
+                      {formatPct(item.fcf_yield_pct)}
                     </td>
                     <td className="py-2 px-2 text-right font-mono">
                       {item.latest_quarter_yoy_pct != null ? (
@@ -275,8 +275,7 @@ export function SepaValueBreakoutBoard({
                                 : 'text-[var(--text-secondary)]'
                           }
                         >
-                          {item.latest_quarter_yoy_pct >= 0 ? '+' : ''}
-                          {item.latest_quarter_yoy_pct.toFixed(1)}%
+                          {formatPct(item.latest_quarter_yoy_pct, { signed: true })}
                         </span>
                       ) : (
                         '—'
@@ -285,14 +284,14 @@ export function SepaValueBreakoutBoard({
                     <td className="py-2 px-2 text-right font-mono">
                       {item.roic_pct != null ? (
                         <span className={(item.roic_minus_wacc_pct ?? 0) > 0 ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : 'text-[var(--text-muted)]'}>
-                          {item.roic_pct.toFixed(1)}%
-                          {item.roic_minus_wacc_pct != null ? ` (${item.roic_minus_wacc_pct >= 0 ? '+' : ''}${item.roic_minus_wacc_pct.toFixed(1)}%)` : ''}
+                          {formatPct(item.roic_pct)}
+                          {item.roic_minus_wacc_pct != null ? ` (${formatPct(item.roic_minus_wacc_pct, { signed: true })})` : ''}
                         </span>
                       ) : '—'}
                     </td>
                     <td className="py-2 px-2 text-right font-mono text-[11px] text-[var(--text-secondary)]">
                       {item.rs_rank != null ? `RS ${Math.round(item.rs_rank)}` : '—'}
-                      {item.dist_to_pivot_pct != null ? ` · ${item.dist_to_pivot_pct >= 0 ? '+' : ''}${item.dist_to_pivot_pct.toFixed(1)}%` : ''}
+                      {item.dist_to_pivot_pct != null ? ` · ${formatPct(item.dist_to_pivot_pct, { signed: true })}` : ''}
                     </td>
                     <td className="py-2 pl-2 text-right">
                       {item.fundamental_rating && (
