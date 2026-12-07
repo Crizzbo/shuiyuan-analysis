@@ -4,6 +4,7 @@ import { InfoCircleIcon, InfoTooltip, LightBulbIcon } from '../common'
 import { DcfManualCalculatorForm } from './DcfManualCalculatorForm'
 import { FinancialStatementsSection } from './FinancialStatementsCard'
 import { ValuationRangeRuler } from './ValuationRangeRuler'
+import { formatCompactMoney, formatMoney, formatMultiple, formatPct } from '../../utils/format'
 
 /** 标明估值来自哪里：当日分析快照、实时试算，或用户调整参数后的试算 */
 function ValuationSourceBadge({ analysis, isOverride }: { analysis: CompanyAnalysisData; isOverride: boolean }) {
@@ -183,18 +184,17 @@ export function DcfValuationCorridorCard({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
-                  <span>{activeValuation.valuation_model_zh || '负自由现金流相对估值锚 (Relative Multiples)'}</span>
+                  <span>{activeValuation.valuation_model_zh || '相对估值倍数'}</span>
                   <span className="text-[10px] px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 font-mono">
                     RELATIVE_MULTIPLES
                   </span>
                 </h3>
                 <p className="text-[var(--text-secondary)] mt-1 leading-relaxed">
-                  {activeValuation.relative_valuation_note ||
-                    '当前标的自由现金流为负（资本开支扩展或亏损期），已旁路自由现金流贴现并保留相对估值倍数锚。'}
+                  {activeValuation.relative_valuation_note || '自由现金流为负'}
                 </p>
               </div>
               <span className="font-mono font-bold text-sm text-[var(--text-primary)]">
-                现价 {sym}{curPrice.toFixed(2)}
+                现价 {formatMoney(curPrice, analysis.market)}
               </span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -203,7 +203,7 @@ export function DcfValuationCorridorCard({
                   {m.ev_to_sales != null ? 'EV / 营业收入 (Sales)' : '市销率 (P / Sales)'}
                 </div>
                 <div className="font-mono font-bold text-sm text-[var(--text-primary)] mt-0.5">
-                  {m.ev_to_sales != null ? `${m.ev_to_sales.toFixed(2)}x` : m.p_to_sales != null ? `${m.p_to_sales.toFixed(2)}x` : '—'}
+                  {m.ev_to_sales != null ? formatMultiple(m.ev_to_sales, { digits: 2 }) : formatMultiple(m.p_to_sales, { digits: 2 })}
                 </div>
               </div>
               <div className="ice-block rounded-lg p-2.5">
@@ -212,16 +212,16 @@ export function DcfValuationCorridorCard({
                 </div>
                 <div className="font-mono font-bold text-sm text-[var(--text-primary)] mt-0.5">
                   {m.ev_to_ebit != null
-                    ? `${m.ev_to_ebit.toFixed(1)}x`
+                    ? formatMultiple(m.ev_to_ebit, { digits: 1 })
                     : m.p_to_e != null
-                      ? `${m.p_to_e.toFixed(1)}x · ${m.p_to_b != null ? `${m.p_to_b.toFixed(2)}x` : '—'}`
+                      ? `${formatMultiple(m.p_to_e, { digits: 1 })} · ${formatMultiple(m.p_to_b, { digits: 2 })}`
                       : '负 EBIT'}
                 </div>
               </div>
               <div className="ice-block rounded-lg p-2.5">
                 <div className="text-[10px] text-[var(--text-muted)]">毛利率 / 营业利润率</div>
                 <div className="font-mono font-bold text-sm text-[var(--text-primary)] mt-0.5">
-                  {pr.gross_margin_pct != null ? `${pr.gross_margin_pct.toFixed(1)}%` : '—'} / {pr.operating_margin_pct != null ? `${pr.operating_margin_pct.toFixed(1)}%` : '—'}
+                  {formatPct(pr.gross_margin_pct, { digits: 1 })} / {formatPct(pr.operating_margin_pct, { digits: 1 })}
                 </div>
               </div>
               <div className="ice-block rounded-lg p-2.5">
@@ -230,9 +230,9 @@ export function DcfValuationCorridorCard({
                 </div>
                 <div className="font-mono font-bold text-sm text-[var(--text-primary)] mt-0.5">
                   {m.p_to_fcf != null
-                    ? `${m.p_to_fcf.toFixed(1)}x · ${m.fcf_yield_pct != null ? `${m.fcf_yield_pct.toFixed(1)}%` : '—'}`
+                    ? `${formatMultiple(m.p_to_fcf, { digits: 1 })} · ${formatPct(m.fcf_yield_pct, { digits: 1 })}`
                     : m.nopat_to_assets_pct != null
-                      ? `${m.nopat_to_assets_pct.toFixed(2)}%`
+                      ? formatPct(m.nopat_to_assets_pct, { digits: 2 })
                       : '—'}
                 </div>
               </div>
@@ -275,7 +275,7 @@ export function DcfValuationCorridorCard({
             <div>
               <div className="font-bold text-sm text-[var(--text-primary)]">自动估值暂缓 · 支持手动指定无风险利率或自定义参数试算</div>
               <div className="text-[var(--text-secondary)] mt-1">
-                {analysis?.automated_valuation_issue || '等待完整三表或无风险利率基准对齐'}
+                {analysis?.automated_valuation_issue || '原因未提供'}
               </div>
             </div>
             <button
@@ -348,7 +348,7 @@ export function DcfValuationCorridorCard({
   // 三表不是认可的官方来源（人工整理资料）：明示并弱化三情景价格；该估值不进日报推荐、不记入预测账本
   const filingVerified = facts?.filing_verified !== false
   const normalized = corridor.market_normalized_value
-  const pctVsPrice = (v: number) => (curPrice > 0 ? `${v >= curPrice ? '+' : ''}${((v / curPrice - 1) * 100).toFixed(1)}%` : '—')
+  const pctVsPrice = (v: number) => (curPrice > 0 ? formatPct((v / curPrice - 1) * 100, { digits: 1, signed: true }) : '—')
 
   return (
     <div id="sec-dcf" className="ice-panel rounded-2xl p-5 space-y-5">
@@ -384,7 +384,7 @@ export function DcfValuationCorridorCard({
               : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/35'
           }`}
         >
-          {mos >= 0 ? `安全边际 +${mos.toFixed(1)}% (折价区间)` : `估值溢价 ${Math.abs(mos).toFixed(1)}% (溢价区间)`}
+          {mos >= 0 ? `安全边际 ${formatPct(mos, { digits: 1, signed: true })} (折价区间)` : `估值溢价 ${formatPct(Math.abs(mos), { digits: 1 })} (溢价区间)`}
         </span>
       </div>
 
@@ -429,7 +429,7 @@ export function DcfValuationCorridorCard({
         </div>
       )}
 
-      <ValuationRangeRuler corridor={corridor} curPrice={curPrice} sym={sym} mos={mos} />
+      <ValuationRangeRuler corridor={corridor} curPrice={curPrice} market={analysis.market} mos={mos} />
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {SCENARIO_THEMES.map((theme) => {
@@ -470,7 +470,7 @@ export function DcfValuationCorridorCard({
                   </div>
                 </div>
                 <div className={`text-2xl font-black font-mono mt-2.5 ${filingVerified ? theme.priceCls : 'text-[var(--text-muted)] opacity-60'}`}>
-                  {sym}{scenario.value_per_share.toFixed(2)}
+                  {formatMoney(scenario.value_per_share, analysis.market)}
                 </div>
               </div>
 
@@ -490,11 +490,11 @@ export function DcfValuationCorridorCard({
                       {scenario.forecast.map((row) =>
                         typeof row.cash_flow === 'number' ? (
                           <li key={row.year}>
-                            第 {row.year} 年 FCF: {sym}{(row.cash_flow / 1e9).toFixed(2)}B (现值: {sym}{(row.present_value / 1e9).toFixed(2)}B)
+                            第 {row.year} 年 FCF: {formatCompactMoney(row.cash_flow, sym)} (现值: {formatCompactMoney(row.present_value, sym)})
                           </li>
                         ) : (
                           <li key={row.year}>
-                            第 {row.year} 年 每股净利 {sym}{Number(row.net_income ?? 0).toFixed(2)} · RI {sym}{Number(row.residual_income ?? 0).toFixed(2)} (现值: {sym}{Number(row.present_value ?? 0).toFixed(2)}/股)
+                            第 {row.year} 年 每股净利 {formatMoney(Number(row.net_income ?? NaN), analysis.market, { digits: 2 })} · RI {formatMoney(Number(row.residual_income ?? NaN), analysis.market, { digits: 2 })} (现值: {formatMoney(Number(row.present_value ?? NaN), analysis.market, { digits: 2 })}/股)
                           </li>
                         )
                       )}
@@ -509,7 +509,7 @@ export function DcfValuationCorridorCard({
 
       {normalized && (
         <div className="p-3 rounded-xl border border-amber-200/80 dark:border-amber-600/40 bg-amber-50/50 dark:bg-amber-950/20 text-xs text-[var(--text-secondary)] leading-relaxed">
-          <span className="font-bold text-amber-800 dark:text-amber-300">{normalized.label} {sym}{normalized.value_per_share.toFixed(2)}</span>
+          <span className="font-bold text-amber-800 dark:text-amber-300">{normalized.label} {formatMoney(normalized.value_per_share, analysis.market)}</span>
           （较现价 {pctVsPrice(normalized.value_per_share)}）：经营按中性情景不变，若整体市场估值回到长期常规水平（折现率 {normalized.discount_rate_pct}%），中性价约为此价。与三种情景分开列示，用来衡量市场整体估值回落的风险。
         </div>
       )}
@@ -627,7 +627,7 @@ export function DcfValuationCorridorCard({
               <div className="pt-1.5 border-t border-[var(--border-color)]/50 text-[10px] text-[var(--text-muted)] flex items-center justify-between gap-2">
                 <span className="truncate">{wacc.beta_basis_zh}</span>
                 {wacc.realized_vol_60d_pct != null && (
-                  <span className="font-mono shrink-0">60D波动率: {wacc.realized_vol_60d_pct.toFixed(1)}%</span>
+                  <span className="font-mono shrink-0">60D波动率: {formatPct(wacc.realized_vol_60d_pct, { digits: 1 })}</span>
                 )}
               </div>
             )}

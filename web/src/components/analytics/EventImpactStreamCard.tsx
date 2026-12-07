@@ -1,5 +1,6 @@
 import type { CompanyAnalysisData } from '../../types/api'
 import { EventCard } from '../common'
+import { formatPct } from '../../utils/format'
 
 interface EventImpactStreamCardProps {
   eventsAnalysis: CompanyAnalysisData['events_analysis']
@@ -32,7 +33,7 @@ export function EventImpactStreamCard({
                 : 'bg-blue-50 dark:bg-sky-950/50 text-blue-700 dark:text-sky-300 border-blue-200 dark:border-sky-500/35'
             }`}>
               企业价值预估变动: {eventsAnalysis.sotp_impact.estimated_enterprise_value_delta_pct > 0 ? '+' : ''}
-              {eventsAnalysis.sotp_impact.estimated_enterprise_value_delta_pct.toFixed(2)}%
+              {formatPct(eventsAnalysis.sotp_impact.estimated_enterprise_value_delta_pct, { digits: 2 })}
             </span>
           )}
         </div>
@@ -52,7 +53,7 @@ export function EventImpactStreamCard({
                   <span className="font-bold text-xs text-[var(--text-primary)]">{seg.segment_name}</span>
                   <div className="flex items-center gap-2 text-[10px] font-mono">
                     <span className={seg.revenue_impact_pct >= 0 ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-sky-400'}>
-                      营收冲击: {seg.revenue_impact_pct >= 0 ? '+' : ''}{seg.revenue_impact_pct.toFixed(1)}%
+                      营收冲击: {formatPct(seg.revenue_impact_pct, { digits: 1, signed: true })}
                     </span>
                     <span className={seg.margin_impact_bps >= 0 ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-sky-400'}>
                       利润率: {seg.margin_impact_bps >= 0 ? '+' : ''}{seg.margin_impact_bps} bps

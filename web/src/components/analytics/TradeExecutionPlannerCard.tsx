@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { api } from '../../services/api'
 import type { AutomatedValuationData, PositionSizingPlan, TradingExecutionPlanData } from '../../types/api'
 import { mosText } from '../../utils/marketTone'
+import { formatMoney, formatMultiple, formatNumber, formatPct, roundTo } from '../../utils/format'
 
 interface TradeExecutionPlannerCardProps {
   ticker: string
@@ -10,13 +11,6 @@ interface TradeExecutionPlannerCardProps {
   plan?: TradingExecutionPlanData | null
   valuation?: AutomatedValuationData | null
   onPositionRecorded?: () => void
-}
-
-function fmtMoney(v: number | null | undefined, sym: string, isJp: boolean): string {
-  if (v == null || !Number.isFinite(v)) return '—'
-  return isJp
-    ? `${sym}${Math.round(v).toLocaleString()}`
-    : `${sym}${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 
 const TradeExecutionPlannerBody: React.FC<{
@@ -79,7 +73,7 @@ const TradeExecutionPlannerBody: React.FC<{
       if (res.ok) {
         setSizingResult(res.data)
       } else {
-        setSizingError(res.error?.message || '仓位参数非法，请核对价格与风控比例')
+        setSizingError(res.error?.message || '仓位参数不合法')
       }
     } catch (err) {
       setSizingError(err instanceof Error ? err.message : '计算请求异常')
@@ -107,7 +101,7 @@ const TradeExecutionPlannerBody: React.FC<{
       })
       if (res.ok) {
         setRecordFeedback(
-          `已登记 ${ticker} ${sizingResult.shares.toLocaleString()} 股至实盘跟踪台账 (止损 ${fmtMoney(stopPx, sym, isJp)})`
+          `已登记 ${ticker} ${formatNumber(sizingResult.shares)} 股至实盘跟踪台账 (止损 ${formatMoney(stopPx, market)})`
         )
         onPositionRecorded?.()
       } else {
@@ -184,14 +178,14 @@ const TradeExecutionPlannerBody: React.FC<{
                             : '双维观望'}
                     </span>
                     <span className="font-mono text-[11px] text-[var(--text-secondary)]">
-                      中性锚 {fmtMoney(fv, sym, isJp)} · 底线 {fmtMoney(floorV, sym, isJp)} · MoS{' '}
+                      中性锚 {formatMoney(fv, market)} · 底线 {formatMoney(floorV, market)} · MoS{' '}
                       <strong className={mosText(mosV)}>
-                        {mosV >= 0 ? '+' : ''}{mosV.toFixed(1)}%
+                        {formatPct(mosV, { digits: 1, signed: true })}
                       </strong>
                     </span>
                   </div>
                   <span className="text-[10px] text-[var(--text-muted)] font-mono">
-                    {valuation.valuation_mode === 'REIT_FFO' ? 'REIT P/FFO 锚' : 'DCF/ROE 估值锚'} × 枢轴 {fmtMoney(lv.pivot_price, sym, isJp)}
+                    {valuation.valuation_mode === 'REIT_FFO' ? 'REIT P/FFO 锚' : 'DCF/ROE 估值锚'} × 枢轴 {formatMoney(lv.pivot_price, market)}
                   </span>
                 </>
               )
@@ -203,8 +197,8 @@ const TradeExecutionPlannerBody: React.FC<{
               </span>
               <span>
                 {valuation.valuation_multiples?.ev_to_sales != null
-                  ? `EV/Sales ${valuation.valuation_multiples.ev_to_sales.toFixed(2)}x · EV/EBIT ${valuation.valuation_multiples.ev_to_ebit != null ? `${valuation.valuation_multiples.ev_to_ebit.toFixed(1)}x` : '负 EBIT'}`
-                  : `P/E ${valuation.valuation_multiples?.p_to_e != null ? `${valuation.valuation_multiples.p_to_e.toFixed(1)}x` : '—'} · P/FCF ${valuation.valuation_multiples?.p_to_fcf != null ? `${valuation.valuation_multiples.p_to_fcf.toFixed(1)}x` : '—'}`}{' '}
+                  ? `EV/Sales ${formatMultiple(valuation.valuation_multiples.ev_to_sales, { digits: 2 })} · EV/EBIT ${valuation.valuation_multiples.ev_to_ebit != null ? formatMultiple(valuation.valuation_multiples.ev_to_ebit, { digits: 1 }) : '负 EBIT'}`
+                  : `P/E ${formatMultiple(valuation.valuation_multiples?.p_to_e, { digits: 1 })} · P/FCF ${formatMultiple(valuation.valuation_multiples?.p_to_fcf, { digits: 1 })}`}{' '}
                 · 请严守硬止损边界执行趋势交易
               </span>
             </div>
@@ -260,38 +254,38 @@ const TradeExecutionPlannerBody: React.FC<{
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs font-mono">
               <div className="p-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)]">
                 <div className="text-[10px] font-sans text-[var(--text-muted)]">枢轴买点 (Pivot)</div>
-                <div className="font-bold text-sky-700 dark:text-sky-300 mt-0.5">{fmtMoney(lv.pivot_price, sym, isJp)}</div>
+                <div className="font-bold text-sky-700 dark:text-sky-300 mt-0.5">{formatMoney(lv.pivot_price, market)}</div>
               </div>
               <div className="p-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)]">
                 <div className="text-[10px] font-sans text-[var(--text-muted)]">+5% 追高警示上限</div>
-                <div className="font-bold text-amber-600 dark:text-amber-400 mt-0.5">{fmtMoney(lv.extended_limit_price, sym, isJp)}</div>
+                <div className="font-bold text-amber-600 dark:text-amber-400 mt-0.5">{formatMoney(lv.extended_limit_price, market)}</div>
               </div>
               <div className="p-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)]">
                 <div className="text-[10px] font-sans text-[var(--text-muted)]">SEPA 刚性止损线</div>
                 <div className="font-bold text-rose-600 dark:text-rose-400 mt-0.5">
-                  {fmtMoney(profile === 'Aggressive_Small_Cap' ? lv.aggressive_stop_price : lv.hard_stop_loss_price, sym, isJp)}
+                  {formatMoney(profile === 'Aggressive_Small_Cap' ? lv.aggressive_stop_price : lv.hard_stop_loss_price, market)}
                 </div>
               </div>
               <div className="p-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)]">
                 <div className="text-[10px] font-sans text-[var(--text-muted)]">Chandelier 22D 止盈</div>
                 <div className="font-bold text-emerald-700 dark:text-emerald-300 mt-0.5">
-                  {ch ? fmtMoney(ch.ratchet_stop_price, sym, isJp) : '—'}
+                  {ch ? formatMoney(ch.ratchet_stop_price, market) : '—'}
                 </div>
               </div>
               <div className="p-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)]">
                 <div className="text-[10px] font-sans text-[var(--text-muted)]">3R 保本触发价</div>
-                <div className="font-bold text-[var(--text-primary)] mt-0.5">{fmtMoney(lv.breakeven_trigger_price, sym, isJp)}</div>
+                <div className="font-bold text-[var(--text-primary)] mt-0.5">{formatMoney(lv.breakeven_trigger_price, market)}</div>
               </div>
               <div className="p-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)]">
                 <div className="text-[10px] font-sans text-[var(--text-muted)]">盈亏比目标靶心</div>
                 <div className="font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
-                  {fmtMoney(profile === 'Aggressive_Small_Cap' ? lv.aggressive_target_price : lv.target_profit_price, sym, isJp)}
+                  {formatMoney(profile === 'Aggressive_Small_Cap' ? lv.aggressive_target_price : lv.target_profit_price, market)}
                 </div>
               </div>
             </div>
             {ch && (
               <div className="text-[11px] text-[var(--text-secondary)] pt-1 border-t border-[var(--border-color)]/40">
-                吊灯棘轮追踪 (HH22 {fmtMoney(ch.highest_high_period, sym, isJp)} − 3×ATR {fmtMoney(ch.atr_period, sym, isJp)}):{' '}
+                吊灯棘轮追踪 (HH22 {formatMoney(ch.highest_high_period, market)} − 3×ATR {formatMoney(ch.atr_period, market)}):{' '}
                 <strong className={ch.is_triggered ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-300'}>
                   {ch.is_triggered ? '已击穿移动止盈线（触发锁利平仓）' : `缓冲垫 +${ch.profit_cushion_pct}%（持仓守利中）`}
                 </strong>
@@ -403,7 +397,7 @@ const TradeExecutionPlannerBody: React.FC<{
                       type="button"
                       onClick={() => {
                         if (entryPx > stopPx) {
-                          setTargetPx(Number((entryPx + rm * (entryPx - stopPx)).toFixed(2)))
+                          setTargetPx(roundTo(entryPx + rm * (entryPx - stopPx), 2))
                         }
                       }}
                       className="text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer font-mono"
@@ -463,7 +457,7 @@ const TradeExecutionPlannerBody: React.FC<{
                 <div className="p-2.5 rounded-xl bg-[var(--bg-card)] border border-sky-300/70 dark:border-sky-700/60">
                   <div className="text-[10px] font-sans text-[var(--text-muted)]">建议下单数量</div>
                   <div className="text-base font-black text-sky-700 dark:text-sky-300 mt-0.5">
-                    {sizingResult.shares.toLocaleString()} 股
+                    {formatNumber(sizingResult.shares)} 股
                   </div>
                   <div className="text-[10px] text-[var(--text-muted)]">
                     {isJp ? `${sizingResult.lots} 手 (100股/手)` : 'US 整数股'}
@@ -472,14 +466,14 @@ const TradeExecutionPlannerBody: React.FC<{
                 <div className="p-2.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)]">
                   <div className="text-[10px] font-sans text-[var(--text-muted)]">建仓市值 / 仓位</div>
                   <div className="text-sm font-black text-[var(--text-primary)] mt-0.5">
-                    {fmtMoney(sizingResult.position_value, sym, isJp)}
+                    {formatMoney(sizingResult.position_value, market)}
                   </div>
                   <div className="text-[10px] text-[var(--text-muted)]">占比 {sizingResult.position_weight_pct}%</div>
                 </div>
                 <div className="p-2.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)]">
                   <div className="text-[10px] font-sans text-[var(--text-muted)]">最大止损亏损额</div>
                   <div className="text-sm font-black text-rose-600 dark:text-rose-400 mt-0.5">
-                    −{fmtMoney(sizingResult.actual_risk_amount, sym, isJp)}
+                    −{formatMoney(sizingResult.actual_risk_amount, market)}
                   </div>
                   <div className="text-[10px] text-[var(--text-muted)]">
                     风险 {sizingResult.actual_risk_pct}% (止损-{sizingResult.stop_distance_pct}%)
@@ -488,7 +482,7 @@ const TradeExecutionPlannerBody: React.FC<{
                 <div className="p-2.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)]">
                   <div className="text-[10px] font-sans text-[var(--text-muted)]">预期收益 / 盈亏比</div>
                   <div className="text-sm font-black text-emerald-600 dark:text-emerald-400 mt-0.5">
-                    +{fmtMoney(sizingResult.expected_profit_amount, sym, isJp)}
+                    +{formatMoney(sizingResult.expected_profit_amount, market)}
                   </div>
                   <div className="text-[10px] text-[var(--text-muted)]">盈亏比 {sizingResult.reward_risk_ratio}:1</div>
                 </div>
@@ -508,7 +502,7 @@ const TradeExecutionPlannerBody: React.FC<{
                       {sizingResult.holistic_regime_budget.overall_stance_zh || sizingResult.holistic_regime_budget.overall_stance}
                       {' · '}模型 <span className="font-mono font-semibold">{sizingResult.holistic_regime_budget.recommended_strategy_model}</span>
                       {' · '}建议全盘权益上限 <span className="font-mono font-bold text-sky-700 dark:text-sky-300">{sizingResult.holistic_regime_budget.suggested_equity_exposure_pct}%</span>
-                      （约 {fmtMoney(sizingResult.holistic_regime_budget.regime_equity_cap_amount, sym, isJp)}）
+                      （约 {formatMoney(sizingResult.holistic_regime_budget.regime_equity_cap_amount, market)}）
                     </span>
                   </div>
                   {sizingResult.position_weight_pct > sizingResult.holistic_regime_budget.suggested_equity_exposure_pct && (
@@ -528,7 +522,7 @@ const TradeExecutionPlannerBody: React.FC<{
                         key={tr.stage}
                         className="px-2 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-primary)]"
                       >
-                        {tr.stage} @ {fmtMoney(tr.trigger_price, sym, isJp)} · <strong>{tr.shares}股</strong>
+                        {tr.stage} @ {formatMoney(tr.trigger_price, market)} · <strong>{tr.shares}股</strong>
                       </span>
                     ))}
                   </div>

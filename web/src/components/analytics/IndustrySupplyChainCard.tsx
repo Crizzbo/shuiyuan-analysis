@@ -1,6 +1,7 @@
 import type { CompanyKnowledgeContext } from '../../types/api'
 import type { CompanyAnalysisData, IndustryPeerItem } from '../../types/analytics'
 import { trendText } from '../../utils/marketTone'
+import { formatMoney, formatMultiple, formatNumber, formatPct } from '../../utils/format'
 
 interface IndustrySupplyChainCardProps {
   ticker: string
@@ -102,7 +103,7 @@ export function IndustrySupplyChainCard({
             <span className="text-xs font-bold text-[var(--text-primary)]">🔗 产业链上下游与议价裁决</span>
             {eco && (
               <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
-                Hall 加价率 {eco.typical_markup_ratio.toFixed(2)}x
+                Hall 加价率 {formatMultiple(eco.typical_markup_ratio, { digits: 2 })}
               </span>
             )}
           </div>
@@ -176,7 +177,7 @@ export function IndustrySupplyChainCard({
               <span>行业法证造假红线与核查重点</span>
               {guard && guard.dio_warning_days > 0 && (
                 <span className="text-[10px] font-mono text-[var(--text-muted)]">
-                  DIO红线 {guard.dio_warning_days.toFixed(0)}天
+                  DIO红线 {formatNumber(guard.dio_warning_days, { digits: 0 })}天
                 </span>
               )}
             </div>
@@ -260,7 +261,7 @@ export function IndustrySupplyChainCard({
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2">
             {peers.map((peer) => {
-              const pSym = peer.currency === 'JPY' ? '¥' : '$'
+              const peerMarket = peer.currency === 'JPY' ? 'JP' : 'US'
               const chg = peer.change_percent
               return (
                 <button
@@ -282,18 +283,18 @@ export function IndustrySupplyChainCard({
                   </div>
                   <div className="flex items-baseline justify-between gap-1 font-mono text-[11px]">
                     <span className="font-semibold text-[var(--text-primary)]">
-                      {peer.latest_price != null ? `${pSym}${peer.latest_price.toFixed(peer.currency === 'JPY' ? 0 : 2)}` : '—'}
+                      {formatMoney(peer.latest_price, peerMarket)}
                     </span>
                     {chg != null && (
                       <span className={`${trendText(chg)} text-[10px]`}>
-                        {chg >= 0 ? `+${chg.toFixed(1)}%` : `${chg.toFixed(1)}%`}
+                        {formatPct(chg, { digits: 1, signed: true })}
                       </span>
                     )}
                   </div>
                   <div className="flex items-center justify-between gap-1 pt-0.5">
                     <PeerStageBadge stage={peer.sepa_stage} />
                     {peer.rs_rank != null && (
-                      <span className="text-[10px] font-mono text-[var(--text-secondary)]">RS {peer.rs_rank.toFixed(0)}</span>
+                      <span className="text-[10px] font-mono text-[var(--text-secondary)]">RS {formatNumber(peer.rs_rank, { digits: 0 })}</span>
                     )}
                   </div>
                 </button>

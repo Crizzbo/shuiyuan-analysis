@@ -1,6 +1,7 @@
 import React from 'react'
 import type { MultiAssetProfile } from '../../types/api'
 import { BarChartIcon, CoinsIcon, GlobeIcon, RocketIcon, ShieldCheckIcon, TargetIcon, ZapIcon } from '../common'
+import { formatMultiple, formatNumber, formatPct } from '../../utils/format'
 
 interface MultiAssetPenetrationCardProps {
   profile?: MultiAssetProfile | null
@@ -66,7 +67,7 @@ export const MultiAssetPenetrationCard: React.FC<MultiAssetPenetrationCardProps>
                 : isCommodity
                 ? '穿透实物金银交割标准、10年期 TIPS 真实利率弹性、央行去美元化储备配置'
                 : isDividend
-                ? '穿透股息安全边际、自由现金流对分红覆盖倍数、下行半方差与防御造血屏障'
+                ? '股息安全边际、自由现金流对分红的覆盖倍数、下行波动与防御能力'
                 : '纯本地 0-Token 执行第二阶段主升浪与 VCP 波动收缩形态评估'}
             </p>
           </div>
@@ -100,7 +101,7 @@ export const MultiAssetPenetrationCard: React.FC<MultiAssetPenetrationCardProps>
             <div className="ice-block p-3.5 rounded-xl">
               <div className="text-[11px] text-[var(--text-secondary)]">综合费率与跟踪误差</div>
               <div className="text-sm font-bold text-purple-700 dark:text-purple-300 mt-1">
-                {profile.etf_profile.expense_ratio_pct != null ? `${profile.etf_profile.expense_ratio_pct.toFixed(2)}%` : '待核验'}
+                {profile.etf_profile.expense_ratio_pct != null ? formatPct(profile.etf_profile.expense_ratio_pct, { digits: 2 }) : '待核验'}
                 {profile.etf_profile.tracking_error_bps != null && (
                   <span className="text-xs font-normal text-[var(--text-secondary)] ml-1">
                     / {profile.etf_profile.tracking_error_bps} bps
@@ -115,7 +116,7 @@ export const MultiAssetPenetrationCard: React.FC<MultiAssetPenetrationCardProps>
             <div className="ice-block p-3.5 rounded-xl">
               <div className="text-[11px] text-[var(--text-secondary)]">资产规模 (AUM) / 持仓数</div>
               <div className="text-sm font-bold text-[var(--text-primary)] mt-1">
-                {profile.etf_profile.aum_billions != null ? `$${profile.etf_profile.aum_billions.toFixed(1)}B` : '待归档'}
+                {profile.etf_profile.aum_billions != null ? `$${formatNumber(profile.etf_profile.aum_billions, { digits: 1 })}B` : '待归档'}
                 {profile.etf_profile.holdings_count != null && (
                   <span className="text-xs font-normal text-[var(--text-secondary)] ml-1">
                     ({profile.etf_profile.holdings_count}只)
@@ -131,11 +132,11 @@ export const MultiAssetPenetrationCard: React.FC<MultiAssetPenetrationCardProps>
               <div className="text-[11px] text-[var(--text-secondary)]">Beta 系数 / 股息率</div>
               <div className="text-sm font-bold text-[var(--text-primary)] mt-1">
                 {profile.etf_profile.style_factors?.beta_to_sp500 != null
-                  ? profile.etf_profile.style_factors.beta_to_sp500.toFixed(2)
+                  ? formatNumber(profile.etf_profile.style_factors.beta_to_sp500, { digits: 2 })
                   : '待测算'}
                 {profile.etf_profile.style_factors?.dividend_yield_pct != null && (
                   <span className="text-xs font-normal text-emerald-700 dark:text-emerald-300 ml-1">
-                    / {profile.etf_profile.style_factors.dividend_yield_pct.toFixed(2)}%
+                    / {formatPct(profile.etf_profile.style_factors.dividend_yield_pct, { digits: 2 })}
                   </span>
                 )}
               </div>
@@ -159,7 +160,7 @@ export const MultiAssetPenetrationCard: React.FC<MultiAssetPenetrationCardProps>
               </div>
               <span className="text-[11px] text-[var(--text-secondary)]">
                 {profile.etf_profile.top_holdings.length > 0
-                  ? `前十集中度: ${profile.etf_profile.top_holdings.reduce((acc, h) => acc + h.weight_pct, 0).toFixed(1)}%`
+                  ? `前十集中度: ${formatPct(profile.etf_profile.top_holdings.reduce((acc, h) => acc + h.weight_pct, 0), { digits: 1 })}`
                   : '成分股明细待补全'}
               </span>
             </div>
@@ -194,7 +195,7 @@ export const MultiAssetPenetrationCard: React.FC<MultiAssetPenetrationCardProps>
                       </td>
                       <td className="py-2 px-3 text-[var(--text-primary)] font-medium">{holding.name}</td>
                       <td className="py-2 px-3 text-right font-mono font-semibold text-purple-700 dark:text-purple-300">
-                        {holding.weight_pct.toFixed(1)}%
+                        {formatPct(holding.weight_pct, { digits: 1 })}
                       </td>
                       <td className="py-2 px-3">
                         <div className="w-full bg-slate-100 dark:bg-slate-800 h-2 rounded-full overflow-hidden border border-slate-200 dark:border-slate-700">
@@ -250,17 +251,17 @@ export const MultiAssetPenetrationCard: React.FC<MultiAssetPenetrationCardProps>
               </div>
               <div className="text-sm font-bold text-amber-700 mt-1">
                 {profile.commodity_profile.real_yield_10y_tips_pct != null
-                  ? `${profile.commodity_profile.real_yield_10y_tips_pct.toFixed(2)}%`
+                  ? formatPct(profile.commodity_profile.real_yield_10y_tips_pct, { digits: 2 })
                   : '待核验'}
                 {profile.commodity_profile.real_yield_elasticity != null && (
                   <span className="text-xs font-normal text-[var(--text-secondary)] ml-1">
-                    (弹性: {profile.commodity_profile.real_yield_elasticity.toFixed(2)})
+                    (弹性: {formatNumber(profile.commodity_profile.real_yield_elasticity, { digits: 2 })})
                   </span>
                 )}
               </div>
               <div className="text-[10px] text-[var(--text-muted)] mt-1">
                 {profile.commodity_profile.live_10y_nominal_yield_pct != null
-                  ? `美债10Y实时(^TNX): ${profile.commodity_profile.live_10y_nominal_yield_pct.toFixed(2)}%`
+                  ? `美债10Y实时(^TNX): ${formatPct(profile.commodity_profile.live_10y_nominal_yield_pct, { digits: 2 })}`
                   : '真实利率下行直接提振估值'}
               </div>
             </div>
@@ -269,7 +270,7 @@ export const MultiAssetPenetrationCard: React.FC<MultiAssetPenetrationCardProps>
               <div className="text-[11px] text-[var(--text-secondary)]">全球金银比 (Gold/Silver)</div>
               <div className="text-sm font-bold text-[var(--text-primary)] mt-1">
                 {profile.commodity_profile.gold_silver_ratio != null
-                  ? profile.commodity_profile.gold_silver_ratio.toFixed(1)
+                  ? formatNumber(profile.commodity_profile.gold_silver_ratio, { digits: 1 })
                   : '待联立实时报价'}
               </div>
               <div className="text-[10px] text-[var(--text-muted)] mt-1">
@@ -283,7 +284,7 @@ export const MultiAssetPenetrationCard: React.FC<MultiAssetPenetrationCardProps>
               <div className="text-[11px] text-[var(--text-secondary)]">实物现货交割溢价</div>
               <div className="text-sm font-bold text-emerald-700 mt-1">
                 {profile.commodity_profile.physical_premium_pct != null
-                  ? `+${profile.commodity_profile.physical_premium_pct.toFixed(2)}%`
+                  ? formatPct(profile.commodity_profile.physical_premium_pct, { digits: 2, signed: true })
                   : '待核验'}
               </div>
               <div className="text-[10px] text-[var(--text-muted)] mt-1">COMEX/伦敦现货交割参考</div>
@@ -343,7 +344,7 @@ export const MultiAssetPenetrationCard: React.FC<MultiAssetPenetrationCardProps>
               <div className="text-[11px] text-[var(--text-secondary)]">股息收益率 (Dividend Yield)</div>
               <div className="text-sm font-bold text-emerald-700 dark:text-emerald-300 mt-1">
                 {profile.dividend_profile.dividend_yield_pct != null
-                  ? `${profile.dividend_profile.dividend_yield_pct.toFixed(2)}%`
+                  ? formatPct(profile.dividend_profile.dividend_yield_pct, { digits: 2 })
                   : '待归档'}
               </div>
               <div className="text-[10px] text-[var(--text-muted)] mt-1">
@@ -355,7 +356,7 @@ export const MultiAssetPenetrationCard: React.FC<MultiAssetPenetrationCardProps>
               <div className="text-[11px] text-[var(--text-secondary)]">股利支付率 (Payout Ratio)</div>
               <div className="text-sm font-bold text-[var(--text-primary)] mt-1">
                 {profile.dividend_profile.payout_ratio_pct != null
-                  ? `${profile.dividend_profile.payout_ratio_pct.toFixed(1)}%`
+                  ? formatPct(profile.dividend_profile.payout_ratio_pct, { digits: 1 })
                   : '待归档'}
               </div>
               <div className="text-[10px] text-[var(--text-muted)] mt-1">
@@ -367,10 +368,10 @@ export const MultiAssetPenetrationCard: React.FC<MultiAssetPenetrationCardProps>
               <div className="text-[11px] text-[var(--text-secondary)]">FCF 自由现金流覆盖倍数</div>
               <div className="text-sm font-bold text-emerald-700 dark:text-emerald-300 mt-1">
                 {profile.dividend_profile.free_cash_flow_coverage_ratio != null
-                  ? `${profile.dividend_profile.free_cash_flow_coverage_ratio.toFixed(1)}x`
+                  ? formatMultiple(profile.dividend_profile.free_cash_flow_coverage_ratio, { digits: 1 })
                   : '待核算'}
               </div>
-              <div className="text-[10px] text-[var(--text-muted)] mt-1">经营造血覆盖稳定性</div>
+              <div className="text-[10px] text-[var(--text-muted)] mt-1">经营现金流覆盖稳定性</div>
             </div>
 
             <div className="ice-block p-3.5 rounded-xl">
@@ -382,7 +383,7 @@ export const MultiAssetPenetrationCard: React.FC<MultiAssetPenetrationCardProps>
               </div>
               <div className="text-[10px] text-[var(--text-muted)] mt-1">
                 {profile.dividend_profile.downside_volatility_pct != null
-                  ? `下行半方差: ${profile.dividend_profile.downside_volatility_pct.toFixed(1)}%`
+                  ? `下行半方差: ${formatPct(profile.dividend_profile.downside_volatility_pct, { digits: 1 })}`
                   : '下行半方差: 待日线长序列测算'}
               </div>
             </div>
@@ -391,7 +392,7 @@ export const MultiAssetPenetrationCard: React.FC<MultiAssetPenetrationCardProps>
           <div className="ice-block p-4 rounded-xl border-t-2 border-t-emerald-500 space-y-2">
             <div className="text-xs font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
               <ShieldCheckIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-              <span>防御造血护城河与安全边际</span>
+              <span>防御护城河与安全边际</span>
             </div>
             <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
               {profile.dividend_profile.defensive_moat_type}

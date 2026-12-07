@@ -16,6 +16,7 @@ from financial_core.engines.multi_asset_screening_engine import AssetClassClassi
 from finance_tools.governance_and_pipeline.financial_analysis_gateway import FinancialAnalysisGateway
 from financial_reporting.ai_research_agent import AIEngineAdapter, AIResearchAgent
 from financial_reporting.analysis_snapshot import snapshot_for_display
+from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels
 from financial_reporting.valuation_anchor import corridor_anchor
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 
@@ -405,6 +406,19 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
             limit=8,
             cost_basis=(nf.normalized_table or {}).get("cost_of_revenue_basis"),
         )
+        display_quote = quote_info or archive_quote_fallback or {
+            "ticker": clean_ticker,
+            "market": market,
+            "price": cur_price,
+            "currency": "JPY" if market == "JP" else "USD",
+            "data_status": "PREVIOUS_CLOSE" if cur_price else "NOT_CONFIGURED",
+            "timestamp_iso": as_of_iso,
+            "timestamp_formatted": f"筛选底账基准价 {cur_price}" if cur_price else "未进入 24 只高频行情列表",
+            **fallback_spark,
+        }
+        # 时效标签按 config/quote_freshness_labels.json 生成；复制一份再加字段，不改动行情缓存里的原记录
+        display_quote = {**display_quote, "freshness": freshness_label(
+            display_quote.get("data_status"), display_quote.get("timestamp_iso"), market, load_freshness_labels())}
         return self._envelope(
             {
                 "ticker": clean_ticker,
@@ -413,18 +427,7 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
                 "asset_category": asset_cat.value,
                 "multi_asset_profile": multi_asset_profile,
                 "scoring_disabled": True,
-                "quote": quote_info
-                or archive_quote_fallback
-                or {
-                    "ticker": clean_ticker,
-                    "market": market,
-                    "price": cur_price,
-                    "currency": "JPY" if market == "JP" else "USD",
-                    "data_status": "PREVIOUS_CLOSE" if cur_price else "NOT_CONFIGURED",
-                    "timestamp_iso": as_of_iso,
-                    "timestamp_formatted": f"筛选底账基准价 {cur_price}" if cur_price else "未进入 24 只高频行情列表",
-                    **fallback_spark,
-                },
+                "quote": display_quote,
                 "industry_profile": {
                     "industry_id": ind_rep.industry_id,
                     "industry_name_zh": ind_rep.industry_name_zh,

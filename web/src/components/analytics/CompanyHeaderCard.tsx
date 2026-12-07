@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import type { AutomatedValuationData, CompanyAnalysisData } from '../../types/api'
-import { formatDeviceTime, toChinese } from '../../utils/format'
+import { formatDeviceTime, formatMoney, formatMultiple, formatNumber, formatPct } from '../../utils/format'
 import { showToast } from '../../utils/toast'
-import { InfoTooltip, RefreshIcon, Sparkline } from '../common'
+import { FreshnessBadge, InfoTooltip, RefreshIcon, Sparkline } from '../common'
 import { mosText } from '../../utils/marketTone'
 
 interface CompanyHeaderCardProps {
@@ -119,9 +119,11 @@ export function CompanyHeaderCard({
             </span>
           </div>
         </div>
-        <p className="text-xs text-amber-800 dark:text-amber-200 bg-amber-50/70 dark:bg-amber-950/30 p-3 rounded-xl border border-amber-200/70 dark:border-amber-700/40">
-          {analysis.entity_warning || '该实体为宏观事件/监管机构主体标签，不存在独立财务三表与股价行情，已隔离免予计算。'}
-        </p>
+        {analysis.entity_warning && (
+          <p className="text-xs text-amber-800 dark:text-amber-200 bg-amber-50/70 dark:bg-amber-950/30 p-3 rounded-xl border border-amber-200/70 dark:border-amber-700/40">
+            {analysis.entity_warning}
+          </p>
+        )}
       </div>
     )
   }
@@ -216,8 +218,7 @@ export function CompanyHeaderCard({
                   <span>{sparkCaption}</span>
                   {sparkDeltaPct !== null && (
                     <span className={sparkDeltaPct >= 0 ? 'text-rose-600 dark:text-rose-400 font-bold' : 'text-blue-600 dark:text-sky-400 font-bold'}>
-                      {sparkDeltaPct >= 0 ? '+' : ''}
-                      {sparkDeltaPct.toFixed(1)}%
+                      {formatPct(sparkDeltaPct, { digits: 1, signed: true })}
                     </span>
                   )}
                 </div>
@@ -226,7 +227,7 @@ export function CompanyHeaderCard({
             <div className="text-right">
               <div className="flex items-center justify-end gap-1.5">
                 <span className="text-xs font-mono font-black text-[var(--text-primary)]">
-                  {curPrice > 0 ? `${sym}${curPrice.toFixed(2)}` : '待报价'}
+                  {curPrice > 0 ? formatMoney(curPrice, analysis.market) : '待报价'}
                 </span>
                 {dayChgPct !== null && (
                   <span
@@ -236,8 +237,7 @@ export function CompanyHeaderCard({
                         : 'frost-badge text-blue-600 dark:text-sky-400'
                     }`}
                   >
-                    {dayChgPct >= 0 ? '+' : ''}
-                    {dayChgPct.toFixed(2)}%
+                    {formatPct(dayChgPct, { digits: 2, signed: true })}
                   </span>
                 )}
               </div>
@@ -247,9 +247,7 @@ export function CompanyHeaderCard({
             </div>
           </div>
 
-          <span className="text-xs px-2.5 py-1 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-semibold font-mono">
-            {toChinese(quote?.session_type) || '等待行情同步'}
-          </span>
+          <FreshnessBadge freshness={quote?.freshness} className="text-xs! px-2.5! py-1! rounded-full! font-semibold" />
 
           {analysis.asset_category === 'Broad_Or_Sector_ETF' || Boolean(etf) ? (
             <span className="text-xs px-2.5 py-1 rounded-full font-semibold border bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800">
@@ -291,7 +289,7 @@ export function CompanyHeaderCard({
             <span>标的概况:</span>
           </span>
           <span className="px-2 py-0.5 rounded bg-[var(--surface-color)] text-[var(--text-primary)] border border-[var(--border-color)] font-mono text-[11px] font-bold">
-            现价: {curPrice > 0 ? `${sym}${curPrice.toFixed(2)}` : '待报价'} ({toChinese(quote?.session_type) || '待行情同步'})
+            现价: {curPrice > 0 ? formatMoney(curPrice, analysis.market) : '待报价'} ({quote?.freshness?.text_zh ?? '时效未知'})
           </span>
 
           {analysis.asset_category === 'Broad_Or_Sector_ETF' || Boolean(etf) ? (
@@ -300,7 +298,7 @@ export function CompanyHeaderCard({
                 穿透: {etf?.holdings_count != null ? `${etf.holdings_count} 只成分股` : '待明细归档'}
               </span>
               <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono text-[11px] font-semibold">
-                费率: {etf?.expense_ratio_pct != null ? `${etf.expense_ratio_pct.toFixed(2)}%` : '—'}
+                费率: {formatPct(etf?.expense_ratio_pct, { digits: 2 })}
               </span>
               <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono text-[11px]">
                 规模: {etf?.aum_billions != null ? `$${etf.aum_billions}B` : '—'}
@@ -309,22 +307,22 @@ export function CompanyHeaderCard({
           ) : analysis.asset_category === 'Gold_And_Commodity' || Boolean(comm) ? (
             <>
               <span className="px-2 py-0.5 rounded border font-mono text-[11px] bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800 font-semibold">
-                TIPS实际利率: {comm?.real_yield_10y_tips_pct != null ? `${comm.real_yield_10y_tips_pct.toFixed(2)}%` : '—'}
+                TIPS实际利率: {formatPct(comm?.real_yield_10y_tips_pct, { digits: 2 })}
               </span>
               <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono text-[11px] font-semibold">
                 金银比: {comm?.gold_silver_ratio ?? '—'}
               </span>
               <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono text-[11px]">
-                实物溢价: {comm?.physical_premium_pct != null ? `+${comm.physical_premium_pct.toFixed(2)}%` : '—'}
+                实物溢价: {formatPct(comm?.physical_premium_pct, { digits: 2, signed: true })}
               </span>
             </>
           ) : analysis.asset_category === 'Dividend_And_Defensive' || Boolean(divP) ? (
             <>
               <span className="px-2 py-0.5 rounded border font-mono text-[11px] bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 font-semibold">
-                股息率: {divP?.dividend_yield_pct != null ? `${divP.dividend_yield_pct.toFixed(2)}%` : '—'}
+                股息率: {formatPct(divP?.dividend_yield_pct, { digits: 2 })}
               </span>
               <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono text-[11px] font-semibold">
-                FCF覆盖: {divP?.free_cash_flow_coverage_ratio != null ? `${divP.free_cash_flow_coverage_ratio.toFixed(1)}x` : '—'}
+                FCF覆盖: {formatMultiple(divP?.free_cash_flow_coverage_ratio, { digits: 1 })}
               </span>
               <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono text-[11px]">
                 连续增息: {divP?.consecutive_dividend_growth_years != null ? `${divP.consecutive_dividend_growth_years} 年` : '—'}
@@ -340,7 +338,7 @@ export function CompanyHeaderCard({
                 三表: {probes?.financial_audit?.balance_sheet_balanced === true ? '平账通过' : probes?.financial_audit?.balance_sheet_balanced === false ? '待平账' : '待归档'}
               </span>
               <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono text-[11px] font-semibold">
-                WACC: {wacc?.wacc_pct != null ? `${wacc.wacc_pct.toFixed(2)}%` : '待核算'}
+                WACC: {wacc?.wacc_pct != null ? formatPct(wacc.wacc_pct, { digits: 2 }) : '待核算'}
               </span>
               <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono text-[11px]">
                 日K: {ohlcvBarsCount > 0 ? `${ohlcvBarsCount} 根实测` : '待同步日线'}
@@ -426,11 +424,10 @@ export function CompanyHeaderCard({
             <span className="text-[var(--text-secondary)]">
               52周高:{' '}
               <strong className="text-[var(--text-primary)]">
-                {sym}
-                {high52w.toFixed(2)}
+                {formatMoney(high52w, analysis.market)}
               </strong>{' '}
               <span className="text-[var(--text-muted)]">
-                ({(((curPrice - high52w) / high52w) * 100).toFixed(1)}%)
+                ({formatPct(((curPrice - high52w) / high52w) * 100, { digits: 1, signed: true })})
               </span>
             </span>
           )}
@@ -438,13 +435,12 @@ export function CompanyHeaderCard({
             <span className="text-[var(--text-secondary)]">
               突破枢轴:{' '}
               <strong className="text-sky-700 dark:text-sky-300">
-                {sym}
-                {pivotPx.toFixed(2)}
+                {formatMoney(pivotPx, analysis.market)}
               </strong>
               {curPrice > 0 && (
                 <span className="text-[var(--text-muted)]">
                   {' '}
-                  ({pivotPx >= curPrice ? `距买点 +${(((pivotPx - curPrice) / curPrice) * 100).toFixed(1)}%` : '已站上枢轴'})
+                  ({pivotPx >= curPrice ? `距买点 ${formatPct(((pivotPx - curPrice) / curPrice) * 100, { digits: 1, signed: true })}` : '已站上枢轴'})
                 </span>
               )}
             </span>
@@ -453,13 +449,12 @@ export function CompanyHeaderCard({
             <span className="text-[var(--text-secondary)]">
               SEPA硬止损:{' '}
               <strong className="text-rose-600 dark:text-rose-400">
-                {sym}
-                {stopLossPx.toFixed(2)}
+                {formatMoney(stopLossPx, analysis.market)}
               </strong>
               {curPrice > 0 && (
                 <span className="text-rose-600/80 dark:text-rose-400/80">
                   {' '}
-                  ({(((stopLossPx - curPrice) / curPrice) * 100).toFixed(1)}%)
+                  ({formatPct(((stopLossPx - curPrice) / curPrice) * 100, { digits: 1, signed: true })})
                 </span>
               )}
             </span>
@@ -468,13 +463,12 @@ export function CompanyHeaderCard({
             <span className="text-[var(--text-secondary)]">
               DCF公允:{' '}
               <strong className={dcfMos !== null && dcfMos > 0 ? mosText(dcfMos) : 'text-[var(--text-primary)]'}>
-                {sym}
-                {dcfFair.toFixed(2)}
+                {formatMoney(dcfFair, analysis.market)}
               </strong>
               {dcfMos !== null && (
                 <span className={`${mosText(dcfMos)} font-bold`}>
                   {' '}
-                  ({dcfMos >= 0 ? `安全边际 +${dcfMos.toFixed(1)}%` : `溢价 ${Math.abs(dcfMos).toFixed(1)}%`})
+                  ({dcfMos >= 0 ? `安全边际 ${formatPct(dcfMos, { digits: 1, signed: true })}` : `溢价 ${formatPct(Math.abs(dcfMos), { digits: 1 })}`})
                 </span>
               )}
             </span>
@@ -483,7 +477,7 @@ export function CompanyHeaderCard({
             <span className="text-[var(--text-secondary)]">
               盈亏比:{' '}
               <strong className={rewardRisk >= 2.0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}>
-                {rewardRisk.toFixed(2)} : 1
+                {formatNumber(rewardRisk, { digits: 2 })} : 1
               </strong>
             </span>
           )}
@@ -526,22 +520,22 @@ export function CompanyHeaderCard({
           {
             id: 'vital_beta',
             title: '市场敏感度 (Beta)',
-            value: etf?.style_factors?.beta_to_sp500 != null ? `${etf.style_factors.beta_to_sp500.toFixed(2)}` : '—',
+            value: formatNumber(etf?.style_factors?.beta_to_sp500, { digits: 2 }),
             sub: '相对大盘基准系数',
             valColor: 'text-[var(--text-primary)]',
             role: 'CAPM 贝塔系数',
             detail: '相对标普500指数的系统性联动敏感度。',
-            reflection: etf?.style_factors?.beta_to_sp500 != null ? `实测相对 Beta 为 ${etf.style_factors.beta_to_sp500.toFixed(2)}。` : '待序列回归 Beta。',
+            reflection: etf?.style_factors?.beta_to_sp500 != null ? `实测相对 Beta 为 ${formatNumber(etf.style_factors.beta_to_sp500, { digits: 2 })}。` : '待序列回归 Beta。',
           },
           {
             id: 'vital_yield',
             title: '年度股息收益率',
-            value: etf?.style_factors?.dividend_yield_pct != null ? `${etf.style_factors.dividend_yield_pct.toFixed(2)}%` : '—',
+            value: formatPct(etf?.style_factors?.dividend_yield_pct, { digits: 2 }),
             sub: '成分股现金分红',
             valColor: 'text-[var(--text-primary)]',
             role: '近12个月现金分红收益率',
             detail: '底层企业现金分红归集后的加权平均分红率。',
-            reflection: etf?.style_factors?.dividend_yield_pct != null ? `年度股息率约 ${etf.style_factors.dividend_yield_pct.toFixed(2)}%。` : '待分红日历归档。',
+            reflection: etf?.style_factors?.dividend_yield_pct != null ? `年度股息率约 ${formatPct(etf.style_factors.dividend_yield_pct, { digits: 2 })}。` : '待分红日历归档。',
           },
           {
             id: 'vital_duration',
@@ -557,12 +551,12 @@ export function CompanyHeaderCard({
           {
             id: 'vital_tips',
             title: '10Y TIPS 实际利率',
-            value: comm?.real_yield_10y_tips_pct != null ? `${comm.real_yield_10y_tips_pct.toFixed(2)}%` : '—',
+            value: formatPct(comm?.real_yield_10y_tips_pct, { digits: 2 }),
             sub: '负相关无息对冲锚',
             valColor: 'text-amber-600 dark:text-amber-400',
             role: '美国10年期通胀保值国债实际收益率',
             detail: '黄金资产的核心宏观机会成本定价因子。',
-            reflection: comm?.real_yield_10y_tips_pct != null ? `当前 10Y TIPS 实际利率 ${comm.real_yield_10y_tips_pct.toFixed(2)}%。` : '待对齐 TIPS 实际利率。',
+            reflection: comm?.real_yield_10y_tips_pct != null ? `当前 10Y TIPS 实际利率 ${formatPct(comm.real_yield_10y_tips_pct, { digits: 2 })}。` : '待对齐 TIPS 实际利率。',
           },
           {
             id: 'vital_elasticity',
@@ -587,12 +581,12 @@ export function CompanyHeaderCard({
           {
             id: 'vital_prem',
             title: '实物交割溢价',
-            value: comm?.physical_premium_pct != null ? `+${comm.physical_premium_pct.toFixed(2)}%` : '—',
+            value: formatPct(comm?.physical_premium_pct, { digits: 2, signed: true }),
             sub: '现货升贴水结构',
             valColor: 'text-[var(--text-primary)]',
             role: '现货相较期货交割升贴水',
             detail: '反映线下实物交割需求强度。',
-            reflection: comm?.physical_premium_pct != null ? `实物交割溢价 +${comm.physical_premium_pct.toFixed(2)}%。` : '待更新现货升贴水。',
+            reflection: comm?.physical_premium_pct != null ? `实物交割溢价 ${formatPct(comm.physical_premium_pct, { digits: 2, signed: true })}。` : '待更新现货升贴水。',
           },
           {
             id: 'vital_cb',
@@ -602,7 +596,7 @@ export function CompanyHeaderCard({
             valColor: 'text-rose-600 dark:text-rose-400',
             role: '主权央行官方储备结构变化',
             detail: '主权央行黄金外汇储备净变动趋势。',
-            reflection: comm?.central_bank_buying_trend || '待季度世界黄金协会数据更新。',
+            reflection: comm?.central_bank_buying_trend || '未覆盖',
           },
           {
             id: 'vital_vault',
@@ -618,32 +612,32 @@ export function CompanyHeaderCard({
           {
             id: 'vital_div_yield',
             title: '股息收益率 (TTM)',
-            value: divP?.dividend_yield_pct != null ? `${divP.dividend_yield_pct.toFixed(2)}%` : '—',
+            value: formatPct(divP?.dividend_yield_pct, { digits: 2 }),
             sub: divP?.dividend_yield_pct != null ? '近12个月分红回报' : '待分红日历归档',
             valColor: 'text-emerald-600 dark:text-emerald-400',
             role: '现金分红年化收益率',
             detail: '过去12个月累计派发现金分红除以当前股票现价。',
-            reflection: divP?.dividend_yield_pct != null ? `实测股息率为 ${divP.dividend_yield_pct.toFixed(2)}%。` : '尚未归档官方年度分红明细。',
+            reflection: divP?.dividend_yield_pct != null ? `实测股息率为 ${formatPct(divP.dividend_yield_pct, { digits: 2 })}。` : '尚未归档官方年度分红明细。',
           },
           {
             id: 'vital_payout',
             title: '股利支付率 (Payout)',
-            value: divP?.payout_ratio_pct != null ? `${divP.payout_ratio_pct.toFixed(1)}%` : '—',
+            value: formatPct(divP?.payout_ratio_pct, { digits: 1 }),
             sub: divP?.payout_ratio_pct != null ? '利润分配留存比例' : '待年报分红归档',
             valColor: 'text-[var(--text-primary)]',
             role: '分红总额占会计净利润比例',
             detail: '评估企业分红派息相对于盈利的可持续安全性。',
-            reflection: divP?.payout_ratio_pct != null ? `当前股利支付率 ${divP.payout_ratio_pct.toFixed(1)}%。` : '待补全历史派息比率数据。',
+            reflection: divP?.payout_ratio_pct != null ? `当前股利支付率 ${formatPct(divP.payout_ratio_pct, { digits: 1 })}。` : '待补全历史派息比率数据。',
           },
           {
             id: 'vital_fcf_cov',
             title: 'FCF 派息覆盖倍数',
-            value: divP?.free_cash_flow_coverage_ratio != null ? `${divP.free_cash_flow_coverage_ratio.toFixed(1)}x` : '—',
+            value: formatMultiple(divP?.free_cash_flow_coverage_ratio, { digits: 1 }),
             sub: divP?.free_cash_flow_coverage_ratio != null ? '自由现金流覆盖倍' : '待财报现金流归档',
             valColor: 'text-emerald-600 dark:text-emerald-400',
             role: '自由现金流对分红覆盖倍数',
             detail: '识别内生现金流派息与举债分红的核心定量测试。',
-            reflection: divP?.free_cash_flow_coverage_ratio != null ? `FCF 覆盖分红 ${divP.free_cash_flow_coverage_ratio.toFixed(1)} 倍。` : '待补全现金流覆盖计算。',
+            reflection: divP?.free_cash_flow_coverage_ratio != null ? `FCF 覆盖分红 ${formatNumber(divP.free_cash_flow_coverage_ratio, { digits: 1 })} 倍。` : '待补全现金流覆盖计算。',
           },
           {
             id: 'vital_growth_yrs',
@@ -658,12 +652,12 @@ export function CompanyHeaderCard({
           {
             id: 'vital_downside_vol',
             title: '下行半方差波动',
-            value: divP?.downside_volatility_pct != null ? `${divP.downside_volatility_pct.toFixed(1)}%` : '—',
+            value: formatPct(divP?.downside_volatility_pct, { digits: 1 }),
             sub: '单边下行波动测度',
             valColor: 'text-emerald-600 dark:text-emerald-400',
             role: '下行波动率',
             detail: '仅度量负向收益波动幅度。',
-            reflection: divP?.downside_volatility_pct != null ? `下行半方差 ${divP.downside_volatility_pct.toFixed(1)}%。` : '待完整日K序列归档计算。',
+            reflection: divP?.downside_volatility_pct != null ? `下行半方差 ${formatPct(divP.downside_volatility_pct, { digits: 1 })}。` : '待完整日K序列归档计算。',
           },
           {
             id: 'vital_moat_rating',
@@ -671,40 +665,40 @@ export function CompanyHeaderCard({
             value: divP?.defensive_moat_type ? '行业实证归档' : '—',
             sub: divP?.defensive_moat_type || '待定性护城河评估',
             valColor: 'text-purple-600 dark:text-purple-400',
-            role: '长期防御与造血壁垒',
+            role: '长期防御与现金流壁垒',
             detail: '现金流稳定性与行业防御定性定位。',
-            reflection: divP?.defensive_moat_type || '参考下方护城河与供应链全景模块。',
+            reflection: divP?.defensive_moat_type || '未覆盖',
           },
         ] : [
           {
             id: 'vital_wacc',
             title: '资本成本 (WACC)',
-            value: wacc?.wacc_pct != null ? `${wacc.wacc_pct.toFixed(2)}%` : '—',
+            value: formatPct(wacc?.wacc_pct, { digits: 2 }),
             sub: wacc?.beta != null ? `Beta ${wacc.beta} CAPM加权` : '待核验无风险利率',
             valColor: 'text-[var(--text-primary)]',
             role: '估值贴现基准锚',
             detail: '代表企业股权机会成本与税后债务融资成本的加权平均总资金成本，在多阶段 DCF 模型中担任所有未来现金流的贴现分母。',
             reflection: wacc?.wacc_pct != null
-              ? `当前实测 WACC 为 ${wacc.wacc_pct.toFixed(2)}%（权益成本 ${wacc.cost_of_equity_pct?.toFixed(2) ?? '—'}% · 权益权重 ${wacc.equity_weight_pct?.toFixed(1) ?? '—'}%），无虚构预设。`
+              ? `当前实测 WACC 为 ${formatPct(wacc.wacc_pct, { digits: 2 })}（权益成本 ${formatPct(wacc.cost_of_equity_pct, { digits: 2 })} · 权益权重 ${formatPct(wacc.equity_weight_pct, { digits: 1 })}）。`
               : '尚未完成实时现价、三表资本结构与对应币种无风险利率的联动测算。',
           },
           {
             id: 'vital_roe',
             title: '净资产收益率 (ROE)',
-            value: roeReal != null ? `${Number(roeReal).toFixed(1)}%` : '—',
+            value: roeReal != null ? formatPct(Number(roeReal), { digits: 1 }) : '—',
             sub: roeReal != null ? '官方三表实测回报' : '待三表归档',
             valColor: Number(roeReal) >= 20 ? 'text-rose-600 dark:text-rose-400' : 'text-[var(--text-primary)]',
-            role: '股东资本造血效率',
+            role: '股东资本回报效率',
             detail: '净利润除以归母股东权益，直观反映管理层利用股东每 1 元净资产在一年内产出的纯利润水平。',
             reflection: roeReal != null
-              ? `基于核验后官方财报三表直接核算的当期 ROE 为 ${Number(roeReal).toFixed(2)}%。`
+              ? `基于核验后官方财报三表直接核算的当期 ROE 为 ${formatPct(Number(roeReal), { digits: 2 })}。`
               : '缺少官方归母净资产或净利润披露，暂未输出 ROE。',
           },
           {
             id: 'vital_eva',
             title: '超额利差 (EVA Spread)',
             value: roeReal != null && wacc?.wacc_pct != null
-              ? `${(Number(roeReal) - wacc.wacc_pct) >= 0 ? '+' : ''}${(Number(roeReal) - wacc.wacc_pct).toFixed(1)}%`
+              ? formatPct(Number(roeReal) - wacc.wacc_pct, { digits: 1, signed: true })
               : '—',
             sub: roeReal != null && wacc?.wacc_pct != null
               ? (Number(roeReal) - wacc.wacc_pct >= 0 ? 'ROE > WACC 价值创造' : '低于资本成本线')
@@ -715,19 +709,19 @@ export function CompanyHeaderCard({
             role: '护城河价值创造利差',
             detail: '衡量企业净资产回报率超出综合资本成本 (ROE − WACC) 的正超额回报，是判断商业模式护城河宽窄的核心尺标。',
             reflection: roeReal != null && wacc?.wacc_pct != null
-              ? `实际 ROE (${Number(roeReal).toFixed(1)}%) 与 WACC (${wacc.wacc_pct.toFixed(2)}%) 差额为 ${(Number(roeReal) - wacc.wacc_pct).toFixed(1)} 个百分点。`
+              ? `实际 ROE (${formatPct(Number(roeReal), { digits: 1 })}) 与 WACC (${formatPct(wacc.wacc_pct, { digits: 2 })}) 差额为 ${formatNumber(Number(roeReal) - wacc.wacc_pct, { digits: 1, signed: true })} 个百分点。`
               : '需先完成 ROE 与 WACC 联动计算后生成超额利差。',
           },
           {
             id: 'vital_fcf',
             title: '自由现金流转化率',
-            value: fcfConvReal != null ? `${Number(fcfConvReal).toFixed(1)}%` : '—',
+            value: fcfConvReal != null ? formatPct(Number(fcfConvReal), { digits: 1 }) : '—',
             sub: fcfConvReal != null ? 'FCF / 净利润' : '待现金流三表归档',
             valColor: 'text-[var(--text-primary)]',
             role: '利润含金量验真指标',
             detail: '自由现金流与会计净利润之比，检验账面盈利有多少比例转化为真金白银净现金流入。',
             reflection: fcfConvReal != null
-              ? `当期实测自由现金流转化率为 ${Number(fcfConvReal).toFixed(1)}%（直接由官方 FCF ÷ 净利润算出）。`
+              ? `当期实测自由现金流转化率为 ${formatPct(Number(fcfConvReal), { digits: 1 })}（直接由官方 FCF ÷ 净利润算出）。`
               : '缺少完整自由现金流或净利润底账，拒绝使用模板百分比代替。',
           },
           {
@@ -746,12 +740,12 @@ export function CompanyHeaderCard({
             detail: '衡量库存商品从入库到卖出变现的平均停留天数。',
             reflection: dioProbe?.estimated_dio_days != null
               ? `根据官方财报存货余额与营业成本测算，实际 DIO 为 ${dioProbe.estimated_dio_days} 天（占营收 ${dioProbe.inventory_to_revenue_pct ?? '—'}%）。`
-              : (dioProbe?.note || '该标的财报未单列实体存货项目，暂不适用存货天数指标。'),
+              : (dioProbe?.note || '暂不适用'),
           },
           {
             id: 'vital_kmv',
             title: '偿债安全度 (KMV)',
-            value: kmvDd != null ? `${Number(kmvDd).toFixed(1)}σ` : '—',
+            value: kmvDd != null ? `${formatNumber(Number(kmvDd), { digits: 1 })}σ` : '—',
             sub: kmvDd != null
               ? (Number(kmvDd) >= 3.0 ? '远离违约警戒区' : '需关注债务压力')
               : '待KMV信用模型计算',
@@ -759,8 +753,8 @@ export function CompanyHeaderCard({
             role: '违约距离与信用度',
             detail: '基于 Merton 结构化信用模型，测算企业资产总值跌穿违约点的统计标准差距离。',
             reflection: kmvDd != null
-              ? `当前实测 Merton 违约距离为 ${Number(kmvDd).toFixed(2)}σ（破产警戒参考线为 3.0σ）。`
-              : (probes?.credit_kmv_probe?.note || '缺少有息债务或市值/股本底账，暂缓违约距离测算。'),
+              ? `当前实测 Merton 违约距离为 ${formatNumber(Number(kmvDd), { digits: 2 })}σ（破产警戒参考线为 3.0σ）。`
+              : (probes?.credit_kmv_probe?.note || '暂不可用'),
           },
         ]).map((vital) => {
           return (

@@ -4,6 +4,7 @@ import { Pagination } from '../Pagination'
 import { mosBadge, trendBadge } from '../../utils/marketTone'
 import { ValuationIndexPill } from '../common'
 import { valuationIndexNote, valuationIndexState } from '../../utils/valuationIndex'
+import { formatMoney, formatMultiple, formatNumber, formatPct } from '../../utils/format'
 
 interface CandidateListSidebarProps {
   candidatesData: CandidatesData | null
@@ -96,7 +97,7 @@ export function CandidateListSidebar({
             标的资产池索引
           </span>
           <span className="text-[11px] font-mono text-[var(--text-muted)]">
-            {candidatesData?.total ? `共 ${candidatesData.total.toLocaleString()} 家` : '加载中…'}
+            {candidatesData?.total ? `共 ${formatNumber(candidatesData.total)} 家` : '加载中…'}
           </span>
         </div>
 
@@ -366,7 +367,7 @@ export function CandidateListSidebar({
                     {item.latest_price ? (
                       <div className="flex items-center justify-end gap-1.5 font-mono">
                         <span className="font-bold text-xs text-[var(--text-primary)]">
-                          {priceSym}{Number(item.latest_price).toLocaleString()}
+                          {priceSym}{formatNumber(Number(item.latest_price))}
                         </span>
                         {item.change_percent != null && Number.isFinite(item.change_percent) && (
                           <span
@@ -376,7 +377,7 @@ export function CandidateListSidebar({
                                 : 'text-blue-600 dark:text-sky-400'
                             }`}
                           >
-                            {item.change_percent >= 0 ? '+' : ''}{Number(item.change_percent).toFixed(2)}%
+                            {item.change_percent >= 0 ? '+' : ''}{formatPct(Number(item.change_percent), { digits: 2 })}
                           </span>
                         )}
                       </div>
@@ -408,9 +409,9 @@ export function CandidateListSidebar({
                     {item.valuation_mode === 'RELATIVE_MULTIPLES' && (
                       <span className="px-1.5 py-0.2 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-semibold">
                         {item.ev_to_sales != null
-                          ? `相对估值 EV/S ${item.ev_to_sales.toFixed(1)}x`
+                          ? `相对估值 EV/S ${formatMultiple(item.ev_to_sales, { digits: 1 })}`
                           : item.p_to_e != null
-                            ? `相对估值 P/E ${item.p_to_e.toFixed(1)}x`
+                            ? `相对估值 P/E ${formatMultiple(item.p_to_e, { digits: 1 })}`
                             : '相对估值'}
                       </span>
                     )}
@@ -428,7 +429,7 @@ export function CandidateListSidebar({
                         }`}
                         title={item.fair_value != null ? `公允锚 ${item.currency === 'JPY' ? '¥' : '$'}${item.fair_value} · ${valuationIndexNote(item)}` : undefined}
                       >
-                        MoS {item.margin_of_safety_pct >= 0 ? '+' : ''}{item.margin_of_safety_pct.toFixed(1)}%
+                        MoS {formatPct(item.margin_of_safety_pct, { digits: 1, signed: true })}
                       </span>
                     )}
                     {item.latest_quarter_yoy_pct != null && (
@@ -440,12 +441,12 @@ export function CandidateListSidebar({
                             : 'bg-[var(--bg-card)] text-[var(--text-muted)] border-[var(--border-color)]'
                         }`}
                       >
-                        Q {item.latest_quarter_yoy_pct >= 0 ? '+' : ''}{item.latest_quarter_yoy_pct.toFixed(0)}%
+                        Q {formatPct(item.latest_quarter_yoy_pct, { digits: 0, signed: true })}
                       </span>
                     )}
                     {item.roic_pct != null && (
                       <span
-                        title={item.roic_distorted_by_buyback && item.nopat_to_assets_pct != null ? `回购失真 · NOPAT/资产 ${item.nopat_to_assets_pct.toFixed(1)}%` : undefined}
+                        title={item.roic_distorted_by_buyback && item.nopat_to_assets_pct != null ? `回购失真 · NOPAT/资产 ${formatPct(item.nopat_to_assets_pct, { digits: 1 })}` : undefined}
                         className={`px-1.5 py-0.2 rounded border ${
                           item.roic_distorted_by_buyback
                             ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200'
@@ -455,12 +456,12 @@ export function CandidateListSidebar({
                         }`}
                       >
                         {item.roic_distorted_by_buyback && item.nopat_to_assets_pct != null
-                          ? `ROA ${item.nopat_to_assets_pct.toFixed(1)}%`
-                          : `ROIC ${item.roic_pct.toFixed(0)}%`}
+                          ? `ROA ${formatPct(item.nopat_to_assets_pct, { digits: 1 })}`
+                          : `ROIC ${formatPct(item.roic_pct, { digits: 0 })}`}
                       </span>
                     )}
                     {item.ev_to_ebit != null && (
-                      <span className="text-[var(--text-muted)]">EV/EBIT {item.ev_to_ebit.toFixed(1)}x</span>
+                      <span className="text-[var(--text-muted)]">EV/EBIT {formatMultiple(item.ev_to_ebit, { digits: 1 })}</span>
                     )}
                     {item.fundamental_rating && (
                       <span className="ml-auto text-[9px] font-semibold text-sky-700 dark:text-sky-300">
@@ -487,7 +488,7 @@ export function CandidateListSidebar({
                         className="px-1.5 py-0.2 rounded bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/60"
                         title={`最小起购手数: ${item.effective_lot_shares ?? item.unit_lot_shares ?? 1} 股`}
                       >
-                        {(item.effective_lot_shares ?? item.unit_lot_shares ?? 1) > 1 ? '1手' : '1股'} ¥{Math.round(item.min_entry_cost_jpy).toLocaleString()}
+                        {(item.effective_lot_shares ?? item.unit_lot_shares ?? 1) > 1 ? '1手' : '1股'} {formatMoney(item.min_entry_cost_jpy, 'JP')}
                         {maxBudgetJpy != null && item.affordable_shares != null && item.affordable_shares > 0 ? ` · 可买${item.affordable_shares}股` : ''}
                       </span>
                     )}
@@ -499,7 +500,7 @@ export function CandidateListSidebar({
                             : 'text-[var(--text-muted)]'
                         }`}
                       >
-                        距枢轴 {item.dist_to_pivot_pct >= 0 ? '+' : ''}{Number(item.dist_to_pivot_pct).toFixed(1)}%
+                        距枢轴 {item.dist_to_pivot_pct >= 0 ? '+' : ''}{formatPct(Number(item.dist_to_pivot_pct), { digits: 1 })}
                       </span>
                     )}
                   </div>

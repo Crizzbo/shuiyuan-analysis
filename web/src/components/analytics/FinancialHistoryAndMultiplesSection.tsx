@@ -1,20 +1,7 @@
 import type { AutomatedValuationData, CompanyAnalysisData } from '../../types/api'
 import { currencyCodeToSymbol } from './statementUtils'
 import { trendText } from '../../utils/marketTone'
-
-function fmtMoneyCompact(val: number | null | undefined, sym: string): string {
-  if (val == null || !Number.isFinite(val)) return '—'
-  const abs = Math.abs(val)
-  const sign = val < 0 ? '-' : ''
-  if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`
-  if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(1)}M`
-  return `${sign}${sym}${abs.toLocaleString(undefined, { maximumFractionDigits: 0 })}`
-}
-
-function fmtSignedPct(val: number | null | undefined): string {
-  if (val == null || !Number.isFinite(val)) return '—'
-  return `${val > 0 ? '+' : ''}${val.toFixed(1)}%`
-}
+import { formatCompactMoney, formatMultiple, formatPct } from '../../utils/format'
 
 interface Props {
   analysis: CompanyAnalysisData
@@ -45,21 +32,21 @@ export function FinancialHistoryAndMultiplesSection({ analysis, activeValuation,
           </div>
           <div className="flex flex-wrap items-center gap-3 font-mono">
             <span>
-              单季营收 <strong className="text-[var(--text-primary)]">{fmtMoneyCompact(latestQ.revenue, qSym)}</strong>
+              单季营收 <strong className="text-[var(--text-primary)]">{formatCompactMoney(latestQ.revenue, qSym)}</strong>
               {latestQ.revenue_yoy_pct != null && (
                 <span className={`ml-1.5 font-bold ${trendText(latestQ.revenue_yoy_pct)}`}>
-                  YoY {fmtSignedPct(latestQ.revenue_yoy_pct)}
+                  YoY {formatPct(latestQ.revenue_yoy_pct, { digits: 1, signed: true })}
                 </span>
               )}
             </span>
             {latestQ.operating_margin_pct != null && (
               <span className="text-[var(--text-secondary)]">
-                营业利润率 <strong>{latestQ.operating_margin_pct.toFixed(1)}%</strong>
+                营业利润率 <strong>{formatPct(latestQ.operating_margin_pct, { digits: 1 })}</strong>
               </span>
             )}
             {latestQ.net_income != null && (
               <span className={latestQ.net_income >= 0 ? 'text-[var(--text-secondary)]' : 'text-rose-600 dark:text-rose-400'}>
-                单季净利 <strong>{fmtMoneyCompact(latestQ.net_income, qSym)}</strong>
+                单季净利 <strong>{formatCompactMoney(latestQ.net_income, qSym)}</strong>
               </span>
             )}
           </div>
@@ -71,20 +58,20 @@ export function FinancialHistoryAndMultiplesSection({ analysis, activeValuation,
           <div className="ice-block rounded-lg p-2.5">
             <div className="text-[10px] text-[var(--text-muted)]">EV / Sales (市销)</div>
             <div className="font-mono font-bold text-sm text-[var(--text-primary)] mt-0.5">
-              {mults.ev_to_sales != null ? `${mults.ev_to_sales.toFixed(2)}x` : '—'}
+              {formatMultiple(mults.ev_to_sales, { digits: 2 })}
             </div>
           </div>
           <div className="ice-block rounded-lg p-2.5">
             <div className="text-[10px] text-[var(--text-muted)]">EV / EBIT</div>
             <div className="font-mono font-bold text-sm text-[var(--text-primary)] mt-0.5">
-              {mults.ev_to_ebit != null ? `${mults.ev_to_ebit.toFixed(1)}x` : '—'}
+              {formatMultiple(mults.ev_to_ebit, { digits: 1 })}
             </div>
           </div>
           <div
             className="ice-block rounded-lg p-2.5"
             title={
               mults.sbc_adjusted && mults.stock_based_compensation
-                ? `已扣除股权激励 (SBC ${fmtMoneyCompact(mults.stock_based_compensation, sym)}) 按真实股东自由现金流重算`
+                ? `已扣除股权激励 (SBC ${formatCompactMoney(mults.stock_based_compensation, sym)}) 按真实股东自由现金流重算`
                 : undefined
             }
           >
@@ -92,7 +79,7 @@ export function FinancialHistoryAndMultiplesSection({ analysis, activeValuation,
               {mults.sbc_adjusted ? 'EV / 股东 FCF (扣SBC)' : 'EV / 实测 FCF'}
             </div>
             <div className="font-mono font-bold text-sm text-[var(--text-primary)] mt-0.5">
-              {mults.ev_to_fcf != null ? `${mults.ev_to_fcf.toFixed(1)}x` : '—'}
+              {formatMultiple(mults.ev_to_fcf, { digits: 1 })}
             </div>
           </div>
           <div className="ice-block rounded-lg p-2.5">
@@ -106,14 +93,14 @@ export function FinancialHistoryAndMultiplesSection({ analysis, activeValuation,
                     : 'text-[var(--text-primary)]'
               }`}
             >
-              {mults.fcf_yield_pct != null ? `${mults.fcf_yield_pct.toFixed(2)}%` : '—'}
+              {formatPct(mults.fcf_yield_pct, { digits: 2 })}
             </div>
           </div>
           <div
             className="ice-block rounded-lg p-2.5"
             title={
               mults.roic_distorted_by_buyback && mults.nopat_to_assets_pct != null
-                ? `连续大额股票回购致净资产缩水，建议参照 NOPAT/总资产 ${mults.nopat_to_assets_pct.toFixed(2)}%`
+                ? `连续大额股票回购致净资产缩水，建议参照 NOPAT/总资产 ${formatPct(mults.nopat_to_assets_pct, { digits: 2 })}`
                 : undefined
             }
           >
@@ -121,7 +108,7 @@ export function FinancialHistoryAndMultiplesSection({ analysis, activeValuation,
               <span>{mults.roic_distorted_by_buyback ? 'ROIC (回购失真)' : 'ROIC vs WACC'}</span>
               {mults.roic_distorted_by_buyback && mults.nopat_to_assets_pct != null && (
                 <span className="font-mono text-[9px] px-1 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300">
-                  ROA {mults.nopat_to_assets_pct.toFixed(1)}%
+                  ROA {formatPct(mults.nopat_to_assets_pct, { digits: 1 })}
                 </span>
               )}
             </div>
@@ -135,7 +122,7 @@ export function FinancialHistoryAndMultiplesSection({ analysis, activeValuation,
               }`}
             >
               {mults.roic_pct != null
-                ? `${mults.roic_pct.toFixed(1)}% (${fmtSignedPct(mults.roic_minus_wacc_pct)})`
+                ? `${formatPct(mults.roic_pct, { digits: 1 })} (${formatPct(mults.roic_minus_wacc_pct, { digits: 1, signed: true })})`
                 : '—'}
             </div>
           </div>
@@ -150,7 +137,7 @@ export function FinancialHistoryAndMultiplesSection({ analysis, activeValuation,
                     : 'text-[var(--text-primary)]'
               }`}
             >
-              {mults.net_debt_to_ebit != null ? `${mults.net_debt_to_ebit.toFixed(1)}x` : '—'}
+              {formatMultiple(mults.net_debt_to_ebit, { digits: 1 })}
             </div>
           </div>
         </div>
@@ -202,29 +189,29 @@ export function FinancialHistoryAndMultiplesSection({ analysis, activeValuation,
                       <span className="text-[10px] font-normal text-[var(--text-muted)]">({row.period_end})</span>
                     </td>
                     <td className="py-1.5 px-2.5">
-                      <span>{fmtMoneyCompact(row.revenue, histSym)}</span>
+                      <span>{formatCompactMoney(row.revenue, histSym)}</span>
                       {row.revenue_yoy_pct != null && (
                         <span
                           className={`ml-1.5 text-[10px] ${trendText(row.revenue_yoy_pct)}`}
                         >
-                          ({fmtSignedPct(row.revenue_yoy_pct)})
+                          ({formatPct(row.revenue_yoy_pct, { digits: 1, signed: true })})
                         </span>
                       )}
                     </td>
                     <td className="py-1.5 px-2.5">
-                      {row.gross_margin_pct != null ? `${row.gross_margin_pct.toFixed(1)}%` : '—'}
+                      {formatPct(row.gross_margin_pct, { digits: 1 })}
                     </td>
                     <td
                       className={`py-1.5 px-2.5 ${
                         (row.operating_margin_pct ?? 0) < 0 ? 'text-rose-600 dark:text-rose-400 font-semibold' : ''
                       }`}
                     >
-                      {row.operating_margin_pct != null ? `${row.operating_margin_pct.toFixed(1)}%` : '—'}
+                      {formatPct(row.operating_margin_pct, { digits: 1 })}
                     </td>
                     <td className="py-1.5 px-2.5">
-                      <span>{fmtMoneyCompact(row.free_cash_flow, histSym)}</span>
+                      <span>{formatCompactMoney(row.free_cash_flow, histSym)}</span>
                       {row.fcf_margin_pct != null && (
-                        <span className="ml-1 text-[10px] text-[var(--text-muted)]">({row.fcf_margin_pct.toFixed(1)}%)</span>
+                        <span className="ml-1 text-[10px] text-[var(--text-muted)]">({formatPct(row.fcf_margin_pct, { digits: 1 })})</span>
                       )}
                     </td>
                     <td className="py-1.5 px-2.5">
@@ -238,7 +225,7 @@ export function FinancialHistoryAndMultiplesSection({ analysis, activeValuation,
                                 : 'text-[var(--text-secondary)]'
                           }
                         >
-                          {fmtSignedPct(row.shares_yoy_pct)}
+                          {formatPct(row.shares_yoy_pct, { digits: 1, signed: true })}
                           {row.shares_yoy_pct <= -1.0 ? ' 回购' : row.shares_yoy_pct >= 3.0 ? ' 稀释' : ''}
                         </span>
                       ) : (
@@ -254,7 +241,7 @@ export function FinancialHistoryAndMultiplesSection({ analysis, activeValuation,
                             : 'text-[var(--text-primary)]'
                       }`}
                     >
-                      {row.roic_pct != null ? `${row.roic_pct.toFixed(1)}%` : '—'}
+                      {formatPct(row.roic_pct, { digits: 1 })}
                     </td>
                   </tr>
                 ))}

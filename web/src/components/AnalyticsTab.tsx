@@ -2,8 +2,8 @@ import { useState } from 'react'
 import type { AnalyticsFilterPreset } from '../App'
 import { useCompanyAnalytics } from '../hooks/useCompanyAnalytics'
 import { exportResearchMemo } from '../utils/exportResearchMemo'
-import { formatDeviceTime, toChinese } from '../utils/format'
-import { BarChartIcon, CoinsIcon, ErrorBoundary, RocketIcon, ShieldCheckIcon } from './common'
+import { formatDeviceTime, formatNumber } from '../utils/format'
+import { BarChartIcon, CoinsIcon, ErrorBoundary, FreshnessBadge, RocketIcon, ShieldCheckIcon } from './common'
 import { AnalyticsCompareModal } from './analytics/AnalyticsCompareModal'
 import { CandidateListSidebar } from './analytics/CandidateListSidebar'
 import { CompanyHeaderCard } from './analytics/CompanyHeaderCard'
@@ -88,7 +88,7 @@ export function AnalyticsTab({
       : analysis?.asset_category === 'Gold_And_Commodity'
         ? '黄金与实际利率'
         : analysis?.asset_category === 'Dividend_And_Defensive'
-          ? '红利安全造血'
+          ? '红利与现金流'
           : '多资产专有通道'
 
   return (
@@ -105,12 +105,12 @@ export function AnalyticsTab({
               </h1>
               <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-bold font-mono">
                 {candidatesData?.universe_listed_total
-                  ? `上市股票 ${candidatesData.universe_listed_total.toLocaleString()} 只${candidatesData.universe_extra_assets ? ` + 基金与商品 ${candidatesData.universe_extra_assets} 只` : ''}`
-                  : `全量 ${(candidatesData?.universe_total ?? candidatesData?.total ?? 0).toLocaleString()} 标的`}
+                  ? `上市股票 ${formatNumber(candidatesData.universe_listed_total)} 只${candidatesData.universe_extra_assets ? ` + 基金与商品 ${candidatesData.universe_extra_assets} 只` : ''}`
+                  : `全量 ${formatNumber(candidatesData?.universe_total ?? candidatesData?.total ?? 0)} 标的`}
               </span>
             </div>
             <p className="text-xs text-[var(--text-muted)]">
-              官方财报三表平账核验 · 多阶段自由现金流折现 (DCF) · 25 项买方级定量风险与护城河透视
+              官方财报三表平账核验 · 多阶段自由现金流折现 (DCF) · 25 项定量风险与护城河指标
             </p>
           </div>
         </div>
@@ -122,7 +122,7 @@ export function AnalyticsTab({
           <span>·</span>
           <span>{activeValuation ? '多情景DCF走廊就绪' : '多资产诊断视图'}</span>
           <span>·</span>
-          <span>{toChinese(quote?.session_type) || '等待实时同步'}</span>
+          <FreshnessBadge freshness={quote?.freshness} />
         </div>
       </div>
 
@@ -146,7 +146,7 @@ export function AnalyticsTab({
           <span>
             {showMobileSidebar
               ? '收起标的池 ✕'
-              : `切换标的 (${(candidatesData?.total ?? candidatesData?.universe_total ?? 0).toLocaleString()}家) ▼`}
+              : `切换标的 (${formatNumber(candidatesData?.total ?? candidatesData?.universe_total ?? 0)}家) ▼`}
           </span>
         </button>
       </div>
@@ -409,7 +409,6 @@ export function AnalyticsTab({
                 <TradingKlineChartCard
                   ticker={analysis.ticker}
                   market={analysis.market}
-                  sym={sym}
                   ohlcvProbe={probes?.timing_and_ohlcv_probe}
                   executionPlan={analysis.trading_execution_plan}
                   traderContext={analysis.trader_position_context}

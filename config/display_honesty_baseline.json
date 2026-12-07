@@ -1,32 +1,9 @@
 {
-  "rules_version": "2026-12-07.1",
+  "rules_version": "2026-12-07.2",
   "说明": "页面用语检查底数（scripts/verify_display_honesty.py --tighten 生成，只降不升，勿手改调高）。",
   "counts": {
     "finance_tools/governance_and_pipeline/universe_definitions.py": {
       "hype_terms": 14
-    },
-    "web/src/components/analytics/CompanyHeaderCard.tsx": {
-      "hype_terms": 2,
-      "raw_number_format": 50,
-      "literal_fallback_conclusion": 5
-    },
-    "web/src/components/analytics/MultiAssetPenetrationCard.tsx": {
-      "hype_terms": 3,
-      "raw_number_format": 15
-    },
-    "web/src/components/analytics/QuantitativeProbesCard.tsx": {
-      "hype_terms": 1,
-      "raw_number_format": 3,
-      "literal_fallback_conclusion": 6
-    },
-    "web/src/components/analytics/QuantMetricsSuiteCard.tsx": {
-      "hype_terms": 3,
-      "raw_number_format": 3,
-      "literal_fallback_conclusion": 3
-    },
-    "web/src/components/AnalyticsTab.tsx": {
-      "hype_terms": 2,
-      "raw_number_format": 3
     },
     "web/src/components/collection/BatchQuotesWorkbench.tsx": {
       "hype_terms": 1,
@@ -35,39 +12,6 @@
     },
     "web/src/components/collection/ProductionTaskMatrix.tsx": {
       "hype_terms": 1
-    },
-    "web/src/components/analytics/AnalyticsCompareModal.tsx": {
-      "raw_number_format": 12
-    },
-    "web/src/components/analytics/CandidateListSidebar.tsx": {
-      "raw_number_format": 13
-    },
-    "web/src/components/analytics/DcfManualCalculatorForm.tsx": {
-      "raw_number_format": 1
-    },
-    "web/src/components/analytics/DcfValuationCorridorCard.tsx": {
-      "raw_number_format": 22,
-      "literal_fallback_conclusion": 3
-    },
-    "web/src/components/analytics/EventImpactStreamCard.tsx": {
-      "raw_number_format": 2
-    },
-    "web/src/components/analytics/FinancialHistoryAndMultiplesSection.tsx": {
-      "raw_number_format": 17
-    },
-    "web/src/components/analytics/IndustrySupplyChainCard.tsx": {
-      "raw_number_format": 6
-    },
-    "web/src/components/analytics/TradeExecutionPlannerCard.tsx": {
-      "raw_number_format": 10,
-      "literal_fallback_conclusion": 1
-    },
-    "web/src/components/analytics/TradingKlineChartCard.tsx": {
-      "raw_number_format": 14,
-      "literal_fallback_conclusion": 1
-    },
-    "web/src/components/analytics/ValuationRangeRuler.tsx": {
-      "raw_number_format": 6
     },
     "web/src/components/audit/AuditRulesAndAnomaliesPanel.tsx": {
       "raw_number_format": 1

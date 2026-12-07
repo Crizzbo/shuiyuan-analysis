@@ -62,12 +62,7 @@ export const CHINESE_LABELS: Record<string, string> = {
   scheduled: '定时触发',
   manual: '手动触发',
 
-  // 2. 数据与行情新鲜度 (统一 SSOT)
-  FRESH: '盘中实时',
-  PREVIOUS_CLOSE: '前收盘基准',
-  STALE_BLOCKED: '前收盘基准',
-  NOT_CONFIGURED: '待配置源',
-  NO_QUOTE: '待补行情',
+  // 2. 数据状态（行情时效文字不在此处：统一由后端按 config/quote_freshness_labels.json 生成 freshness.text_zh）
   NO_FILING: '缺少财报',
   READY: '数据已就绪',
   ARCHIVED_BASELINE: '基线归档',
@@ -122,8 +117,6 @@ export const CHINESE_LABELS: Record<string, string> = {
   ALL: '全部市场',
   US: '美股市场 (SEC)',
   JP: '日股市场 (JPX)',
-  previous_close_baseline: '前收盘基准',
-  regular_trading: '盘中实时',
   pre_market: '盘前交易',
   after_hours: '盘后交易',
 }
@@ -193,6 +186,37 @@ export function formatPct(v: number | null | undefined, { digits = 1, signed = f
 export function formatMultiple(v: number | null | undefined, { digits = 1 }: NumberStyle = {}): string {
   const body = formatNumber(v, { digits })
   return body === MISSING_VALUE ? body : `${body}x`
+}
+
+const COMPACT_STEPS: { min: number; div: number; unit: string }[] = [
+  { min: 1e9, div: 1e9, unit: 'B' },
+  { min: 1e6, div: 1e6, unit: 'M' },
+]
+
+/**
+ * 大额金额缩写：-$1.23B、$456.7M，不足百万显示千分位整数。
+ * symbol 由调用方给出（财报金额按报表币种，可能不同于交易市场）；digits 只作用于 B/M 缩写。
+ */
+export function formatCompactMoney(v: number | null | undefined, symbol = '', { digits = 2, signed = false }: NumberStyle = {}): string {
+  if (!isFiniteNumber(v)) return MISSING_VALUE
+  const abs = Math.abs(v)
+  const step = COMPACT_STEPS.find((s) => abs >= s.min)
+  const body = step ? `${formatNumber(abs / step.div, { digits })}${step.unit}` : formatNumber(abs)
+  return `${signOf(v, step ? digits : 0, signed)}${symbol}${body}`
+}
+
+/** 成交量：亿 / 万为单位，不足一万显示千分位整数；非正数视为缺值。 */
+export function formatVolume(v: number | null | undefined): string {
+  if (!isFiniteNumber(v) || v <= 0) return MISSING_VALUE
+  if (v >= 1e8) return `${formatNumber(v / 1e8, { digits: 2 })}亿`
+  if (v >= 1e4) return `${formatNumber(v / 1e4, { digits: 1 })}万`
+  return formatNumber(v)
+}
+
+/** 图表坐标、输入框数值：按位数四舍五入后仍是数字（不加千分位、不加单位），不用于页面文字。 */
+export function roundTo(v: number, digits = 2): number {
+  const k = 10 ** digits
+  return Math.round(v * k) / k
 }
 
 /**

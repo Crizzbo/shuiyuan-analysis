@@ -3,6 +3,7 @@ import type {
   IndicatorItem,
   KpiItem,
   MarketQuoteItem,
+  QuoteFreshness,
   SepaBreadthData,
 } from './common'
 import type { LogItem, PipelineStatusData } from './collection'
@@ -373,15 +374,6 @@ export interface MarketQuotesData {
   all_quotes?: MarketQuoteItem[]
   total_ready?: number
   stale_blocked_count?: number
-}
-
-/** 行情时效标签：后端按 config/quote_freshness_labels.json 生成，页面只显示 text_zh */
-export interface QuoteFreshness {
-  status: string
-  label_zh: string
-  tone: 'live' | 'baseline' | 'stale' | 'missing' | string
-  as_of_date: string | null
-  text_zh: string
 }
 
 export interface WatchlistMonitorItem {

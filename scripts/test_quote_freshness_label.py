@@ -5,7 +5,9 @@
 - 不认识的状态标“时效未知”，不默认成“前收盘基准”；没有时间只给标签。
 - 2026-12-07.1：官方数据源逐个列名（财政部、日本财务省、劳工统计局月度不再统称“官方日度数据”）；
   大盘基准指数、多资产矩阵、宏观指标三处不再各自写映射，统一附带 freshness；价格取自本地日线时标“本地日线收盘”。
-只用内存数据，不读写 data/。
+- 2026-12-07.2：“暂无行情”“未接入数据源”不附日期；个股分析的行情附带 freshness（复制后再加，不改行情缓存），
+  分析页抬头、标的概况与导出备忘录显示后端标签，前端词典不再自带行情时效文字。
+只用内存数据与项目内临时目录，不读写 data/。
 """
 
 from __future__ import annotations
@@ -19,6 +21,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels  # noqa: E402
+from financial_reporting.watersource_terminal_service import WatersourceTerminalService  # noqa: E402
+from scripts.test_support.fixtures import project_temp  # noqa: E402
+from scripts.test_terminal_refresh_performance import write_quote  # noqa: E402
 
 LABELS = load_freshness_labels()
 
@@ -50,6 +55,11 @@ class TestFreshnessLabel(unittest.TestCase):
         self.assertEqual(freshness_label("PREVIOUS_CLOSE", "不是时间", "US", LABELS)["text_zh"], "前收盘基准")
         self.assertEqual(freshness_label("PREVIOUS_CLOSE", "2026-12-04T16:00:00", "US", LABELS)["as_of_date"], "2026-12-04")
 
+    def test_missing_quote_has_no_date(self):
+        for status, label in (("NO_QUOTE", "暂无行情"), ("NOT_CONFIGURED", "未接入数据源")):
+            result = freshness_label(status, "2026-12-04T21:00:00Z", "US", LABELS)
+            self.assertEqual((result["text_zh"], result["as_of_date"]), (label, None))
+
 
 class TestOfficialSources(unittest.TestCase):
     def test_each_official_source_named(self):
@@ -80,6 +90,44 @@ class TestDashboardUsesLabels(unittest.TestCase):
         self.assertIn("<FreshnessBadge freshness={g.freshness}", compass)
         matrix = (ROOT / "web/src/components/dashboard/MacroMultiAssetMatrixCard.tsx").read_text(encoding="utf-8")
         self.assertIn("<FreshnessBadge freshness={row.freshness}", matrix)
+
+
+class TestCompanyQuoteFreshness(unittest.TestCase):
+    def setUp(self):
+        root = project_temp(self, "freshness-company-")
+        raw = root / "data" / "google-finance" / "raw"
+        raw.mkdir(parents=True)
+        write_quote(raw, "20261204T210000", "NVDA", 140.0)
+        self.svc = WatersourceTerminalService(project_root=root, auto_seed_board=False)
+
+    def quote(self, ticker):
+        result = self.svc.get_company_analysis(ticker)
+        return result.get("data", result)["quote"]
+
+    def test_quote_carries_label_without_touching_cache(self):
+        self.assertEqual(self.quote("NVDA")["freshness"]["text_zh"], "前收盘基准 · 2026-12-04")
+        cached, _ = self.svc._read_latest_raw_quotes()
+        self.assertNotIn("freshness", cached["NVDA"])
+
+    def test_unlisted_quote_says_not_configured(self):
+        self.assertEqual(self.quote("ZZZZ")["freshness"]["text_zh"], "未接入数据源")
+
+
+class TestAnalyticsUsesLabels(unittest.TestCase):
+    def test_frontend_dictionary_has_no_freshness_words(self):
+        fmt = (ROOT / "web/src/utils/format.ts").read_text(encoding="utf-8")
+        labels = fmt.split("export const CHINESE_LABELS", 1)[1].split("export function toChinese", 1)[0]
+        for key in ("FRESH:", "PREVIOUS_CLOSE:", "STALE_BLOCKED:", "previous_close_baseline:", "regular_trading:"):
+            self.assertNotIn(key, labels)
+
+    def test_pages_show_backend_label(self):
+        for rel in ("web/src/components/analytics/CompanyHeaderCard.tsx", "web/src/components/AnalyticsTab.tsx"):
+            src = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertIn("<FreshnessBadge freshness={quote?.freshness}", src, rel)
+            self.assertNotIn("session_type", src, rel)
+        memo = (ROOT / "web/src/utils/exportResearchMemo.ts").read_text(encoding="utf-8")
+        self.assertIn("quote?.freshness?.text_zh", memo)
+        self.assertNotIn("toChinese", memo)
 
 
 class TestWatchlistUsesLabels(unittest.TestCase):

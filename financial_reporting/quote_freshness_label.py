@@ -3,6 +3,7 @@
 
 页面只显示这里生成的标签；不认识的状态显示“时效未知”，不默认成“前收盘基准”。
 时间按该市场当地时间换算（美股美东、日股东京），日期即该笔行情所属的交易日。
+没有行情可言的状态（配置 with_date: false，如“暂无行情”）不附日期，免得读者以为那天有数据。
 """
 
 from __future__ import annotations
@@ -40,7 +41,7 @@ def freshness_label(data_status: Optional[str], timestamp: Optional[str], market
     """返回 {status, label_zh, tone, as_of_date, text_zh}；text_zh 为页面直接显示的整句。"""
     known = data_status in labels["statuses"]
     rule = labels["statuses"][data_status] if known else labels["unknown"]
-    local = _market_local(timestamp, str(market or "").upper(), labels)
+    local = _market_local(timestamp, str(market or "").upper(), labels) if rule.get("with_date", True) else None
     as_of_date = local.date().isoformat() if local else None
     if local and rule.get("with_time"):
         zone = labels["market_timezones"].get(str(market or "").upper(), {})

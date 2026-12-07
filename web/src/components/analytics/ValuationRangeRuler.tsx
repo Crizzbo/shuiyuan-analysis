@@ -1,13 +1,14 @@
 import type { ValuationCorridor } from '../../types/api'
+import { formatMoney, formatPct } from '../../utils/format'
 
 interface ValuationRangeRulerProps {
   corridor: ValuationCorridor
   curPrice: number
-  sym: string
+  market: string
   mos: number
 }
 
-export function ValuationRangeRuler({ corridor, curPrice, sym, mos }: ValuationRangeRulerProps) {
+export function ValuationRangeRuler({ corridor, curPrice, market, mos }: ValuationRangeRulerProps) {
   const pFloor = corridor.conservative_floor.value_per_share
   const pBase = corridor.base_fair_value.value_per_share
   const pOpt = corridor.optimistic_target.value_per_share
@@ -62,7 +63,7 @@ export function ValuationRangeRuler({ corridor, curPrice, sym, mos }: ValuationR
               : 'text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-500/35'
           }`}
         >
-          {mos >= 0 ? `安全边际 +${mos.toFixed(1)}%` : `估值溢价 ${Math.abs(mos).toFixed(1)}%`}
+          {mos >= 0 ? `安全边际 ${formatPct(mos, { digits: 1, signed: true })}` : `估值溢价 ${formatPct(Math.abs(mos), { digits: 1 })}`}
         </span>
       </div>
 
@@ -85,19 +86,19 @@ export function ValuationRangeRuler({ corridor, curPrice, sym, mos }: ValuationR
 
           <div className="absolute top-0 -mt-1 w-0.5 h-5 bg-blue-500 -translate-x-1/2" style={{ left: `${floorPos}%` }}>
             <div className={`absolute ${rowTopClass(rowMap.floor ?? 0)} ${alignClass(floorPos)} text-[10px] font-mono text-blue-600 dark:text-sky-400 whitespace-nowrap`}>
-              <div>底线 {sym}{pFloor.toFixed(1)}</div>
+              <div>底线 {formatMoney(pFloor, market)}</div>
             </div>
           </div>
 
           <div className="absolute top-0 -mt-1.5 w-1 h-6 bg-slate-800 dark:bg-slate-200 -translate-x-1/2" style={{ left: `${basePos}%` }}>
             <div className={`absolute ${rowTopClass(rowMap.base ?? 0)} ${alignClass(basePos)} text-[10px] font-mono font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap`}>
-              <div>公允 {sym}{pBase.toFixed(1)}</div>
+              <div>公允 {formatMoney(pBase, market)}</div>
             </div>
           </div>
 
           <div className="absolute top-0 -mt-1 w-0.5 h-5 bg-rose-500 -translate-x-1/2" style={{ left: `${optPos}%` }}>
             <div className={`absolute ${rowTopClass(rowMap.opt ?? 0)} ${alignClass(optPos)} text-[10px] font-mono text-rose-600 dark:text-rose-400 whitespace-nowrap`}>
-              <div>靶心 {sym}{pOpt.toFixed(1)}</div>
+              <div>靶心 {formatMoney(pOpt, market)}</div>
             </div>
           </div>
 
@@ -109,7 +110,7 @@ export function ValuationRangeRuler({ corridor, curPrice, sym, mos }: ValuationR
                 }`}
               >
                 <span>现价</span>
-                <span>{sym}{curPrice.toFixed(2)}</span>
+                <span>{formatMoney(curPrice, market)}</span>
               </div>
               <div
                 className={`w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-t-[5px] ${

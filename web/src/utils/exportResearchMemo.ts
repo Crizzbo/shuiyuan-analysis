@@ -1,5 +1,5 @@
 import type { AutomatedValuationData, CompanyAnalysisData } from '../types/api'
-import { toChinese } from '../utils/format'
+import { formatMoney } from '../utils/format'
 import { showToast } from '../utils/toast'
 
 export function exportResearchMemo(
@@ -16,7 +16,7 @@ export function exportResearchMemo(
   const mdLines = [
     `# ${analysis.ticker} (${analysis.company_name}) 买方深度投研备忘录`,
     `- **数据基准时效**: ${generatedAt}`,
-    `- **当前报价**: ${sym}${curPrice.toFixed(2)} (${toChinese(quote?.session_type) || '待同步'})`,
+    `- **当前报价**: ${formatMoney(curPrice > 0 ? curPrice : null, analysis.market)} (${quote?.freshness?.text_zh ?? '时效未知'})`,
     `- **所属市场与行业**: ${analysis.market} · ${indProf?.sector_name_zh || '—'} / ${indProf?.industry_name_zh || '—'}`,
     '',
     '## 1. 多阶段 DCF 估值走廊与资本成本',

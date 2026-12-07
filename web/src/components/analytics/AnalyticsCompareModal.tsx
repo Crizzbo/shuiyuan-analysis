@@ -1,5 +1,6 @@
 import type { FormEvent } from 'react'
 import type { AutomatedValuationData, CompanyAnalysisData } from '../../types/api'
+import { formatMultiple, formatNumber, formatPct } from '../../utils/format'
 
 interface AnalyticsCompareModalProps {
   analysis: CompanyAnalysisData
@@ -56,26 +57,26 @@ function buildCompareColumn(
       : item.ai_qualitative_analysis?.supply_chain_analysis?.upstream_suppliers?.core_suppliers || '—'
 
   return {
-    priceText: price > 0 ? `${ccy}${price.toFixed(2)}` : '—',
-    fairText: fair != null ? `${ccy}${fair.toFixed(2)}` : '—',
-    mosText: mos != null ? `${mos.toFixed(1)}%` : '—',
+    priceText: price > 0 ? `${ccy}${formatNumber(price, { digits: 2 })}` : '—',
+    fairText: fair != null ? `${ccy}${formatNumber(fair, { digits: 2 })}` : '—',
+    mosText: formatPct(mos, { digits: 1 }),
     waccBetaText:
       wacc?.wacc_pct != null
-        ? `${wacc.wacc_pct.toFixed(2)}% / β=${wacc.beta?.toFixed(2) ?? '—'}`
+        ? `${formatPct(wacc.wacc_pct, { digits: 2 })} / β=${formatNumber(wacc.beta, { digits: 2 })}`
         : wacc?.beta != null
-          ? `β=${wacc.beta.toFixed(2)}`
+          ? `β=${formatNumber(wacc.beta, { digits: 2 })}`
           : '—',
     profitabilityText: `${ratios?.roe_pct ?? '—'}% / ${ratios?.operating_margin_pct ?? '—'}%`,
     fcfConvText: `${ratios?.fcf_conversion_pct ?? '—'}%`,
-    multiplesText: `EV/EBIT ${mults?.ev_to_ebit != null ? `${mults.ev_to_ebit.toFixed(1)}x` : '—'} · FCF率 ${mults?.fcf_yield_pct != null ? `${mults.fcf_yield_pct.toFixed(1)}%` : '—'}`,
+    multiplesText: `EV/EBIT ${formatMultiple(mults?.ev_to_ebit, { digits: 1 })} · FCF率 ${formatPct(mults?.fcf_yield_pct, { digits: 1 })}`,
     roicSpreadText:
       mults?.roic_pct != null
-        ? `ROIC ${mults.roic_pct.toFixed(1)}% (利差 ${mults.roic_minus_wacc_pct != null ? `${mults.roic_minus_wacc_pct > 0 ? '+' : ''}${mults.roic_minus_wacc_pct.toFixed(1)}%` : '—'})`
+        ? `ROIC ${formatPct(mults.roic_pct, { digits: 1 })} (利差 ${mults.roic_minus_wacc_pct != null ? `${mults.roic_minus_wacc_pct > 0 ? '+' : ''}${formatPct(mults.roic_minus_wacc_pct, { digits: 1 })}` : '—'})`
         : '—',
     industryText: ind
-      ? `${ind.sector_name_zh} · ${ind.industry_name_zh}${ind.sec_sic ? ` [SIC ${ind.sec_sic}]` : ''}${econ?.typical_markup_ratio ? ` (Hall ${econ.typical_markup_ratio.toFixed(2)}x)` : ''}`
+      ? `${ind.sector_name_zh} · ${ind.industry_name_zh}${ind.sec_sic ? ` [SIC ${ind.sec_sic}]` : ''}${econ?.typical_markup_ratio ? ` (Hall ${formatMultiple(econ.typical_markup_ratio, { digits: 2 })})` : ''}`
       : '—',
-    gmDioText: `毛利 ${gmPct != null ? `${gmPct.toFixed(1)}%` : '—'}${cmp?.gross_margin_verdict ? ` (${cmp.gross_margin_verdict})` : ''} · DIO ${dioDays != null ? `${Math.round(dioDays)}天` : '—'}`,
+    gmDioText: `毛利 ${formatPct(gmPct, { digits: 1 })}${cmp?.gross_margin_verdict ? ` (${cmp.gross_margin_verdict})` : ''} · DIO ${dioDays != null ? `${Math.round(dioDays)}天` : '—'}`,
     sepaRsText: `${plan?.trend_stage_zh || item.quantitative_probes?.timing_and_ohlcv_probe?.sepa_telemetry?.trend_stage_zh || '—'} · RS ${plan?.rs_rank ?? '—'}`,
     pricingText: sc?.pricing_power_verdict || '—',
     upstreamText: upstream,

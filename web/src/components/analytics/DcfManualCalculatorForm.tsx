@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { api } from '../../services/api'
 import { getErrorMessage, showToast } from '../../utils/toast'
 import { fmtStatementValue } from './statementUtils'
+import { formatNumber } from '../../utils/format'
 
 interface DcfManualCalculatorFormProps {
   market: string
@@ -150,7 +151,7 @@ export function DcfManualCalculatorForm({ market, sym }: DcfManualCalculatorForm
         {manualRes && (
           <div className="font-mono text-xs text-sky-700 dark:text-sky-300 font-bold">
             每股内在价值: {sym}
-            {manualRes.value_per_share.toFixed(2)} · 股权价值: {fmtStatementValue(manualRes.equity_value, sym)} · EV:{' '}
+            {formatNumber(manualRes.value_per_share, { digits: 2 })} · 股权价值: {fmtStatementValue(manualRes.equity_value, sym)} · EV:{' '}
             {fmtStatementValue(manualRes.enterprise_value, sym)}
           </div>
         )}

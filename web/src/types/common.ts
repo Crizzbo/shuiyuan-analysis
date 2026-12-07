@@ -61,6 +61,15 @@ export interface KpiItem {
   tone: 'good' | 'warning' | 'accent' | 'critical' | 'info' | string
 }
 
+/** 行情时效标签：后端按 config/quote_freshness_labels.json 生成，页面只显示 text_zh */
+export interface QuoteFreshness {
+  status: string
+  label_zh: string
+  tone: 'live' | 'baseline' | 'stale' | 'missing' | string
+  as_of_date: string | null
+  text_zh: string
+}
+
 export interface MarketQuoteItem {
   ticker: string
   market: 'US' | 'JP' | string
@@ -77,6 +86,7 @@ export interface MarketQuoteItem {
   staleness_status?: string
   is_valid: boolean
   data_status: 'FRESH' | 'PREVIOUS_CLOSE' | 'STALE_BLOCKED' | 'NOT_CONFIGURED' | string
+  freshness?: QuoteFreshness | null
   source?: string
   source_file?: string
   sparkline_data?: number[]
