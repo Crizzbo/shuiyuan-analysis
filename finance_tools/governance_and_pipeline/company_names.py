@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+import time
 import unicodedata
 from pathlib import Path
 from typing import Dict, Optional, Tuple
@@ -19,8 +20,10 @@ from financial_core.engines.tiered_universe_manager import TieredUniverseManager
 ROOT = Path(__file__).resolve().parents[2]
 NAMES_PATH = ROOT / "config" / "company_names.json"
 
-# 按文件路径缓存展平后的名称表，文件修改时间或大小变了才重读
-_NAMES_CACHE: Dict[Path, Tuple[Tuple[int, int], Dict[str, str]]] = {}
+# 按文件路径缓存展平后的名称表：(文件修改时间与大小, 展平结果, 上次核对时间)。
+# 全市场列表一次要查上万个名字，每次都读文件状态太慢，所以每秒最多核对一次文件是否改过。
+_NAMES_CACHE: Dict[Path, Tuple[Tuple[int, int], Dict[str, str], float]] = {}
+_RECHECK_SECONDS = 1.0
 
 
 def normalize_ticker(ticker: str) -> str:
@@ -33,10 +36,14 @@ def normalize_ticker(ticker: str) -> str:
 
 def load_company_names(path: Path = NAMES_PATH) -> Dict[str, str]:
     """读名称表，展平成 {代码: 中文简称}。同一代码在不同分组里出现两次直接报错。"""
+    now = time.monotonic()
+    cached = _NAMES_CACHE.get(path)
+    if cached and now - cached[2] < _RECHECK_SECONDS:
+        return cached[1]
     stat = path.stat()
     signature = (stat.st_mtime_ns, stat.st_size)
-    cached = _NAMES_CACHE.get(path)
     if cached and cached[0] == signature:
+        _NAMES_CACHE[path] = (signature, cached[1], now)
         return cached[1]
     flat: Dict[str, str] = {}
     for group in json.loads(path.read_text(encoding="utf-8"))["names"].values():
@@ -44,7 +51,7 @@ def load_company_names(path: Path = NAMES_PATH) -> Dict[str, str]:
             if code in flat:
                 raise ValueError(f"名称表代码重复：{code}")
             flat[code] = name_zh
-    _NAMES_CACHE[path] = (signature, flat)
+    _NAMES_CACHE[path] = (signature, flat, now)
     return flat
 
 

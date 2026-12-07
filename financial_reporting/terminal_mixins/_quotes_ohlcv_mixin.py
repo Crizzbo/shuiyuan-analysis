@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from financial_core.pipeline.information_pipeline_board_engine import MACRO_INDICATORS_TEMPLATE_SPECS
 from finance_tools.governance_and_pipeline.data_readiness_tracker import excluded_quote_stamps, is_excluded_quote
+from finance_tools.governance_and_pipeline.company_names import company_identity, display_name
 from finance_tools.governance_and_pipeline.market_close_store import close_quotes, close_root, load_latest_market_close
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels
@@ -25,7 +26,6 @@ from financial_reporting.quote_freshness_label import freshness_label, load_fres
 from ._common import (
     JP_CORE_EQUITIES,
     JP_INDEX_TICKERS,
-    TICKER_ZH_FALLBACK,
     US_INDEX_TICKERS,
     _safe_read_json,
     _utc_now_iso,
@@ -572,7 +572,8 @@ class _QuotesOhlcvMixin:
             formatted_quotes[ticker] = {
                 "ticker": ticker,
                 "market": market,
-                "company_name": obj.get("company_name") or TICKER_ZH_FALLBACK.get(ticker, ticker),
+                # 显示名统一查名称表；行情文件里存的是采集当时写入的名字，可能是旧名，不用
+                "company_name": display_name(ticker, market),
                 "price": price if is_valid else None,
                 "raw_price": price if isinstance(price, (int, float)) and math.isfinite(price) else None,
                 "previous_close": prev_close,
@@ -642,7 +643,7 @@ class _QuotesOhlcvMixin:
             if (cur_price is not None and prev_close and prev_close > 0 and 0.55 <= (cur_price / prev_close) <= 1.85)
             else (q.get("change_percent") if (q and cur_price is not None) else None)
         )
-        company_name = (q or {}).get("company_name") or TICKER_ZH_FALLBACK.get(clean_ticker, clean_ticker)
+        company_name = display_name(clean_ticker, market)
         return self._envelope(
             {
                 "ticker": clean_ticker,
@@ -713,14 +714,11 @@ class _QuotesOhlcvMixin:
             sepa_meta = sepa_lookup.get(tk) or {}
             ohlcv_entry = self._load_single_ticker_ohlcv(tk)
             bars = ohlcv_entry[1] if (ohlcv_entry and ohlcv_entry[0] == "daily_archive") else []
-            c_name = (
-                q.get("company_name")
-                or sepa_meta.get("company_name")
-                or TICKER_ZH_FALLBACK.get(tk)
-                or tk
-            )
-            asset_cat = AssetClassClassifier.classify(tk, c_name)
-            is_non_corp = AssetClassClassifier.is_non_corporate_instrument(tk, c_name)
+            identity = company_identity(tk, mkt)
+            c_name = identity["display_name"]
+            classify_name = identity["official_name"] or c_name  # 按名称关键词归类时用官方登记名，信息比中文简称完整
+            asset_cat = AssetClassClassifier.classify(tk, classify_name)
+            is_non_corp = AssetClassClassifier.is_non_corporate_instrument(tk, classify_name)
 
             cur_px = q.get("price") if (q.get("is_valid") and isinstance(q.get("price"), (int, float)) and q["price"] > 0) else None
             can_alert = cur_px is not None and q.get("data_status") in ("FRESH", "PREVIOUS_CLOSE")
@@ -830,8 +828,7 @@ class _QuotesOhlcvMixin:
                 "ticker": tk,
                 "market": mkt,
                 "currency": curr,
-                # 显示名优先取报告层整理过的中文名表；行情记录里存的旧名带有未经核实的夸大描述
-                "company_name": TICKER_ZH_FALLBACK.get(tk) or c_name,
+                "company_name": c_name,
                 "asset_category": asset_cat.value,
                 "is_non_corporate": is_non_corp,
                 "price": round(float(cur_px), 2) if cur_px is not None else None,

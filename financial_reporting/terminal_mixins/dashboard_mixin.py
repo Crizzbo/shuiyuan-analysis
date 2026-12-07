@@ -12,11 +12,11 @@ from typing import Any, Dict, List, Optional, Tuple
 from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 from financial_core.engines.holistic_market_synthesis_engine import synthesize_holistic_market_thinking
 from financial_core.engines.prediction_ledger import PredictionLedger
+from finance_tools.governance_and_pipeline.company_names import display_name
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels
 
 from ._common import (
-    TICKER_ZH_FALLBACK,
     _safe_read_json,
     _utc_now_iso,
     compute_realized_volatility_pct,
@@ -34,7 +34,6 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
         benchmarks_meta = [
             {
                 "ticker": "SPY",
-                "name_zh": "标普500 ETF",
                 "role": "美股大盘蓝筹基准",
                 "detail": "追踪标普500指数，代表美国500家最具系统重要性蓝筹企业加权综合表现，全盘资产定价第一锚。",
                 "param_reflection": "当前报价与涨跌幅反映美股主流宽基与机构权重核心资产的风险偏好。正收益体现流动性接纳度良好，机构防守仓位向蓝筹巨头集聚。",
@@ -44,7 +43,6 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             },
             {
                 "ticker": "QQQ",
-                "name_zh": "纳斯达克100 ETF",
                 "role": "科技龙头与核心成长",
                 "detail": "追踪纳斯达克100核心科技、算力基础设施与数字经济龙头，衡量全市场科技风险偏好风向标。",
                 "param_reflection": "当前涨跌幅反映全球科技龙头、AI算力与数字经济成长股的风险偏好。弹性强于大盘体现资金正溢价追逐高成长确定性。",
@@ -54,7 +52,6 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             },
             {
                 "ticker": "DIA",
-                "name_zh": "道琼斯工业 ETF",
                 "role": "工业与价值蓝筹权重",
                 "detail": "追踪道琼斯工业平均指数，聚焦传统重工、医疗、消费品与金融防守类实体龙头价值溢价。",
                 "param_reflection": "当前涨跌幅反映传统重工业、消费与金融蓝筹的价值防御属性。波动较缓体现实体经济复苏基准面稳健。",
@@ -64,7 +61,6 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             },
             {
                 "ticker": "IWM",
-                "name_zh": "罗素2000 ETF",
                 "role": "中小盘流动性敏感标的",
                 "detail": "追踪美国中小市值企业，对美元流动性收紧与短端借贷利率变动最敏感的风险偏好温度计。",
                 "param_reflection": "当前涨跌幅反映美国本土中小市值企业流动性与信贷承压状况。负向波动反映短端高利率对中小微企业融资成本形成实质压制。",
@@ -74,7 +70,6 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             },
             {
                 "ticker": "1306",
-                "name_zh": "东证 TOPIX ETF",
                 "role": "日本全市场核心基准",
                 "detail": "追踪东证全市场指数（TOPIX），穿透覆盖日本制造业、银行综合商社与内需消费基础底账。",
                 "param_reflection": "当前涨跌幅反映日本东证全市场基础实体制造与金融商社盈利景气度。温和上行反映企业治理改善与稳健分红回购预期。",
@@ -84,7 +79,6 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             },
             {
                 "ticker": "^N225",
-                "name_zh": "日经225指数",
                 "role": "日本出口与半导体风向标",
                 "detail": "追踪日经225价格加权指数，高权重覆盖东京电子、爱德万测试、软银等高端半导体与出口制造业。",
                 "param_reflection": "当前涨跌幅反映日本高端出口半导体与科技巨头对全球周期敏感度。正向扩张反映全球科技资本开支对日本供应链拉动。",
@@ -94,7 +88,6 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             },
             {
                 "ticker": "SMH",
-                "name_zh": "半导体行业 ETF",
                 "role": "全球芯片与算力风向标",
                 "detail": "重仓英伟达、台积电、博通、ASML等全球半导体产业链核心，决定高科技牛市主升浪核心动能。",
                 "param_reflection": "当前涨跌幅反映全球芯片、GPU算力与代工全产业链资本开支景气度。领涨大盘反映AI算力硬件军备竞赛处于高景气周期。",
@@ -104,7 +97,6 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             },
             {
                 "ticker": "USDJPY",
-                "name_zh": "美元兑日元 (USD/JPY)",
                 "role": "日美利差与汇率承压",
                 "detail": "日美两大利率体系利差主导的汇率指标，直接影响日企海外汇回利润结算与全球套息交易流动性。",
                 "param_reflection": "当前汇率涨跌反映日美央行利差博弈与全球套息交易流动性。美元走强意味着日元贬值，利好日企出口利润但加剧输入型通胀。",
@@ -161,7 +153,7 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
 
             result.append({
                 "ticker": ticker,
-                "name_zh": meta["name_zh"],
+                "name_zh": display_name(ticker, meta["market"]),
                 "price": price_val,
                 "formatted_price": formatted_price,
                 "change": chg_str,

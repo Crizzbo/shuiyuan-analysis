@@ -11,12 +11,12 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 from financial_core.engines.prediction_ledger import PredictionLedger
+from finance_tools.governance_and_pipeline.company_names import display_name
 from finance_tools.governance_and_pipeline.macro_snapshot import ARCHIVE_DB_REL, load_macro_snapshot
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 from financial_reporting.market_breadth_reading import high_low_reading, load_breadth_params, ma_tier_readings
 
 from ._common import (
-    TICKER_ZH_FALLBACK,
     _safe_read_json,
     _utc_now_iso,
     compute_realized_volatility_pct,
@@ -96,7 +96,7 @@ class _DashboardStatsMixin:
             curr = "JPY" if market == "JP" else "USD"
             sym = "¥" if market == "JP" else "$"
             fmt_p = f"{sym}{cur_p:,.2f}" if cur_p is not None and market == "US" else (f"{sym}{int(cur_p):,}" if cur_p is not None else "—")
-            c_name = TICKER_ZH_FALLBACK.get(ticker) or q_info.get("company_name") or ticker
+            c_name = display_name(ticker, market)
 
             card: Dict[str, Any] = {
                 "ticker": ticker,
@@ -448,7 +448,7 @@ class _DashboardStatsMixin:
             pull_pct = round(float(cand.get("pullback_from_52w_high_pct") or 0.0), 1)
             top_candidates.append({
                 "ticker": tk,
-                "name_zh": TICKER_ZH_FALLBACK.get(tk) or cand.get("company_name") or tk,
+                "name_zh": display_name(tk),
                 "price": p_str,
                 "chg_pct": ("—" if c_ret is None else (f"+{c_ret:.2f}%" if c_ret >= 0 else f"{c_ret:.2f}%")),
                 "vcp_contraction_stages": vcp_stages,

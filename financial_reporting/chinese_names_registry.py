@@ -1,7 +1,16 @@
-"""权威企业代码与中文标准名称对照库 (涵盖标普500与东证核心100强全量企业)."""
+"""公司档案 PDF 文件名。
+
+文件名里的公司名统一查名称表（finance_tools/governance_and_pipeline/company_names.py），
+本模块只负责把名字整理成合法文件名。
+
+deprecated（2026-12-07）：下面两张对照表 US_TICKER_TO_CHINESE / JP_TICKER_TO_CHINESE 已不再被读取，
+其中不少条目带业务描述或宣传语；名称改在 config/company_names.json 维护。两张表待用户确认后删除。
+"""
 
 import re
-from typing import Dict, Optional
+from typing import Dict
+
+from finance_tools.governance_and_pipeline.company_names import display_name
 
 US_TICKER_TO_CHINESE: Dict[str, str] = {
     # 科技与半导体
@@ -221,33 +230,10 @@ def clean_str(s: str) -> str:
 
 
 def get_standard_company_chinese_name(comp: dict) -> str:
-    """获取标的的标准中文公司名称 (杜绝纯英文代码或纯字母，保障美股与日股 100% 中文可读)."""
-    mkt = comp.get("market", "US")
+    """档案文件名用的公司名：查名称表（简称 > 官方登记名 > 代码），再去掉文件名不允许的字符。
+    名称表没有中文简称的公司用官方登记名，不再把英文名逐词替换成中文拼凑名字。"""
     ticker = comp.get("ticker", "").split(":")[-1].upper()
-    name_zh = comp.get("name_zh", "").strip()
-    name_en = comp.get("name", "").strip()
-
-    if mkt == "JP":
-        if ticker in JP_TICKER_TO_CHINESE:
-            return JP_TICKER_TO_CHINESE[ticker]
-        if name_zh and not name_zh.isascii():
-            return clean_str(name_zh)
-        return clean_str(name_en) or ticker
-    else:
-        # 美股
-        if ticker in US_TICKER_TO_CHINESE:
-            return US_TICKER_TO_CHINESE[ticker]
-        if name_zh and not name_zh.isascii() and len(name_zh) > 1:
-            return clean_str(name_zh)
-        
-        # 英文名称启发式规则，保障 100% 中文名称输出
-        clean_en = name_en.replace("Corporation", "公司").replace("Corp.", "公司").replace("Inc.", "公司")
-        clean_en = clean_en.replace("Company", "公司").replace("Group", "集团").replace("Holdings", "控股")
-        clean_en = clean_en.replace("Technologies", "科技").replace("Technology", "科技")
-        clean_en = clean_en.replace("Pharmaceuticals", "制药").replace("Pharma", "制药")
-        clean_en = clean_en.replace("Energy", "能源").replace("Financial", "金融")
-        clean_en = clean_en.replace("Enterprises", "企业").replace("International", "国际")
-        return clean_str(clean_en) or f"{ticker}公司"
+    return clean_str(display_name(ticker, comp.get("market"))) or ticker
 
 
 def get_dossier_filename(comp: dict) -> str:

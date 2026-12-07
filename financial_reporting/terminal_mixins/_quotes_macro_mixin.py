@@ -21,7 +21,6 @@ from financial_reporting.data_collection_gateway import UnifiedDataCollectionGat
 from ._common import (
     JP_CORE_EQUITIES,
     JP_INDEX_TICKERS,
-    TICKER_ZH_FALLBACK,
     US_INDEX_TICKERS,
     _safe_read_json,
     _utc_now_iso,

@@ -74,9 +74,9 @@ class TestLookupOrder(unittest.TestCase):
                          ("英伟达", "NVIDIA CORP", "NAME_TABLE"))
 
     def test_unlisted_company_uses_official_name(self):
-        ident, fake = self.identity("9020", None, {"TYO:9020": "東日本旅客鉄道"})
-        self.assertEqual((ident["display_name"], ident["name_source"]), ("東日本旅客鉄道", "OFFICIAL_REGISTRY"))
-        self.assertEqual(fake.queries, [("TYO:9020", "JP")])  # 日股按 TYO: 键直接命中，不逐条扫描
+        ident, fake = self.identity("1301", None, {"TYO:1301": "極洋"})
+        self.assertEqual((ident["display_name"], ident["name_source"]), ("極洋", "OFFICIAL_REGISTRY"))
+        self.assertEqual(fake.queries, [("TYO:1301", "JP")])  # 日股按 TYO: 键直接命中，不逐条扫描
 
     def test_full_width_registry_name_is_normalized(self):
         ident, _ = self.identity("1305", "JP", {"TYO:1305": "ｉＦｒｅｅＥＴＦ　ＴＯＰＩＸ"})
@@ -123,6 +123,16 @@ class TestPagesUseNameTable(unittest.TestCase):
         self.assertEqual(valuation["company_name"], "英伟达")
         stored = json.loads(Path(path).read_text(encoding="utf-8"))
         self.assertEqual(stored["valuation"]["company_name"], "英伟达 (NVIDIA)")  # 快照文件不改
+
+    def test_quote_list_and_watchlist_ignore_archived_name(self):
+        quotes_map, _ = self.svc._read_latest_raw_quotes()
+        self.assertEqual(quotes_map["NVDA"]["company_name"], "英伟达")
+        data = self.svc.get_market_quotes("US")["data"]
+        market = {q["ticker"]: q for q in data["all_quotes"]}
+        self.assertEqual({q["ticker"]: q["company_name"] for q in data["us_indices"]}["RUT"], "罗素2000指数")
+        self.assertEqual(market["NVDA"]["company_name"], "英伟达")
+        rows = self.svc.get_watchlist_monitor(["NVDA"])["data"]["items"]
+        self.assertEqual(rows[0]["company_name"], "英伟达")
 
     def test_valuation_list_uses_table_and_industry(self):
         items = {i["ticker"]: i for i in self.svc.get_finance_companies()["data"]["companies"] if i["is_core"]}

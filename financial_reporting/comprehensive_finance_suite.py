@@ -106,8 +106,8 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
     from financial_core.engines.company_facts_normalizer import build_normalized_company_facts
     from financial_core.engines.multi_asset_screening_engine import AssetClassClassifier
     from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
+    from finance_tools.governance_and_pipeline.company_names import company_identity
     from financial_reporting.terminal_mixins._common import (
-        TICKER_ZH_FALLBACK,
         resolve_empirical_risk_profile,
         resolve_verified_archive_quote_fallback,
     )
@@ -214,8 +214,9 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
 
     vix_q = quotes_map.get("^VIX") or {}
     raw_vix = float(vix_q.get("price") or vix_q.get("raw_price") or 20.0)
-    comp_name_resolved = TICKER_ZH_FALLBACK.get(clean_ticker) or quote.get("company_name") or overview.get("company_name") or clean_ticker
-    is_non_corp = AssetClassClassifier.is_non_corporate_instrument(clean_ticker, comp_name_resolved)
+    identity = company_identity(clean_ticker, market)
+    comp_name_resolved = identity["display_name"]
+    is_non_corp = AssetClassClassifier.is_non_corporate_instrument(clean_ticker, identity["official_name"] or comp_name_resolved)
     emp_risk = resolve_empirical_risk_profile(svc, clean_ticker, market, preloaded_bars=ohlcv_bars)
     # 贝塔与风险溢价与个股估值同一取值规则（行业收缩贝塔；中性用市场隐含风险溢价）
     from financial_reporting.market_calibration import resolve_cost_of_capital_choice

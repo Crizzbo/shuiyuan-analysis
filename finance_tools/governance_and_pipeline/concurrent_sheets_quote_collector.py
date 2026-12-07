@@ -51,6 +51,7 @@ from finance_tools.governance_and_pipeline.market_quote_verifier import (
     is_production_data_root,
 )
 from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
+from finance_tools.governance_and_pipeline.company_names import display_name
 from finance_tools.governance_and_pipeline.universe_definitions import (
     BASKET_DEFINITIONS,
     REPLENISHMENT_UNIVERSE,
@@ -237,10 +238,9 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
 
         for row_idx, item in enumerate(shard.tickers, start=2):
             full_sym = item.get("full_symbol", item.get("ticker"))
-            name_zh = item.get("name_zh", item.get("name", item.get("ticker")))
             row_cells = [
                 full_sym,                                # Col A: Ticker
-                name_zh,                                 # Col B: Company Name
+                display_name(item.get("ticker") or full_sym, item.get("market")),  # Col B: Company Name
                 f'=GOOGLEFINANCE($A{row_idx}, "price")',      # Col C: Price
                 f'=GOOGLEFINANCE($A{row_idx}, "change")',     # Col D: Change
                 f'=GOOGLEFINANCE($A{row_idx}, "changepct")',  # Col E: Change %
@@ -354,7 +354,7 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
             results.append({
                 "ticker": t,
                 "full_symbol": item.get("full_symbol", f"NASDAQ:{t}"),
-                "company_name": item.get("name_zh", t),
+                "company_name": display_name(t, mkt),
                 "price": price,
                 "currency": curr,
                 "market": mkt,
@@ -489,7 +489,7 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
             results.append({
                 "ticker": t,
                 "full_symbol": item.get("full_symbol", t),
-                "company_name": item.get("name_zh") or item.get("company_name") or t,
+                "company_name": display_name(t, mkt),
                 "price": None,
                 "currency": item.get("currency", "JPY" if mkt == "JP" else "USD"),
                 "market": mkt,
@@ -503,7 +503,7 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
                 t = str(item.get("ticker", "")).strip().upper()
                 mkt = item.get("market", "JP" if (t.isdigit() or t.endswith(".T") or t in ("^N225", "^N225VI", "1306", "USDJPY")) else "US")
                 curr = item.get("currency", "JPY" if mkt == "JP" else "USD")
-                comp_name = item.get("name_zh") or item.get("company_name") or t
+                comp_name = display_name(t, mkt)
                 if not quote_info or not quote_info.get("latest_price"):
                     results.append({
                         "ticker": t,
@@ -593,7 +593,7 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
             meta = meta_by_ticker.get(ticker, {})
             mkt = meta.get("market", "JP" if (ticker.isdigit() or raw_sym.startswith("TYO:")) else "US")
             curr = str(r[10]).strip().upper() if len(r) > 10 and not str(r[10]).startswith("#") else meta.get("currency", "USD" if mkt == "US" else "JPY")
-            comp_name = str(r[1]).strip() if len(r) > 1 else meta.get("name_zh", ticker)
+            comp_name = display_name(ticker, mkt)  # 表格 B 列是旧表遗留的名字，不读
 
             raw_price = str(r[2]).strip()
             # 严格遵守反虚假数据准则：#N/A / LOADING 等异常单元格严禁填入静态虚构价格，明确标为不可用

@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from financial_core.engines.filing_mapper import OfficialFilingMapper
 from financial_core.engines.multi_asset_screening_engine import AssetClassClassifier
+from finance_tools.governance_and_pipeline.company_names import company_identity
 from finance_tools.governance_and_pipeline.financial_analysis_gateway import FinancialAnalysisGateway
 from financial_reporting.ai_research_agent import AIEngineAdapter, AIResearchAgent
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
@@ -21,12 +22,28 @@ from financial_reporting.screener_valuation_indexer import (
     build_screener_valuation_index,
     load_screener_valuation_index,
 )
-from ._common import TICKER_ZH_FALLBACK, _safe_read_json, _utc_now_iso, resolve_empirical_risk_profile, universe_counts
+from ._common import _safe_read_json, _utc_now_iso, resolve_empirical_risk_profile, universe_counts
 from ._quotes_ohlcv_mixin import _archive_content_sig
 
 # 全市场名录同一时间只建一次：重启后首建要解析上千份 SEC 底账（冷盘可达一分钟），
 # 启动预热与用户请求同时到达时，后到的排队取刚建好的结果，不再重复解析
 _UNIVERSE_BUILD_LOCK = threading.Lock()
+
+# 事件检索补充词：新闻常用的英文名、中文简称与主要产品名。公司的名称表简称与官方登记名另从名称表查，这里不重复写
+EVENT_SEARCH_KEYWORDS: Dict[str, Tuple[str, ...]] = {
+    "NVDA": ("NVIDIA", "BLACKWELL"),
+    "TSM": ("TSMC",),
+    "MSFT": ("MICROSOFT", "AZURE"),
+    "AAPL": ("APPLE", "IPHONE"),
+    "GOOGL": ("谷歌", "GOOGLE", "ALPHABET"),
+    "AMZN": ("AMAZON", "AWS"),
+    "META": ("FACEBOOK",),
+    "AMD": ("超微半导体",),
+    "INTC": ("INTEL",),
+    "8035": ("TOKYO ELECTRON",),
+    "6758": ("索尼", "SONY"),
+    "7203": ("丰田", "TOYOTA"),
+}
 
 
 
@@ -180,9 +197,10 @@ class _CompanyScreenerMixin:
                         continue
                     seen_tickers.add(tk)
                     q = quotes_map.get(tk)
-                    name = TICKER_ZH_FALLBACK.get(tk) or v.get("title") or tk
+                    identity = company_identity(tk, "US")
+                    name = identity["display_name"]
                     has_filing = tk in sec_records or UnifiedDataCollectionGateway.load_verified_batch_dossier(tk) is not None
-                    asset_cat = AssetClassClassifier.classify(ticker=tk, company_name=name).value
+                    asset_cat = AssetClassClassifier.classify(ticker=tk, company_name=identity["official_name"] or name).value
                     items.append({
                         "ticker": tk,
                         "market": "US",
@@ -208,9 +226,10 @@ class _CompanyScreenerMixin:
                         continue
                     seen_tickers.add(code)
                     q = quotes_map.get(code)
-                    name = TICKER_ZH_FALLBACK.get(code) or item.get("name") or f"东证上市公司 {code}"
+                    identity = company_identity(code, "JP")
+                    name = identity["display_name"]
                     has_filing = UnifiedDataCollectionGateway.load_verified_batch_dossier(code) is not None
-                    asset_cat = AssetClassClassifier.classify(ticker=code, company_name=name).value
+                    asset_cat = AssetClassClassifier.classify(ticker=code, company_name=identity["official_name"] or name).value
                     items.append({
                         "ticker": code,
                         "market": "JP",
@@ -236,9 +255,10 @@ class _CompanyScreenerMixin:
             clean_tk = q_tk.replace("TYO:", "")
             mkt = "JP" if is_jp else "US"
             curr = "JPY" if is_jp else "USD"
-            name = TICKER_ZH_FALLBACK.get(clean_tk) or TICKER_ZH_FALLBACK.get(q_tk) or q.get("name") or clean_tk
+            identity = company_identity(clean_tk, mkt)
+            name = identity["display_name"]
             has_filing = UnifiedDataCollectionGateway.load_verified_batch_dossier(clean_tk) is not None
-            asset_cat = AssetClassClassifier.classify(ticker=clean_tk, company_name=name).value
+            asset_cat = AssetClassClassifier.classify(ticker=clean_tk, company_name=identity["official_name"] or name).value
             items.append({
                 "ticker": clean_tk,
                 "market": mkt,
@@ -557,26 +577,12 @@ class _CompanyScreenerMixin:
         if not db_path.exists():
             return {"total_events_count": 0, "recent_events": [], "sotp_impact": None}
 
-        # 构建搜索别名集合
-        aliases = {clean_t}
-        if company_name and company_name.strip():
-            aliases.add(company_name.strip())
-        cn_aliases = {
-            "NVDA": ["英伟达", "NVIDIA", "BLACKWELL"],
-            "TSM": ["台积电", "TSMC"],
-            "MSFT": ["微软", "MICROSOFT", "AZURE"],
-            "AAPL": ["苹果", "APPLE", "IPHONE"],
-            "GOOGL": ["谷歌", "GOOGLE", "ALPHABET"],
-            "AMZN": ["亚马逊", "AMAZON", "AWS"],
-            "META": ["META", "FACEBOOK"],
-            "AMD": ["超微半导体", "AMD"],
-            "INTC": ["英特尔", "INTEL"],
-            "8035": ["东京电子", "TOKYO ELECTRON"],
-            "6758": ["索尼", "SONY"],
-            "7203": ["丰田", "TOYOTA"],
-        }
-        for alias in cn_aliases.get(clean_t, []):
-            aliases.add(alias)
+        # 搜索别名：代码、调用方给的名字、名称表简称、官方登记名，再加新闻常用的补充词
+        identity = company_identity(clean_t)
+        aliases = {clean_t, *EVENT_SEARCH_KEYWORDS.get(identity["ticker"], ())}
+        for name in (company_name, identity["name_zh"], identity["official_name"]):
+            if name and name.strip():
+                aliases.add(name.strip())
 
         # 单一事实来源 (SSOT)：直接复用已有的规范化雷达事件检索流水线，杜绝重复SQL查询与二次转换
         radar_data = self._read_radar_events_and_cycles(limit=1000)
