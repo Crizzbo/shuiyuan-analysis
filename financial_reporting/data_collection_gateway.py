@@ -4,7 +4,8 @@
 1. 统一管理官方免配置数据来源 (FRED、BOJ、公开 IR 披露、Google Finance 授权源)；
 2. 行情时效与交易时段前置核验 (严禁超 24 小时陈旧数据冒充盘中现价)；
 3. 企业财务事实摄入与刚性平账自检 (总资产 = 总负债 + 股东权益，±0.1% 容差，缺失即阻断)；
-4. 官方已核验批次底账检索与加载 (只读复用 data_sources 真实三表档案)；
+4. 公司档案检索与加载：data_sources 下的批次档案是人工整理资料（未与公告原件核对），
+   三表有 SEC 官方底账时以底账覆盖；“是否有官方三表”只认 official_filing_path；
 5. 缺失数据规范化生成 AI 浏览器补数清单 (Replenishment Gap Manifest)，严禁虚假补数。
 """
 
@@ -31,6 +32,8 @@ from financial_core.engines.valuation_params import load_valuation_params
 from financial_core.engines.tiered_universe_manager import TieredUniverseManager
 
 ROOT = Path(__file__).resolve().parents[1]
+SEC_ARCHIVE_DIR = ROOT / "data" / "official_filings" / "sec"
+MANUAL_DOSSIER_KIND = "MANUAL_UNVERIFIED"
 
 
 class UnifiedDataCollectionGateway:
@@ -39,6 +42,7 @@ class UnifiedDataCollectionGateway:
     DEFAULT_GAP_MANIFEST_PATH = ROOT / "data" / "browser-search" / "replenishment_tasks.json"
     _VERIFIED_DOSSIERS_CACHE: Optional[Dict[str, Dict[str, Any]]] = None
     _BATCH_SLICES_CACHE: Optional[Dict[int, List[Dict[str, Any]]]] = None
+    _SEC_CIK_CACHE: Optional[Tuple[int, frozenset]] = None
 
     @classmethod
     def collect_macro_snapshot(cls, as_of_date: Optional[str] = None) -> Dict[str, Any]:
@@ -264,6 +268,52 @@ class UnifiedDataCollectionGateway:
         return sorted((cls._BATCH_SLICES_CACHE or {}).keys())
 
     @classmethod
+    def _archived_sec_ciks(cls) -> frozenset:
+        """本地已归档 SEC 官方底账的 CIK 集合；目录有增删（修改时间变化）才重读."""
+        try:
+            mtime = SEC_ARCHIVE_DIR.stat().st_mtime_ns
+        except OSError:
+            return frozenset()
+        cached = cls._SEC_CIK_CACHE
+        if cached is None or cached[0] != mtime:
+            cached = (mtime, frozenset(p.stem[3:] for p in SEC_ARCHIVE_DIR.glob("CIK*.json")))
+            cls._SEC_CIK_CACHE = cached
+        return cached[1]
+
+    @classmethod
+    def official_filing_path(cls, ticker: str) -> Optional[Path]:
+        """该代码三表的官方底账文件；没有返回 None.
+
+        目前官方来源只有 SEC companyfacts（同一 CIK 的多个股票代码共用一份）；
+        人工整理的批次档案不算。东证官方披露接入后在这里扩展，初筛“有财报”、估值来源标注都以此为准。
+        """
+        record = TieredUniverseManager.get_instance().lookup(ticker.upper().strip(), market="US")
+        if not record or not record.cik or record.cik not in cls._archived_sec_ciks():
+            return None
+        return SEC_ARCHIVE_DIR / f"CIK{record.cik}.json"
+
+    @classmethod
+    def is_manual_dossier(cls, ticker: str) -> bool:
+        """是否有人工整理的批次档案（与有无官方三表无关）."""
+        return ticker.upper().strip() in cls.load_all_verified_dossiers_indexed()
+
+    @classmethod
+    def manual_dossier_notice(cls, ticker: str) -> Optional[Dict[str, Any]]:
+        """人工整理档案文字的来源提示；没有人工档案时返回 None."""
+        dossier = cls.load_all_verified_dossiers_indexed().get(ticker.upper().strip())
+        if dossier is None:
+            return None
+        file_name = str(dossier.get("file_name") or "").strip() or None
+        return {
+            "kind": MANUAL_DOSSIER_KIND,
+            "file_name": file_name,
+            "text": (
+                f"以下商业模式、护城河、供应链、催化剂与风险文字来自人工整理的公司档案"
+                f"{f'（{file_name}）' if file_name else ''}，未与公司公告原件核对，仅供参考。"
+            ),
+        }
+
+    @classmethod
     def load_sec_archived_dossier(cls, ticker: str) -> Optional[Dict[str, Any]]:
         """从本地 SEC 官方底账二级归档中检索并动态提取三表平账档案.
 
@@ -272,14 +322,10 @@ class UnifiedDataCollectionGateway:
         financial_basis_note 写明用了哪个口径或为何沿用年报。
         """
         clean_ticker = ticker.upper().strip()
-        manager = TieredUniverseManager.get_instance()
-        record = manager.lookup(clean_ticker, market="US")
-        if not record or not record.cik:
+        cache_file = cls.official_filing_path(clean_ticker)
+        if cache_file is None:
             return None
-
-        cache_file = ROOT / "data" / "official_filings" / "sec" / f"CIK{record.cik}.json"
-        if not cache_file.exists():
-            return None
+        record = TieredUniverseManager.get_instance().lookup(clean_ticker, market="US")
 
         try:
             basis_rules = load_valuation_params()["financial_basis"]
@@ -327,7 +373,7 @@ class UnifiedDataCollectionGateway:
 
     @classmethod
     def load_verified_batch_dossier(cls, ticker: str) -> Optional[Dict[str, Any]]:
-        """从项目内已核验官方批次或本地 SEC 官方底账中检索指定公司的完整档案数据."""
+        """检索公司档案：人工整理档案（三表有 SEC 底账时以底账覆盖），否则只用 SEC 底账."""
         clean_ticker = ticker.upper().strip()
         all_dossiers = cls.load_all_verified_dossiers_indexed()
         if clean_ticker in all_dossiers:

@@ -13,7 +13,6 @@ from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngi
 from financial_core.engines.prediction_ledger import PredictionLedger
 from finance_tools.governance_and_pipeline.company_names import display_name
 from finance_tools.governance_and_pipeline.macro_snapshot import ARCHIVE_DB_REL, load_macro_snapshot
-from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 from financial_reporting.market_breadth_reading import high_low_reading, load_breadth_params, ma_tier_readings
 
 from ._common import (
@@ -149,15 +148,7 @@ class _DashboardStatsMixin:
                         "wacc_pct": f"{wacc_pct_val:.2f}%" if wacc_pct_val is not None else "—",
                         "gross_margin": f"{gm_pct_val:.1f}%" if gm_pct_val is not None else "—",
                     }
-                else:
-                    dossier = UnifiedDataCollectionGateway.load_verified_batch_dossier(ticker)
-                    raw_tab = (dossier or {}).get("raw_financials_table") or {}
-                    card["fundamentals"] = {
-                        "free_cash_flow_formatted": raw_tab.get("free_cash_flow", "待核算"),
-                        "net_cash_status": "已审计底账 (三表刚性平衡)",
-                        "wacc_pct": "待无风险利率对齐",
-                        "gross_margin": raw_tab.get("gross_profit", "已核验"),
-                    }
+                # 估值没算出来时不展示基本面（此前回退到档案原始数，并写“已审计底账”“已核验”）
             except Exception:
                 pass
 

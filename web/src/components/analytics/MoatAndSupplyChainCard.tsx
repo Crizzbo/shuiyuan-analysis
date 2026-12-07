@@ -20,9 +20,16 @@ export function MoatAndSupplyChainCard({
   const killRisks: string[] = Array.isArray(aiQual?.kill_switch_risks) ? aiQual.kill_switch_risks : []
   const finDeep = aiQual?.financial_statement_deep_dive
   const basisNotice = aiQual?.basis_notice
+  const sourceNotice = aiQual?.source_notice
 
   return (
     <div id="sec-moat" className="scroll-mt-16 grid grid-cols-1 xl:grid-cols-12 gap-5">
+      {sourceNotice?.text && (
+        <div className="xl:col-span-12 text-xs leading-relaxed px-4 py-2.5 rounded-xl border border-amber-300/70 dark:border-amber-600/50 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200">
+          <span className="font-bold mr-1.5">资料来源提示</span>
+          {sourceNotice.text}
+        </div>
+      )}
       {basisNotice?.text && (
         <div className="xl:col-span-12 text-xs leading-relaxed px-4 py-2.5 rounded-xl border border-amber-300/70 dark:border-amber-600/50 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200">
           <span className="font-bold mr-1.5">撰写口径提示</span>

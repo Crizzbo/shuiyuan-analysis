@@ -1586,7 +1586,8 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
         c_v2, d_v2 = self._http_json("/api/analytics/company?ticker=VTRS")
         self.assertEqual(c_v2, 200)
         v_data = d_v2["data"]
-        self.assertEqual(v_data["ai_qualitative_analysis"]["rating"], "谨慎观察")
+        # 最新年报亏损：档位由三表事实规则给出（人工档案回放不再写死评级）
+        self.assertEqual(v_data["ai_qualitative_analysis"]["rating"], "谨慎防守")
         # 营收连年下滑：中性情景营收增速取历史规律 25% 与 50% 分位的中点（幸存者偏差折扣），而非 50% 分位
         from financial_core.engines.base_rate_paths import revenue_growth_path
         from financial_core.engines.valuation_params import load_valuation_params

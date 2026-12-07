@@ -29,6 +29,7 @@ export function exportResearchMemo(
     corr?.valuation_verdict ? `- **核心定性结论**: ${corr.valuation_verdict}` : '',
     '',
     '## 2. 商业护城河与产业链结构',
+    analysis.ai_qualitative_analysis?.source_notice?.text ? `- **资料来源**: ${analysis.ai_qualitative_analysis.source_notice.text}` : '',
     `- **商业模式**: ${analysis.ai_qualitative_analysis?.business_model || '—'}`,
     `- **核心驱动与胜负手**: ${analysis.ai_qualitative_analysis?.winner_factor || '—'}`,
     `- **核心催化**: ${(analysis.ai_qualitative_analysis?.catalysts || []).join('；') || '—'}`,

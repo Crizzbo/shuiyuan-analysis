@@ -13,6 +13,7 @@ from financial_core.engines.company_facts_normalizer import (
     scale_sec_history_and_quarter_for_adr,
 )
 from financial_core.engines.multi_asset_screening_engine import AssetClassClassifier
+from financial_core.engines.valuation_params import is_official_filing
 from finance_tools.governance_and_pipeline.company_names import company_identity, company_name_index, display_name
 from finance_tools.governance_and_pipeline.financial_analysis_gateway import FinancialAnalysisGateway
 from financial_reporting.ai_research_agent import AIEngineAdapter, AIResearchAgent
@@ -142,6 +143,8 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
 
         # 4. 统一通过 SSOT 标准化归口引擎对齐币种、20-F ADR 汇价/股本比、拆股与东证恒等式
         raw_table_in = (dossier or {}).get("raw_financials_table") or {}
+        # 三表是否来自官方底账：有档案三表看其来源标记；只有 SEC 采集记录时即 SEC 官方
+        filing_verified = is_official_filing(raw_table_in.get("provenance")) if raw_table_in else sec_rec is not None
         facts = (dossier or {}).get("facts") or {}
         asset_cat = AssetClassClassifier.classify(clean_ticker, classify_name)
         is_non_corp = AssetClassClassifier.is_non_corporate_instrument(clean_ticker, classify_name)
@@ -202,6 +205,7 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
         financial_probe: Dict[str, Any] = {
             "has_audited_statement": nf.has_audited_statement,
             "source_filing": nf.source_filing if nf.has_audited_statement else "本地无完整三表原档（待补数）",
+            "filing_verified": bool(nf.has_audited_statement and filing_verified),
             "period": nf.period_end if nf.has_audited_statement else None,
             "currency": stmt_currency,
             "balance_sheet_balanced": nf.is_balanced,
@@ -259,6 +263,7 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
             "fcf_conversion_pct": metrics_dict.get("fcf_conversion_pct"),
             "revenue_cagr_3y": raw_table.get("revenue_cagr_3y") or (sec_rec or {}).get("revenue_cagr_3y"),
             "source_filing": financial_probe.get("source_filing"),
+            "filing_verified": financial_probe["filing_verified"],
             "period": financial_probe.get("period"),
             "currency": financial_probe.get("currency"),
             # SEC 给出的最新年报财年，仅当它与本次三表同一期时才传入，用于标注精选档案文字的撰写口径
@@ -295,9 +300,12 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
                 floor_v = max(1.0, round(fcf_ps * mults[0] + net_cash_ps, 2))
                 fair_v = max(floor_v, round(fcf_ps * mults[1] + net_cash_ps, 2))
                 target_v = max(fair_v, round(fcf_ps * mults[2] + net_cash_ps, 2))
-                src_tag = "SEC" if market == "US" else "EDINET/决算短信"
-                corridor_basis = f"{src_tag}_FCF_PER_SHARE_SENSITIVITY ({int(mults[0])}x / {int(mults[1])}x / {int(mults[2])}x + NetCash)"
-                corridor_note = f"已基于{src_tag}官方同币种现金流与稀释股本生成透明自由现金流敏感性估值走廊。"
+                verified = financial_probe["filing_verified"]
+                corridor_basis = f"{'SEC' if verified else 'MANUAL'}_FCF_PER_SHARE_SENSITIVITY ({int(mults[0])}x / {int(mults[1])}x / {int(mults[2])}x + NetCash)"
+                corridor_note = (
+                    "已基于 SEC 官方同币种现金流与稀释股本生成透明自由现金流敏感性估值走廊。" if verified
+                    else "已基于人工整理三表（未与原件核对）的同币种现金流与稀释股本生成自由现金流敏感性估值走廊，仅供参考。"
+                )
             elif sepa_record and sepa_record.get("pivot_price"):
                 sepa_latest = float(sepa_record.get("latest_price") or p_now)
                 ratio = sepa_latest / p_now if p_now > 0 else 0.0

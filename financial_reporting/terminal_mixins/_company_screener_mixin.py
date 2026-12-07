@@ -85,8 +85,6 @@ class _CompanyScreenerMixin:
         quotes_map, _ = self._read_latest_raw_quotes()
         ohlcv_index = self._load_ohlcv_archive_index() if hasattr(self, "_load_ohlcv_archive_index") else {}
         fx_usdjpy = _resolve_usdjpy_fx(quotes_map)
-        sec_prog = _safe_read_json(self.data_dir / "pipeline_state" / "sec_collection_progress.json", {})
-        sec_records = sec_prog.get("records", {}) if isinstance(sec_prog, dict) else {}
         qualified_snap = _safe_read_json(self.data_dir / "screening" / "qualified_candidates.json", {})
         sepa_meta_map: Dict[Tuple[str, str], Dict[str, Any]] = {}
         for row in qualified_snap.get("watchlist_candidates", []) or []:
@@ -183,7 +181,7 @@ class _CompanyScreenerMixin:
                     q = quotes_map.get(tk)
                     identity = company_identity(tk, "US")
                     name = identity["display_name"]
-                    has_filing = tk in sec_records or UnifiedDataCollectionGateway.load_verified_batch_dossier(tk) is not None
+                    has_filing = UnifiedDataCollectionGateway.official_filing_path(tk) is not None
                     asset_cat = AssetClassClassifier.classify(ticker=tk, company_name=identity["official_name"] or name).value
                     items.append({
                         "ticker": tk,
@@ -193,6 +191,7 @@ class _CompanyScreenerMixin:
                         "source_tag": "SEC EDGAR 官方备案",
                         "currency": "USD",
                         "has_sec_filing": has_filing,
+                        "has_manual_dossier": UnifiedDataCollectionGateway.is_manual_dossier(tk),
                         "priority": priority_order.get(tk, 100),
                         **_enrich_candidate_sepa(tk, "US", q, has_filing),
                     })
@@ -212,7 +211,7 @@ class _CompanyScreenerMixin:
                     q = quotes_map.get(code)
                     identity = company_identity(code, "JP")
                     name = identity["display_name"]
-                    has_filing = UnifiedDataCollectionGateway.load_verified_batch_dossier(code) is not None
+                    has_filing = UnifiedDataCollectionGateway.official_filing_path(code) is not None
                     asset_cat = AssetClassClassifier.classify(ticker=code, company_name=identity["official_name"] or name).value
                     items.append({
                         "ticker": code,
@@ -222,6 +221,7 @@ class _CompanyScreenerMixin:
                         "source_tag": "东证交易所 (JPX) 挂牌",
                         "currency": "JPY",
                         "has_sec_filing": has_filing,
+                        "has_manual_dossier": UnifiedDataCollectionGateway.is_manual_dossier(code),
                         "priority": priority_order.get(code, 100),
                         **_enrich_candidate_sepa(code, "JP", q, has_filing),
                     })
@@ -241,7 +241,7 @@ class _CompanyScreenerMixin:
             curr = "JPY" if is_jp else "USD"
             identity = company_identity(clean_tk, mkt)
             name = identity["display_name"]
-            has_filing = UnifiedDataCollectionGateway.load_verified_batch_dossier(clean_tk) is not None
+            has_filing = UnifiedDataCollectionGateway.official_filing_path(clean_tk) is not None
             asset_cat = AssetClassClassifier.classify(ticker=clean_tk, company_name=identity["official_name"] or name).value
             items.append({
                 "ticker": clean_tk,
@@ -251,6 +251,7 @@ class _CompanyScreenerMixin:
                 "source_tag": "官方行情与优先资产池",
                 "currency": curr,
                 "has_sec_filing": has_filing,
+                "has_manual_dossier": UnifiedDataCollectionGateway.is_manual_dossier(clean_tk),
                 "priority": priority_order.get(clean_tk, 50),
                 **_enrich_candidate_sepa(clean_tk, mkt, q, has_filing),
             })
