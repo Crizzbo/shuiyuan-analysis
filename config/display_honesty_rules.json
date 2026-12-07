@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-07.2",
+  "version": "2026-12-07.3",
   "说明": "页面用语检查规则（scripts/verify_display_honesty.py 读取）。四类问题：夸大用语、页面组件直接拼数字（应走 web/src/utils/format.ts）、缺数据时用长句代写结论、页面自带时效标签（应走后端 config/quote_freshness_labels.json）。已整改的文件列入 zero_required，必须为零；其余文件按 config/display_honesty_baseline.json 的底数只减不增。注释不计。改动请升级 version。",
   "checks": {
     "hype_terms": {
@@ -49,6 +49,24 @@
     "web/src/components/analytics/IndustrySupplyChainCard.tsx",
     "web/src/components/analytics/EventImpactStreamCard.tsx",
     "web/src/components/analytics/DcfManualCalculatorForm.tsx",
-    "web/src/components/AnalyticsTab.tsx"
+    "web/src/components/AnalyticsTab.tsx",
+    "web/src/components/CollectionTab.tsx",
+    "web/src/components/ComplianceAuditTab.tsx",
+    "web/src/components/IntelligenceTab.tsx",
+    "web/src/components/LogsTab.tsx",
+    "web/src/components/Pagination.tsx",
+    "web/src/components/audit/AuditRulesAndAnomaliesPanel.tsx",
+    "web/src/components/audit/LedgerScorecardStrip.tsx",
+    "web/src/components/collection/BatchQuotesWorkbench.tsx",
+    "web/src/components/collection/DataInventoryOverview.tsx",
+    "web/src/components/collection/FilingsReplenishmentPanel.tsx",
+    "web/src/components/collection/KlineCalibrationPanel.tsx",
+    "web/src/components/collection/MacroMicroOrchestratorCard.tsx",
+    "web/src/components/collection/ProductionTaskMatrix.tsx",
+    "web/src/components/common/CommandPalette.tsx",
+    "web/src/components/common/ContractionWaveform.tsx",
+    "web/src/components/common/Sparkline.tsx",
+    "web/src/components/common/TickerHoverCard.tsx",
+    "web/src/components/intelligence/EventDetailDrawer.tsx"
   ]
 }

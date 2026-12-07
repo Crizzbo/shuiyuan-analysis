@@ -1,68 +1,9 @@
 {
-  "rules_version": "2026-12-07.2",
+  "rules_version": "2026-12-07.3",
   "说明": "页面用语检查底数（scripts/verify_display_honesty.py --tighten 生成，只降不升，勿手改调高）。",
   "counts": {
     "finance_tools/governance_and_pipeline/universe_definitions.py": {
       "hype_terms": 14
-    },
-    "web/src/components/collection/BatchQuotesWorkbench.tsx": {
-      "hype_terms": 1,
-      "raw_number_format": 11,
-      "freshness_label_literal": 1
-    },
-    "web/src/components/collection/ProductionTaskMatrix.tsx": {
-      "hype_terms": 1
-    },
-    "web/src/components/audit/AuditRulesAndAnomaliesPanel.tsx": {
-      "raw_number_format": 1
-    },
-    "web/src/components/audit/LedgerScorecardStrip.tsx": {
-      "raw_number_format": 1
-    },
-    "web/src/components/collection/DataInventoryOverview.tsx": {
-      "raw_number_format": 16
-    },
-    "web/src/components/collection/KlineCalibrationPanel.tsx": {
-      "raw_number_format": 3
-    },
-    "web/src/components/collection/MacroMicroOrchestratorCard.tsx": {
-      "raw_number_format": 1,
-      "literal_fallback_conclusion": 1
-    },
-    "web/src/components/CollectionTab.tsx": {
-      "raw_number_format": 3,
-      "literal_fallback_conclusion": 1
-    },
-    "web/src/components/common/CommandPalette.tsx": {
-      "raw_number_format": 1
-    },
-    "web/src/components/common/ContractionWaveform.tsx": {
-      "raw_number_format": 7,
-      "literal_fallback_conclusion": 1
-    },
-    "web/src/components/common/Sparkline.tsx": {
-      "raw_number_format": 3
-    },
-    "web/src/components/common/TickerHoverCard.tsx": {
-      "raw_number_format": 2
-    },
-    "web/src/components/ComplianceAuditTab.tsx": {
-      "raw_number_format": 9
-    },
-    "web/src/components/LogsTab.tsx": {
-      "raw_number_format": 1
-    },
-    "web/src/components/Pagination.tsx": {
-      "raw_number_format": 2
-    },
-    "web/src/components/collection/FilingsReplenishmentPanel.tsx": {
-      "literal_fallback_conclusion": 1
-    },
-    "web/src/components/intelligence/EventDetailDrawer.tsx": {
-      "literal_fallback_conclusion": 2
-    },
-    "web/src/components/IntelligenceTab.tsx": {
-      "literal_fallback_conclusion": 1
     }
   }
 }

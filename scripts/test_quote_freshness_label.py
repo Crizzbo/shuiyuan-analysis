@@ -7,6 +7,7 @@
   大盘基准指数、多资产矩阵、宏观指标三处不再各自写映射，统一附带 freshness；价格取自本地日线时标“本地日线收盘”。
 - 2026-12-07.2：“暂无行情”“未接入数据源”不附日期；个股分析的行情附带 freshness（复制后再加，不改行情缓存），
   分析页抬头、标的概况与导出备忘录显示后端标签，前端词典不再自带行情时效文字。
+- 批量采集结果每行附 freshness：入账行带日期，未入账行只标状态（暂无行情 / 已过期 / 核验失败）。
 只用内存数据与项目内临时目录，不读写 data/。
 """
 
@@ -15,6 +16,7 @@ from __future__ import annotations
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -111,6 +113,28 @@ class TestCompanyQuoteFreshness(unittest.TestCase):
 
     def test_unlisted_quote_says_not_configured(self):
         self.assertEqual(self.quote("ZZZZ")["freshness"]["text_zh"], "未接入数据源")
+
+
+class TestBatchCollectLabels(unittest.TestCase):
+    def test_rows_carry_labels(self):
+        root = project_temp(self, "freshness-batch-")
+        (root / "data" / "google-finance" / "raw").mkdir(parents=True)
+        svc = WatersourceTerminalService(project_root=root, auto_seed_board=False)
+        spark = {"NVDA": {"symbol": "NVDA", "latest_price": 149.3, "previous_close": 155.38,
+                          "change": -6.08, "change_percent": -3.91}}
+        with (
+            patch("data_ingestion.providers.fetch_yahoo_spark_batch", return_value=spark),
+            patch("finance_tools.governance_and_pipeline.concurrent_sheets_quote_collector."
+                  "ConcurrentSheetsQuoteCollector.collect_all", return_value=[]),
+        ):
+            _, res = svc.batch_collect_stock_quotes(["NVDA", "SPY"], force_refresh=True)
+        rows = {item["ticker"]: item for item in res["data"]["items"]}
+        self.assertEqual(rows["NVDA"]["freshness"]["status"], rows["NVDA"]["data_status"])
+        self.assertIsNotNone(rows["NVDA"]["freshness"]["as_of_date"])
+        self.assertEqual(rows["SPY"]["freshness"]["text_zh"], "暂无行情")
+        page = (ROOT / "web/src/components/collection/BatchQuotesWorkbench.tsx").read_text(encoding="utf-8")
+        self.assertIn("item.freshness?.text_zh", page)
+        self.assertNotIn("session_type", page)
 
 
 class TestAnalyticsUsesLabels(unittest.TestCase):

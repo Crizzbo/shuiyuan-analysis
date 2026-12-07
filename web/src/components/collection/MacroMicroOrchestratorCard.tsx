@@ -3,6 +3,7 @@ import type { PipelineStatusData } from '../../types/api'
 import { api } from '../../services/api'
 import { getErrorMessage, showToast } from '../../utils/toast'
 import { CheckIcon, GlobeIcon, RocketIcon, ZapIcon } from '../common'
+import { formatNumber } from '../../utils/format'
 
 interface MacroMicroOrchestratorCardProps {
   pipelineStatus?: PipelineStatusData | null
@@ -25,7 +26,7 @@ export function MacroMicroOrchestratorCard({ pipelineStatus, onSyncComplete, uni
 
   const isRunning = pipelineStatus?.is_running ?? false
   const progressPct = pipelineStatus?.progress_pct ?? 0
-  const currentStage = pipelineStatus?.current_stage || '等待启动宏微观全流程同步'
+  const currentStage = pipelineStatus?.current_stage || '未启动'
   const isSuccess = pipelineStatus?.pipeline_state === 'SUCCESS'
 
   const onSyncCompleteRef = useRef(onSyncComplete)
@@ -141,7 +142,7 @@ export function MacroMicroOrchestratorCard({ pipelineStatus, onSyncComplete, uni
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
-              {mkt === 'ALL' ? (universeTotal ? `美日全盘 (${universeTotal.toLocaleString()} 只)` : '美日全盘') : mkt === 'US' ? '美股全量' : '日股全量'}
+              {mkt === 'ALL' ? (universeTotal ? `美日全盘 (${formatNumber(universeTotal)} 只)` : '美日全盘') : mkt === 'US' ? '美股全量' : '日股全量'}
             </button>
           ))}
         </div>

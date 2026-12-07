@@ -1,5 +1,5 @@
 import type { BatchQuoteCollectedItem, StreamChunkStatusData, StreamFullUniverseData } from '../../types/api'
-import { formatDeviceTime } from '../../utils/format'
+import { formatDeviceTime, formatNumber, formatPct } from '../../utils/format'
 import {
   BarChartIcon,
   CheckIcon,
@@ -96,10 +96,10 @@ export function BatchQuotesWorkbench({
   const totalUniverse = usUniverseCount + jpUniverseCount
   const marketLabel =
     selectedMarket === 'ALL'
-      ? `美日全量 (${totalUniverse.toLocaleString()}家)`
+      ? `美日全量 (${formatNumber(totalUniverse)}家)`
       : selectedMarket === 'US'
-      ? `美股全量 (${usUniverseCount.toLocaleString()}家)`
-      : `日股全量 (${jpUniverseCount.toLocaleString()}家)`
+      ? `美股全量 (${formatNumber(usUniverseCount)}家)`
+      : `日股全量 (${formatNumber(jpUniverseCount)}家)`
 
   return (
     <div className="space-y-4">
@@ -154,11 +154,11 @@ export function BatchQuotesWorkbench({
                     {m === 'ALL' && (
                       <>
                         <GlobeIcon className="w-3 h-3" />
-                        <span>美日全量 {totalUniverse.toLocaleString()}家</span>
+                        <span>美日全量 {formatNumber(totalUniverse)}家</span>
                       </>
                     )}
-                    {m === 'US' && <span>US 美股 {usUniverseCount.toLocaleString()}家</span>}
-                    {m === 'JP' && <span>JP 日股 {jpUniverseCount.toLocaleString()}家</span>}
+                    {m === 'US' && <span>US 美股 {formatNumber(usUniverseCount)}家</span>}
+                    {m === 'JP' && <span>JP 日股 {formatNumber(jpUniverseCount)}家</span>}
                   </button>
                 ))}
               </div>
@@ -180,7 +180,7 @@ export function BatchQuotesWorkbench({
             rows={2}
             value={batchTickersInput}
             onChange={(e) => onChangeInput(e.target.value)}
-            placeholder={`留空直接点击右侧按钮一键跑完全盘（${totalUniverse.toLocaleString()} 家上市公司）；亦可输入任意指定代码进行精准补数 (如: NVDA, AAPL, 7203, TSLA)...`}
+            placeholder={`留空直接点击右侧按钮一键跑完全盘（${formatNumber(totalUniverse)} 家上市公司）；亦可输入任意指定代码进行精准补数 (如: NVDA, AAPL, 7203, TSLA)...`}
             className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] px-3 py-2 text-xs font-mono text-[var(--text-primary)] placeholder-[var(--text-muted)] shadow-2xs focus:border-sky-500 focus:outline-hidden"
           />
         </div>
@@ -212,7 +212,7 @@ export function BatchQuotesWorkbench({
             </div>
             <span className="text-[10px] text-white/90 font-normal">
               {parsedTickerCount === 0
-                ? '全盘流式并发分片抽取 · 毫秒级防雪崩抖动 · 增量断点续传'
+                ? '全盘分批抽取 · 失败重试 · 增量断点续传'
                 : '指定标的精准同步 · 市场交易时段自适应 · 官方精度核验'}
             </span>
           </button>
@@ -242,7 +242,7 @@ export function BatchQuotesWorkbench({
                   全盘流式分批并发采集管线 (Chunk-and-Stream 方案1)
                 </span>
                 <span className="text-[10px] bg-sky-100 dark:bg-sky-900/50 text-sky-800 dark:text-sky-300 font-bold px-2 py-0.5 rounded-full border border-sky-200 dark:border-sky-500/35 font-mono">
-                  全量 {totalUniverse.toLocaleString()} 家上市公司
+                  全量 {formatNumber(totalUniverse)} 家上市公司
                 </span>
               </div>
               <p className="text-[11px] text-[var(--text-secondary)]">
@@ -280,10 +280,10 @@ export function BatchQuotesWorkbench({
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[var(--text-muted)]">当前断点检查点:</span>
             <span className="font-mono font-bold text-sky-700 dark:text-sky-300 bg-sky-100/80 dark:bg-sky-900/50 border border-sky-200/70 dark:border-sky-500/30 px-2 py-0.5 rounded-md">
-              Chunk {streamStatus?.next_chunk_to_process ?? 1} (全盘 {totalUniverse.toLocaleString()} 家上市公司)
+              Chunk {streamStatus?.next_chunk_to_process ?? 1} (全盘 {formatNumber(totalUniverse)} 家上市公司)
             </span>
             <span className="text-[11px] text-[var(--text-muted)]">
-              · 最近调度: {streamStatus?.last_run_at ? new Date(streamStatus.last_run_at).toLocaleString('zh-CN') : '就绪待命'}
+              · 最近调度: {streamStatus?.last_run_at ? formatDeviceTime(streamStatus.last_run_at) : '尚未运行'}
             </span>
           </div>
 
@@ -394,13 +394,13 @@ export function BatchQuotesWorkbench({
                       <td className="py-2.5 px-3 text-right font-black text-[var(--text-primary)]">{item.formatted_price}</td>
                       <td className="py-2.5 px-3 text-right">
                         <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${isUp ? 'flame-badge' : 'frost-badge'}`}>
-                          {isUp ? '▲ +' : '▼ '}
-                          {Math.abs(item.change_percent ?? 0).toFixed(2)}%
+                          {isUp ? '▲ ' : '▼ '}
+                          {formatPct(item.change_percent, { digits: 2, signed: true })}
                         </span>
                       </td>
                       <td className="py-2.5 px-3 text-center font-sans">
                         <span className="text-[10px] px-2 py-0.5 rounded bg-[var(--surface-color)] border border-[var(--border-color)] text-[var(--text-secondary)]">
-                          {item.session_type === 'regular_trading' ? '盘中现价' : '前收盘基准'}
+                          {item.freshness?.text_zh ?? '时效未知'}
                         </span>
                       </td>
                       <td className="py-2.5 px-3 text-[11px] text-[var(--text-muted)] truncate max-w-[140px]" title={item.sha256_hash}>

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { Sparkline } from './Sparkline'
 import { api } from '../../services/api'
 import type { TickerSparklineData } from '../../types/api'
-import { extractCanonicalTicker } from '../../utils/format'
+import { extractCanonicalTicker, formatMoney, formatPct } from '../../utils/format'
 
 const sparkCache = new Map<string, TickerSparklineData>()
 
@@ -229,7 +229,7 @@ export const TickerHoverCard: React.FC<TickerHoverCardProps> = ({
             <div>
               <div className="font-mono text-xs font-bold text-[var(--text-primary)]">
                 {displayPrice !== null
-                  ? `${sym}${displayPrice.toFixed(market === 'JP' ? 0 : 2)}`
+                  ? formatMoney(displayPrice, market)
                   : '待拉取报价'}
               </div>
               <div
@@ -242,7 +242,7 @@ export const TickerHoverCard: React.FC<TickerHoverCardProps> = ({
                 }`}
               >
                 {displayChangePct !== null
-                  ? `${isUp ? '+' : ''}${displayChangePct.toFixed(2)}%`
+                  ? formatPct(displayChangePct, { digits: 2, signed: true })
                   : '日K线待拉取'}
               </div>
             </div>

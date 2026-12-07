@@ -180,15 +180,14 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
                 <span>未核实传闻已启动安全隔离</span>
               </div>
               <p className="text-[11px] opacity-90 leading-relaxed">
-                {activeEvent.verification_note ||
-                  '该情报尚未获得上市公司正式公告或权威监管机构核验。为防范虚假信息干扰，系统已对其建立安全隔离，严禁直接输入至估值测算与量化风控中。'}
+                {activeEvent.verification_note || '尚未核验'}
               </p>
             </div>
           )}
 
           <div className="space-y-1.5">
             <MicroImpactBox
-              impact={activeEvent.micro_physical_impact || '暂无结构化微观业务传导分析'}
+              impact={activeEvent.micro_physical_impact || '暂无分析'}
               category={activeEvent.category_zh || activeEvent.category}
               title="业务冲击与微观传导分析"
             />

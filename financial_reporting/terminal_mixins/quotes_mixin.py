@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from financial_core.pipeline.information_pipeline_board_engine import MACRO_INDICATORS_TEMPLATE_SPECS
 from finance_tools.governance_and_pipeline.data_readiness_tracker import is_excluded_quote
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
+from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels
 
 from ._common import (
     JP_CORE_EQUITIES,
@@ -347,6 +348,14 @@ class TerminalQuotesMixin(_QuotesOhlcvMixin, _QuotesMacroMixin):
                     "status": "failed",
                     "message": str(e),
                 })
+
+        # 时效标签按 config/quote_freshness_labels.json 生成；未入账的行只标状态（核验失败 / 已过期 / 暂无行情），
+        # 不附日期：其 timestamp_iso 是本次采集的交易时段时间，不是某笔行情的成交时间
+        labels = load_freshness_labels()
+        for item in collected_items:
+            item["freshness"] = freshness_label(item.get("data_status"),
+                                                item.get("timestamp_iso") if item.get("is_valid") else None,
+                                                item.get("market"), labels)
 
         now_iso = _utc_now_iso()
         res_payload = {

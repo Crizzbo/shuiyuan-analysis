@@ -1,8 +1,8 @@
 import type { LedgerScorecard } from '../../types/api'
+import { formatPct } from '../../utils/format'
 import { trendText } from '../../utils/marketTone'
 
-const fmtPct = (v: number | null, signed = false) =>
-  v == null ? '—' : `${signed && v > 0 ? '+' : ''}${v.toFixed(signed ? 2 : 1)}%`
+const fmtPct = (v: number | null, signed = false) => formatPct(v, { digits: signed ? 2 : 1, signed })
 
 /** 复盘成绩条：只统计买入价能对上当日归档收盘价的复盘记录，并说明其余记录为何不计入 */
 export function LedgerScorecardStrip({ scorecard: sc }: { scorecard: LedgerScorecard }) {

@@ -176,6 +176,16 @@ export function formatMoney(v: number | null | undefined, market?: string | null
   return `${signOf(v, places, signed)}${style.symbol}${formatNumber(Math.abs(v), { digits: places })}`
 }
 
+/**
+ * 只知道币种符号时的价格（通用图表组件）：$ / ¥ 按对应市场的小数位；其他符号原样加在前面、两位小数；空符号只显示数字。
+ */
+export function formatPrice(v: number | null | undefined, symbol = ''): string {
+  const market = Object.keys(MONEY_STYLE).find((m) => MONEY_STYLE[m].symbol === symbol)
+  if (market) return formatMoney(v, market)
+  const body = formatNumber(v, { digits: 2 })
+  return body === MISSING_VALUE ? body : `${symbol}${body}`
+}
+
 /** 百分比：输入已是百分数（12.3 表示 12.3%）。 */
 export function formatPct(v: number | null | undefined, { digits = 1, signed = false }: NumberStyle = {}): string {
   const body = formatNumber(v, { digits, signed })

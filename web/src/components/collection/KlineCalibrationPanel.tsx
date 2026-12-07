@@ -3,6 +3,7 @@ import { api } from '../../services/api'
 import type { KlineGapItem, MarketArchiveItem, MarketReconciliationMap } from '../../types/api'
 import { getErrorMessage, showToast } from '../../utils/toast'
 import { CheckIcon, InfoCircleIcon, LightBulbIcon, ZapIcon } from '../common'
+import { formatNumber } from '../../utils/format'
 
 interface KlineCalibrationPanelProps {
   reconciliation: MarketReconciliationMap | null
@@ -126,7 +127,7 @@ export function KlineCalibrationPanel({
                   <div key={label} className="bg-[var(--surface-color)]/80 p-2 rounded-lg border border-[var(--border-color)]/70">
                     <div className="text-[10px] text-[var(--text-muted)] truncate">{label}</div>
                     <div className="text-sm font-bold font-mono text-[var(--text-primary)] mt-0.5">
-                      {typeof val === 'number' ? val.toLocaleString() : val}
+                      {typeof val === 'number' ? formatNumber(val) : val}
                     </div>
                   </div>
                 ))}
@@ -241,7 +242,7 @@ export function KlineCalibrationPanel({
               className="px-2.5 py-1 text-xs rounded-lg border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-primary)] font-mono w-44"
             />
             <span className="text-[11px] text-[var(--text-muted)] font-mono">
-              命中 {gapTotal.toLocaleString()} 家
+              命中 {formatNumber(gapTotal)} 家
             </span>
           </div>
         </div>
@@ -311,7 +312,7 @@ export function KlineCalibrationPanel({
         {gapTotalPages > 1 && (
           <div className="flex items-center justify-between text-xs font-mono text-[var(--text-secondary)] px-1">
             <span>
-              第 {gapPage} / {gapTotalPages} 页 · 共 {gapTotal.toLocaleString()} 家
+              第 {gapPage} / {gapTotalPages} 页 · 共 {formatNumber(gapTotal)} 家
             </span>
             <div className="flex items-center gap-1.5">
               <button

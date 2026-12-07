@@ -8,7 +8,7 @@ import type {
   SettingsData,
 } from '../types/api'
 import { api } from '../services/api'
-import { formatDeviceTime, formatNumber } from '../utils/format'
+import { formatDeviceTime, formatMoney, formatNumber, formatPct } from '../utils/format'
 import { getErrorMessage, showToast } from '../utils/toast'
 import {
   CheckIcon,
@@ -148,7 +148,7 @@ export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: Compli
         showToast({
           type: 'success',
           title: '分数据合规质检审计完成',
-          message: `查验 ${res.data.total_records_checked.toLocaleString()} 条记录，综合健康评分: ${res.data.overall_health_score} 分`,
+          message: `查验 ${formatNumber(res.data.total_records_checked)} 条记录，综合健康评分: ${res.data.overall_health_score} 分`,
         })
       } else {
         showToast({
@@ -398,7 +398,7 @@ export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: Compli
 
         <div className="ice-block rounded-xl p-4 shadow-2xs space-y-2 border-t-2 border-t-sky-500">
           <div className="text-[11px] text-[var(--text-muted)] font-medium">查验全盘数据底账总量</div>
-          <div className="text-2xl font-black font-mono text-sky-700 dark:text-sky-300">{totalChecked.toLocaleString()} 份</div>
+          <div className="text-2xl font-black font-mono text-sky-700 dark:text-sky-300">{formatNumber(totalChecked)} 份</div>
           <div className="space-y-1">
             <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
               <div className="bg-sky-500 h-full rounded-full" style={{ width: '100%' }} />
@@ -620,12 +620,12 @@ export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: Compli
                       </div>
                     </td>
                     <td className="py-2 px-3 text-right font-bold text-[var(--text-primary)]">
-                      {entry.baseline_price?.toFixed(2)}
+                      {formatMoney(entry.baseline_price, entry.market)}
                     </td>
                     <td className="py-2 px-3 text-right text-[11px] text-[var(--text-secondary)]">
-                      {entry.safe_entry_trigger?.toFixed(2)} / {entry.pessimistic_floor?.toFixed(2)} /{' '}
-                      <span className="font-bold text-[var(--text-primary)]">{entry.neutral_fair_value?.toFixed(2)}</span> /{' '}
-                      {entry.optimistic_target?.toFixed(2)}
+                      {formatMoney(entry.safe_entry_trigger, entry.market)} / {formatMoney(entry.pessimistic_floor, entry.market)} /{' '}
+                      <span className="font-bold text-[var(--text-primary)]">{formatMoney(entry.neutral_fair_value, entry.market)}</span> /{' '}
+                      {formatMoney(entry.optimistic_target, entry.market)}
                     </td>
                     <td className="py-2 px-3 text-center font-sans">
                       <span
@@ -636,7 +636,7 @@ export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: Compli
                         }`}
                       >
                         {entry.status}
-                        {entry.realized_return_pct != null ? ` (${entry.realized_return_pct >= 0 ? '+' : ''}${entry.realized_return_pct.toFixed(1)}%)` : ''}
+                        {entry.realized_return_pct != null ? ` (${formatPct(entry.realized_return_pct, { digits: 1, signed: true })})` : ''}
                       </span>
                     </td>
                     <td className="py-2 px-3 text-right text-[10px] text-[var(--text-muted)]">
@@ -652,7 +652,7 @@ export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: Compli
         {(ledgerData?.total_pages ?? 1) > 1 && (
           <div className="flex items-center justify-between text-xs font-mono text-[var(--text-secondary)]">
             <span>
-              第 {ledgerPage} / {ledgerData?.total_pages} 页 · 共 {(ledgerData?.total ?? 0).toLocaleString()} 笔存证
+              第 {ledgerPage} / {ledgerData?.total_pages} 页 · 共 {formatNumber(ledgerData?.total ?? 0)} 笔存证
             </span>
             <div className="flex items-center gap-1.5">
               <button

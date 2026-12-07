@@ -117,7 +117,7 @@ const TASK_USER_FACING_MAP: Record<string, { title: string; desc: string }> = {
   FINANCE_CALC: { title: '官方三表财务指标与24大量化模型', desc: '核算多阶段DCF、杜邦拆解与资本成本WACC' },
   LOCAL_AUDIT: { title: '本地财报刚性平账与决策账本验签', desc: '执行资产负债表平衡检验与历史预测存证' },
   INCREMENTAL_COLLECT: { title: '官方监管缺失财报定向补数', desc: '扫描缺失 10-K 或日线的标的并建立补数队列' },
-  STOCK_DOSSIER_COLLECT: { title: '指定重点标的全维度深度研报生产', desc: '一键拉取并生成指定标的机构买方全息档案' },
+  STOCK_DOSSIER_COLLECT: { title: '指定重点标的全维度深度研报生产', desc: '一键拉取并生成指定标的深度档案' },
 }
 
 export function ProductionTaskMatrix({

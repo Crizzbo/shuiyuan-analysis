@@ -1,4 +1,5 @@
 import React, { useId, useMemo } from 'react'
+import { formatPct, formatPrice } from '../../utils/format'
 
 export interface ContractionWaveformProps {
   contractions?: Array<{ drop_pct: number; duration_days: number }>
@@ -133,20 +134,19 @@ export const ContractionWaveform: React.FC<ContractionWaveformProps> = ({
           <span className={`w-2 h-2 rounded-full ${isUp ? 'bg-rose-500' : 'bg-blue-500'}`} />
           <span className="font-mono">{vcpCode || `${cleanSeries.length}D`}</span>
           <span className={`text-[10px] font-mono font-bold ${isUp ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-sky-400'}`}>
-            {isUp ? '+' : ''}
-            {chartGeom.periodPct.toFixed(1)}%
+            {formatPct(chartGeom.periodPct, { digits: 1, signed: true })}
           </span>
         </div>
         <div className="flex items-center gap-1.5 font-mono text-[10px]">
           <span className={`px-1.5 py-0.2 rounded border font-bold ${badgeCls}`}>{badgeLabel}</span>
           {displayCur > 0 && (
             <span className="text-[var(--text-secondary)]">
-              末值: <span className="font-bold text-[var(--text-primary)]">{currencySymbol}{displayCur.toFixed(displayCur >= 1000 ? 0 : 2)}</span>
+              末值: <span className="font-bold text-[var(--text-primary)]">{formatPrice(displayCur, currencySymbol)}</span>
             </span>
           )}
           {typeof pivotPrice === 'number' && Number.isFinite(pivotPrice) && pivotPrice > 0 && (
             <span className="text-[var(--text-secondary)]">
-              阻力: <span className="font-bold text-rose-600 dark:text-rose-400">{currencySymbol}{pivotPrice.toFixed(pivotPrice >= 1000 ? 0 : 2)}</span>
+              阻力: <span className="font-bold text-rose-600 dark:text-rose-400">{formatPrice(pivotPrice, currencySymbol)}</span>
             </span>
           )}
         </div>
@@ -155,7 +155,7 @@ export const ContractionWaveform: React.FC<ContractionWaveformProps> = ({
       {/* 真实多日 OHLCV 收盘曲线 SVG */}
       <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} className="w-full h-auto overflow-visible">
         <title>
-          {`${archivePeriod || ''} 收盘区间: ${currencySymbol}${chartGeom.min.toFixed(2)} ~ ${currencySymbol}${chartGeom.max.toFixed(2)} (共 ${cleanSeries.length} 个交易日)`}
+          {`${archivePeriod || ''} 收盘区间: ${formatPrice(chartGeom.min, currencySymbol)} ~ ${formatPrice(chartGeom.max, currencySymbol)} (共 ${cleanSeries.length} 个交易日)`}
         </title>
         <defs>
           <linearGradient id={gradId} x1="0%" y1="0%" x2="0%" y2="100%">
@@ -200,10 +200,10 @@ export const ContractionWaveform: React.FC<ContractionWaveformProps> = ({
         <span className="truncate">
           {hasRealContractions
             ? `回撤波段: ${contractions!.map((c) => `${c.drop_pct}%`).join(' → ')}`
-            : `区间低/高: ${currencySymbol}${chartGeom.min.toFixed(1)} ~ ${currencySymbol}${chartGeom.max.toFixed(1)}`}
+            : `区间低/高: ${formatPrice(chartGeom.min, currencySymbol)} ~ ${formatPrice(chartGeom.max, currencySymbol)}`}
         </span>
         <span className="text-[var(--text-secondary)] shrink-0">
-          {archivePeriod || `${cleanSeries.length} 交易日`}
+          {archivePeriod || <>{cleanSeries.length} 交易日</>}
         </span>
       </div>
     </div>

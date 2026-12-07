@@ -108,7 +108,7 @@ export function IntelligenceTab({
         showToast({
           type: 'error',
           title: '提交同步失败',
-          message: res.error?.message || '未能完成事件雷达脉冲采集',
+          message: res.error?.message || '事件采集失败',
         })
       }
     } catch (err: unknown) {
