@@ -19,7 +19,11 @@
 
 from dataclasses import asdict, dataclass, field
 from enum import Enum
+from functools import lru_cache
+import json
 import math
+from pathlib import Path
+import re
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 import unicodedata
 
@@ -65,6 +69,89 @@ NON_CORPORATE_FUND_SYMBOLS: Set[str] = (
     }
 )
 
+# 按公司名称判断资产类别的关键词与例外（唯一来源，规则说明见文件内“匹配规则”）
+NAME_RULES_PATH = Path(__file__).resolve().parents[2] / "config" / "asset_class_name_rules.json"
+
+_LATIN_LETTER = re.compile(r"[A-Z]")
+_NEVER_MATCH = re.compile(r"(?!)")
+
+
+def normalize_instrument_name(name: str) -> str:
+    """名称统一写法：全角转半角（NFKC，东证的 ＥＴＦ、全角空格等）后转大写."""
+    return unicodedata.normalize("NFKC", name or "").strip().upper()
+
+
+def _compile_keywords(keywords: List[str]) -> "re.Pattern[str]":
+    """把一组关键词编译成一个正则：首尾是英文字母的一侧要求外侧不是英文字母（整词），其余按包含匹配."""
+    parts = []
+    for kw in keywords:
+        head = r"(?<![A-Z])" if _LATIN_LETTER.match(kw[0]) else ""
+        tail = r"(?![A-Z])" if _LATIN_LETTER.match(kw[-1]) else ""
+        parts.append(head + re.escape(kw) + tail)
+    return re.compile("|".join(parts)) if parts else _NEVER_MATCH
+
+
+@dataclass(frozen=True)
+class NameCategoryRule:
+    """一个资产类别的名称规则：命中关键词且未命中本类例外，即归入该类."""
+
+    category: AssetCategory
+    keywords: "re.Pattern[str]"
+    exclusions: "re.Pattern[str]"
+
+    def matches(self, clean_name: str) -> bool:
+        return self.keywords.search(clean_name) is not None and self.exclusions.search(clean_name) is None
+
+
+@dataclass(frozen=True)
+class NameRuleBook:
+    """名称规则全集：类别规则按配置顺序排列，先命中者优先."""
+
+    version: str
+    category_rules: Tuple[NameCategoryRule, ...]
+    non_corporate_keywords: "re.Pattern[str]"
+
+
+def _checked_keywords(raw: Any, where: str) -> List[str]:
+    """校验关键词列表：非空字符串，且已是统一写法（否则运行时永远匹配不到）."""
+    if not isinstance(raw, list) or not all(isinstance(k, str) and k.strip() for k in raw):
+        raise ValueError(f"资产类别名称规则 {where} 必须是非空字符串列表")
+    for kw in raw:
+        if kw != normalize_instrument_name(kw):
+            raise ValueError(f"资产类别名称规则 {where} 的关键词 {kw!r} 须写成全角转半角后的大写形式")
+    return raw
+
+
+@lru_cache(maxsize=None)
+def load_name_rules(path: Path = NAME_RULES_PATH) -> NameRuleBook:
+    """读取并校验名称规则（系统边界，进程内只读一次）；文件缺失或写错直接报错，不回退到代码内旧词表."""
+    raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    version = str(raw.get("version") or "").strip()
+    if not version:
+        raise ValueError("资产类别名称规则缺少版本号 version")
+
+    rules: List[NameCategoryRule] = []
+    for i, item in enumerate(raw.get("category_rules") or []):
+        category = AssetCategory(item.get("category"))
+        if category is AssetCategory.GROWTH_EQUITY or any(r.category is category for r in rules):
+            raise ValueError(f"资产类别名称规则 category_rules[{i}] 的类别 {category.value} 不可用或重复")
+        exclusions = item.get("exclusions")
+        if not isinstance(exclusions, list):
+            raise ValueError(f"资产类别名称规则 category_rules[{i}].exclusions 必须是列表")
+        if not all(isinstance(e, dict) and str(e.get("reason") or "").strip() for e in exclusions):
+            raise ValueError(f"资产类别名称规则 category_rules[{i}] 的每条例外都要写明 reason")
+        rules.append(NameCategoryRule(
+            category=category,
+            keywords=_compile_keywords(_checked_keywords(item.get("keywords"), f"category_rules[{i}].keywords")),
+            exclusions=_compile_keywords(_checked_keywords(
+                [e.get("keyword") for e in exclusions], f"category_rules[{i}].exclusions")),
+        ))
+    if not rules:
+        raise ValueError("资产类别名称规则 category_rules 不能为空")
+
+    non_corporate = _checked_keywords((raw.get("non_corporate") or {}).get("keywords"), "non_corporate.keywords")
+    return NameRuleBook(version=version, category_rules=tuple(rules), non_corporate_keywords=_compile_keywords(non_corporate))
+
 
 class AssetClassClassifier:
     """标的多资产类型识别与解析器."""
@@ -86,7 +173,7 @@ class AssetClassClassifier:
                 pass
 
         clean_ticker = (ticker or "").strip().upper()
-        clean_name = unicodedata.normalize("NFKC", company_name or "").strip().upper()
+        clean_name = normalize_instrument_name(company_name)
         clean_ind = (industry_id or "").strip().lower()
 
         # 1. 精准白名单匹配
@@ -103,45 +190,34 @@ class AssetClassClassifier:
         if clean_ind in ("utilities", "telecom", "consumer_defensive", "consumer_staples"):
             return AssetCategory.DIVIDEND_AND_DEFENSIVE
 
-        # 3. 公司名称关键词启发式推导 (NFKC 兼容东证全角 ＥＴＦ / ｉシェアーズ 等名称)
-        etf_keywords = (
-            "ETF", "ISHARES", "SPDR", "VANGUARD INDEX", "INDEX FUND",
-            "UNIT TRUST", "INVESTMENT TRUST", "TRUST ETF", "PHYSICAL TRUST",
-            "NEXT FUNDS", "MAXIS", "ONE ETF", "上場インデックス", "投資信託",
-        )
-        is_etf_name = any(kw in clean_name for kw in etf_keywords)
-        is_gold_name = any(kw in clean_name for kw in ("GOLD", "SILVER", "PRECIOUS METAL", "PHYSICAL GOLD", "BARRICK", "NEWMONT"))
-
-        if is_gold_name:
-            return AssetCategory.GOLD_AND_COMMODITY
-        if is_etf_name:
-            return AssetCategory.BROAD_OR_SECTOR_ETF
-
-        if any(kw in clean_name for kw in ("HIGH DIVIDEND", "DIVIDEND ARISTOCRATS", "ELECTRIC POWER", "GAS SERVICE", "WATER SERVICE", "高配当")):
-            return AssetCategory.DIVIDEND_AND_DEFENSIVE
+        # 3. 公司名称关键词（config/asset_class_name_rules.json，整词匹配，按配置顺序取第一个命中的类别）
+        for rule in load_name_rules().category_rules:
+            if rule.matches(clean_name):
+                return rule.category
 
         # 默认归为常规高成长/主线股票 (遵循 SEPA 动量流程)
         return AssetCategory.GROWTH_EQUITY
 
     @staticmethod
     def is_non_corporate_instrument(ticker: str, company_name: str = "") -> bool:
-        """判断标的是否为 ETF/贵金属信托/市场指数等非企业经营实体（物理不适用公司法证会计模型）."""
+        """判断标的是否为 ETF/贵金属信托/市场指数等非企业经营实体（不适用企业三表与财报造假识别模型）.
+
+        名称命中基金类关键词即算，不受类别先后影响（如 abrdn Gold ETF Trust 归贵金属类，但仍是基金）。
+        """
         clean_ticker = (ticker or "").strip().upper()
-        clean_name = unicodedata.normalize("NFKC", company_name or "").strip().upper()
+        clean_name = normalize_instrument_name(company_name)
         if not clean_ticker:
             return False
         if clean_ticker.startswith("^") or clean_ticker in NON_CORPORATE_FUND_SYMBOLS:
             return True
-        if any(
-            kw in clean_name
-            for kw in (
-                "ETF", "ISHARES", "SPDR", "VANGUARD INDEX", "INDEX FUND",
-                "GOLD TRUST", "SILVER TRUST", "EXCHANGE-TRADED", "EXCHANGE TRADED",
-                "NEXT FUNDS", "MAXIS", "ONE ETF", "上場インデックス", "投資信託",
-            )
-        ):
+        rules = load_name_rules()
+        if rules.non_corporate_keywords.search(clean_name):
             return True
-        return AssetClassClassifier.classify(clean_ticker, clean_name) == AssetCategory.BROAD_OR_SECTOR_ETF
+        return any(
+            rule.matches(clean_name)
+            for rule in rules.category_rules
+            if rule.category is AssetCategory.BROAD_OR_SECTOR_ETF
+        )
 
 
 # ==============================================================================

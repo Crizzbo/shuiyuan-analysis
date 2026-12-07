@@ -20,12 +20,15 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from financial_core.engines.multi_asset_screening_engine import (
+    NAME_RULES_PATH,
     AssetCategory,
     AssetClassClassifier,
     MultiAssetScreeningDecision,
     MultiAssetScreeningEngine,
     MultiAssetScreeningInput,
+    load_name_rules,
 )
+from scripts.test_support.fixtures import project_temp
 from finance_tools.screening.screening_candidate_ranker import (
     QualifiedCandidate,
     ScreeningCandidateRanker,
@@ -382,6 +385,119 @@ class TestMultiAssetScreeningEngine(unittest.TestCase):
             self.assertEqual(categorized["broad_or_sector_etf"][0]["ticker"], "SPY")
             self.assertEqual(len(categorized["dividend_and_defensive"]), 1)
             self.assertEqual(categorized["dividend_and_defensive"][0]["ticker"], "SCHD")
+
+
+class TestAssetClassNameRules(unittest.TestCase):
+    """名称关键词按整词匹配、例外由配置给出（config/asset_class_name_rules.json）."""
+
+    def assertCategory(self, ticker, name, expected):
+        self.assertEqual(AssetClassClassifier.classify(ticker, name), expected, f"{ticker} {name}")
+
+    def test_names_merely_containing_gold_or_silver_are_not_precious_metals(self):
+        """GOLDMAN、GOLDEN、SILVERBOX 等连写词不再命中 GOLD/SILVER."""
+        for ticker, name in (
+            ("GS", "GOLDMAN SACHS GROUP INC"),
+            ("GS-PA", "GOLDMAN SACHS GROUP INC"),
+            ("GSBD", "Goldman Sachs BDC, Inc."),
+            ("GDHG", "GOLDEN HEAVEN GROUP HOLDINGS LTD."),
+            ("GWLL", "GOLDENWELL BIOTECH, INC."),
+            ("GSUN", "Golden Sun Technology Group Ltd."),
+            ("SBXD", "SilverBox Corp IV"),
+            ("SAMG", "Silvercrest Asset Management Group Inc."),
+            ("MGLD", "Marygold Companies, Inc."),
+        ):
+            self.assertCategory(ticker, name, AssetCategory.GROWTH_EQUITY)
+
+    def test_configured_exclusions_override_gold_keyword(self):
+        """空壳收购公司、老铺黄金、Gold.com（代码 GOLD）按配置例外归普通股票，登记名与中文显示名都一样."""
+        for ticker, name in (
+            ("SPEG", "Silver Pegasus Acquisition Corp."),
+            ("GDMT", "Gold Mountain Acquisition Corp."),
+            ("LPGCY", "Laopu Gold Co. Ltd./ADR"),
+            ("GOLD", "Gold.com, Inc."),
+            ("GOLD", "Gold.com（贵金属交易与零售商，非金矿）"),
+        ):
+            self.assertCategory(ticker, name, AssetCategory.GROWTH_EQUITY)
+        self.assertFalse(AssetClassClassifier.is_non_corporate_instrument("GOLD", "Gold.com, Inc."))
+
+    def test_real_precious_metals_names_and_whitelist_unchanged(self):
+        """代码白名单不受名称影响；整词与连写矿企名照常归贵金属类."""
+        for ticker, name in (
+            ("NEM", "NEWMONT Corp /DE/"),
+            ("GLD", "SPDR GOLD TRUST"),
+            ("IAU", "iShares Gold Trust"),
+            ("B", "Barrick Mining Corp"),
+            ("1540", "純金上場信託（現物国内保管型）"),
+            ("KGC", "KINROSS GOLD CORP"),
+            ("AU", "AngloGold Ashanti PLC"),
+            ("IAG", "IAMGOLD CORP"),
+            ("BTG", "B2GOLD CORP"),
+            ("SVM", "SILVERCORP METALS INC"),
+            ("TFPM", "Triple Flag Precious Metals Corp."),
+            ("SGOL", "abrdn Gold ETF Trust"),
+        ):
+            self.assertCategory(ticker, name, AssetCategory.GOLD_AND_COMMODITY)
+
+    def test_etf_keywords_do_not_hit_operating_companies(self):
+        """NETFLIX 不含整词 ETF；名称带 INVESTMENT TRUST 的 REIT 是经营实体."""
+        for ticker, name in (
+            ("NFLX", "NETFLIX INC"),
+            ("FRT", "FEDERAL REALTY INVESTMENT TRUST"),
+            ("PMT", "PennyMac Mortgage Investment Trust"),
+        ):
+            self.assertCategory(ticker, name, AssetCategory.GROWTH_EQUITY)
+            self.assertFalse(AssetClassClassifier.is_non_corporate_instrument(ticker, name), ticker)
+
+    def test_japanese_full_width_etf_names_still_etf(self):
+        """东证全角名称全角转半角后仍判为 ETF 且属非企业实体，含连写的 ｉＦｒｅｅＥＴＦ 与数字紧挨的 ２５０ＥＴＦ."""
+        for code, name in (
+            ("1489", "ＮＥＸＴ　ＦＵＮＤＳ　日経平均高配当株５０指数連動型上場投信"),
+            ("1305", "ｉＦｒｅｅＥＴＦ　ＴＯＰＩＸ（年１回決算型）"),
+            ("2516", "東証グロース２５０ＥＴＦ"),
+            ("1557", "Ｓｔａｔｅ　Ｓｔｒｅｅｔ　ＳＰＤＲ　Ｓ＆Ｐ　５００　ＥＴＦ"),
+            ("1478", "ｉシェアーズ　ＭＳＣＩ　ジャパン高配当利回り　ＥＴＦ"),
+            ("1672", "ＷｉｓｄｏｍＴｒｅｅ　金上場投資信託"),
+        ):
+            self.assertCategory(code, name, AssetCategory.BROAD_OR_SECTOR_ETF)
+            self.assertTrue(AssetClassClassifier.is_non_corporate_instrument(code, name), code)
+        self.assertCategory("CPER", "United States Commodity Index Funds Trust", AssetCategory.BROAD_OR_SECTOR_ETF)
+
+    def test_gold_fund_is_non_corporate_even_though_category_is_gold(self):
+        """基金类关键词不受类别先后影响：黄金 ETF 归贵金属类，但仍是非企业实体."""
+        for ticker, name in (
+            ("SGOL", "abrdn Gold ETF Trust"),
+            ("PHYS", "Sprott Physical Gold Trust"),
+            ("PSLV", "Sprott Physical Silver Trust"),
+        ):
+            self.assertTrue(AssetClassClassifier.is_non_corporate_instrument(ticker, name), ticker)
+        self.assertFalse(AssetClassClassifier.is_non_corporate_instrument("KGC", "KINROSS GOLD CORP"))
+
+    def test_dividend_keywords_whole_word(self):
+        """GAS SERVICE 不再命中天然气压缩服务商 GAS SERVICES；公用事业名照常命中."""
+        self.assertCategory("KGS", "Kodiak Gas Services, Inc.", AssetCategory.GROWTH_EQUITY)
+        self.assertCategory("NGS", "NATURAL GAS SERVICES GROUP INC", AssetCategory.GROWTH_EQUITY)
+        self.assertCategory("CWT", "CALIFORNIA WATER SERVICE GROUP", AssetCategory.DIVIDEND_AND_DEFENSIVE)
+        self.assertCategory("AEP", "AMERICAN ELECTRIC POWER CO INC", AssetCategory.DIVIDEND_AND_DEFENSIVE)
+
+    def test_rules_file_is_validated_at_load(self):
+        """规则文件写错直接报错：未知类别、未统一写法的关键词、例外缺理由."""
+        rules = json.loads(NAME_RULES_PATH.read_text(encoding="utf-8"))
+        self.assertTrue(load_name_rules().version)
+        tmp = project_temp(self, "asset_class_rules_")
+        broken_cases = {
+            "unknown_category": lambda r: r["category_rules"][0].update(category="Crypto"),
+            "lowercase_keyword": lambda r: r["category_rules"][0]["keywords"].append("gold"),
+            "full_width_keyword": lambda r: r["category_rules"][1]["keywords"].append("ＥＴＦ"),
+            "exclusion_without_reason": lambda r: r["category_rules"][0]["exclusions"].append({"keyword": "X"}),
+            "missing_version": lambda r: r.pop("version"),
+        }
+        for label, breaker in broken_cases.items():
+            broken = json.loads(json.dumps(rules))
+            breaker(broken)
+            path = tmp / f"{label}.json"
+            path.write_text(json.dumps(broken, ensure_ascii=False), encoding="utf-8")
+            with self.subTest(label), self.assertRaises(ValueError):
+                load_name_rules(path)
 
 
 if __name__ == "__main__":
