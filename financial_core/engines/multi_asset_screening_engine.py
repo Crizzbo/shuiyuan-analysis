@@ -89,26 +89,36 @@ def normalize_instrument_name(name: str) -> str:
     return unicodedata.normalize("NFKC", name or "").strip().upper()
 
 
-def _compile_keywords(keywords: List[str]) -> "re.Pattern[str]":
-    """把一组关键词编译成一个正则：首尾是英文字母的一侧要求外侧不是英文字母（整词），其余按包含匹配."""
+def _compile_keywords(keywords: List[str], at_start: bool = False) -> "re.Pattern[str]":
+    """把一组关键词编译成一个正则：首尾是英文字母的一侧要求外侧不是英文字母（整词），其余按包含匹配.
+
+    at_start=True 时只匹配名称开头（用于“名称以某管理人开头”这类组合条件）。
+    """
     parts = []
     for kw in keywords:
         head = r"(?<![A-Z])" if _LATIN_LETTER.match(kw[0]) else ""
         tail = r"(?![A-Z])" if _LATIN_LETTER.match(kw[-1]) else ""
         parts.append(head + re.escape(kw) + tail)
-    return re.compile("|".join(parts)) if parts else _NEVER_MATCH
+    if not parts:
+        return _NEVER_MATCH
+    return re.compile(("^(?:%s)" if at_start else "%s") % "|".join(parts))
 
 
 @dataclass(frozen=True)
 class NameCategoryRule:
-    """一个资产类别的名称规则：命中关键词且未命中本类例外，即归入该类."""
+    """一个资产类别的名称规则：命中关键词（或某条组合条件）且未命中本类例外，即归入该类."""
 
     category: AssetCategory
     keywords: "re.Pattern[str]"
     exclusions: "re.Pattern[str]"
+    # 组合条件：(名称开头, 关键词) 两者同时命中才算
+    prefixed_keywords: Tuple[Tuple["re.Pattern[str]", "re.Pattern[str]"], ...] = ()
 
     def matches(self, clean_name: str) -> bool:
-        return self.keywords.search(clean_name) is not None and self.exclusions.search(clean_name) is None
+        hit = self.keywords.search(clean_name) is not None or any(
+            start.match(clean_name) and kw.search(clean_name) for start, kw in self.prefixed_keywords
+        )
+        return hit and self.exclusions.search(clean_name) is None
 
 
 @dataclass(frozen=True)
@@ -146,13 +156,25 @@ def load_name_rules(path: Path = NAME_RULES_PATH) -> NameRuleBook:
         exclusions = item.get("exclusions")
         if not isinstance(exclusions, list):
             raise ValueError(f"资产类别名称规则 category_rules[{i}].exclusions 必须是列表")
-        if not all(isinstance(e, dict) and str(e.get("reason") or "").strip() for e in exclusions):
-            raise ValueError(f"资产类别名称规则 category_rules[{i}] 的每条例外都要写明 reason")
+        prefixed = item.get("prefixed_keywords", [])
+        if not isinstance(prefixed, list):
+            raise ValueError(f"资产类别名称规则 category_rules[{i}].prefixed_keywords 必须是列表")
+        if not all(isinstance(e, dict) and str(e.get("reason") or "").strip() for e in exclusions + prefixed):
+            raise ValueError(f"资产类别名称规则 category_rules[{i}] 的每条例外与组合条件都要写明 reason")
         rules.append(NameCategoryRule(
             category=category,
             keywords=_compile_keywords(_checked_keywords(item.get("keywords"), f"category_rules[{i}].keywords")),
             exclusions=_compile_keywords(_checked_keywords(
                 [e.get("keyword") for e in exclusions], f"category_rules[{i}].exclusions")),
+            prefixed_keywords=tuple(
+                (
+                    _compile_keywords(_checked_keywords(
+                        p.get("name_starts_with"), f"category_rules[{i}].prefixed_keywords[{j}].name_starts_with"), at_start=True),
+                    _compile_keywords(_checked_keywords(
+                        p.get("keywords"), f"category_rules[{i}].prefixed_keywords[{j}].keywords")),
+                )
+                for j, p in enumerate(prefixed)
+            ),
         ))
     if not rules:
         raise ValueError("资产类别名称规则 category_rules 不能为空")

@@ -1,7 +1,7 @@
 {
-  "version": "2026-12-07.2",
+  "version": "2026-12-07.3",
   "说明": "按公司名称判断资产类别的关键词与例外（financial_core/engines/multi_asset_screening_engine.py 读取）。只在代码白名单与行业标识都没有命中时使用。新增关键词或例外只改本文件，不改代码；改动请升级 version。",
-  "匹配规则": "名称先做全角转半角（NFKC）再转大写，关键词也必须按这个写法写。关键词首尾是英文字母时按整词匹配：紧挨着的外侧字符不能是英文字母，数字、空格、标点、日文都算分界，所以 B2GOLD、TOP20ETF 能命中，GOLDMAN、NETFLIX 不会命中；首尾是日文等其他字符时按包含匹配。复数等变形不自动推断，需要单独列出（如 PRECIOUS METALS）。名称命中关键词、且没有命中本类例外时，归入该类；category_rules 按顺序判断，先命中的类别优先。",
+  "匹配规则": "名称先做全角转半角（NFKC）再转大写，关键词也必须按这个写法写。关键词首尾是英文字母时按整词匹配：紧挨着的外侧字符不能是英文字母，数字、空格、标点、日文都算分界，所以 B2GOLD、TOP20ETF 能命中，GOLDMAN、NETFLIX 不会命中；首尾是日文等其他字符时按包含匹配。复数等变形不自动推断，需要单独列出（如 PRECIOUS METALS）。名称命中关键词、且没有命中本类例外时，归入该类；category_rules 按顺序判断，先命中的类别优先。prefixed_keywords（可选）是组合条件：名称以 name_starts_with 中某项开头、且命中该项 keywords，也算命中本类关键词，同样受本类例外约束。",
   "category_rules": [
     {
       "category": "Gold_And_Commodity",
@@ -25,13 +25,30 @@
     },
     {
       "category": "Broad_Or_Sector_ETF",
-      "说明": "指数与行业基金。IFREEETF 是大和 iFreeETF 系列的连写名。不收 INVESTMENT TRUST：美股名称带它的都是房地产或抵押贷款信托（REIT，如 Federal Realty、PennyMac），是编制三表的经营实体，不是基金。上場投信 起的各项对应东证 ETF・ETN 板块里名称不带 ETF 的基金与票据（上场投资信托、上场信托、交易所交易票据 ETN、日兴 上場Tracers、Invesco QQQ 信托），核对过全市场名称，只命中该板块。",
+      "说明": "指数与行业基金。IFREEETF 是大和 iFreeETF 系列的连写名。不收 INVESTMENT TRUST：美股名称带它的都是房地产或抵押贷款信托（REIT，如 Federal Realty、PennyMac），是编制三表的经营实体，不是基金。上場投信 起的各项对应东证 ETF・ETN 板块里名称不带 ETF 的基金与票据（上场投资信托、上场信托、交易所交易票据 ETN、日兴 上場Tracers、Invesco QQQ 信托），核对过全市场名称，只命中该板块。FUND：美股名称带它的约 320 个代码是封闭式基金、商品期货基金与比特币基金，2026-12-07 用户确认归入本类并视为非企业实体。",
       "keywords": [
         "ETF", "IFREEETF", "ISHARES", "SPDR", "VANGUARD INDEX", "INDEX FUND", "INDEX FUNDS",
         "UNIT TRUST", "PHYSICAL TRUST", "NEXT FUNDS", "MAXIS", "上場インデックス", "投資信託",
-        "上場投信", "上場信託", "ETN", "インデックス・ファンド", "TRACERS", "QQQ"
+        "上場投信", "上場信託", "ETN", "インデックス・ファンド", "TRACERS", "QQQ",
+        "FUND"
       ],
-      "exclusions": []
+      "exclusions": [
+        {"keyword": "LENDING FUND", "reason": "业务发展公司（BDC，如 Blackstone Secured Lending、Morgan Stanley Direct Lending、FS Specialty Lending），发放贷款并报送年报，与 Ares Capital 等其他 BDC 一样按公司处理"},
+        {"keyword": "TRILINC", "reason": "TriLinc Global Impact Fund，发放贸易融资贷款并报送年报，按公司处理"},
+        {"keyword": "AEI INCOME & GROWTH FUND", "reason": "AEI 房地产有限合伙，直接持有出租物业并报送年报，与 REIT 一样按公司处理"}
+      ],
+      "prefixed_keywords": [
+        {
+          "name_starts_with": [
+            "NUVEEN", "BLACKROCK", "EATON VANCE", "PIMCO", "WESTERN ASSET", "ABRDN", "COHEN & STEERS", "CALAMOS",
+            "GABELLI", "GAMCO", "VIRTUS", "DOUBLELINE", "JOHN HANCOCK", "FLAHERTY", "TEMPLETON", "PGIM", "ALLSPRING",
+            "INVESCO", "MFS", "NEUBERGER", "KAYNE", "TORTOISE", "CLEARBRIDGE", "BNY MELLON", "PUTNAM", "DWS", "VOYA",
+            "RIVERNORTH", "SABA", "ROYCE", "LIBERTY ALL-STAR"
+          ],
+          "keywords": ["TRUST"],
+          "reason": "名称以基金管理人开头且带 TRUST 的封闭式基金与货币信托（如 Gabelli Equity Trust、BlackRock 各类 Term Trust、Invesco CurrencyShares Euro Trust），名称不带 FUND；管理人自身股票（BlackRock, Inc.、Invesco Ltd.）名称不带 TRUST，不受影响"
+        }
+      ]
     },
     {
       "category": "Dividend_And_Defensive",

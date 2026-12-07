@@ -527,6 +527,45 @@ class TestAssetClassNameRules(unittest.TestCase):
         self.assertEqual(missed, [])
         self.assertEqual(wrongly_flagged, [])
 
+    def test_us_names_with_fund_are_funds_except_lenders(self):
+        """美股名称带 FUND 的封闭式基金、商品期货基金、比特币基金归基金类且非企业；BDC 等放贷与持有物业的按公司."""
+        for ticker, name, expected in (
+            ("PDI", "PIMCO Dynamic Income Fund", AssetCategory.BROAD_OR_SECTOR_ETF),
+            ("USO", "United States Oil Fund, LP", AssetCategory.BROAD_OR_SECTOR_ETF),
+            ("FBTC", "Fidelity Wise Origin Bitcoin Fund", AssetCategory.BROAD_OR_SECTOR_ETF),
+            ("IAE", "Voya Asia Pacific High Dividend Equity Income Fund", AssetCategory.BROAD_OR_SECTOR_ETF),
+            ("DBP", "Invesco DB Precious Metals Fund", AssetCategory.GOLD_AND_COMMODITY),
+        ):
+            self.assertCategory(ticker, name, expected)
+            self.assertTrue(AssetClassClassifier.is_non_corporate_instrument(ticker, name), ticker)
+        for ticker, name in (
+            ("BXSL", "Blackstone Secured Lending Fund"),
+            ("MSDL", "Morgan Stanley Direct Lending Fund"),
+            ("TRLC", "TriLinc Global Impact Fund LLC"),
+            ("XAEIU", "AEI INCOME & GROWTH FUND XXII LTD PARTNERSHIP"),
+        ):
+            self.assertCategory(ticker, name, AssetCategory.GROWTH_EQUITY)
+            self.assertFalse(AssetClassClassifier.is_non_corporate_instrument(ticker, name), ticker)
+
+    def test_fund_manager_trust_combined_rule(self):
+        """名称以基金管理人开头且带 TRUST 的封闭式基金与货币信托是基金；管理人自身股票与名称带 TRUST 的银行不是."""
+        for ticker, name, expected in (
+            ("GAB", "GABELLI EQUITY TRUST INC", AssetCategory.BROAD_OR_SECTOR_ETF),
+            ("BTT", "BlackRock Municipal 2030 Target Term Trust", AssetCategory.BROAD_OR_SECTOR_ETF),
+            ("FXE", "Invesco CurrencyShares Euro Trust", AssetCategory.BROAD_OR_SECTOR_ETF),
+            ("GGN", "GAMCO Global Gold, Natural Resources & Income Trust", AssetCategory.GOLD_AND_COMMODITY),
+        ):
+            self.assertCategory(ticker, name, expected)
+            self.assertTrue(AssetClassClassifier.is_non_corporate_instrument(ticker, name), ticker)
+        for ticker, name in (
+            ("BLK", "BlackRock, Inc."),
+            ("IVZ", "Invesco Ltd."),
+            ("TCPC", "BlackRock TCP Capital Corp."),
+            ("NTRS", "NORTHERN TRUST CORP"),
+        ):
+            self.assertCategory(ticker, name, AssetCategory.GROWTH_EQUITY)
+            self.assertFalse(AssetClassClassifier.is_non_corporate_instrument(ticker, name), ticker)
+
     def test_rules_file_is_validated_at_load(self):
         """规则文件写错直接报错：未知类别、未统一写法的关键词、例外缺理由."""
         rules = json.loads(NAME_RULES_PATH.read_text(encoding="utf-8"))
@@ -538,6 +577,9 @@ class TestAssetClassNameRules(unittest.TestCase):
             "full_width_keyword": lambda r: r["category_rules"][1]["keywords"].append("ＥＴＦ"),
             "exclusion_without_reason": lambda r: r["category_rules"][0]["exclusions"].append({"keyword": "X"}),
             "missing_version": lambda r: r.pop("version"),
+            "combined_rule_without_reason": lambda r: r["category_rules"][1]["prefixed_keywords"][0].pop("reason"),
+            "combined_rule_lowercase_prefix": lambda r: r["category_rules"][1]["prefixed_keywords"][0]["name_starts_with"].append("Nuveen"),
+            "combined_rule_not_a_list": lambda r: r["category_rules"][1].update(prefixed_keywords={"keywords": ["TRUST"]}),
         }
         for label, breaker in broken_cases.items():
             broken = json.loads(json.dumps(rules))
