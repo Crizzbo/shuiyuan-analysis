@@ -1,29 +1,35 @@
 {
-  "version": "2026-12-07.1",
+  "version": "2026-12-07.2",
   "说明": "按公司名称判断资产类别的关键词与例外（financial_core/engines/multi_asset_screening_engine.py 读取）。只在代码白名单与行业标识都没有命中时使用。新增关键词或例外只改本文件，不改代码；改动请升级 version。",
   "匹配规则": "名称先做全角转半角（NFKC）再转大写，关键词也必须按这个写法写。关键词首尾是英文字母时按整词匹配：紧挨着的外侧字符不能是英文字母，数字、空格、标点、日文都算分界，所以 B2GOLD、TOP20ETF 能命中，GOLDMAN、NETFLIX 不会命中；首尾是日文等其他字符时按包含匹配。复数等变形不自动推断，需要单独列出（如 PRECIOUS METALS）。名称命中关键词、且没有命中本类例外时，归入该类；category_rules 按顺序判断，先命中的类别优先。",
   "category_rules": [
     {
       "category": "Gold_And_Commodity",
-      "说明": "黄金、白银与贵金属，排第一位：名称同时带黄金和 ETF 字样时按贵金属判断（如 abrdn Gold ETF Trust）。ANGLOGOLD 起的各项是名字连写、整词匹配不到的金银矿企与贵金属公司；带 GOLDEN 的四项沿用原归类。",
+      "说明": "黄金、白银与贵金属，排第一位：名称同时带黄金和 ETF 字样时按贵金属判断（如 abrdn Gold ETF Trust）。ANGLOGOLD 起的各项是名字连写、整词匹配不到的金银矿企与贵金属公司；带 GOLDEN 的四项沿用原归类。铂、钯与日文的金银铂钯词（ゴールド 起）用于东证贵金属基金，核对过全市场名称：除下列例外外只命中东证 ETF・ETN 板块。不收 金先物：东证名称带它的只有金期货的两倍做多与做空票据，按指数基金判断。",
       "keywords": [
         "GOLD", "SILVER", "PRECIOUS METAL", "PRECIOUS METALS", "BARRICK", "NEWMONT",
         "ANGLOGOLD", "IAMGOLD", "OCEANAGOLD", "NOVAGOLD", "DRDGOLD", "CANAGOLD", "FREEGOLD", "ESGOLD",
         "GOLDMINING", "GOLDGROUP", "SILVERCORP", "SILVERCO",
-        "GOLDEN MINERALS", "GOLDEN ARROW RESOURCES", "GOLDEN CROSS RESOURCES", "GOLDEN STAR RESOURCE"
+        "GOLDEN MINERALS", "GOLDEN ARROW RESOURCES", "GOLDEN CROSS RESOURCES", "GOLDEN STAR RESOURCE",
+        "PLATINUM", "PALLADIUM",
+        "ゴールド", "金価格", "金上場", "純金", "銀上場", "純銀", "白金", "プラチナ", "パラジウム", "貴金属"
       ],
       "exclusions": [
         {"keyword": "ACQUISITION", "reason": "空壳收购公司（SPAC），名字里的 Gold、Silver 只是品牌，如 Silver Pegasus Acquisition、Gold Mountain Acquisition"},
         {"keyword": "LAOPU GOLD", "reason": "老铺黄金，黄金首饰零售品牌，按普通股票分析"},
-        {"keyword": "GOLD.COM", "reason": "Gold.com（代码 GOLD），贵金属交易与零售商，靠买卖差价与交易量盈利，不是金矿；2026-12-07 用户确认按普通股票分析"}
+        {"keyword": "GOLD.COM", "reason": "Gold.com（代码 GOLD），贵金属交易与零售商，靠买卖差价与交易量盈利，不是金矿；2026-12-07 用户确认按普通股票分析"},
+        {"keyword": "ゴールドウイン", "reason": "ゴールドウイン（8111），户外服装公司，按普通股票分析"},
+        {"keyword": "ゴールドクレスト", "reason": "ゴールドクレスト（8871），房地产开发公司，按普通股票分析"},
+        {"keyword": "FANG+ゴールド", "reason": "名称显示为 FANG+ 股票与黄金的组合基金，按指数基金判断"}
       ]
     },
     {
       "category": "Broad_Or_Sector_ETF",
-      "说明": "指数与行业基金。IFREEETF 是大和 iFreeETF 系列的连写名。不收 INVESTMENT TRUST：美股名称带它的都是房地产或抵押贷款信托（REIT，如 Federal Realty、PennyMac），是编制三表的经营实体，不是基金。",
+      "说明": "指数与行业基金。IFREEETF 是大和 iFreeETF 系列的连写名。不收 INVESTMENT TRUST：美股名称带它的都是房地产或抵押贷款信托（REIT，如 Federal Realty、PennyMac），是编制三表的经营实体，不是基金。上場投信 起的各项对应东证 ETF・ETN 板块里名称不带 ETF 的基金与票据（上场投资信托、上场信托、交易所交易票据 ETN、日兴 上場Tracers、Invesco QQQ 信托），核对过全市场名称，只命中该板块。",
       "keywords": [
         "ETF", "IFREEETF", "ISHARES", "SPDR", "VANGUARD INDEX", "INDEX FUND", "INDEX FUNDS",
-        "UNIT TRUST", "PHYSICAL TRUST", "NEXT FUNDS", "MAXIS", "上場インデックス", "投資信託"
+        "UNIT TRUST", "PHYSICAL TRUST", "NEXT FUNDS", "MAXIS", "上場インデックス", "投資信託",
+        "上場投信", "上場信託", "ETN", "インデックス・ファンド", "TRACERS", "QQQ"
       ],
       "exclusions": []
     },
@@ -38,6 +44,6 @@
   ],
   "non_corporate": {
     "说明": "名称命中指数与行业基金类（Broad_Or_Sector_ETF）的关键词、或命中下列关键词的，视为基金、信托等非企业实体，不套用企业三表与财报造假识别模型。",
-    "keywords": ["GOLD TRUST", "SILVER TRUST", "EXCHANGE-TRADED", "EXCHANGE TRADED"]
+    "keywords": ["GOLD TRUST", "SILVER TRUST", "PLATINUM TRUST", "PALLADIUM TRUST", "EXCHANGE-TRADED", "EXCHANGE TRADED"]
   }
 }

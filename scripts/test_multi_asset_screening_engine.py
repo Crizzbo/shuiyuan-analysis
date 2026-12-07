@@ -456,7 +456,6 @@ class TestAssetClassNameRules(unittest.TestCase):
             ("2516", "東証グロース２５０ＥＴＦ"),
             ("1557", "Ｓｔａｔｅ　Ｓｔｒｅｅｔ　ＳＰＤＲ　Ｓ＆Ｐ　５００　ＥＴＦ"),
             ("1478", "ｉシェアーズ　ＭＳＣＩ　ジャパン高配当利回り　ＥＴＦ"),
-            ("1672", "ＷｉｓｄｏｍＴｒｅｅ　金上場投資信託"),
         ):
             self.assertCategory(code, name, AssetCategory.BROAD_OR_SECTOR_ETF)
             self.assertTrue(AssetClassClassifier.is_non_corporate_instrument(code, name), code)
@@ -478,6 +477,55 @@ class TestAssetClassNameRules(unittest.TestCase):
         self.assertCategory("NGS", "NATURAL GAS SERVICES GROUP INC", AssetCategory.GROWTH_EQUITY)
         self.assertCategory("CWT", "CALIFORNIA WATER SERVICE GROUP", AssetCategory.DIVIDEND_AND_DEFENSIVE)
         self.assertCategory("AEP", "AMERICAN ELECTRIC POWER CO INC", AssetCategory.DIVIDEND_AND_DEFENSIVE)
+
+    def test_japanese_listed_funds_and_notes_without_etf_in_name(self):
+        """东证名称不带 ETF 的上场投信、上场信托、ETN 也是基金；贵金属基金归贵金属类，金期货做空票据与同名公司不归."""
+        for code, name, expected in (
+            ("2524", "ＮＺＡＭ　上場投信　ＴＯＰＩＸ", AssetCategory.BROAD_OR_SECTOR_ETF),
+            ("2048", "ＮＥＸＴ　ＮＯＴＥＳ　野村日本株高配当７０（ドルヘッジ、ネットリターン）ＥＴＮ", AssetCategory.BROAD_OR_SECTOR_ETF),
+            ("2037", "ＮＥＸＴ　ＮＯＴＥＳ　金先物　ベア　ＥＴＮ", AssetCategory.BROAD_OR_SECTOR_ETF),
+            ("521A", "ｉＦｒｅｅＥＴＦ　ＦＡＮＧ＋ゴールド", AssetCategory.BROAD_OR_SECTOR_ETF),
+            ("1542", "純銀上場信託（現物国内保管型）", AssetCategory.GOLD_AND_COMMODITY),
+            ("314A", "ｉシェアーズ　ゴールド　ＥＴＦ", AssetCategory.GOLD_AND_COMMODITY),
+            ("1672", "ＷｉｓｄｏｍＴｒｅｅ　金上場投資信託", AssetCategory.GOLD_AND_COMMODITY),
+        ):
+            self.assertCategory(code, name, expected)
+            self.assertTrue(AssetClassClassifier.is_non_corporate_instrument(code, name), code)
+        for code, name in (("8111", "ゴールドウイン"), ("8871", "ゴールドクレスト")):
+            self.assertCategory(code, name, AssetCategory.GROWTH_EQUITY)
+            self.assertFalse(AssetClassClassifier.is_non_corporate_instrument(code, name), code)
+
+    def test_platinum_and_palladium(self):
+        """铂钯信托归贵金属类且是非企业实体；铂族矿企归贵金属类但仍是企业."""
+        for ticker, name in (
+            ("PLTM", "GraniteShares Platinum Trust"),
+            ("SPPP", "SPROTT PHYSICAL PLATINUM & PALLADIUM TRUST"),
+        ):
+            self.assertCategory(ticker, name, AssetCategory.GOLD_AND_COMMODITY)
+            self.assertTrue(AssetClassClassifier.is_non_corporate_instrument(ticker, name), ticker)
+        self.assertCategory("PLG", "PLATINUM GROUP METALS LTD", AssetCategory.GOLD_AND_COMMODITY)
+        self.assertFalse(AssetClassClassifier.is_non_corporate_instrument("PLG", "PLATINUM GROUP METALS LTD"))
+
+    def test_tokyo_ticker_spellings_are_equivalent(self):
+        """7203、TYO:7203、7203.T 视为同一代码，代码清单照常命中."""
+        for spelling in ("1540", "TYO:1540", "1540.T", " tyo:1540 "):
+            self.assertCategory(spelling, "", AssetCategory.GOLD_AND_COMMODITY)
+            self.assertTrue(AssetClassClassifier.is_non_corporate_instrument(spelling), spelling)
+        self.assertCategory("TYO:9432", "日本電信電話", AssetCategory.DIVIDEND_AND_DEFENSIVE)
+        self.assertCategory("1306.T", "", AssetCategory.BROAD_OR_SECTOR_ETF)
+
+    def test_matches_tokyo_exchange_official_etf_etn_segment(self):
+        """以东证官方板块为准：ETF・ETN 板块全部判为非企业实体，其他板块一个也不判."""
+        listings = json.loads((PROJECT_ROOT / "data" / "universe" / "jpx_company_tickers.json").read_text(encoding="utf-8"))
+        funds = [e for e in listings if e["market_segment"] == "ETF・ETN"]
+        self.assertGreater(len(funds), 400)
+        missed = [e["code"] for e in funds if not AssetClassClassifier.is_non_corporate_instrument(e["code"], e["name"])]
+        wrongly_flagged = [
+            e["code"] for e in listings
+            if e["market_segment"] != "ETF・ETN" and AssetClassClassifier.is_non_corporate_instrument(e["code"], e["name"])
+        ]
+        self.assertEqual(missed, [])
+        self.assertEqual(wrongly_flagged, [])
 
     def test_rules_file_is_validated_at_load(self):
         """规则文件写错直接报错：未知类别、未统一写法的关键词、例外缺理由."""

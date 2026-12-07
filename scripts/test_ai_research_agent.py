@@ -225,6 +225,20 @@ class TestAIResearchAgent(unittest.TestCase):
         text_str = json.dumps(analysis, ensure_ascii=False)
         self.assertIsNone(EMOJI_PATTERN.search(text_str))
 
+    def test_fund_description_uses_asset_class_rules(self):
+        """基金是否写成贵金属信托与资产类别同一判断：白银信托是，名称带 Goldman 的股票 ETF 不是."""
+        silver = AIEngineAdapter.get_analysis(
+            ticker="PSLV", market="US", company_name="Sprott Physical Silver Trust",
+            industry_name="", audited_facts={}, live_mode=False,
+        )
+        self.assertIn("实物贵金属信托", silver["business_model"])
+        equity_etf = AIEngineAdapter.get_analysis(
+            ticker="GSLC", market="US", company_name="Goldman Sachs ActiveBeta U.S. Large Cap Equity ETF",
+            industry_name="", audited_facts={}, live_mode=False,
+        )
+        self.assertIn("指数与行业主题型基金", equity_etf["business_model"])
+        self.assertNotIn("贵金属", equity_etf["business_model"])
+
     def test_ai_engine_adapter_deterministic_fallback(self):
         """【IT-AI-07: 未建档新公司确定性回退研报生成与契约自洽性】
 

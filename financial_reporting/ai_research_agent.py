@@ -478,10 +478,11 @@ class AIEngineAdapter:
                 pass
 
         # 3. 非企业实体与无三表底稿分流，及基于真实财务事实的确定性推演
-        from financial_core.engines.multi_asset_screening_engine import AssetClassClassifier
+        from financial_core.engines.multi_asset_screening_engine import AssetCategory, AssetClassClassifier
 
         if AssetClassClassifier.is_non_corporate_instrument(ticker, company_name):
-            is_metal = any(kw in (ticker or "").upper() for kw in ("GLD", "IAU", "SLV", "GDX", "GDXJ", "1326", "1540")) or "GOLD" in (company_name or "").upper()
+            # 是否贵金属基金与资产类别同一判断（代码清单 + config/asset_class_name_rules.json）
+            is_metal = AssetClassClassifier.classify(ticker, company_name) is AssetCategory.GOLD_AND_COMMODITY
             non_corp_analysis = {
                 "business_model": (
                     f"{company_name}（{ticker}）属于{'实物贵金属信托/主题大宗商品' if is_metal else '指数与行业主题型基金 (ETF)'}，"

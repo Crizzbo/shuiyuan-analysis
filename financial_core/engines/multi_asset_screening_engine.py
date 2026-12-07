@@ -41,23 +41,24 @@ class AssetCategory(str, Enum):
 # 一、 静态核心标的资产类型词典与启发式分类器
 # ==============================================================================
 
+# 以下代码集按统一写法书写（东证代码不带 TYO: 前缀与 .T 后缀，见 normalize_instrument_ticker）
 # 黄金与贵金属大宗商品标的集
 GOLD_COMMODITY_SYMBOLS: Set[str] = {
     "GLD", "IAU", "SLV", "GDX", "GDXJ", "NEM", "B", "AEM", "WPM", "FNV",  # 巴里克已由 GOLD 改用代码 B
-    "1326", "1326.T", "1540", "1540.T",
+    "1326", "1540",
 }
 
 # 全球核心宽基与行业主题 ETF 标的集
 CORE_ETF_SYMBOLS: Set[str] = {
     "SPY", "QQQ", "IWM", "DIA", "VOO", "VTI", "SMH", "SOXX", "XLK", "XLE",
     "XLF", "XLI", "XLV", "XBI", "IBB", "TLT", "IEF", "SHY", "HYG", "LQD",
-    "EEM", "EFA", "1306", "1306.T", "1570", "1570.T", "1321", "1321.T",
+    "EEM", "EFA", "1306", "1570", "1321",
 }
 
 # 高股息与防御性公用事业标的集
 DIVIDEND_DEFENSIVE_SYMBOLS: Set[str] = {
     "SCHD", "VIG", "VYM", "DVY", "HDV", "XLU", "XLP", "JNJ", "PG", "KO",
-    "PEP", "MCD", "CL", "SO", "NEE", "DUK", "9432", "9432.T", "9433", "9433.T",
+    "PEP", "MCD", "CL", "SO", "NEE", "DUK", "9432", "9433",
 }
 
 # 明确不属于单家经营性股份有限公司的基金/信托/指数载体（不编制企业三表，禁止套用企业级 M-Score）
@@ -65,7 +66,7 @@ NON_CORPORATE_FUND_SYMBOLS: Set[str] = (
     CORE_ETF_SYMBOLS
     | {
         "SCHD", "VIG", "VYM", "DVY", "HDV", "XLU", "XLP",
-        "GLD", "IAU", "SLV", "GDX", "GDXJ", "1326", "1326.T", "1540", "1540.T",
+        "GLD", "IAU", "SLV", "GDX", "GDXJ", "1326", "1540",
     }
 )
 
@@ -74,6 +75,13 @@ NAME_RULES_PATH = Path(__file__).resolve().parents[2] / "config" / "asset_class_
 
 _LATIN_LETTER = re.compile(r"[A-Z]")
 _NEVER_MATCH = re.compile(r"(?!)")
+
+
+def normalize_instrument_ticker(ticker: str) -> str:
+    """代码统一写法：去空格转大写，东证代码去掉 TYO: 前缀与 .T 后缀（7203、TYO:7203、7203.T 视为同一代码）."""
+    clean = (ticker or "").strip().upper()
+    clean = clean[len("TYO:"):] if clean.startswith("TYO:") else clean
+    return clean[: -len(".T")] if clean.endswith(".T") else clean
 
 
 def normalize_instrument_name(name: str) -> str:
@@ -172,7 +180,7 @@ class AssetClassClassifier:
             except ValueError:
                 pass
 
-        clean_ticker = (ticker or "").strip().upper()
+        clean_ticker = normalize_instrument_ticker(ticker)
         clean_name = normalize_instrument_name(company_name)
         clean_ind = (industry_id or "").strip().lower()
 
@@ -204,7 +212,7 @@ class AssetClassClassifier:
 
         名称命中基金类关键词即算，不受类别先后影响（如 abrdn Gold ETF Trust 归贵金属类，但仍是基金）。
         """
-        clean_ticker = (ticker or "").strip().upper()
+        clean_ticker = normalize_instrument_ticker(ticker)
         clean_name = normalize_instrument_name(company_name)
         if not clean_ticker:
             return False
