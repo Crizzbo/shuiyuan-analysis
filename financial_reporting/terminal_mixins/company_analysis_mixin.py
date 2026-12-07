@@ -13,6 +13,7 @@ from financial_core.engines.company_facts_normalizer import (
     scale_sec_history_and_quarter_for_adr,
 )
 from financial_core.engines.multi_asset_screening_engine import AssetClassClassifier
+from finance_tools.governance_and_pipeline.company_names import company_identity, display_name
 from finance_tools.governance_and_pipeline.financial_analysis_gateway import FinancialAnalysisGateway
 from financial_reporting.ai_research_agent import AIEngineAdapter, AIResearchAgent
 from financial_reporting.analysis_snapshot import snapshot_for_display
@@ -21,7 +22,6 @@ from financial_reporting.valuation_anchor import corridor_anchor
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 
 from ._common import (
-    TICKER_ZH_FALLBACK,
     _safe_read_json,
     _utc_now_iso,
     load_sec_history_and_quarter,
@@ -48,12 +48,16 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
         个股页的估值区间、25 项指标与市场隐含增速都只读这一份（valuation_anchor 取参数）。
         优先展示当日分析快照（收盘后生成、只追加），保证同一交易日内结论不随打开时间变化；
         没有对应当前交易日的快照时才现场试算，并在页面标明“实时试算”。
+        快照里的公司名是生成当时写入的，读出后按名称表重查（只改返回的副本，快照文件不动）。
         """
         snapshot = snapshot_for_display(self.data_dir, ticker, quotes_map.get(ticker) or {}, market)
         if snapshot and snapshot["is_current"]:
             source = {"kind": "SNAPSHOT", **{k: snapshot.get(k) for k in (
                 "trading_date", "generated_at", "valuation_params_version", "snapshot_file")}}
-            return snapshot["valuation"], (snapshot.get("blocked_reason") or {}).get("message"), source
+            valuation = snapshot["valuation"]
+            if isinstance(valuation, dict):
+                valuation = {**valuation, "company_name": display_name(ticker, market)}
+            return valuation, (snapshot.get("blocked_reason") or {}).get("message"), source
         source = {"kind": "LIVE", "stale_snapshot_date": (snapshot or {}).get("trading_date")}
         try:
             code, payload = self.auto_calculate_company_valuation(ticker, quotes_map=quotes_map, as_of_iso=as_of_iso)
@@ -122,13 +126,11 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
             or ((dossier or {}).get("overview", {}) or {}).get("market")
             or ("JP" if clean_ticker.isdigit() else "US")
         )
-        company_name = (
-            (quote_info or {}).get("company_name")
-            or (universe_entry or {}).get("company_name")
-            or ((dossier or {}).get("overview", {}) or {}).get("company_name")
-            or (sec_rec or {}).get("company_name")
-            or TICKER_ZH_FALLBACK.get(clean_ticker, clean_ticker)
-        )
+        # 显示名统一查名称表（表外用官方登记名）；行情归档里存的旧名不再采用
+        identity = company_identity(clean_ticker, market)
+        company_name = identity["display_name"]
+        # 资产类别按名称关键词判断，用信息更完整的官方登记名，没有时用显示名
+        classify_name = identity["official_name"] or company_name
 
         # 3. 调用既有行业知识网关
         gw = FinancialAnalysisGateway.get_instance()
@@ -137,8 +139,8 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
         # 4. 统一通过 SSOT 标准化归口引擎对齐币种、20-F ADR 汇价/股本比、拆股与东证恒等式
         raw_table_in = (dossier or {}).get("raw_financials_table") or {}
         facts = (dossier or {}).get("facts") or {}
-        asset_cat = AssetClassClassifier.classify(clean_ticker, company_name)
-        is_non_corp = AssetClassClassifier.is_non_corporate_instrument(clean_ticker, company_name)
+        asset_cat = AssetClassClassifier.classify(clean_ticker, classify_name)
+        is_non_corp = AssetClassClassifier.is_non_corporate_instrument(clean_ticker, classify_name)
         is_financial_ind = getattr(ind_rep, "industry_id", "") in ("banks", "insurance")
         expected_ccy = "JPY" if market == "JP" else "USD"
 
@@ -417,7 +419,7 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
             **fallback_spark,
         }
         # 时效标签按 config/quote_freshness_labels.json 生成；复制一份再加字段，不改动行情缓存里的原记录
-        display_quote = {**display_quote, "freshness": freshness_label(
+        display_quote = {**display_quote, "company_name": company_name, "freshness": freshness_label(
             display_quote.get("data_status"), display_quote.get("timestamp_iso"), market, load_freshness_labels())}
         return self._envelope(
             {

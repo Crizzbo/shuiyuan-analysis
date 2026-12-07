@@ -27,12 +27,13 @@ from financial_core.engines.valuation_corridor_builder import (
     compute_profitability_ratios,
     execute_corridor_valuation,
 )
+from finance_tools.governance_and_pipeline.company_names import company_identity, display_name
+from finance_tools.governance_and_pipeline.financial_analysis_gateway import FinancialAnalysisGateway
 from finance_tools.governance_and_pipeline.service import calculate
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway, load_sec_history_and_quarter
 from financial_reporting.market_calibration import resolve_cost_of_capital_choice
 
 from ._common import (
-    TICKER_ZH_FALLBACK,
     _safe_read_json,
     _utc_now_iso,
     detect_sec_adr_share_mismatch,
@@ -48,20 +49,22 @@ class TerminalValuationMixin:
     """公司估值计算与模型参数推演领域 Mixin."""
     def get_finance_companies(self) -> Dict[str, Any]:
         """获取支持全自动带入财报底账与行情进行金融估值的标的列表."""
+        # 核心标的：代码、市场、币种、缺实测风险系数时的人工参考值。名称查名称表，行业取行业归类
         core_universe = [
-            ("NVDA", "英伟达", "US", "USD", "AI 算力 GPU 全球核心龙头", 1.45),
-            ("AAPL", "苹果公司", "US", "USD", "消费电子与全球高粘性软件生态霸主", 1.15),
-            ("MSFT", "微软公司", "US", "USD", "企业级云服务与端云一体化 AI 巨头", 1.20),
-            ("AMD", "超威半导体", "US", "USD", "高性能 CPU/GPU 算力生态重要挑战者", 1.50),
-            ("AVGO", "博通公司", "US", "USD", "定制 AI ASIC 芯片与网络互联巨头", 1.30),
-            ("GOOGL", "谷歌母公司", "US", "USD", "全球搜索、YouTube 与原生云基础设施", 1.18),
-            ("META", "Meta Platforms", "US", "USD", "全球社交网络基础设施与开源 LLaMA 大模型", 1.25),
-            ("PLTR", "Palantir", "US", "USD", "企业与国防级大数据 AI 决策操作系统", 1.60),
-            ("TSM", "台积电", "US", "USD", "全球半导体先进制程晶圆代工核心枢纽", 1.25),
-            ("8035", "东京电子", "JP", "JPY", "日本半导体制造核心涂胶显影与刻蚀设备", 1.35),
-            ("6857", "爱德万测试", "JP", "JPY", "全球 SoC 与高带宽存储 (HBM) 核心测试机台", 1.40),
-            ("9984", "软银集团", "JP", "JPY", "Arm 架构芯片生态与前沿科技战略控股平台", 1.30),
+            ("NVDA", "US", "USD", 1.45),
+            ("AAPL", "US", "USD", 1.15),
+            ("MSFT", "US", "USD", 1.20),
+            ("AMD", "US", "USD", 1.50),
+            ("AVGO", "US", "USD", 1.30),
+            ("GOOGL", "US", "USD", 1.18),
+            ("META", "US", "USD", 1.25),
+            ("PLTR", "US", "USD", 1.60),
+            ("TSM", "US", "USD", 1.25),
+            ("8035", "JP", "JPY", 1.35),
+            ("6857", "JP", "JPY", 1.40),
+            ("9984", "JP", "JPY", 1.30),
         ]
+        industry_gw = FinancialAnalysisGateway.get_instance()
         quotes_map, as_of_iso = self._read_latest_raw_quotes()
         sec_prog = _safe_read_json(self.data_dir / "pipeline_state" / "sec_collection_progress.json", {})
         sec_records = sec_prog.get("records", {}) if isinstance(sec_prog, dict) else {}
@@ -69,8 +72,9 @@ class TerminalValuationMixin:
 
         items = []
         seen_tickers = set()
-        for ticker, name, market, currency, sector_zh, beta in core_universe:
+        for ticker, market, currency, beta in core_universe:
             seen_tickers.add(ticker)
+            sector_zh = industry_gw.analyze_industry(ticker).industry_name_zh
             q = quotes_map.get(ticker) or {}
             sec_rec = sec_records.get(ticker)
             dossier = dossiers_idx.get(ticker) or UnifiedDataCollectionGateway.load_verified_batch_dossier(ticker)
@@ -82,7 +86,7 @@ class TerminalValuationMixin:
             is_valid = bool(q.get("is_valid"))
             items.append({
                 "ticker": ticker,
-                "company_name": q.get("company_name") or name,
+                "company_name": display_name(ticker, market),
                 "market": market,
                 "currency": currency,
                 "sector_zh": sector_zh,
@@ -110,7 +114,7 @@ class TerminalValuationMixin:
             q = quotes_map.get(tk) or {}
             price = q.get("price")
             is_valid = bool(q.get("is_valid"))
-            comp_name = q.get("company_name") or (sec_rec or {}).get("company_name") or ov.get("company_name") or tk
+            comp_name = display_name(tk, market)
             sector_zh = str(ov.get("sector") or ov.get("industry") or ("东证核心标的" if market == "JP" else "SEC EDGAR 官方建档标的"))
             has_filing = bool(sec_rec is not None or raw_t)
             bal_flag = (sec_rec or {}).get("is_balanced")
@@ -287,8 +291,10 @@ class TerminalValuationMixin:
             "annual_period": (ttm_table or {}).get("annual_period"),
             "financial_basis_note": (dossier or {}).get("financial_basis_note"),
         }
-        comp_hint = str(quote_info.get("company_name") or (dossier or {}).get("overview", {}).get("company_name") or "")
-        if AssetClassClassifier.is_non_corporate_instrument(clean_ticker, comp_hint):
+        # 显示名统一查名称表（表外用官方登记名）；是否非企业实体按官方登记名判断，没有时用显示名
+        identity = company_identity(clean_ticker, market)
+        company_name = identity["display_name"]
+        if AssetClassClassifier.is_non_corporate_instrument(clean_ticker, identity["official_name"] or company_name):
             return self.error_envelope(
                 "VALUATION_NOT_APPLICABLE_NON_CORPORATE",
                 f"标的 [{clean_ticker}] 为指数/ETF/贵金属信托等非企业经营实体，不适用单体公司现金流折现 (DCF) 模型。",
@@ -379,8 +385,6 @@ class TerminalValuationMixin:
         is_balanced = True
         balance_diff = round(assets - liabilities - equity, 2)
         net_debt: Optional[float] = (debt - cash) if debt is not None else None
-        company_name = (TICKER_ZH_FALLBACK.get(clean_ticker) or quote_info.get("company_name")
-                        or (dossier or {}).get("overview", {}).get("company_name") or clean_ticker)
 
         custom_rf = adj_rf
         risk_free_rate: Optional[float] = None

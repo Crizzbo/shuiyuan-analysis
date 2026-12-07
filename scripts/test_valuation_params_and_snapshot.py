@@ -133,7 +133,8 @@ class TestCompanyAnalysisReadsSnapshot(unittest.TestCase):
                     "trading_date": "2026-12-03", "generated_at": "t", "valuation_params_version": "v", "snapshot_file": "f"}
         data, live = self._analysis(snapshot)
         live.assert_not_called()
-        self.assertEqual(data["automated_valuation"], {"from": "snapshot"})
+        # 快照内容原样返回，只有公司名按名称表重查（config/company_names.json）
+        self.assertEqual(data["automated_valuation"], {"from": "snapshot", "company_name": "英伟达"})
         self.assertEqual(data["valuation_source"]["kind"], "SNAPSHOT")
 
     def test_stale_or_missing_snapshot_falls_back_to_labelled_live_calculation(self):
