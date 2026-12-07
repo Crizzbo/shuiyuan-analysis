@@ -1,5 +1,8 @@
 """生成美股与日股【每日总行情研报】样例 PDF."""
 
+# deprecated（2026-12-07）：已归档停用，源码只留作查阅；运行或导入即报错并给出替代入口。
+raise SystemExit('已停用（2026-12-07）：本模块把 VIX、资金流向、期权 PCR、价格与研判文字写死在代码里，生成的研报不是当日数据。每日研报改由 scripts/daily_briefing_input.py 按本地当日归档生成，scripts/cloud_daily_pipeline.py 渲染与上传。')
+
 from datetime import datetime, timezone
 from pathlib import Path
 import sys
