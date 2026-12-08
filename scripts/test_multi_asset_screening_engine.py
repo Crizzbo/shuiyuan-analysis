@@ -589,6 +589,51 @@ class TestAssetClassNameRules(unittest.TestCase):
             self.assertCategory(ticker, name, AssetCategory.GROWTH_EQUITY)
             self.assertFalse(AssetClassClassifier.is_non_corporate_instrument(ticker, name), ticker)
 
+    def test_officially_verified_symbols_override_issuer_names(self):
+        """银行发行的 ETN 与名称写 Corp 的封闭式基金按代码清单判断；发行银行与商业发展公司本身仍是公司."""
+        for ticker, name, expected in (
+            ("FNGU", "BANK OF MONTREAL /CAN/", AssetCategory.BROAD_OR_SECTOR_ETF),
+            ("VXX", "BARCLAYS BANK PLC", AssetCategory.BROAD_OR_SECTOR_ETF),
+            ("GLDI", "CREDIT SUISSE AG", AssetCategory.GOLD_AND_COMMODITY),
+            ("DGP", "DEUTSCHE BANK AKTIENGESELLSCHAFT", AssetCategory.GOLD_AND_COMMODITY),
+            ("AMJB", "JPMORGAN CHASE & CO", AssetCategory.BROAD_OR_SECTOR_ETF),
+            ("TY", "TRI-CONTINENTAL Corp", AssetCategory.BROAD_OR_SECTOR_ETF),
+            ("ECC-PD", "Eagle Point Credit Co", AssetCategory.BROAD_OR_SECTOR_ETF),
+            ("ASA", "ASA Gold & Precious Metals Ltd", AssetCategory.GOLD_AND_COMMODITY),
+            ("GJR", "STRATS(SM) Trust for Procter & Gamble Securities, Series 2006-1", AssetCategory.BROAD_OR_SECTOR_ETF),
+            ("UGL", "ProShares Trust II", AssetCategory.GOLD_AND_COMMODITY),
+            ("FGDL", "Franklin Templeton Holdings Trust", AssetCategory.GOLD_AND_COMMODITY),
+        ):
+            self.assertCategory(ticker, name, expected)
+            self.assertTrue(AssetClassClassifier.is_non_corporate_instrument(ticker, name), ticker)
+        for ticker, name in (
+            ("BMO", "BANK OF MONTREAL /CAN/"),
+            ("DB", "DEUTSCHE BANK AKTIENGESELLSCHAFT"),
+            ("JPM", "JPMORGAN CHASE & CO"),
+            ("EQS", "EQUUS TOTAL RETURN, INC."),
+        ):
+            self.assertCategory(ticker, name, AssetCategory.GROWTH_EQUITY)
+            self.assertFalse(AssetClassClassifier.is_non_corporate_instrument(ticker, name), ticker)
+
+    def test_symbol_list_is_backed_by_archived_official_excerpts(self):
+        """代码清单每一组都指向项目内的官方页摘录，且每个代码都能在所指来源中找到."""
+        rules = json.loads(NAME_RULES_PATH.read_text(encoding="utf-8"))
+        project_root = NAME_RULES_PATH.parents[1].resolve()
+        groups = rules["non_corporate"]["symbols"]
+        self.assertTrue(groups)
+        for i, group in enumerate(groups):
+            rel_path, _, source_id = group["evidence"].partition("#")
+            evidence_path = (project_root / rel_path).resolve()
+            with self.subTest(group=i):
+                self.assertFalse(Path(rel_path).is_absolute())
+                self.assertTrue(evidence_path.is_relative_to(project_root))
+                evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
+                self.assertEqual(evidence["archive_kind"], "manual_browser_visible_excerpt")
+                source = evidence["sources"][source_id]
+                self.assertTrue(source["source_url"].startswith("https://"))
+                missing = [t for t in group["tickers"] if not str(source["entries"].get(t) or "").strip()]
+                self.assertEqual(missing, [], f"{source_id} 摘录中找不到这些代码")
+
     def test_rules_file_is_validated_at_load(self):
         """规则文件写错直接报错：未知类别、未统一写法的关键词、例外缺理由."""
         rules = json.loads(NAME_RULES_PATH.read_text(encoding="utf-8"))
@@ -603,6 +648,12 @@ class TestAssetClassNameRules(unittest.TestCase):
             "combined_rule_without_reason": lambda r: r["category_rules"][1]["prefixed_keywords"][0].pop("reason"),
             "combined_rule_lowercase_prefix": lambda r: r["category_rules"][1]["prefixed_keywords"][0]["name_starts_with"].append("Nuveen"),
             "combined_rule_not_a_list": lambda r: r["category_rules"][1].update(prefixed_keywords={"keywords": ["TRUST"]}),
+            "symbol_group_without_evidence": lambda r: r["non_corporate"]["symbols"][0].pop("evidence"),
+            "symbol_group_growth_category": lambda r: r["non_corporate"]["symbols"][0].update(category="Growth_Equity"),
+            "symbol_not_normalized": lambda r: r["non_corporate"]["symbols"][0]["tickers"].append("fngx"),
+            "symbol_with_tokyo_suffix": lambda r: r["non_corporate"]["symbols"][0]["tickers"].append("1234.T"),
+            "symbol_in_two_groups": lambda r: r["non_corporate"]["symbols"][1]["tickers"].append(
+                r["non_corporate"]["symbols"][0]["tickers"][0]),
         }
         for label, breaker in broken_cases.items():
             broken = json.loads(json.dumps(rules))

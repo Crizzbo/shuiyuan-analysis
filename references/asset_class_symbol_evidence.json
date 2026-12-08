@@ -1,0 +1,173 @@
+{
+  "schema_version": "1.0.0",
+  "observed_at": "2026-12-08",
+  "archive_kind": "manual_browser_visible_excerpt",
+  "not_full_original_document": true,
+  "说明": "config/asset_class_name_rules.json 中 non_corporate_symbols 各组代码的官方依据：发行方产品页或 SEC EDGAR 官方文件的浏览器可见摘录，2026-12-08 由内置浏览器访问核实。每个 source 的 entries 以代码为键，值为页面原文摘录或 EDGAR 档案要点；scripts/test_multi_asset_screening_engine.py 校验清单里每个代码都能在所引 source 中找到。",
+  "sources": {
+    "bmo_etns": {
+      "source_url": "https://www.bmoetns.com/",
+      "locator": "BMO ETNs 产品总表（Showing 1 to 44 of 44 entries）；页脚：Bank of Montreal, the issuer of the ETNs, has filed a registration statement ... with the SEC",
+      "entries": {
+        "JETD": "MAX™ Airlines -3X Inverse Leveraged ETNs",
+        "JETU": "MAX™ Airlines 3X Leveraged ETNs",
+        "AIQD": "MicroSectors™ -3× Short Artificial Intelligence (AI) ETNs",
+        "AIQU": "MicroSectors™ 3× Long Artificial Intelligence (AI) ETNs",
+        "CARD": "MAX™ Auto Industry -3X Inverse Leveraged ETNs",
+        "CARU": "MAX™ Auto Industry 3X Leveraged ETNs",
+        "SPYU": "MAX™ S&P 500 4X Leveraged ETNs",
+        "XLCD": "MicroSectors™ -3× Short Communication Services (XLC) ETNs",
+        "XLCU": "MicroSectors™ 3× Long Communication Services (XLC) ETNs",
+        "XLPD": "MicroSectors™ -3× Short Consumer Staples (XLP) ETNs",
+        "XLPU": "MicroSectors™ 3× Long Consumer Staples (XLP) ETNs",
+        "BERZ": "MicroSectors FANG & Innovation -3X Inverse Leveraged ETNs",
+        "BULZ": "MicroSectors FANG & Innovation 3X Leveraged ETNs",
+        "FNGD": "MicroSectors™ FANG+™ Index -3X Inverse Leveraged ETNs",
+        "FNGO": "MicroSectors™ FANG+™ Index 2X Leveraged ETNs",
+        "FNGS": "MicroSectors™ FANG+™ ETNs",
+        "FNGU": "MicroSectors™ FANG+™ 3X Leveraged ETNs",
+        "HYGD": "MicroSectors™ -3× Short High Yield Corporate Bond (HYG) ETNs",
+        "HYGU": "MicroSectors™ 3× Long High Yield Corporate Bond (HYG) ETNs",
+        "LQDD": "MicroSectors™ -3× Short Investment Grade Corporate Bond (LQD) ETNs",
+        "LQDU": "MicroSectors™ 3× Long Investment Grade Corporate Bond (LQD) ETNs",
+        "BRZD": "MicroSectors™ -3× Short Brazil ETNs",
+        "BRZL": "MicroSectors™ 3× Long Brazil ETNs",
+        "JPND": "MicroSectors™ -3× Short Japan ETNs",
+        "JPNU": "MicroSectors™ 3× Long Japan ETNs",
+        "TAWN": "MicroSectors™ 3× Long Taiwan ETNs",
+        "TPEI": "MicroSectors™ -3× Short Taiwan ETNs",
+        "DULL": "MicroSectors™ Gold -3X Inverse Leveraged ETNs",
+        "GLLD": "MicroSectors™ Gold 3X Leveraged ETNs",
+        "GDXD": "MicroSectors™ Gold Miners -3X Inverse Leveraged ETNs",
+        "GDXU": "MicroSectors™ Gold Miners 3X Leveraged ETNs",
+        "MNGU": "MicroSectors™ 3× Long MANGOS+ ex Private Companies ETNs",
+        "OILD": "MicroSectors™ Oil & Gas Exploration & Production -3x Inverse Leveraged ETN",
+        "OILU": "MicroSectors™ Oil & Gas Exploration & Production 3X Leveraged ETNs",
+        "SMHD": "MicroSectors™ -3× Short Semiconductor ETNs",
+        "SMHU": "MicroSectors™ 3× Long Semiconductor ETNs",
+        "FLYD": "MicroSectors™ Travel -3X Inverse Leveraged ETNs",
+        "FLYU": "MicroSectors™ Travel 3X Leveraged ETNs",
+        "BNKD": "MicroSectors™ U.S. Big Banks -3X Inverse Leveraged ETNs",
+        "BNKU": "MicroSectors™ U.S. Big Banks 3X Leveraged ETNs",
+        "NRGD": "MicroSectors™ U.S. Big Oil -3X Inverse Leveraged ETNs",
+        "NRGU": "MicroSectors™ U.S. Big Oil 3X Leveraged ETNs",
+        "WTID": "MicroSectors™ Energy -3X Inverse Leveraged ETNs",
+        "WTIU": "MicroSectors™ Energy 3X Leveraged ETNs"
+      }
+    },
+    "barclays_ipath": {
+      "source_url": "https://ipathetn.cib.barclays/etn-universe.app",
+      "locator": "ETN universe 表（Displaying 7 ETNs）；页面说明：The ETNs are unsecured debt obligations of the issuer, Barclays Bank PLC",
+      "entries": {
+        "ATMP": "iPath® Select MLP ETN",
+        "VXX": "IPATH SER B S&P 500 VIX Reverse Split",
+        "VXZ": "IPATH SER B S&P 500 VIX MID TERM FUTURES ETN",
+        "DJP": "iPath® Bloomberg Commodity Index Total ReturnSM ETN",
+        "GRN": "iPath® Series B Carbon ETN",
+        "BWVTF": "iPath® CBOE S&P 500 BuyWrite IndexSM ETN",
+        "JJETF": "iPath® Bloomberg Energy Subindex Total ReturnSM ETN"
+      }
+    },
+    "ubs_etracs": {
+      "source_url": "https://etracs.ubs.com/product/list",
+      "locator": "ETRACS list of Exchange Traded Notes（15 行）；首页说明：ETRACS Exchange Traded Notes are senior, unsecured, unsubordinated debt securities。原 Credit Suisse 发行的 GLDI、SLVO、USOI 已列入本表",
+      "entries": {
+        "AMUB": "ETRACS Alerian MLP Index ETN Series B",
+        "BDCX": "ETRACS Quarterly Pay 1.5x Leveraged MarketVector BDC Liquid Index ETN",
+        "BDCZ": "ETRACS MarketVector Business Development Companies Liquid Index ETN",
+        "CEFD": "ETRACS Monthly Pay 1.5X Leveraged Closed-End Fund Index ETN",
+        "GLDI": "ETRACS Gold Shares Covered Call ETN",
+        "HDLB": "ETRACS Monthly Pay 2xLeveraged US High Dividend Low Volatility ETN Series B",
+        "IFED": "ETRACS IFED Invest with the Fed TR Index ETN",
+        "MLPB": "ETRACS Alerian MLP Infrastructure Index ETN Series B",
+        "MLPR": "ETRACS Quarterly Pay 1.5x Leveraged Alerian MLP Index ETN",
+        "MVRL": "ETRACS Monthly Pay 1.5x Leveraged Mortgage REIT ETN",
+        "PFFL": "ETRACS Monthly Pay 2xLeveraged Preferred Stock ETN",
+        "SLVO": "ETRACS Silver Shares Covered Call ETN",
+        "SMHB": "ETRACS Monthly Pay 2xLeveraged US Small Cap High Dividend ETN Series B",
+        "UCIB": "ETRACS CMCI Total Return ETN Series B",
+        "USOI": "ETRACS Crude Oil Shares Covered Call ETN"
+      }
+    },
+    "deutsche_bank_20f_2025": {
+      "source_url": "https://www.sec.gov/Archives/edgar/data/1159508/000115950826000017/db2026031222.htm",
+      "locator": "Deutsche Bank AG 2025 年度 20-F 附件 2.2：As of December 31, 2025 ... two classes of securities registered pursuant to Section 12(b): Ordinary Shares and Series A Global Notes；B. Series A Global Notes – DB Gold Linked Exchange Traded Notes",
+      "entries": {
+        "DZZ": "DB Gold Double Short Exchange Traded Notes due February 15, 2038 (Trading Symbol: “DZZ”)",
+        "DGP": "DB Gold Double Long Exchange Traded Notes due February 15, 2038 (Trading Symbol: “DGP”)",
+        "DGZ": "DB Gold Short Exchange Traded Notes due February 15, 2038 (Trading Symbol: “DGZ”)"
+      }
+    },
+    "jpmorgan_10k_2025": {
+      "source_url": "https://www.sec.gov/Archives/edgar/data/19617/000162828026008131/jpm-20251231.htm",
+      "locator": "JPMorgan Chase & Co. 2025 年度 10-K 封面 Securities registered pursuant to Section 12(b)",
+      "entries": {
+        "AMJB": "Guarantee of Alerian MLP Index ETNs due January 28, 2044 of JPMorgan Chase Financial Company LLC — AMJB — NYSE Arca, Inc.",
+        "VYLD": "Guarantee of Inverse VIX Short-Term Futures ETNs due March 22, 2045 of JPMorgan Chase Financial Company LLC — VYLD — NYSE Arca, Inc."
+      }
+    },
+    "sec_ncsr_filers": {
+      "source_url": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&type=N-CSR&dateb=&owner=include&count=10",
+      "locator": "EDGAR 公司档案按 N-CSR 与 10-K 分别筛选（URL 中补 CIK=）。N-CSR 是已登记管理型投资公司（封闭式基金、区间基金）的年报与半年报，经营公司与商业发展公司报 10-K。带连字符或多一位字母的代码与基金本身在 data/universe/sec_company_tickers.json 中同属一个 CIK，是该基金发行的优先股或票据",
+      "entries": {
+        "TY": "CIK 0000099614 TRI-CONTINENTAL Corp：报送 N-CSR，最近一次 2026-03-06；无 10-K",
+        "TY-P": "与 TY 同属 CIK 0000099614，基金发行的优先股",
+        "TYG": "CIK 0001268533 TORTOISE ENERGY INFRASTRUCTURE CORP：报送 N-CSR，最近一次 2026-02-06；无 10-K",
+        "GAM": "CIK 0000040417 GENERAL AMERICAN INVESTORS CO INC：报送 N-CSR，最近一次 2026-02-13；无 10-K",
+        "GAM-PB": "与 GAM 同属 CIK 0000040417，基金发行的优先股",
+        "ECC": "CIK 0001604174 Eagle Point Credit Co：报送 N-CSR，最近一次 2026-02-26；无 10-K",
+        "ECC-PD": "与 ECC 同属 CIK 0001604174，基金发行的优先股",
+        "ECCC": "与 ECC 同属 CIK 0001604174，基金发行的优先股或票据",
+        "ECCU": "与 ECC 同属 CIK 0001604174，基金发行的优先股或票据",
+        "ECCV": "与 ECC 同属 CIK 0001604174，基金发行的优先股或票据",
+        "EIC": "CIK 0001754836 Eagle Point Income Co：报送 N-CSR，最近一次 2026-02-26；无 10-K",
+        "EICA": "与 EIC 同属 CIK 0001754836，基金发行的优先股或票据",
+        "OCCI": "CIK 0001716951 OFS Credit Company, Inc.：报送 N-CSR，最近一次 2025-12-10；无 10-K",
+        "OCCIM": "与 OCCI 同属 CIK 0001716951，基金发行的优先股或票据",
+        "OCCIN": "与 OCCI 同属 CIK 0001716951，基金发行的优先股或票据",
+        "PDCC": "CIK 0001998043 Pearl Diver Credit Co Inc.：报送 N-CSR，最近一次 2026-03-06；无 10-K",
+        "PDPA": "与 PDCC 同属 CIK 0001998043，基金发行的优先股",
+        "MCI": "CIK 0000275694 BARINGS CORPORATE INVESTORS：报送 N-CSR，最近一次 2026-03-09；无 10-K",
+        "MPV": "CIK 0000831655 BARINGS PARTICIPATION INVESTORS：报送 N-CSR，最近一次 2026-03-09；无 10-K",
+        "HQH": "CIK 0000805267 abrdn Healthcare Investors：报送 N-CSR，最近一次 2026-12-07；无 10-K",
+        "HQL": "CIK 0000884121 abrdn Life Sciences Investors：报送 N-CSR，最近一次 2026-12-07；无 10-K",
+        "ASA": "CIK 0001230869 ASA Gold & Precious Metals Ltd：报送 N-CSR，最近一次 2026-02-06；无 10-K",
+        "FSCO": "CIK 0001568194 FS Credit Opportunities Corp.：报送 N-CSR，最近一次 2026-03-02；无 10-K",
+        "BXSY": "CIK 0001059213 BEXIL INVESTMENT TRUST：报送 N-CSR，最近一次 2026-03-05；无 10-K",
+        "NXP": "CIK 0000883618 NUVEEN SELECT TAX FREE INCOME PORTFOLIO：报送 N-CSR，最近一次 2026-06-05；无 10-K",
+        "LENDX": "CIK 0001658645 Stone Ridge Trust V：报送 N-CSR，最近一次 2026-05-08；无 10-K"
+      }
+    },
+    "sec_abs_trusts": {
+      "source_url": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&type=10-K&dateb=&owner=include&count=10",
+      "locator": "EDGAR 公司档案（URL 中补 CIK=）：SIC 6189 - ASSET-BACKED SECURITIES，持有单只公司债券的过手信托凭证，按年报送 10-K",
+      "entries": {
+        "GJH": "CIK 0001286405 STRATS SM TRUST FOR U S CELL CORP SEC SERIES 2004 6：SIC 6189，最近 10-K 2026-03-30",
+        "GJO": "CIK 0001340909 STRATS SM TRUST FOR WAL-MART STORES, INC. SECURITIES, SERIES 2005-4：SIC 6189，最近 10-K 2026-03-30",
+        "GJP": "CIK 0001343491 STRATS(SM) TRUST FOR DOMINION RESOURCES, INC. SECURITIES, SERIES 2005-6：SIC 6189，最近 10-K 2026-03-30",
+        "GJR": "CIK 0001353226 STRATS(SM) Trust for Procter & Gamble Securities, Series 2006-1：SIC 6189，最近 10-K 2026-03-30",
+        "GJS": "CIK 0001356284 STRATS(SM) Trust for Goldman Sachs Group Securities, Series 2006-2：SIC 6189，最近 10-K 2026-03-30",
+        "GJT": "CIK 0001357660 STRATS(SM) Trust for Allstate Corp Securities, Series 2006-3：SIC 6189，最近 10-K 2026-03-30",
+        "IPB": "CIK 0001267332 MERRILL LYNCH DEPOSITOR INC INDEXPLUS TRUST SERIES 2003-1：SIC 6189，最近 10-K 2026-03-23",
+        "PYT": "CIK 0001294808 PPLUS Trust Series GSC-2：SIC 6189，最近 10-K 2026-03-23"
+      }
+    },
+    "proshares_trust_ii_10k_2025": {
+      "source_url": "https://www.sec.gov/Archives/edgar/data/1415311/000119312526077441/d785470d10k.htm",
+      "locator": "ProShares Trust II 2025 年度 10-K（2026-02-26 报送）各基金名称、代码与上市交易所列表",
+      "entries": {
+        "UGL": "ProShares Ultra Gold UGL NYSE Arca",
+        "AGQ": "ProShares Ultra Silver AGQ NYSE Arca",
+        "GLL": "ProShares UltraShort Gold GLL NYSE Arca",
+        "ZSL": "ProShares UltraShort Silver ZSL NYSE Arca"
+      }
+    },
+    "franklin_templeton_holdings_trust_10k": {
+      "source_url": "https://www.sec.gov/Archives/edgar/data/1858258/000119312524157196/d812831d10ka.htm",
+      "locator": "EDGAR 全文检索 \"Franklin Responsibly Sourced Gold ETF\"（10-K）命中 Franklin Templeton Holdings Trust (FGDL) CIK 0001858258，SIC 6221；公司档案最近 10-K 2026-06-29",
+      "entries": {
+        "FGDL": "Franklin Templeton Holdings Trust (FGDL)：年报所述产品为 Franklin Responsibly Sourced Gold ETF"
+      }
+    }
+  }
+}

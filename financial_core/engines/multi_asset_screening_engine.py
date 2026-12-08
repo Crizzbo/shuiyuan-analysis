@@ -128,6 +128,8 @@ class NameRuleBook:
     version: str
     category_rules: Tuple[NameCategoryRule, ...]
     non_corporate_keywords: "re.Pattern[str]"
+    # 经官方页核实的非企业实体代码 → 资产类别（名称认不出的银行票据、名称写 Corp 的封闭式基金等）
+    non_corporate_symbols: Dict[str, AssetCategory] = field(default_factory=dict)
 
 
 def _checked_keywords(raw: Any, where: str) -> List[str]:
@@ -179,8 +181,38 @@ def load_name_rules(path: Path = NAME_RULES_PATH) -> NameRuleBook:
     if not rules:
         raise ValueError("资产类别名称规则 category_rules 不能为空")
 
-    non_corporate = _checked_keywords((raw.get("non_corporate") or {}).get("keywords"), "non_corporate.keywords")
-    return NameRuleBook(version=version, category_rules=tuple(rules), non_corporate_keywords=_compile_keywords(non_corporate))
+    non_corporate_raw = raw.get("non_corporate") or {}
+    non_corporate = _checked_keywords(non_corporate_raw.get("keywords"), "non_corporate.keywords")
+    return NameRuleBook(
+        version=version,
+        category_rules=tuple(rules),
+        non_corporate_keywords=_compile_keywords(non_corporate),
+        non_corporate_symbols=_checked_symbol_groups(non_corporate_raw.get("symbols", [])),
+    )
+
+
+def _checked_symbol_groups(raw: Any) -> Dict[str, AssetCategory]:
+    """校验非企业实体代码清单：每组写明类别、原因与官方依据，代码为统一写法且不跨组重复."""
+    if not isinstance(raw, list):
+        raise ValueError("资产类别名称规则 non_corporate.symbols 必须是列表")
+    symbols: Dict[str, AssetCategory] = {}
+    for i, group in enumerate(raw):
+        where = f"non_corporate.symbols[{i}]"
+        if not isinstance(group, dict) or not all(str(group.get(k) or "").strip() for k in ("reason", "evidence")):
+            raise ValueError(f"资产类别名称规则 {where} 必须写明 reason 与 evidence（官方依据摘录位置）")
+        category = AssetCategory(group.get("category"))
+        if category is AssetCategory.GROWTH_EQUITY:
+            raise ValueError(f"资产类别名称规则 {where} 的类别不能是普通股票")
+        tickers = group.get("tickers")
+        if not isinstance(tickers, list) or not tickers:
+            raise ValueError(f"资产类别名称规则 {where}.tickers 必须是非空列表")
+        for ticker in tickers:
+            if not isinstance(ticker, str) or not ticker or ticker != normalize_instrument_ticker(ticker):
+                raise ValueError(f"资产类别名称规则 {where} 的代码 {ticker!r} 须为统一写法（大写、不带 TYO: 与 .T）")
+            if ticker in symbols:
+                raise ValueError(f"资产类别名称规则 {where} 的代码 {ticker} 与前面的组重复")
+            symbols[ticker] = category
+    return symbols
 
 
 class AssetClassClassifier:
@@ -213,6 +245,10 @@ class AssetClassClassifier:
             return AssetCategory.BROAD_OR_SECTOR_ETF
         if clean_ticker in DIVIDEND_DEFENSIVE_SYMBOLS:
             return AssetCategory.DIVIDEND_AND_DEFENSIVE
+        rules = load_name_rules()
+        # 经官方页核实的非企业实体代码（config/asset_class_name_rules.json 的 non_corporate.symbols）
+        if clean_ticker in rules.non_corporate_symbols:
+            return rules.non_corporate_symbols[clean_ticker]
 
         # 2. 行业标识匹配
         if clean_ind in ("gold_mining", "precious_metals", "commodities"):
@@ -221,7 +257,7 @@ class AssetClassClassifier:
             return AssetCategory.DIVIDEND_AND_DEFENSIVE
 
         # 3. 公司名称关键词（config/asset_class_name_rules.json，整词匹配，按配置顺序取第一个命中的类别）
-        for rule in load_name_rules().category_rules:
+        for rule in rules.category_rules:
             if rule.matches(clean_name):
                 return rule.category
 
@@ -241,7 +277,7 @@ class AssetClassClassifier:
         if clean_ticker.startswith("^") or clean_ticker in NON_CORPORATE_FUND_SYMBOLS:
             return True
         rules = load_name_rules()
-        if rules.non_corporate_keywords.search(clean_name):
+        if clean_ticker in rules.non_corporate_symbols or rules.non_corporate_keywords.search(clean_name):
             return True
         return any(
             rule.matches(clean_name)

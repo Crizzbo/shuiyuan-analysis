@@ -1,6 +1,6 @@
 {
-  "version": "2026-12-08.1",
-  "说明": "按公司名称判断资产类别的关键词与例外（financial_core/engines/multi_asset_screening_engine.py 读取）。只在代码白名单与行业标识都没有命中时使用。新增关键词或例外只改本文件，不改代码；改动请升级 version。",
+  "version": "2026-12-08.2",
+  "说明": "按公司名称判断资产类别的关键词与例外，以及按代码列入的非企业实体清单（financial_core/engines/multi_asset_screening_engine.py 读取）。判断顺序：代码内核心白名单 → 本文件 non_corporate.symbols 代码清单 → 行业标识 → 本文件名称规则。新增关键词、例外或代码只改本文件，不改代码；改动请升级 version。",
   "匹配规则": "名称先做全角转半角（NFKC）再转大写，关键词也必须按这个写法写。关键词首尾是英文字母时按整词匹配：紧挨着的外侧字符不能是英文字母，数字、空格、标点、日文都算分界，所以 B2GOLD、TOP20ETF 能命中，GOLDMAN、NETFLIX 不会命中；首尾是日文等其他字符时按包含匹配。复数等变形不自动推断，需要单独列出（如 PRECIOUS METALS）。名称命中关键词、且没有命中本类例外时，归入该类；category_rules 按顺序判断，先命中的类别优先。prefixed_keywords（可选）是组合条件：名称以 name_starts_with 中某项开头、且命中该项 keywords，也算命中本类关键词，同样受本类例外约束。",
   "category_rules": [
     {
@@ -70,7 +70,88 @@
     }
   ],
   "non_corporate": {
-    "说明": "名称命中指数与行业基金类（Broad_Or_Sector_ETF）的关键词、或命中下列关键词的，视为基金、信托等非企业实体，不套用企业三表与财报造假识别模型。",
-    "keywords": ["GOLD TRUST", "SILVER TRUST", "PLATINUM TRUST", "PALLADIUM TRUST", "EXCHANGE-TRADED", "EXCHANGE TRADED"]
+    "说明": "名称命中指数与行业基金类（Broad_Or_Sector_ETF）的关键词、或命中下列关键词的，视为基金、信托等非企业实体，不套用企业三表与财报造假识别模型。symbols 是名称认不出、按代码逐个列入的非企业实体（银行发行的 ETN 只登记发行银行名称，部分封闭式基金名称写 Corp、Co），每组同时决定资产类别，优先于名称规则；每个代码都要在 evidence 所指的官方页摘录中找得到（单测校验），2026-12-08 经用户确认按官方页核实后列入。",
+    "keywords": ["GOLD TRUST", "SILVER TRUST", "PLATINUM TRUST", "PALLADIUM TRUST", "EXCHANGE-TRADED", "EXCHANGE TRADED"],
+    "symbols": [
+      {
+        "category": "Broad_Or_Sector_ETF",
+        "reason": "Bank of Montreal 发行的 MicroSectors 与 MAX 系列交易所交易票据（ETN），SEC 名录里登记在发行银行名下",
+        "evidence": "references/asset_class_symbol_evidence.json#bmo_etns",
+        "tickers": [
+          "AIQD", "AIQU", "BERZ", "BNKD", "BNKU", "BRZD", "BRZL", "BULZ", "CARD", "CARU", "FLYD", "FLYU", "FNGD", "FNGO",
+          "FNGS", "FNGU", "HYGD", "HYGU", "JETD", "JETU", "JPND", "JPNU", "LQDD", "LQDU", "MNGU", "NRGD", "NRGU", "OILD",
+          "OILU", "SMHD", "SMHU", "SPYU", "TAWN", "TPEI", "WTID", "WTIU", "XLCD", "XLCU", "XLPD", "XLPU"
+        ]
+      },
+      {
+        "category": "Gold_And_Commodity",
+        "reason": "Bank of Montreal 发行的黄金与金矿股杠杆 ETN，与 GDX、GDXJ 同归贵金属类",
+        "evidence": "references/asset_class_symbol_evidence.json#bmo_etns",
+        "tickers": ["DULL", "GLLD", "GDXD", "GDXU"]
+      },
+      {
+        "category": "Broad_Or_Sector_ETF",
+        "reason": "Barclays Bank PLC 发行的 iPath 系列 ETN",
+        "evidence": "references/asset_class_symbol_evidence.json#barclays_ipath",
+        "tickers": ["ATMP", "BWVTF", "DJP", "GRN", "JJETF", "VXX", "VXZ"]
+      },
+      {
+        "category": "Broad_Or_Sector_ETF",
+        "reason": "UBS 发行的 ETRACS 系列 ETN（含原 Credit Suisse 发行的原油备兑 ETN）",
+        "evidence": "references/asset_class_symbol_evidence.json#ubs_etracs",
+        "tickers": ["AMUB", "BDCX", "BDCZ", "CEFD", "HDLB", "IFED", "MLPB", "MLPR", "MVRL", "PFFL", "SMHB", "UCIB", "USOI"]
+      },
+      {
+        "category": "Gold_And_Commodity",
+        "reason": "UBS ETRACS 黄金与白银备兑 ETN（原 Credit Suisse 发行）",
+        "evidence": "references/asset_class_symbol_evidence.json#ubs_etracs",
+        "tickers": ["GLDI", "SLVO"]
+      },
+      {
+        "category": "Gold_And_Commodity",
+        "reason": "Deutsche Bank 发行的黄金挂钩 ETN；该行在交易所登记的证券只有普通股与这三只票据",
+        "evidence": "references/asset_class_symbol_evidence.json#deutsche_bank_20f_2025",
+        "tickers": ["DGP", "DGZ", "DZZ"]
+      },
+      {
+        "category": "Broad_Or_Sector_ETF",
+        "reason": "JPMorgan Chase Financial Company 发行、JPMorgan Chase & Co. 担保的 ETN",
+        "evidence": "references/asset_class_symbol_evidence.json#jpmorgan_10k_2025",
+        "tickers": ["AMJB", "VYLD"]
+      },
+      {
+        "category": "Broad_Or_Sector_ETF",
+        "reason": "报送 N-CSR 的已登记封闭式基金与区间基金，名称写 Corp、Co、Investors、Portfolio 而不带 FUND；连同其发行的优先股与票据",
+        "evidence": "references/asset_class_symbol_evidence.json#sec_ncsr_filers",
+        "tickers": [
+          "TY", "TY-P", "TYG", "GAM", "GAM-PB", "ECC", "ECC-PD", "ECCC", "ECCU", "ECCV", "EIC", "EICA", "OCCI", "OCCIM",
+          "OCCIN", "PDCC", "PDPA", "MCI", "MPV", "HQH", "HQL", "FSCO", "BXSY", "NXP", "LENDX"
+        ]
+      },
+      {
+        "category": "Gold_And_Commodity",
+        "reason": "ASA Gold and Precious Metals，报送 N-CSR 的封闭式基金，主要持有金矿与贵金属公司股票",
+        "evidence": "references/asset_class_symbol_evidence.json#sec_ncsr_filers",
+        "tickers": ["ASA"]
+      },
+      {
+        "category": "Broad_Or_Sector_ETF",
+        "reason": "持有单只公司债券的过手信托凭证（STRATS、PPLUS、IndexPlus），SEC 行业代码 6189 资产支持证券；按债券类产品处理，与 TLT、LQD 同类",
+        "evidence": "references/asset_class_symbol_evidence.json#sec_abs_trusts",
+        "tickers": ["GJH", "GJO", "GJP", "GJR", "GJS", "GJT", "IPB", "PYT"]
+      },
+      {
+        "category": "Gold_And_Commodity",
+        "reason": "ProShares Trust II 旗下黄金与白银两倍做多、做空产品，名称只写 ProShares Trust II",
+        "evidence": "references/asset_class_symbol_evidence.json#proshares_trust_ii_10k_2025",
+        "tickers": ["AGQ", "GLL", "UGL", "ZSL"]
+      },
+      {
+        "category": "Gold_And_Commodity",
+        "reason": "Franklin Responsibly Sourced Gold ETF，名称只写 Franklin Templeton Holdings Trust",
+        "evidence": "references/asset_class_symbol_evidence.json#franklin_templeton_holdings_trust_10k",
+        "tickers": ["FGDL"]
+      }
+    ]
   }
 }
