@@ -566,6 +566,29 @@ class TestAssetClassNameRules(unittest.TestCase):
             self.assertCategory(ticker, name, AssetCategory.GROWTH_EQUITY)
             self.assertFalse(AssetClassClassifier.is_non_corporate_instrument(ticker, name), ticker)
 
+    def test_exchange_traded_product_sponsor_trusts(self):
+        """加密货币、期货与实物商品信托及 Franklin 等封闭式基金按基金处理；发行人自身股票与房地产信托公司仍是公司."""
+        for ticker, name, expected in (
+            ("UVXY", "ProShares Trust II", AssetCategory.BROAD_OR_SECTOR_ETF),
+            ("CORN", "Teucrium Commodity Trust", AssetCategory.BROAD_OR_SECTOR_ETF),
+            ("BCHG", "Grayscale Bitcoin Cash Trust (BCH)", AssetCategory.BROAD_OR_SECTOR_ETF),
+            ("MSBT", "Morgan Stanley Bitcoin Trust", AssetCategory.BROAD_OR_SECTOR_ETF),
+            ("SCOP", "Sprott Physical Copper Trust", AssetCategory.BROAD_OR_SECTOR_ETF),
+            ("PMM", "FRANKLIN MANAGED MUNICIPAL INCOME TRUST", AssetCategory.BROAD_OR_SECTOR_ETF),
+            ("YSAU", "Texas Precious Metals Trust", AssetCategory.GOLD_AND_COMMODITY),
+        ):
+            self.assertCategory(ticker, name, expected)
+            self.assertTrue(AssetClassClassifier.is_non_corporate_instrument(ticker, name), ticker)
+        for ticker, name in (
+            ("FBRT", "Franklin BSP Realty Trust, Inc."),
+            ("BEN", "FRANKLIN TEMPLETON INC"),
+            ("MS", "MORGAN STANLEY"),
+            ("SII", "Sprott Inc."),
+            ("AMPY", "Amplify Energy Corp."),
+        ):
+            self.assertCategory(ticker, name, AssetCategory.GROWTH_EQUITY)
+            self.assertFalse(AssetClassClassifier.is_non_corporate_instrument(ticker, name), ticker)
+
     def test_rules_file_is_validated_at_load(self):
         """规则文件写错直接报错：未知类别、未统一写法的关键词、例外缺理由."""
         rules = json.loads(NAME_RULES_PATH.read_text(encoding="utf-8"))
