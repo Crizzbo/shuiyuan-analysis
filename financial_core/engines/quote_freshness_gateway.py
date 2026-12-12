@@ -79,9 +79,14 @@ class QuoteFreshnessGateway:
         """标的所属交易时段：日股代码与东京时段报价的指数/汇率为 JP，其余为 US。
 
         日股代码为四位数字，或东证 2024 年起的新式代码（首位数字、其余含字母，如 130A）；美股代码不以数字开头。
+        全系统判断“这个代码是日股还是美股”只用这一个函数，不要再各处写“是否纯数字”。
         """
         t = ticker.strip().upper()
-        return "JP" if (t.isdigit() or _JP_ALNUM_CODE.fullmatch(t) or t.endswith(".T") or t in cls.JP_SESSION_SYMBOLS) else "US"
+        if t.startswith("TYO:"):
+            return "JP"
+        if t.endswith((".T", ".JP")):
+            return "JP"
+        return "JP" if (t.isdigit() or _JP_ALNUM_CODE.fullmatch(t) or t in cls.JP_SESSION_SYMBOLS) else "US"
 
     @classmethod
     def get_current_system_date(cls, now_dt: Optional[datetime] = None) -> str:

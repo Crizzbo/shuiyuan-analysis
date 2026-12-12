@@ -403,6 +403,10 @@ class TestFinancialCoreDecoupling(unittest.TestCase):
         # 日股
         m_jp, curr_jp, sym_jp = FinancialAnalysisSystem.infer_market_and_currency("7203")
         self.assertEqual((m_jp, curr_jp, sym_jp), ("JP", "JPY", "¥"))
+        # 东证 2024 年起的新式代码带字母（如 130A、铠侠 285A），同样必须识别为日股
+        for jp_code in ("130A", "285A", "7203.T", "TYO:7203"):
+            self.assertEqual(FinancialAnalysisSystem.infer_market_and_currency(jp_code), ("JP", "JPY", "¥"), msg=jp_code)
+        self.assertEqual(FinancialAnalysisSystem.infer_market_and_currency("BRK.B")[0], "US")
 
     def test_uncalibrated_kelly_is_none(self):
         """【UT-DECOUPLE-09: 无校准胜率依据时凯利仓位严格置空(None)】

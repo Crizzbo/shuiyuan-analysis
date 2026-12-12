@@ -166,6 +166,7 @@ export interface CompanyAnalysisData {
   company_name: string
   is_tradable_entity?: boolean
   entity_warning?: string
+  identity_status?: 'KNOWN' | 'UNKNOWN_TICKER'
   asset_category?: 'Growth_Equity' | 'Broad_Or_Sector_ETF' | 'Gold_And_Commodity' | 'Dividend_And_Defensive' | string
   multi_asset_profile?: MultiAssetProfile | null
   scoring_disabled: boolean

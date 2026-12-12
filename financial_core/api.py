@@ -85,6 +85,7 @@ from .engines import (
 )
 
 from ._api_mode_runners import dispatch_specialized_mode
+from .engines.quote_freshness_gateway import QuoteFreshnessGateway
 
 
 class FinancialAnalysisSystem:
@@ -122,12 +123,11 @@ class FinancialAnalysisSystem:
     def infer_market_and_currency(ticker: str) -> tuple[str, str, str]:
         """根据标的代码识别市场、币种及货币符号."""
         t = ticker.strip().upper()
-        if t.isdigit() and len(t) == 6:
+        if (t.isdigit() and len(t) == 6) or t.startswith(("SH:", "SZ:")) or t.endswith((".SS", ".SZ")):
             return "CN", "CNY", "¥"
-        elif t.isdigit() and len(t) == 4 or t.startswith("TYO:") or t.endswith(".T"):
+        # 日股与美股的区分统一走行情时效门禁里的唯一规则（含 130A、285A 这类带字母的东证新式代码）
+        if QuoteFreshnessGateway.market_of_ticker(t) == "JP":
             return "JP", "JPY", "¥"
-        elif t.startswith("SH:") or t.startswith("SZ:") or t.endswith(".SS") or t.endswith(".SZ"):
-            return "CN", "CNY", "¥"
         return "US", "USD", "$"
 
     @staticmethod

@@ -18,6 +18,7 @@ from finance_tools.governance_and_pipeline.company_names import company_identity
 from finance_tools.governance_and_pipeline.financial_analysis_gateway import FinancialAnalysisGateway
 from financial_reporting.ai_research_agent import AIEngineAdapter, AIResearchAgent
 from financial_reporting.analysis_snapshot import snapshot_for_display
+from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels
 from financial_reporting.valuation_anchor import corridor_anchor
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
@@ -129,11 +130,20 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
             (quote_info or {}).get("market")
             or (universe_entry or {}).get("market")
             or ((dossier or {}).get("overview", {}) or {}).get("market")
-            or ("JP" if clean_ticker.isdigit() else "US")
+            or QuoteFreshnessGateway.market_of_ticker(clean_ticker)
         )
         # 显示名统一查名称表（表外用官方登记名）；行情归档里存的旧名不再采用
         identity = company_identity(clean_ticker, market)
         company_name = identity["display_name"]
+        # 名称表、官方登记名单、标的池、行情、档案、财报底账都查不到的代码，如实提示“查无此代码”，不让空壳页面看起来像正常结果
+        unknown_ticker = (
+            identity["name_source"] == "TICKER"
+            and not quote_info and universe_entry is None and dossier is None and sec_rec is None
+        )
+        unknown_ticker_warning = (
+            f"名称表、官方登记名单、行情与财报底账里都查不到“{clean_ticker}”，请核对代码是否输错；以下各栏均无数据。"
+            if unknown_ticker else None
+        )
         # 资产类别按名称关键词判断，用信息更完整的官方登记名，没有时用显示名
         classify_name = identity["official_name"] or company_name
 
@@ -438,6 +448,8 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
                 "ticker": clean_ticker,
                 "market": market,
                 "company_name": company_name,
+                "identity_status": "UNKNOWN_TICKER" if unknown_ticker else "KNOWN",
+                **({"entity_warning": unknown_ticker_warning} if unknown_ticker_warning else {}),
                 "asset_category": asset_cat.value,
                 "multi_asset_profile": multi_asset_profile,
                 "scoring_disabled": True,

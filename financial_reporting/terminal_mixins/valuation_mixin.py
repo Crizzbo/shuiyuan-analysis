@@ -8,6 +8,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from financial_core.engines.company_facts_normalizer import build_normalized_company_facts
 from financial_core.engines.filing_mapper import OfficialFilingMapper
+from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from financial_core.engines.industry_taxonomy_bridge import IndustryTaxonomyBridge
 from financial_core.engines.multi_asset_screening_engine import AssetClassClassifier
 from financial_core.engines.prediction_ledger import PredictionLedger
@@ -108,8 +109,7 @@ class TerminalValuationMixin:
             dossier = dossiers_idx.get(tk)
             ov = (dossier or {}).get("overview") or {}
             raw_t = (dossier or {}).get("raw_financials_table") or {}
-            is_jp = tk.isdigit() and len(tk) == 4
-            market = "JP" if is_jp else str(ov.get("market") or ("JP" if tk.endswith(".T") else "US"))
+            market = "JP" if QuoteFreshnessGateway.market_of_ticker(tk) == "JP" else str(ov.get("market") or "US")
             currency = "JPY" if market == "JP" else "USD"
             q = quotes_map.get(tk) or {}
             price = q.get("price")
@@ -270,7 +270,7 @@ class TerminalValuationMixin:
         else:
             as_of_iso = as_of_iso or _utc_now_iso()
         quote_info = quotes_map.get(clean_ticker) or {}
-        market = quote_info.get("market") or ("JP" if clean_ticker.isdigit() else "US")
+        market = quote_info.get("market") or QuoteFreshnessGateway.market_of_ticker(clean_ticker)
         currency = "JPY" if market == "JP" else "USD"
         cur_price = float(quote_info["price"]) if quote_info.get("is_valid") and quote_info.get("price") else None
 

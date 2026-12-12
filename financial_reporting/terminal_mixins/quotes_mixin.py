@@ -215,8 +215,7 @@ class TerminalQuotesMixin(_QuotesOhlcvMixin, _QuotesMacroMixin):
 
                 y_to_tk: Dict[str, str] = {}
                 for tk in missing_or_stale:
-                    is_jp_t = (tk.isdigit() or tk.endswith(".T") or tk in ("^N225", "^N225VI", "1306", "USDJPY"))
-                    ysym = to_yahoo_symbol("JP" if is_jp_t else "US", tk)
+                    ysym = to_yahoo_symbol(QuoteFreshnessGateway.market_of_ticker(tk), tk)
                     if ysym:
                         y_to_tk[ysym] = tk
                 if y_to_tk:
@@ -237,8 +236,8 @@ class TerminalQuotesMixin(_QuotesOhlcvMixin, _QuotesMacroMixin):
         failed_count = 0
 
         for ticker in cleaned_tickers:
-            is_jp = (ticker.isdigit() or ticker.endswith(".T") or ticker in ("^N225", "^N225VI", "1306", "USDJPY"))
-            market = "JP" if is_jp else "US"
+            market = QuoteFreshnessGateway.market_of_ticker(ticker)
+            is_jp = market == "JP"
             currency = "JPY" if is_jp else "USD"
             session = jp_session if is_jp else us_session
 

@@ -23,6 +23,8 @@ import sys
 import time
 from typing import Any, Dict, List, Optional
 
+from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -119,7 +121,7 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
         re.fullmatch(r"[A-Z0-9.\-\^]{1,12}", clean_ticker)
         and clean_ticker not in ("UNKNOWN", "UNKNOWN_CO", "US_JP_UNIVERSE", "NONE")
     )
-    is_jp = clean_ticker.isdigit() or clean_ticker in ("1306", "^N225", "^N225VI")
+    is_jp = QuoteFreshnessGateway.market_of_ticker(clean_ticker) == "JP"
     currency_symbol = "¥" if is_jp else "$"
 
     svc = svc or WatersourceTerminalService()
