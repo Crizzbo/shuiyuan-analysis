@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import sqlite3
 import sys
 import unittest
 from unittest.mock import patch
@@ -17,8 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from financial_core.engines.prediction_ledger import PredictionLedger  # noqa: E402
+from financial_core.engines.retrospective_review_engine import HistoricalPredictionSnapshot  # noqa: E402
 from financial_reporting.watersource_terminal_service import WatersourceTerminalService  # noqa: E402
-from scripts.test_support.fixtures import project_temp  # noqa: E402
+from scripts.test_support.fixtures import archived_quote, project_temp  # noqa: E402
 
 
 class TestBatchCollectNeedsExplicitTickers(unittest.TestCase):
@@ -61,6 +64,71 @@ class TestBatchCollectNeedsExplicitTickers(unittest.TestCase):
         warnings = [log["message"] for log in self.svc._logs if log["level"] == "WARN"]
         self.assertTrue(any("表格不可用" in m for m in warnings), warnings)
         self.assertTrue(any("备用源不可用" in m for m in warnings), warnings)
+
+
+def _prediction(source: str, day: str = "04") -> HistoricalPredictionSnapshot:
+    return HistoricalPredictionSnapshot(
+        prediction_id=f"PRED-202612{day}-US-NVDA", prediction_date=f"2026-12-{day}", market="US",
+        ticker="NVDA", company_name="NVIDIA", baseline_price=150.0, rating="BUY",
+        safe_entry_trigger=140.0, pessimistic_floor=120.0, pessimistic_event="资本开支放缓",
+        neutral_fair_value=170.0, optimistic_target=200.0, optimistic_event="新品放量",
+        tactical_action="分批建仓", baseline_source=source,
+    )
+
+
+class TestOpeningLedgerLeavesFileUntouched(unittest.TestCase):
+    """旧结构的账本：只读使用不改文件，第一次记账才补齐结构。"""
+
+    def setUp(self) -> None:
+        self.dir = project_temp(self, "ledger-readonly-")
+        self.db = self.dir / "ledger.sqlite3"
+        self.source = archived_quote(self.dir, "NVDA", 150.0)
+        # 造一本旧结构的账本：一条没有行情出处的旧记录，预测表没有“买入价出处”这一列
+        with patch("financial_core.engines.prediction_ledger.verify_baseline_evidence"):
+            PredictionLedger(self.db).record_prediction(_prediction(""))
+        with sqlite3.connect(self.db) as conn:
+            conn.execute("ALTER TABLE predictions DROP COLUMN baseline_source")
+        self.assertNotIn("baseline_source", self._prediction_columns())
+
+    def _prediction_columns(self) -> set:
+        with sqlite3.connect(self.db) as conn:
+            return {row[1] for row in conn.execute("PRAGMA table_info(predictions)")}
+
+    def test_read_only_use_does_not_change_the_file(self) -> None:
+        before = self.db.read_bytes()
+        ledger = PredictionLedger(self.db)
+        self.assertTrue(ledger.verify_integrity().is_valid)
+        stats = ledger.get_stats()
+        self.assertEqual((stats["total_predictions"], stats["verifiable_predictions"]), (1, 0))
+        self.assertEqual(ledger.get_prediction("PRED-20261204-US-NVDA").baseline_source, "")
+        self.assertEqual(len(ledger.get_unsettled_predictions("US")), 1)
+        self.assertEqual(len(ledger.get_unsourced_active_predictions()), 1)
+        self.assertEqual(ledger.get_review_rows(), [])
+        # 重复登记同一条已有预测也不算写入
+        with patch("financial_core.engines.prediction_ledger.verify_baseline_evidence"):
+            ledger.record_prediction(_prediction(""))
+        self.assertEqual(self.db.read_bytes(), before)
+
+    def test_first_new_record_completes_the_structure(self) -> None:
+        ledger = PredictionLedger(self.db)
+        ledger.record_prediction(_prediction(self.source, day="05"))
+        self.assertIn("baseline_source", self._prediction_columns())
+        self.assertEqual(ledger.get_prediction("PRED-20261205-US-NVDA").baseline_source, self.source)
+        self.assertEqual(ledger.get_stats()["verifiable_predictions"], 1)
+        self.assertEqual(len(ledger.get_unsourced_active_predictions()), 1)
+        self.assertTrue(ledger.verify_integrity().is_valid)
+
+    def test_new_ledger_is_complete_from_the_start(self) -> None:
+        fresh = self.dir / "fresh.sqlite3"
+        PredictionLedger(fresh)
+        with sqlite3.connect(fresh) as conn:
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(predictions)")}
+            outcome_columns = {row[1] for row in conn.execute("PRAGMA table_info(outcomes)")}
+        self.assertIn("baseline_source", columns)
+        self.assertIn("hash", outcome_columns)
+        before = fresh.read_bytes()
+        PredictionLedger(fresh).verify_integrity()
+        self.assertEqual(fresh.read_bytes(), before)
 
 
 if __name__ == "__main__":

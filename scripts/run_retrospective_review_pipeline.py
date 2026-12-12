@@ -605,7 +605,6 @@ def reconcile_mature_ledger_predictions(min_age_days: int = 1, ledger: Optional[
     只处理没有买入价出处的旧记录；有出处的预测（2026-12 起每日研报入账）只由
     scripts/settle_predictions.py 按交易日到期对账，这里不碰。ledger 留空为正式账本。
     """
-    import sqlite3
     from datetime import timedelta
     from financial_reporting.watersource_terminal_service import WatersourceTerminalService
 
@@ -616,25 +615,11 @@ def reconcile_mature_ledger_predictions(min_age_days: int = 1, ledger: Optional[
     spy_bars = (ohlcv.get("SPY") or (None, []))[1]
     jp_bars = (ohlcv.get("^N225") or ohlcv.get("1306") or (None, []))[1]
 
-    with sqlite3.connect(str(ledger.db_path)) as conn:
-        conn.row_factory = sqlite3.Row
-        rows = conn.execute(
-            """
-            SELECT * FROM predictions
-            WHERE status = 'ACTIVE'
-              AND prediction_id NOT LIKE 'MM-%'
-              AND prediction_id NOT LIKE 'PRED-TEST-%'
-              AND baseline_source = ''
-            ORDER BY id ASC
-            """
-        ).fetchall()
-
     reconciled = 0
     skipped_unsettled = 0
     skipped_scale_mismatch = 0
     skipped_baseline_mismatch = 0
-    for row in rows:
-        pred = ledger._row_to_prediction(row)
+    for pred in ledger.get_unsourced_active_predictions():
         p_dt = str(pred.prediction_date)[:10]
         tk = str(pred.ticker or "").strip().upper()
         ent = ohlcv.get(tk) or ohlcv.get(f"{tk}.T" if pred.market == "JP" else tk)
