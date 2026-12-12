@@ -774,13 +774,17 @@ export interface ValuationCompanyItem {
   market: string
   currency: string
   sector_zh: string
-  beta: number
+  /** 列表不逐只回归，非核心标的为空；个股估值结果里有按统一规则取的值 */
+  beta: number | null
+  beta_basis: string
   price: number | null
   formatted_price: string
   has_quote: boolean
   has_filing: boolean
-  fiscal_year: number
-  is_balanced: boolean
+  /** 底账没写财年时为空，不补默认年份 */
+  fiscal_year: number | string | null
+  /** 底账没写平账结论时为空（未核验），不默认通过 */
+  is_balanced: boolean | null
   data_status: string
 }
 

@@ -164,6 +164,63 @@ class TestAccuracyAndHonestyGuards(unittest.TestCase):
         self.assertTrue(nvda_entry["has_filing"])
         self.assertEqual(nvda_entry["beta_basis"], "EMPIRICAL_CAPM_VS_SPY")
 
+    def test_missing_valuation_inputs_are_disclosed_not_defaulted(self) -> None:
+        """估值缺数据时如实标注：恐慌指数、汇率缺失要有说明；公司列表里的财年、平账、贝塔不补默认值。"""
+        import tempfile
+
+        from financial_core.engines.valuation_params import load_valuation_params
+        from financial_reporting.market_calibration import (
+            fear_index_reading,
+            resolve_cost_of_capital_choice,
+            usd_market_cap_for_size_tier,
+        )
+
+        coc = load_valuation_params()["cost_of_capital"]
+        erp = coc["equity_risk_premium"]
+        self.assertNotIn("vix_when_missing", coc)  # 不再用一个“缺失时的恐慌指数”常数顶替
+
+        # 1. 恐慌指数：没有读数就是“未知”，风险溢价按常态档并写明；有读数时按高波动门槛判断，不出该说明
+        self.assertIsNone(fear_index_reading({}))
+        self.assertIsNone(fear_index_reading({"^VIX": {"price": None, "raw_price": None}}))
+        self.assertEqual(fear_index_reading({"^VIX": {"price": 31.2}}), 31.2)
+
+        def choose(vix):
+            return resolve_cost_of_capital_choice(
+                self.svc, ticker="NVDA", market="US", industry_id="semiconductors", quote={}, raw_vix=vix,
+            )
+
+        missing = choose(None)
+        self.assertAlmostEqual(missing.long_run_erp, erp["normal"])
+        self.assertTrue(any("恐慌指数行情缺失" in note for note in missing.notices))
+        stressed = choose(erp["high_vix_threshold"] + 5.0)
+        self.assertAlmostEqual(stressed.long_run_erp, erp["high_vix"])
+        self.assertFalse(any("恐慌指数" in note for note in stressed.notices))
+
+        # 2. 美元兑日元：只有日股需要；行情缺失或读数明显不合理时用参数文件里的参考汇率，并给出说明
+        self.assertEqual(usd_market_cap_for_size_tier(5e9, "US", {}), (5e9, None))
+        usd, notice = usd_market_cap_for_size_tier(155e9, "JP", {"USDJPY": {"price": 150.0}})
+        self.assertAlmostEqual(usd, 155e9 / 150.0)
+        self.assertIsNone(notice)
+        for quotes in ({}, {"USDJPY": {"price": 1.5}}, {"USDJPY": {"price": "n/a"}}):
+            usd, notice = usd_market_cap_for_size_tier(155e9, "JP", quotes)
+            self.assertAlmostEqual(usd, 155e9 / coc["usdjpy_when_missing"])
+            self.assertIn("美元兑日元行情缺失", notice)
+
+        # 3. 公司列表：底账没写财年、平账结论时为空；列表不逐只回归，非核心标的贝塔为空并标明未计算
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            state_dir = Path(tmp) / "data" / "pipeline_state"
+            state_dir.mkdir(parents=True)
+            (state_dir / "sec_collection_progress.json").write_text(
+                json.dumps({"records": {"ZZNOFACTS": {}}}), encoding="utf-8",
+            )
+            companies = WatersourceTerminalService(Path(tmp)).get_finance_companies()["data"]["companies"]
+        item = next(c for c in companies if c["ticker"] == "ZZNOFACTS")
+        self.assertTrue(item["has_filing"])
+        self.assertIsNone(item["fiscal_year"])
+        self.assertIsNone(item["is_balanced"])
+        self.assertIsNone(item["beta"])
+        self.assertEqual(item["beta_basis"], "NOT_COMPUTED")
+
     def test_sepa_funnel_monotonic_and_watchlist_multi_asset_aware(self) -> None:
         stats = self.svc.get_market_statistics()
         funnel = stats["sepa_funnel"]

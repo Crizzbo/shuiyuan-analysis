@@ -214,15 +214,14 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
     if rf_rate is None and is_jp:
         missing_reasons.append("JPY 币种无风险利率官方归档")
 
-    vix_q = quotes_map.get("^VIX") or {}
-    raw_vix = float(vix_q.get("price") or vix_q.get("raw_price") or 20.0)
+    from financial_reporting.market_calibration import fear_index_reading, resolve_cost_of_capital_choice
+
+    raw_vix = fear_index_reading(quotes_map)
     identity = company_identity(clean_ticker, market)
     comp_name_resolved = identity["display_name"]
     is_non_corp = AssetClassClassifier.is_non_corporate_instrument(clean_ticker, identity["official_name"] or comp_name_resolved)
     emp_risk = resolve_empirical_risk_profile(svc, clean_ticker, market, preloaded_bars=ohlcv_bars)
     # 贝塔与风险溢价与个股估值同一取值规则（行业收缩贝塔；中性用市场隐含风险溢价）
-    from financial_reporting.market_calibration import resolve_cost_of_capital_choice
-
     choice = resolve_cost_of_capital_choice(
         svc, ticker=clean_ticker, market=market, industry_id=industry_id, quote=quote, raw_vix=raw_vix,
         preloaded_bars=ohlcv_bars,
