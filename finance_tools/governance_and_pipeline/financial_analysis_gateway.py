@@ -40,6 +40,7 @@ from financial_core.data_interface import (
 from financial_core.engines.industry_knowledge_manager import IndustryKnowledgeManager
 from financial_core.engines.industry_causal_registry import IndustryCausalStrategyRegistry, IndustryCausalFacts
 from financial_core.engines.industry_taxonomy_bridge import IndustryTaxonomyBridge
+from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from financial_core.engines.universal_physical_dynamics_engine import (
     UniversalPhysicalDynamicsEngine,
     UniversalDynamicsProfile,
@@ -216,9 +217,9 @@ class FinancialAnalysisGateway:
         moat_types = list(up_bots) + ([f"定价权裁决: {pricing_v}"] if pricing_v else [])
         risk_factors = list(bear_defs) or list(red_flags)
         rep_all = self.taxonomy_bridge.get_representative_tickers(prof.industry_id, limit=None)
-        # 按美/日代码前缀稳定过滤并保持 S&P 500 / 核心龙头优先序列（含东证数字+字母代码如 130A）
-        is_jp_query = bool(clean_target and clean_target[:1].isdigit())
-        rep_sorted = sorted(rep_all or [], key=lambda s: bool(s and s[:1].isdigit()) != is_jp_query)
+        # 与查询标的同一市场的代表公司排在前面，原有 S&P 500 / 核心龙头优先顺序不变
+        query_market = QuoteFreshnessGateway.market_of_ticker(clean_target)
+        rep_sorted = sorted(rep_all or [], key=lambda s: QuoteFreshnessGateway.market_of_ticker(s or "") != query_market)
         rep_tickers = rep_sorted[:8] or list(getattr(prof, "representative_tickers", ()))
 
         economic_structure = {

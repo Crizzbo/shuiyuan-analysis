@@ -133,7 +133,7 @@ def get_full_symbol(ticker: str, market: str = "US") -> str:
     t_clean = ticker.strip().upper()
     if t_clean in EXCHANGE_PREFIX_MAP:
         return EXCHANGE_PREFIX_MAP[t_clean]
-    if market == "JP" or t_clean.isdigit():
+    if market == "JP" or QuoteFreshnessGateway.is_jp_stock_code(t_clean):
         return f"TYO:{t_clean}"
     return f"NASDAQ:{t_clean}"
 

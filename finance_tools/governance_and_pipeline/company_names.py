@@ -15,6 +15,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from financial_core.engines.tiered_universe_manager import TieredUniverseManager
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -75,10 +76,10 @@ def load_company_names(path: Path = NAMES_PATH) -> Dict[str, str]:
 
 
 def _official_name(code: str, market: Optional[str]) -> Optional[str]:
-    """官方登记名。日股代码以数字开头，按 TYO: 键直接命中；其余按美股查。指数、汇率没有登记名。"""
+    """官方登记名。日股按 TYO: 键直接命中；其余按美股查。指数、汇率没有登记名。"""
     if not code or code.startswith("^"):
         return None
-    is_jp = (market or "").upper() == "JP" or code[:1].isdigit()
+    is_jp = (market or "").upper() == "JP" or QuoteFreshnessGateway.market_of_ticker(code) == "JP"
     manager = TieredUniverseManager.get_instance()
     record = manager.lookup(f"TYO:{code}", "JP") if is_jp else manager.lookup(code, "US")
     name = (record.company_name or "").strip() if record else ""

@@ -153,13 +153,13 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
                         else:
                             filtered_target[t] = {
                                 "company_name": t,
-                                "market": "JP" if t.isdigit() else "US",
+                                "market": QuoteFreshnessGateway.market_of_ticker(t),
                                 "category": "custom_pool",
                             }
                     except Exception:
                         filtered_target[t] = {
                             "company_name": t,
-                            "market": "JP" if t.isdigit() else "US",
+                            "market": QuoteFreshnessGateway.market_of_ticker(t),
                             "category": "custom_pool",
                         }
             target_universe = filtered_target
@@ -468,7 +468,7 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
         unmapped_items: List[Dict[str, Any]] = []
         for item in targets:
             t = str(item.get("ticker", "")).strip().upper()
-            mkt = item.get("market", "JP" if (t.isdigit() or t.endswith(".T") or t in ("^N225", "^N225VI", "1306", "USDJPY")) else "US")
+            mkt = item.get("market", QuoteFreshnessGateway.market_of_ticker(t))
             ysym = to_yahoo_symbol(mkt, t)
             if not ysym:
                 unmapped_items.append(item)
@@ -501,7 +501,7 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
             quote_info = batch_data.get(ysym)
             for item in item_list:
                 t = str(item.get("ticker", "")).strip().upper()
-                mkt = item.get("market", "JP" if (t.isdigit() or t.endswith(".T") or t in ("^N225", "^N225VI", "1306", "USDJPY")) else "US")
+                mkt = item.get("market", QuoteFreshnessGateway.market_of_ticker(t))
                 curr = item.get("currency", "JPY" if mkt == "JP" else "USD")
                 comp_name = display_name(t, mkt)
                 if not quote_info or not quote_info.get("latest_price"):
@@ -591,7 +591,7 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
             raw_sym = str(r[0]).strip()
             ticker = raw_sym.split(":")[-1].strip().upper()
             meta = meta_by_ticker.get(ticker, {})
-            mkt = meta.get("market", "JP" if (ticker.isdigit() or raw_sym.startswith("TYO:")) else "US")
+            mkt = meta.get("market", "JP" if raw_sym.startswith("TYO:") else QuoteFreshnessGateway.market_of_ticker(ticker))
             curr = str(r[10]).strip().upper() if len(r) > 10 and not str(r[10]).startswith("#") else meta.get("currency", "USD" if mkt == "US" else "JPY")
             comp_name = display_name(ticker, mkt)  # 表格 B 列是旧表遗留的名字，不读
 
@@ -856,13 +856,13 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
             # 提取纯代码 (移除 NASDAQ:, NYSE:, TYO:)
             clean_ticker = raw_sym.split(":")[-1].strip().upper()
             comp_name = row[name_col].strip() if len(row) > name_col else clean_ticker
-            curr = row[curr_col].strip().upper() if len(row) > curr_col and row[curr_col].strip() else ("JPY" if clean_ticker.isdigit() else "USD")
+            curr = row[curr_col].strip().upper() if len(row) > curr_col and row[curr_col].strip() else ("JPY" if QuoteFreshnessGateway.market_of_ticker(clean_ticker) == "JP" else "USD")
 
             try:
                 # 价格解析 (去除逗号与货币符号)
                 p_str = re.sub(r"[^\d.]", "", raw_price)
                 price_val = float(p_str)
-                mkt = "JP" if (clean_ticker.isdigit() or clean_ticker.startswith("TYO:")) else "US"
+                mkt = QuoteFreshnessGateway.market_of_ticker(clean_ticker)
                 session_info = QuoteFreshnessGateway.resolve_latest_market_session(mkt, now_utc)
 
                 self.verifier.archive_verified_quote(
