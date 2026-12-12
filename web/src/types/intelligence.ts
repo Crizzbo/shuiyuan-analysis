@@ -11,7 +11,7 @@ export interface ComplianceAuditSummary {
     regular_trading_count: number
     previous_close_count: number
     stale_blocked_count: number
-    fresh_rate_pct: number
+    fresh_rate_pct: number | null
     max_staleness_hours: number
   }
   prediction_ledger: {

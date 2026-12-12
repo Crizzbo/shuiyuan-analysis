@@ -216,8 +216,9 @@ class _DashboardStatsMixin:
             if not rets:
                 return {
                     "advancers": 0, "decliners": 0, "unchanged": 0, "total": base_total,
-                    "ad_ratio": 1.0, "advancers_pct": 50.0, "decliners_pct": 50.0,
-                    "regime": "多空均衡 · 结构轮动", "median_return_pct": "+0.00%",
+                    # 没有样本就如实标“暂无样本”，不再默认成“涨跌各半、多空均衡”
+                    "ad_ratio": None, "advancers_pct": 0.0, "decliners_pct": 0.0,
+                    "regime": "暂无样本 · 等待行情", "median_return_pct": "暂无",
                 }
             adv = sum(1 for r in rets if r > 0.01)
             dec = sum(1 for r in rets if r < -0.01)

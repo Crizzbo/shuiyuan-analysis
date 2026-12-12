@@ -49,6 +49,7 @@ class TerminalEventMixin:
         if not db_path.exists():
             return {
                 "events": [],
+                "filtered_count": 0,
                 "total_events": 0,
                 "severity_counts": {"P0": 0, "P1": 0, "P2": 0, "P3": 0},
                 "verification_counts": {},

@@ -25,6 +25,34 @@ from ._common import (
 from ._dashboard_stats_mixin import _DashboardStatsMixin
 
 
+def _withhold_synthesis_without_quotes(synthesis: Dict[str, Any]) -> Dict[str, Any]:
+    """没有任何通过时效核验的行情时，不输出仓位建议、置信分与模型路由。
+
+    缺数据不能当作结论：空行情下算出来的仓位上限、置信分没有依据，必须明确显示“行情不足”。
+    各分项（宏观、广度、漏斗、事件）保留各自状态，只收回汇总结论与仓位路由分项。
+    """
+    reason = "当前没有通过时效核验的行情，仓位建议、置信分与模型路由暂停输出；请先完成行情采集。"
+    pillars = [
+        {**p, "status": "UNAVAILABLE", "tone": "accent", "score": None, "summary_zh": "行情不足，暂不路由模型与仓位"}
+        if p.get("id") == "portfolio_model_stance" else p
+        for p in synthesis.get("pillars", [])
+    ]
+    return {
+        **synthesis,
+        "overall_stance": "DATA_INSUFFICIENT",
+        "overall_stance_zh": "行情不足 · 暂不给出仓位建议",
+        "stance_tone": "accent",
+        "composite_score": None,
+        "recommended_strategy_model": None,
+        "suggested_equity_exposure_pct": None,
+        "executive_thesis_zh": reason,
+        "divergences": [],
+        "pillars": pillars,
+        "action_checklist_zh": ["先完成行情采集并通过时效核验，再查看仓位建议。"],
+        "data_insufficient": True,
+    }
+
+
 class TerminalDashboardMixin(_DashboardStatsMixin):
     """大盘宏观仪表盘雷达与仪表盘主聚合 Mixin."""
 
@@ -532,16 +560,29 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
         if isinstance(vix_val, (int, float)) and math.isfinite(vix_val) and vix_val > 0:
             vix_num = float(vix_val)
         net_exp = int(hl.get("net_expansion") or 0)
-        us_ad = us_b.get("ad_ratio", 1.0)
-        jp_ad = jp_b.get("ad_ratio", 1.0)
-        us_med = us_b.get("median_return_pct", "+0.00%")
-        jp_med = jp_b.get("median_return_pct", "+0.00%")
+        # 没有样本的市场如实写“暂无”，不再默认成涨跌比 1.0、中位数 +0.00%
+        us_ad = us_b.get("ad_ratio") if us_b.get("ad_ratio") is not None else "暂无"
+        jp_ad = jp_b.get("ad_ratio") if jp_b.get("ad_ratio") is not None else "暂无"
+        us_med = us_b.get("median_return_pct", "暂无")
+        jp_med = jp_b.get("median_return_pct", "暂无")
 
         hs = holistic_synthesis or {}
         hs_stance = str(hs.get("overall_stance") or "")
         hs_stance_zh = str(hs.get("overall_stance_zh") or "")
         hs_exposure = hs.get("suggested_equity_exposure_pct")
         vix_tag = f"VIX {vix_num:.2f}" if vix_num is not None else "VIX 待同步"
+
+        if hs.get("data_insufficient"):
+            return {
+                "regime_title": hs_stance_zh,
+                "regime_status": "DATA_INSUFFICIENT",
+                "regime_status_zh": "行情不足",
+                "regime_tone": "accent",
+                "strategy_guidance": str(hs.get("executive_thesis_zh") or ""),
+                "adr_us": "暂无",
+                "adr_jp": "暂无",
+                "net_highs_52w": "暂无",
+            }
 
         if hs_stance == "CRISIS_CAPITAL_PRESERVATION":
             regime_title = hs_stance_zh or "危机防线 · 现金为王 / 暂停新开仓"
@@ -682,6 +723,8 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             qualified_meta=qualified_meta,
             events_summary=events_summary_payload,
         )
+        if not any(isinstance(q, dict) and q.get("is_valid") for q in (quotes_map or {}).values()):
+            holistic_synthesis = _withhold_synthesis_without_quotes(holistic_synthesis)
         market_regime = self._build_market_regime(market_stats, quotes_map, holistic_synthesis=holistic_synthesis)
         sepa_total = qualified_meta.get("total_qualified_count")
         sepa_val = f"{sepa_total}" if isinstance(sepa_total, int) and sepa_total > 0 else "待核验"

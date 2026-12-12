@@ -157,7 +157,8 @@ class _PipelineAuditMixin:
         prev_count = sum(1 for q in latest_quotes.values() if q.get("session_type") in ("previous_close", "previous_close_baseline"))
         stale_count = sum(1 for q in latest_quotes.values() if not q.get("is_valid"))
         valid_count = sum(1 for q in latest_quotes.values() if q.get("is_valid"))
-        fresh_rate = round((valid_count / len(latest_quotes) * 100.0), 1) if latest_quotes else 100.0
+        # 没有行情时新鲜率为空（未知），不再记成 100%
+        fresh_rate = round((valid_count / len(latest_quotes) * 100.0), 1) if latest_quotes else None
 
         chunks_dir = self.data_dir / "universe" / "chunks"
         total_chunks = len(list(chunks_dir.glob("*.json"))) if chunks_dir.is_dir() else 100
