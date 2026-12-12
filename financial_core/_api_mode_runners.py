@@ -70,6 +70,7 @@ from .engines import (
     ForensicsAndTrailingExitEngine,
     UniversalPhysicalDynamicsEngine,
 )
+from .engines.quote_freshness_gateway import QuoteFreshnessGateway
 
 
 
@@ -562,16 +563,8 @@ def dispatch_specialized_mode(
 
     if mode == AnalysisMode.MICRO_FOUNDED_MACRO:
         # 诺奖微观基础宏观综合模式 (Woodford/Hall/Acemoglu/Aghion)
-        ticker_str = inp.ticker.strip().upper()
-        if (ticker_str.isdigit() and len(ticker_str) == 4) or ticker_str.startswith("TYO:") or ticker_str.endswith(".T"):
-            domicile = "JP"
-            rule_of_law = 88.0
-        elif (ticker_str.isdigit() and len(ticker_str) == 6) or ticker_str.startswith("SH:") or ticker_str.startswith("SZ:"):
-            domicile = "CN"
-            rule_of_law = 75.0
-        else:
-            domicile = "US"
-            rule_of_law = 86.0
+        domicile = QuoteFreshnessGateway.listing_market(inp.ticker)
+        rule_of_law = {"JP": 88.0, "CN": 75.0}.get(domicile, 86.0)
 
         micro_macro_inp = MicroFoundedMacroInput(
             ticker=inp.ticker,

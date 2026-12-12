@@ -43,6 +43,7 @@ from ..engines.causal_inference_engine import (
     QuantitativeCausalInferenceEngine,
     CausalInferenceResult,
 )
+from ..engines.quote_freshness_gateway import QuoteFreshnessGateway
 
 
 @dataclass
@@ -261,16 +262,8 @@ class SystemicAnalysisPipeline:
         shocked_wacc = macro_shock_res["shocked_wacc_pct"] / 100.0
 
         # 3.2 诺奖微观基础宏观综合评估 (Woodford / Hall / Acemoglu / Aghion)
-        ticker_str = inp.ticker.strip().upper()
-        if (ticker_str.isdigit() and len(ticker_str) == 4) or ticker_str.startswith("TYO:") or ticker_str.endswith(".T"):
-            domicile = "JP"
-            rule_of_law = 88.0
-        elif (ticker_str.isdigit() and len(ticker_str) == 6) or ticker_str.startswith("SH:") or ticker_str.startswith("SZ:"):
-            domicile = "CN"
-            rule_of_law = 75.0
-        else:
-            domicile = "US"
-            rule_of_law = 86.0
+        domicile = QuoteFreshnessGateway.listing_market(inp.ticker)
+        rule_of_law = {"JP": 88.0, "CN": 75.0}.get(domicile, 86.0)
 
         micro_macro_input = MicroFoundedMacroInput(
             ticker=inp.ticker,

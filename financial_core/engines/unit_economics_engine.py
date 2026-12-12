@@ -17,6 +17,8 @@ from dataclasses import dataclass, field
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
+from .quote_freshness_gateway import QuoteFreshnessGateway
+
 
 @dataclass(frozen=True)
 class PipelineAsset:
@@ -132,16 +134,7 @@ class UnitEconomicsEngine:
         safe_wacc = max(0.01, min(0.50, wacc))
 
         # 自适应推导市场与货币符号
-        t_up = (ticker or "").upper()
-        m_up = (market or "").upper()
-        is_jp = m_up == "JP" or t_up.endswith(".T") or t_up.endswith(".JP") or (t_up.isdigit() and len(t_up) == 4)
-        is_cn = m_up == "CN" or t_up.endswith(".SS") or t_up.endswith(".SZ") or (t_up.isdigit() and len(t_up) == 6)
-        if currency_symbol:
-            curr_sym = currency_symbol
-        elif is_jp or is_cn:
-            curr_sym = "¥"
-        else:
-            curr_sym = "$"
+        curr_sym = currency_symbol or QuoteFreshnessGateway.currency_symbol(ticker, market)
 
         total_pipe_val = 0.0
         breakdowns = []
@@ -257,16 +250,7 @@ class UnitEconomicsEngine:
         magic_number = inp.net_new_arr_millions / max(0.01, inp.cac_spend_millions)
 
         # 自适应推导市场与货币符号
-        t_up = (inp.ticker or "").upper()
-        m_up = (inp.market or "").upper()
-        is_jp = m_up == "JP" or t_up.endswith(".T") or t_up.endswith(".JP") or (t_up.isdigit() and len(t_up) == 4)
-        is_cn = m_up == "CN" or t_up.endswith(".SS") or t_up.endswith(".SZ") or (t_up.isdigit() and len(t_up) == 6)
-        if inp.currency_symbol:
-            curr_sym = inp.currency_symbol
-        elif is_jp or is_cn:
-            curr_sym = "¥"
-        else:
-            curr_sym = "$"
+        curr_sym = inp.currency_symbol or QuoteFreshnessGateway.currency_symbol(inp.ticker, inp.market)
 
         # 单元经济学评级与投资研判 (纯自然中文去工程符号化与商业直觉优先)
         if ltv_cac >= 4.0 and cac_payback_months <= 15.0 and inp.nrr_pct >= 115.0:

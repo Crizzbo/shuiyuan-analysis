@@ -23,6 +23,7 @@ from .monte_carlo_engine import (
     MonteCarloValuationResult,
 )
 from .market_adaptive_params import FirmValueAddedAdaptiveParams
+from .quote_freshness_gateway import QuoteFreshnessGateway
 
 
 @dataclass
@@ -61,13 +62,7 @@ class FirmValueAddedBridgeEngine:
 
     def _get_currency_symbol(self, firm: FirmFinancialFact) -> str:
         """自适应推导市场货币符号 (SSOT: 美股 USD '$', 日股 JPY '¥', A股 CNY '¥')."""
-        t_up = (firm.ticker or "").upper()
-        m_up = (firm.market or "").upper()
-        is_jp = m_up == "JP" or t_up.endswith(".T") or t_up.endswith(".JP") or (t_up.isdigit() and len(t_up) == 4)
-        is_cn = m_up == "CN" or t_up.endswith(".SS") or t_up.endswith(".SZ") or (t_up.isdigit() and len(t_up) == 6)
-        if is_jp or is_cn:
-            return "¥"
-        return "$"
+        return QuoteFreshnessGateway.currency_symbol(firm.ticker, firm.market)
 
     def estimate_dynamic_dol(
         self,

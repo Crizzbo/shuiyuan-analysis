@@ -16,6 +16,8 @@ from typing import Any, Dict, List, Optional, Tuple
 # 2. 第三方数学库
 import numpy as np
 
+from .quote_freshness_gateway import QuoteFreshnessGateway
+
 
 @dataclass(frozen=True)
 class DensityBin:
@@ -349,27 +351,11 @@ class MonteCarloValuationEngine:
         currency_symbol: Optional[str],
     ) -> str:
         """根据证券代码和市场推导货币符号 (私有辅助方法)."""
-        t_up = (ticker or "").upper()
-        m_up = ((market or getattr(params, "market", None)) or "").upper()
-        is_jp = (
-            m_up == "JP"
-            or t_up.endswith(".T")
-            or t_up.endswith(".JP")
-            or (t_up.isdigit() and len(t_up) == 4)
-        )
-        is_cn = (
-            m_up == "CN"
-            or t_up.endswith(".SS")
-            or t_up.endswith(".SZ")
-            or (t_up.isdigit() and len(t_up) == 6)
-        )
         if currency_symbol:
             return currency_symbol
         if getattr(params, "currency_symbol", None):
             return params.currency_symbol
-        if is_jp or is_cn:
-            return "¥"
-        return "$"
+        return QuoteFreshnessGateway.currency_symbol(ticker, market or getattr(params, "market", None))
 
     @staticmethod
     def _simulate_per_share_values(

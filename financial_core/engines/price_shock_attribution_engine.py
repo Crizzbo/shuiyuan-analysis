@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 from typing import Dict, Any, List, Optional
 import math
 
+from .quote_freshness_gateway import QuoteFreshnessGateway
+
 
 @dataclass
 class GuidanceTerminalImpact:
@@ -235,16 +237,7 @@ class PriceShockAttributionEngine:
         输出自然商业中文直觉研报，杜绝暴露纯英文下划线代码与跨市场货币符号失真。
         """
         # 自适应推导市场与货币符号
-        t_up = (ticker or "").upper()
-        m_up = (market or "").upper()
-        is_jp = m_up == "JP" or t_up.endswith(".T") or t_up.endswith(".JP") or (t_up.isdigit() and len(t_up) == 4)
-        is_cn = m_up == "CN" or t_up.endswith(".SS") or t_up.endswith(".SZ") or (t_up.isdigit() and len(t_up) == 6)
-        if currency_symbol:
-            curr_sym = currency_symbol
-        elif is_jp or is_cn:
-            curr_sym = "¥"
-        else:
-            curr_sym = "$"
+        curr_sym = currency_symbol or QuoteFreshnessGateway.currency_symbol(ticker, market)
 
         total_observed_gap = actual_price - base_price
         explained_gap = 0.0

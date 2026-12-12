@@ -408,6 +408,42 @@ class TestFinancialCoreDecoupling(unittest.TestCase):
             self.assertEqual(FinancialAnalysisSystem.infer_market_and_currency(jp_code), ("JP", "JPY", "¥"), msg=jp_code)
         self.assertEqual(FinancialAnalysisSystem.infer_market_and_currency("BRK.B")[0], "US")
 
+    def test_single_market_rule_is_shared_by_engines(self):
+        """【UT-DECOUPLE-08B: 上市地与货币符号只有一条规则，各引擎不再各自按“是否纯数字”判断】
+
+        1. 测试功能与测试点:
+           - 行情时效门禁里的 is_jp_stock_code / market_of_ticker / listing_market / currency_symbol 是唯一规则。
+           - 引擎里的货币符号推导与之结果一致，带字母的东证新式代码不再被当成美股。
+
+        2. 预期断言与结果验证:
+           - 130A、285A 为日股、符号“¥”；六位数字与 SH:/SZ: 为 A 股；NVDA、BRK.B 为美股、符号“$”。
+           - 调用方明确给出 JP / CN 时以其为准；显式传入的货币符号优先。
+        """
+        from financial_core.engines.credit_risk_engine import CreditRiskAndSolvencyEngine
+        from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
+        from financial_core.engines.volatility_surface_engine import VolatilitySurfaceGreeksEngine
+
+        expected = {
+            "7203": ("JP", "¥"), "130A": ("JP", "¥"), "285A": ("JP", "¥"), "7203.T": ("JP", "¥"), "TYO:130A": ("JP", "¥"),
+            "600519": ("CN", "¥"), "SH:600519": ("CN", "¥"), "000858.SZ": ("CN", "¥"),
+            "NVDA": ("US", "$"), "BRK.B": ("US", "$"), "": ("US", "$"),
+        }
+        for code, (market, symbol) in expected.items():
+            self.assertEqual(QuoteFreshnessGateway.listing_market(code), market, msg=code)
+            self.assertEqual(QuoteFreshnessGateway.currency_symbol(code), symbol, msg=code)
+            self.assertEqual(CreditRiskAndSolvencyEngine._resolve_currency_symbol(code, None, None), symbol, msg=code)
+            self.assertEqual(VolatilitySurfaceGreeksEngine._resolve_currency_symbol(code, None, None), symbol, msg=code)
+
+        # 调用方明确给出的市场优先于按代码推断；显式货币符号优先于推断
+        self.assertEqual(QuoteFreshnessGateway.listing_market("NVDA", "JP"), "JP")
+        self.assertEqual(QuoteFreshnessGateway.listing_market(None, "cn"), "CN")
+        self.assertEqual(CreditRiskAndSolvencyEngine._resolve_currency_symbol("130A", None, "HK$"), "HK$")
+
+        # 只有“不带前后缀的代码”才需要补交易所前缀
+        for code, is_bare in (("7203", True), ("130A", True), ("TYO:7203", False), ("7203.T", False), ("NVDA", False), ("^N225", False)):
+            self.assertEqual(QuoteFreshnessGateway.is_jp_stock_code(code), is_bare, msg=code)
+        self.assertEqual(QuoteFreshnessGateway.market_of_ticker("^N225"), "JP")
+
     def test_uncalibrated_kelly_is_none(self):
         """【UT-DECOUPLE-09: 无校准胜率依据时凯利仓位严格置空(None)】
 

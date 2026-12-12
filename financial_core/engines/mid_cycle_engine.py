@@ -28,6 +28,8 @@ import math
 from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 
+from .quote_freshness_gateway import QuoteFreshnessGateway
+
 
 CYCLE_PHASE_METADATA: Dict[str, Dict[str, str]] = {
     "TROUGH_RECOVERY": {
@@ -374,16 +376,7 @@ class MidCycleNormalizationEngine:
     ) -> MidCycleValuationResult:
         """执行端到端跨周期正常化估值，输出不受景气波动的公允内在价值锚点."""
         # 自适应推导市场与货币符号 (SSOT: 兼容美股、日股、A股多币种)
-        t_up = (ticker or "").upper()
-        m_up = (market or "").upper()
-        is_jp = m_up == "JP" or t_up.endswith(".T") or t_up.endswith(".JP") or (t_up.isdigit() and len(t_up) == 4)
-        is_cn = m_up == "CN" or t_up.endswith(".SS") or t_up.endswith(".SZ") or (t_up.isdigit() and len(t_up) == 6)
-        if currency_symbol:
-            curr_sym = currency_symbol
-        elif is_jp or is_cn:
-            curr_sym = "¥"
-        else:
-            curr_sym = "$"
+        curr_sym = currency_symbol or QuoteFreshnessGateway.currency_symbol(ticker, market)
 
         # 1. 正常化 FCF
         fcf_norm = cls.normalize_cycle_fcf(

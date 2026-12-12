@@ -122,13 +122,9 @@ class FinancialAnalysisSystem:
     @staticmethod
     def infer_market_and_currency(ticker: str) -> tuple[str, str, str]:
         """根据标的代码识别市场、币种及货币符号."""
-        t = ticker.strip().upper()
-        if (t.isdigit() and len(t) == 6) or t.startswith(("SH:", "SZ:")) or t.endswith((".SS", ".SZ")):
-            return "CN", "CNY", "¥"
-        # 日股与美股的区分统一走行情时效门禁里的唯一规则（含 130A、285A 这类带字母的东证新式代码）
-        if QuoteFreshnessGateway.market_of_ticker(t) == "JP":
-            return "JP", "JPY", "¥"
-        return "US", "USD", "$"
+        # 上市地判断统一走行情时效门禁里的唯一规则（含 130A、285A 这类带字母的东证新式代码）
+        market = QuoteFreshnessGateway.listing_market(ticker)
+        return {"CN": ("CN", "CNY", "¥"), "JP": ("JP", "JPY", "¥")}.get(market, ("US", "USD", "$"))
 
     @staticmethod
     def get_preset_sample_input(ticker: str) -> Optional[SystemicCompanyInput]:

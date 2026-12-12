@@ -74,6 +74,12 @@ class QuoteFreshnessGateway:
     # 按东京时段报价的非数字代码（日经指数、日经波动率、美元兑日元）
     JP_SESSION_SYMBOLS = frozenset({"^N225", "^N225VI", "USDJPY"})
 
+    @staticmethod
+    def is_jp_stock_code(ticker: Optional[str]) -> bool:
+        """是否为不带前后缀的东证股票代码：纯数字，或首位数字、其余含字母的新式四位代码（如 130A）。"""
+        t = (ticker or "").strip().upper()
+        return t.isdigit() or bool(_JP_ALNUM_CODE.fullmatch(t))
+
     @classmethod
     def market_of_ticker(cls, ticker: str) -> str:
         """标的所属交易时段：日股代码与东京时段报价的指数/汇率为 JP，其余为 US。
@@ -86,7 +92,27 @@ class QuoteFreshnessGateway:
             return "JP"
         if t.endswith((".T", ".JP")):
             return "JP"
-        return "JP" if (t.isdigit() or _JP_ALNUM_CODE.fullmatch(t) or t in cls.JP_SESSION_SYMBOLS) else "US"
+        return "JP" if (cls.is_jp_stock_code(t) or t in cls.JP_SESSION_SYMBOLS) else "US"
+
+    @classmethod
+    def listing_market(cls, ticker: Optional[str], market_hint: Optional[str] = None) -> str:
+        """标的的上市地：JP（日股）/ CN（A 股）/ US（其余）。
+
+        调用方已明确给出 JP 或 CN 时以其为准；否则按代码判断：六位数字、SH:/SZ: 前缀、.SS/.SZ 后缀为 A 股，
+        其余交给 market_of_ticker 区分日股与美股。货币符号、注册地等凡是“按代码猜市场”的地方都走这里。
+        """
+        hint = (market_hint or "").strip().upper()
+        if hint in ("JP", "CN"):
+            return hint
+        t = (ticker or "").strip().upper()
+        if (t.isdigit() and len(t) == 6) or t.startswith(("SH:", "SZ:")) or t.endswith((".SS", ".SZ")):
+            return "CN"
+        return cls.market_of_ticker(t)
+
+    @classmethod
+    def currency_symbol(cls, ticker: Optional[str], market_hint: Optional[str] = None) -> str:
+        """按上市地给出报价货币符号：日元、人民币为“¥”，其余为“$”。"""
+        return "$" if cls.listing_market(ticker, market_hint) == "US" else "¥"
 
     @classmethod
     def get_current_system_date(cls, now_dt: Optional[datetime] = None) -> str:
