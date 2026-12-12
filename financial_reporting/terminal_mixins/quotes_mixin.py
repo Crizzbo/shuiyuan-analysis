@@ -152,7 +152,8 @@ class TerminalQuotesMixin(_QuotesOhlcvMixin, _QuotesMacroMixin):
         """批量收集指定股票价格数据并执行美分级精度与时效门禁核验.
 
         功能说明：
-        1. 接收股票代码列表（支持逗号/空格/换行分隔或列表）；
+        1. 接收股票代码列表（支持逗号/空格/换行分隔或列表）；名单为空直接拒绝，
+           全市场采集只走专用入口 stream_collect_full_universe_quotes；
         2. 自动标准代码规范化（去除空格、大写、东证代码数字/TYO 前缀适配）；
         3. 依据交易所当地时钟通过 QuoteFreshnessGateway 动态解析所属市场交易时段状态；
         4. 执行美分级与日元精度强制检验，并自动增量不可篡改归档至 data/google-finance/raw/；
@@ -178,9 +179,11 @@ class TerminalQuotesMixin(_QuotesOhlcvMixin, _QuotesMacroMixin):
             if item and item not in cleaned_tickers:
                 cleaned_tickers.append(item)
 
-        # 默认一键跑完全盘美日万家标的 (14,897 家上市公司全盘流式覆盖)
-        if not cleaned_tickers or (len(cleaned_tickers) == 1 and cleaned_tickers[0] in ("ALL", "FULL", "FULL_UNIVERSE", "GLOBAL")):
-            return self.stream_collect_full_universe_quotes(market="ALL", dry_run=False)
+        # 不带名单不采集：漏传名单不能变成上万家公司的全市场采集。
+        # “ALL”这类字样也按普通代码处理（ALL 本身就是好事达的股票代码），不当作全市场指令。
+        if not cleaned_tickers:
+            return self.error_envelope(
+                "MISSING_TICKERS", "请至少提供一只股票代码；全市场采集请使用专用的全市场采集入口", status_code=400)
 
         verifier = MarketQuoteVerifier(self.root)
 
@@ -193,8 +196,8 @@ class TerminalQuotesMixin(_QuotesOhlcvMixin, _QuotesMacroMixin):
             filter_targets = None if is_full else cleaned_tickers
             shards = collector.create_shards(tickers_filter=filter_targets)
             collector.collect_all(shards=shards, max_workers=4)
-        except Exception:
-            pass
+        except Exception as exc:
+            self._append_log("WARN", "collection_hub", f"表格并发采集未完成，改由备用行情源补齐：{exc}")
 
         # 清理内部缓存以便实时读取最新落盘结果
         self._raw_quotes_cache = None
@@ -224,8 +227,9 @@ class TerminalQuotesMixin(_QuotesOhlcvMixin, _QuotesMacroMixin):
                         orig_tk = y_to_tk.get(ysym)
                         if orig_tk:
                             direct_fetched[orig_tk] = qinfo
-            except Exception:
+            except Exception as exc:
                 direct_fetched = {}
+                self._append_log("WARN", "collection_hub", f"备用行情源补齐失败，{len(missing_or_stale)} 只标的保持缺失：{exc}")
 
         # 动态市场时段
         us_session = QuoteFreshnessGateway.resolve_latest_market_session("US")
