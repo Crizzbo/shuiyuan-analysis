@@ -49,6 +49,7 @@ from financial_core.engines.filing_mapper import (
     IncompleteFilingFactError,
 )
 from financial_core.engines.firm_value_added_bridge_engine import FirmValueAddedBridgeEngine
+from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from financial_core.engines.normalized_reconciliation_engine import (
     NormalizedReconciliationStateManager,
     ReconciliationRecord,
@@ -189,7 +190,7 @@ class BatchUniversePipelineRunner:
     def _enrich_dossier_from_reconciliation(self, dossier: Dict[str, Any], ticker: str, market: str) -> bool:
         """从已通过官方刚性平账自检的底账库中自动对齐三表全科目事实."""
         clean_t = ticker.replace("TYO:", "").strip().upper()
-        clean_mkt = "JP" if (clean_t.isdigit() or market == "JP" or "TYO" in ticker) else market
+        clean_mkt = "JP" if (market == "JP" or QuoteFreshnessGateway.market_of_ticker(ticker) == "JP") else market
         rec = self.reconciliation_mgr.get_record(clean_t, clean_mkt)
         if rec and rec.status == "COMPLETED" and rec.is_balanced and rec.total_assets > 0:
             raw_fin = dossier.setdefault("raw_financials_table", {})
@@ -354,7 +355,7 @@ class BatchUniversePipelineRunner:
             # 补齐在 78 批次中未显式定义、但在平账状态机中已通过刚性平账自检的标的
             for t_target in norm_targets:
                 if t_target not in found_tickers:
-                    mkt = "JP" if (t_target.isdigit() or t_target.startswith("JP") or "TYO" in t_target) else "US"
+                    mkt = QuoteFreshnessGateway.market_of_ticker(t_target)
                     rec = self.reconciliation_mgr.get_record(t_target, mkt)
                     if rec and rec.status == "COMPLETED" and rec.is_balanced:
                         matched_dossiers.append(self._make_dossier_from_record(rec))

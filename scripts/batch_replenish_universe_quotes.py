@@ -179,7 +179,7 @@ class BatchUniverseReplenisher:
             ysym_map: Dict[str, str] = {}
             for ticker in chunk:
                 meta = REPLENISHMENT_UNIVERSE.get(ticker)
-                is_jp = (meta["market"] == "JP") if meta else (ticker.isdigit() or ticker.startswith("^N225") or ticker == "USDJPY")
+                is_jp = (meta["market"] == "JP") if meta else QuoteFreshnessGateway.market_of_ticker(ticker) == "JP"
                 ysym = to_yahoo_symbol("JP" if is_jp else "US", ticker)
                 if ysym:
                     ysym_map[ysym] = ticker
@@ -194,7 +194,7 @@ class BatchUniverseReplenisher:
 
             for seq_idx, ticker in enumerate(chunk):
                 meta = REPLENISHMENT_UNIVERSE.get(ticker)
-                is_jp = (meta["market"] == "JP") if meta else (ticker.isdigit() or ticker.startswith("^N225") or ticker == "USDJPY")
+                is_jp = (meta["market"] == "JP") if meta else QuoteFreshnessGateway.market_of_ticker(ticker) == "JP"
                 market = "JP" if is_jp else "US"
                 currency = (meta["currency"] if meta else ("JPY" if is_jp else "USD"))
                 name_zh = display_name(ticker, market)
