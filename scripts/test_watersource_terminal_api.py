@@ -1473,8 +1473,11 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
         self.assertGreater(float(d_8035["data"]["capital_cost_wacc"]["beta"]), 1.0)
 
         c_ens, d_ens = self._http_json("/api/pipeline/ensure-daily-analysis", method="POST", body={"force": False})
-        self.assertIn(c_ens, (200, 202))
+        # 2026-12-12：非手动调用只报告状态，不派发任何采集任务（页面只看不动）
+        self.assertEqual(c_ens, 200)
         self.assertTrue(d_ens["ok"])
+        self.assertFalse(d_ens["data"]["triggered"])
+        self.assertEqual(d_ens["data"]["run_ids"], {})
         self.assertIn("target_us_day", d_ens["data"])
         self.assertIn("target_jp_day", d_ens["data"])
         slots = dict(catchup_daily_slots(datetime(2026, 11, 29, 10, 0, tzinfo=TOKYO)))

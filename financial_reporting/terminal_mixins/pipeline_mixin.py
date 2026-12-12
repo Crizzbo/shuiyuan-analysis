@@ -248,13 +248,16 @@ class TerminalPipelineMixin(_PipelineAuditMixin):
         )
 
     def ensure_daily_full_market_analysis(self, *, force: bool = False) -> Tuple[int, Dict[str, Any]]:
-        """前端首屏加载或用户触发时，核验当日闭市全市场初筛是否就绪，缺失/过期则自动后台全量分析."""
+        """核验当日闭市全市场初筛是否就绪。
+
+        只有用户手动要求（force=True）才派发采集与初筛任务；页面加载等非手动调用只报告状态，
+        不派发任何任务（2026-12-12 起：页面只看不动，采集只由调度台开关与手动按钮触发）。
+        """
         now_utc = datetime.now(timezone.utc)
         target_us = ExchangeCalendarEngine.resolve_target_trading_day("US", now_utc.astimezone(ZoneInfo("America/New_York")))
         target_jp = ExchangeCalendarEngine.resolve_target_trading_day("JP", now_utc.astimezone(ZoneInfo("Asia/Tokyo")))
         target_us_str = target_us.isoformat()
         target_jp_str = target_jp.isoformat()
-        sync_slot = f"sync:{target_us_str}_{target_jp_str}"
 
         qc_path = self.data_dir / "screening" / "qualified_candidates.json"
         qc_data = _safe_read_json(qc_path, {}) if qc_path.is_file() else {}
@@ -285,14 +288,13 @@ class TerminalPipelineMixin(_PipelineAuditMixin):
                 if row.get("status") in ("QUEUED", "RUNNING") and row.get("task") in ("US_DAILY", "JP_DAILY", "QUOTE_COLLECT", "STOCK_SCREENING"):
                     active_tasks.append(str(row["task"]))
 
-            if not is_up_to_date or force:
-                manual_tag = f"manual:{now_utc.strftime('%Y%m%dT%H%M%SZ')}" if force else None
+            if force:
+                manual_tag = f"manual:{now_utc.strftime('%Y%m%dT%H%M%SZ')}"
                 tasks_to_submit = [
-                    ("US_DAILY", manual_tag or f"sync:{target_us_str}"),
-                    ("JP_DAILY", manual_tag or f"sync:{target_jp_str}"),
-                    # 与调度器整点槽（due_slots）同键：同一小时已排队/已执行则被 UNIQUE(task, slot) 去重，不再重复拉行情
-                    ("QUOTE_COLLECT", manual_tag or now_utc.astimezone(ZoneInfo('Asia/Tokyo')).strftime('%Y-%m-%dT%H')),
-                    ("STOCK_SCREENING", manual_tag or sync_slot),
+                    ("US_DAILY", manual_tag),
+                    ("JP_DAILY", manual_tag),
+                    ("QUOTE_COLLECT", manual_tag),
+                    ("STOCK_SCREENING", manual_tag),
                 ]
                 for task_id, slot in tasks_to_submit:
                     if task_id in getattr(scheduler, "handlers", {}):
@@ -302,16 +304,25 @@ class TerminalPipelineMixin(_PipelineAuditMixin):
 
         triggered = bool(run_ids)
         status_code = 202 if triggered else 200
-        state = "TRIGGERED" if triggered else ("RUNNING" if active_tasks else ("UP_TO_DATE" if is_up_to_date else "NEEDS_SCHEDULER"))
-        msg = (
-            f"已自动触发当日全市场数据与 SEPA/VCP 初筛 ({target_us_str} / {target_jp_str})"
-            if triggered
-            else (
-                f"当日全市场分析任务正在后台运行中 ({', '.join(active_tasks)})"
-                if active_tasks
-                else f"当前全市场分析已是最新闭市基准 ({target_us_str} / {target_jp_str}，已扫 {scanned_count} 只)"
-            )
-        )
+        if triggered:
+            state = "TRIGGERED"
+        elif active_tasks:
+            state = "RUNNING"
+        elif is_up_to_date:
+            state = "UP_TO_DATE"
+        else:
+            state = "NEEDS_REFRESH" if scheduler is not None else "NEEDS_SCHEDULER"
+        messages = {
+            "TRIGGERED": f"已按手动要求启动当日全市场数据与初筛 ({target_us_str} / {target_jp_str})",
+            "RUNNING": f"当日全市场分析任务正在后台运行中 ({', '.join(active_tasks)})",
+            "UP_TO_DATE": f"当前全市场分析已是最新闭市基准 ({target_us_str} / {target_jp_str}，已扫 {scanned_count} 只)",
+            "NEEDS_REFRESH": (
+                f"当日全市场分析尚未覆盖最新收盘 ({target_us_str} / {target_jp_str})。页面不会自动采集，"
+                "请在总览页手动重扫，或在采集中心开启自动调度"
+            ),
+            "NEEDS_SCHEDULER": "调度器未运行，无法核验或启动当日全市场分析",
+        }
+        msg = messages[state]
         return status_code, self._envelope(
             {
                 "status": state,
