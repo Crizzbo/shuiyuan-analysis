@@ -24,7 +24,7 @@ import signal
 import sys
 import threading
 import time
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Iterable, Optional, Tuple
 from urllib.parse import parse_qs, unquote, urlparse
 import uuid
 import webbrowser
@@ -33,6 +33,11 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 REACT_DIST_DIR = PROJECT_ROOT / "web" / "dist"
 LATENCY_WINDOW = 500  # 耗时分位数按最近这么多个请求计算
 EVENTS_MAX_LIMIT = 2000  # 事件页一次可取回的事件数上限（全量约 1.6MB/千条）
+# 请求头里的主机名必须在白名单内才处理。只比较“来源与主机名是否相同”挡不住域名重绑定：
+# 恶意网页把自己的域名解析到本机后，两者都是它的域名，比较照样相等。
+# 默认只认本机地址；监听在指定地址时该地址自动加入，其余主机名须在启动时用 --allowed-host 明确列出。
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+WILDCARD_BIND_HOSTS = frozenset({"", "0.0.0.0", "::"})
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -65,6 +70,12 @@ class _PayloadTooLargeError(ValueError):
     """请求体超出服务允许的最大字节阈值."""
 
 
+def resolve_allowed_hosts(bind_host: str, extra_hosts: Iterable[str] = ()) -> frozenset:
+    """可用来访问本服务的主机名：本机地址、监听的指定地址，以及启动时明确列出的主机名."""
+    named = {bind_host} - WILDCARD_BIND_HOSTS
+    return LOOPBACK_HOSTS | {h.strip().lower() for h in (*named, *extra_hosts) if h.strip()}
+
+
 class WatersourceHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
@@ -75,9 +86,11 @@ class WatersourceHTTPServer(ThreadingHTTPServer):
         RequestHandlerClass: Any,
         service: WatersourceTerminalService,
         frontend_html_path: Path,
+        allowed_hosts: Iterable[str] = (),
     ):
         self.service = service
         self.frontend_html_path = frontend_html_path
+        self.allowed_hosts = resolve_allowed_hosts(server_address[0], allowed_hosts)
         self._metrics_lock = threading.Lock()
         self._requests_total = 0
         self._errors_5xx = 0
@@ -128,14 +141,21 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
         except Exception:
             pass
 
+    def _allowed_hosts(self) -> frozenset:
+        return getattr(self.server, "allowed_hosts", LOOPBACK_HOSTS)
+
+    def _reject_untrusted_host(self) -> bool:
+        """请求头里的主机名不在白名单内时回 403 并返回 True；所有请求入口先过这一关."""
+        if urlparse(f"//{self.headers.get('Host') or ''}").hostname in self._allowed_hosts():
+            return False
+        self._send_json(*self.server.service.error_envelope("HOST_DENIED", "只接受发往本机地址的请求", 403))
+        return True
+
     def _send_cors_headers(self) -> None:
         origin = self.headers.get("Origin")
-        allowed = self.headers.get("Host") or "127.0.0.1:8765"
-        if origin:
-            parsed = urlparse(origin)
-            if parsed.hostname in ("127.0.0.1", "localhost", "::1") or parsed.netloc == allowed:
-                self.send_header("Access-Control-Allow-Origin", origin)
-                self.send_header("Vary", "Origin")
+        if origin and urlparse(origin).hostname in self._allowed_hosts():
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Accept")
 
@@ -272,6 +292,8 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
             svc.unsubscribe_sse(sub_q)
 
     def do_OPTIONS(self) -> None:
+        if self._reject_untrusted_host():
+            return
         self.send_response(204)
         self.send_header("Content-Length", "0")
         self._send_cors_headers()
@@ -355,6 +377,8 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/") or "/"
         qs = parse_qs(parsed.query)
+        if self._reject_untrusted_host():
+            return
 
         try:
             if path in ("/api/terminal/tasks", "/api/terminal/news", "/api/terminal/market-archives"):
@@ -594,8 +618,11 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
         self._req_t0 = time.perf_counter()
         svc: WatersourceTerminalService = self.server.service
         path = urlparse(self.path).path.rstrip("/") or "/"
+        if self._reject_untrusted_host():
+            return
 
         try:
+            # 主机名已在白名单内；写操作另须同源（带来源的请求，来源必须就是本服务地址）
             origin = self.headers.get("Origin")
             if origin and urlparse(origin).netloc != self.headers.get("Host"):
                 self._send_json(*svc.error_envelope("ORIGIN_DENIED", "操作需要同源请求", 403))
@@ -711,21 +738,25 @@ def create_terminal_server(
     *,
     service: Optional[WatersourceTerminalService] = None,
     frontend_html_path: Optional[Path] = None,
+    allowed_hosts: Iterable[str] = (),
 ) -> WatersourceHTTPServer:
     svc = service or WatersourceTerminalService(project_root=PROJECT_ROOT, env_inspector=_inspect_env)
     html_path = frontend_html_path or (PROJECT_ROOT / "financial_reporting" / "watersource_terminal_prototype.html")
-    return WatersourceHTTPServer((host, port), WatersourceRequestHandler, service=svc, frontend_html_path=html_path)
+    return WatersourceHTTPServer((host, port), WatersourceRequestHandler, service=svc, frontend_html_path=html_path,
+                                 allowed_hosts=allowed_hosts)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="启动水源分析终端 (WaterSource Terminal) HTTP+SSE 服务")
     parser.add_argument("--host", default="127.0.0.1", help="监听地址 (默认 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8765, help="监听端口 (默认 8765)")
+    parser.add_argument("--allowed-host", action="append", default=[], metavar="主机名",
+                        help="除本机地址与监听地址外，额外允许用来访问本服务的主机名或地址，可重复指定")
     parser.add_argument("--open", action="store_true", help="启动后自动在默认浏览器打开终端")
     parser.add_argument("--manual-only", action="store_true", help="关闭定时触发，保留手动任务")
     args = parser.parse_args()
 
-    server = create_terminal_server(host=args.host, port=args.port)
+    server = create_terminal_server(host=args.host, port=args.port, allowed_hosts=args.allowed_host)
     # 进程入口唯一挂载正式物理日志文件（data/logs/*.log）；服务构造本身不再写文件
     setup_terminal_logging(service_callback=server.service._append_log, log_dir=PROJECT_ROOT / "data" / "logs")
 
