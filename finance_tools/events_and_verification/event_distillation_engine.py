@@ -16,9 +16,10 @@ import json
 import logging
 from pathlib import Path
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Collection, Dict, List, Optional, Tuple
 
 from financial_core.engines.event_radar_engine import EventCategory
+from financial_core.engines.tiered_universe_manager import TieredUniverseManager
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +56,25 @@ SEC_8K_ITEM_MAP: Dict[str, Tuple[str, str, str]] = {
 }
 
 
+# 单家公司申报的重要性分两步定：先看披露事项（上表），再看公司是否在关注范围内。
+# 关注范围 = 分级资产池的核心池、主线池与已建档公司；只有名录索引的公司不在范围内，
+# 其申报最高只到“行业动态”，例行公告不占“极高影响”“重要关注”的位置。
+# 使用者自己的自选与持仓不受此限，由 severity_for_audience 放开。
+FOCUS_TIERS = frozenset({"TIER_0", "TIER_1", "TIER_2"})
+OUT_OF_FOCUS_SEVERITY_CAP = "P2"
+
+
+def severity_for_audience(view: Dict[str, Any], followed_tickers: Collection[str] = ()) -> str:
+    """事件对当前使用者的重要性.
+
+    单家公司的申报：公司在使用者的自选或持仓里时，按披露事项本身的等级；
+    否则按资产池关注范围封顶后的等级。其余事件原样返回。
+    """
+    if view.get("subject_ticker") and view["subject_ticker"] in followed_tickers:
+        return view["filing_severity"]
+    return view["severity_level"]
+
+
 class EventDistillationEngine:
     """突发事件多源事实因果解析引擎."""
 
@@ -62,6 +82,22 @@ class EventDistillationEngine:
         self.root = project_root or Path(__file__).resolve().parents[2]
         self._cik_to_ticker_cache: Optional[Dict[str, str]] = None
         self._cik_to_name_cache: Optional[Dict[str, str]] = None
+        self._universe: Optional[TieredUniverseManager] = None
+
+    def is_in_focus(self, ticker: Optional[str]) -> bool:
+        """公司是否在关注范围内（见 FOCUS_TIERS）；资产池按本引擎的项目根目录读取，只加载一次."""
+        if not ticker:
+            return False
+        if self._universe is None:
+            data = self.root / "data"
+            self._universe = TieredUniverseManager(
+                sec_path=data / "universe" / "sec_company_tickers.json",
+                jpx_path=data / "universe" / "jpx_company_tickers.json",
+                sp500_path=data / "universe" / "sp500_universe.json",
+                sec_cache_dir=data / "official_filings" / "sec",
+            )
+        record = self._universe.lookup(ticker, "US")
+        return record is not None and record.tier in FOCUS_TIERS
 
     def _load_sec_tickers(self) -> None:
         """从项目底账加载 SEC CIK -> Ticker 权威映射 (仅一次，缓存内存)."""
@@ -196,7 +232,10 @@ class EventDistillationEngine:
             "micro_physical_impact": impact,
             "estimated_duration": duration,
             "affected_business_segments": segments,
-            "severity_level": severity,
+            # “P2”>“P1”>“P0”：取较大者即取较轻的等级
+            "severity_level": severity if self.is_in_focus(ticker) else max(severity, OUT_OF_FOCUS_SEVERITY_CAP),
+            "filing_severity": severity,
+            "subject_ticker": ticker,
             "clean_content": self.clean_html_text(content),
         }
 

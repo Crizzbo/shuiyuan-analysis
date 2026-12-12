@@ -79,6 +79,7 @@ export const CHINESE_LABELS: Record<string, string> = {
   P2: 'P2 行业动态',
   P3: 'P3 常规资讯',
   Confirmed_Fact: '官方权威核实',
+  Issuer_Statement: '公司自家发布',
   Corroborated_Report: '多源佐证采信',
   Unverified_Rumor: '待核实传闻隔离',
   Pending_Verification: '待核验',
@@ -289,6 +290,9 @@ export function getVerificationBadge(status?: string): { text: string; cls: stri
   switch (status) {
     case 'Confirmed_Fact':
       return { text: '官方权威核实', cls: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800' }
+    case 'Issuer_Statement':
+      // 公司官方博客、新闻室：来源属实，内容是公司自述，不与监管披露用同一个标签
+      return { text: '公司自家发布', cls: 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800' }
     case 'Corroborated_Report':
       return { text: '主流媒体采信', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700' }
     case 'Unverified_Rumor':

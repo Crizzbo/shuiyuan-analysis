@@ -8,12 +8,21 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from financial_core.engines.data_lifecycle_engine import LifecyclePolicyConfig
-from financial_core.engines.event_radar_engine import EVENT_CATEGORY_ZH
+from finance_tools.events_and_verification.event_distillation_engine import severity_for_audience
+from financial_core.engines.event_radar_engine import EVENT_CATEGORY_ZH, EventCategory
 
 from ._common import ROOT, _parse_event_datetime, _parse_json_list, _safe_read_json, _utc_now_iso, universe_counts
 
+# 核实状态的展示口径：公司自家渠道（官方博客、新闻室）发布的内容，来源属实，但内容是公司自述，
+# 既不标“官方权威核实”，也不标“主流媒体采信”。库里的原状态不改写，只在展示时换标。
+ISSUER_STATEMENT = "Issuer_Statement"
 
 
+def presented_verification_status(stored_status: str, category: str) -> str:
+    """页面展示用的核实状态；传闻隔离等其他状态原样保留."""
+    if category == EventCategory.CORPORATE_RELEASE.value and stored_status in ("Confirmed_Fact", "Corroborated_Report"):
+        return ISSUER_STATEMENT
+    return stored_status
 
 
 class TerminalEventMixin:
@@ -36,6 +45,13 @@ class TerminalEventMixin:
             view["severity_level"] = str(view.get("severity_level") or "P3").upper()
             cache[key] = view
         return cache[key]
+
+    def _followed_tickers(self) -> set:
+        """使用者自己在跟的公司：自选与未平仓持仓。这些公司的申报重要性不按资产池范围封顶."""
+        store = self.trader_workspace
+        return ({str(t).upper() for t in store.get_watchlist_tickers()}
+                | {str(p["ticker"]).upper() for p in store.list_positions(status="OPEN")})
+
     def _read_radar_events_and_cycles(
         self,
         *,
@@ -78,6 +94,7 @@ class TerminalEventMixin:
             ver_filter = {v.strip() for v in verification_status.split(",") if v.strip()} if verification_status else None
             date_target = date.strip() if date and date.strip().upper() != "ALL" else None
             kw = q.strip().lower() if q else ""
+            followed = self._followed_tickers()
 
             for r in all_rows:
                 row_d = dict(r)
@@ -89,10 +106,10 @@ class TerminalEventMixin:
                 if pub_date:
                     date_counts[pub_date] = date_counts.get(pub_date, 0) + 1
 
-                sev = view["severity_level"]
+                sev = severity_for_audience(view, followed)
                 if sev in sev_counts:
                     sev_counts[sev] += 1
-                vstat = str(row_d.get("verification_status") or "Unknown")
+                vstat = presented_verification_status(str(row_d.get("verification_status") or "Unknown"), view["category"])
                 ver_counts[vstat] = ver_counts.get(vstat, 0) + 1
 
                 if sev_filter and sev not in sev_filter:
@@ -128,11 +145,13 @@ class TerminalEventMixin:
                 }
                 ver_zh_map = {
                     "Confirmed_Fact": "官方权威核实",
+                    ISSUER_STATEMENT: "公司自家发布",
                     "Corroborated_Report": "主流媒体采信",
                     "Unverified_Rumor": "待核实传闻隔离",
                 }
                 ver_tone_map = {
                     "Confirmed_Fact": "success",
+                    ISSUER_STATEMENT: "info",
                     "Corroborated_Report": "info",
                     "Unverified_Rumor": "danger",
                 }
