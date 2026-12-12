@@ -618,10 +618,7 @@ class _QuotesOhlcvMixin:
         clean_ticker = (paren_match.group(1) if paren_match else raw_input).strip().upper()
         quotes_map, as_of_iso = self._read_latest_raw_quotes()
         q = quotes_map.get(clean_ticker)
-        market = (
-            (q or {}).get("market")
-            or ("JP" if clean_ticker.isdigit() or clean_ticker.endswith(".T") else "US")
-        )
+        market = (q or {}).get("market") or QuoteFreshnessGateway.market_of_ticker(clean_ticker)
         cur_price = q.get("price") if (q and q.get("is_valid") and q.get("price") is not None) else None
         prev_close = q.get("previous_close") if (q and cur_price is not None) else None
         spark = (
@@ -709,7 +706,7 @@ class _QuotesOhlcvMixin:
         rows: List[Dict[str, Any]] = []
         for tk in cleaned:
             q = quotes_map.get(tk) or {}
-            mkt = str(q.get("market") or ("JP" if tk.isdigit() else "US")).upper()
+            mkt = str(q.get("market") or QuoteFreshnessGateway.market_of_ticker(tk)).upper()
             curr = "JPY" if mkt == "JP" else "USD"
             sepa_meta = sepa_lookup.get(tk) or {}
             ohlcv_entry = self._load_single_ticker_ohlcv(tk)

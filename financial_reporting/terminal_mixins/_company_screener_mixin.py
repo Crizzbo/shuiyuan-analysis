@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from financial_core.engines.filing_mapper import OfficialFilingMapper
 from financial_core.engines.multi_asset_screening_engine import AssetClassClassifier
+from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from finance_tools.governance_and_pipeline.company_names import company_aliases, company_identity
 from finance_tools.governance_and_pipeline.financial_analysis_gateway import FinancialAnalysisGateway
 from financial_reporting.ai_research_agent import AIEngineAdapter, AIResearchAgent
@@ -90,11 +91,11 @@ class _CompanyScreenerMixin:
         for row in qualified_snap.get("watchlist_candidates", []) or []:
             rtk = str(row.get("ticker") or "").strip().upper()
             if rtk:
-                sepa_meta_map[(row.get("market") or ("JP" if rtk.isdigit() else "US"), rtk)] = {**row, "_stage": "WATCHLIST"}
+                sepa_meta_map[(row.get("market") or QuoteFreshnessGateway.market_of_ticker(rtk), rtk)] = {**row, "_stage": "WATCHLIST"}
         for row in qualified_snap.get("pivot_ready_candidates", []) or []:
             rtk = str(row.get("ticker") or "").strip().upper()
             if rtk:
-                sepa_meta_map[(row.get("market") or ("JP" if rtk.isdigit() else "US"), rtk)] = {**row, "_stage": "PIVOT_READY"}
+                sepa_meta_map[(row.get("market") or QuoteFreshnessGateway.market_of_ticker(rtk), rtk)] = {**row, "_stage": "PIVOT_READY"}
 
         def _enrich_candidate_sepa(tk_key: str, mkt: str, q_obj: Optional[Dict[str, Any]], has_f: bool) -> Dict[str, Any]:
             meta = sepa_meta_map.get((mkt, tk_key)) or {}
@@ -235,7 +236,7 @@ class _CompanyScreenerMixin:
             if q_tk.startswith("^") or q_tk in ("DXY", "USDJPY"):
                 continue
             seen_tickers.add(q_tk)
-            is_jp = q_tk.isdigit() or q_tk.startswith("TYO:")
+            is_jp = QuoteFreshnessGateway.market_of_ticker(q_tk) == "JP"
             clean_tk = q_tk.replace("TYO:", "")
             mkt = "JP" if is_jp else "US"
             curr = "JPY" if is_jp else "USD"

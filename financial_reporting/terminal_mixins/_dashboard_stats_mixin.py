@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 from financial_core.engines.prediction_ledger import PredictionLedger
+from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from finance_tools.governance_and_pipeline.company_names import display_name
 from finance_tools.governance_and_pipeline.macro_snapshot import ARCHIVE_DB_REL, load_macro_snapshot
 from financial_reporting.market_breadth_reading import high_low_reading, load_breadth_params, ma_tier_readings
@@ -188,7 +189,7 @@ class _DashboardStatsMixin:
                     continue
 
             seen_tickers.add(tk)
-            m = q.get("market") or ("JP" if tk.isdigit() else "US")
+            m = q.get("market") or QuoteFreshnessGateway.market_of_ticker(tk)
             if m == "US":
                 us_returns.append(ret)
             else:
@@ -205,7 +206,7 @@ class _DashboardStatsMixin:
             if c_prev <= 0 or not (0.4 <= (c_last / c_prev) <= 2.5):
                 continue
             ret = round(((c_last - c_prev) / c_prev) * 100.0, 2)
-            is_jp = tk.isdigit() or (len(tk) == 4 and tk[0].isdigit())
+            is_jp = QuoteFreshnessGateway.market_of_ticker(tk) == "JP"
             if is_jp:
                 jp_returns.append(ret)
             else:
@@ -405,7 +406,7 @@ class _DashboardStatsMixin:
             tk = str(cand.get("ticker") or "").strip().upper()
             if not tk:
                 continue
-            mkt = str(cand.get("market") or ("JP" if tk.isdigit() else "US")).upper()
+            mkt = str(cand.get("market") or QuoteFreshnessGateway.market_of_ticker(tk)).upper()
             q = quotes_map.get(tk)
             lp = cand.get("latest_price")
             ent = ohlcv_index.get(tk) or ohlcv_index.get(tk.removesuffix(".T"))

@@ -17,6 +17,8 @@ import threading
 import uuid
 from typing import Any, Dict, Iterator, List, Optional
 
+from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
+
 
 DEFAULT_WATCHLIST_SEED: List[str] = ["NVDA", "AAPL", "MSFT", "TSLA", "8035"]
 
@@ -248,7 +250,7 @@ class TraderWorkspaceStore:
         tk = normalize_trader_ticker(ticker)
         if not tk:
             raise ValueError("持仓股票代码不能为空")
-        mkt = (market or ("JP" if tk.isdigit() and len(tk) == 4 else "US")).strip().upper()
+        mkt = (market or QuoteFreshnessGateway.market_of_ticker(tk)).strip().upper()
         if mkt not in ("US", "JP"):
             raise ValueError(f"不支持的市场类型: {mkt}")
         lot_size = 100 if mkt == "JP" else 1

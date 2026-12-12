@@ -15,6 +15,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 import uuid
 
+from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from financial_core.engines.data_lifecycle_engine import LifecyclePolicyConfig
 from financial_core.engines.prediction_contract import RATING_LABELS_ZH, build_review_scorecard, normalize_rating
 from financial_core.engines.prediction_ledger import PredictionLedger
@@ -648,7 +649,7 @@ class _PipelineAuditMixin:
         """前端触发已核实本地监管财报文档或结构化三表事实导入（严格限制相对路径在项目内）."""
         from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
         ticker = str(body.get("ticker") or "").strip().upper()
-        market = str(body.get("market") or ("JP" if ticker.isdigit() else "US")).strip().upper()
+        market = str(body.get("market") or QuoteFreshnessGateway.market_of_ticker(ticker)).strip().upper()
         if not ticker:
             return self.error_envelope("MISSING_TICKER", "股票代码不能为空", status_code=400)
 
