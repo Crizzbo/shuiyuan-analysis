@@ -430,6 +430,9 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
             limit=8,
             cost_basis=(nf.normalized_table or {}).get("cost_of_revenue_basis"),
         )
+        # 存货快慢与行业对标同一句结论（按本行业健康线与警戒线），公司页各处不再各说各的
+        if isinstance(inventory_probe, dict) and isinstance(company_vs_industry, dict) and company_vs_industry.get("dio_verdict"):
+            inventory_probe["dio_health"] = company_vs_industry["dio_verdict"]
         display_quote = quote_info or archive_quote_fallback or {
             "ticker": clean_ticker,
             "market": market,

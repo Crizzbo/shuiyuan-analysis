@@ -443,8 +443,9 @@ def build_reverse_dcf_and_dio_probes(
             "cogs_basis": cogs_basis,
             "estimated_dio_days": dio,
             "inventory_to_revenue_pct": round((num_inv / num_rev) * 100.0, 2),
+            # 快慢以本行业的健康线与警戒线判断（公司页拿到行业对标后改写为同一句结论），这里不再用固定 150 天
             "dio_health": ("营业成本未披露，无法计算存货周转天数" if dio is None
-                           else "DIO 处于健康周转区间" if dio < 150 else "DIO 存货偏高需防范滞销与跌价"),
+                           else "存货周转天数已测算，快慢见行业对标"),
         }
     else:
         inventory_probe = {
