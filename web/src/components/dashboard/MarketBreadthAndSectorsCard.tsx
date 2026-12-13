@@ -1,6 +1,6 @@
 import type { MarketStatisticsData } from '../../types/api'
 import type { BreadthTone } from '../../types/dashboard'
-import { formatNumber, changeToneClass } from '../../utils/format'
+import { MISSING_VALUE, formatNumber, changeToneClass } from '../../utils/format'
 import {
   BarChartIcon,
   InfoTooltip,
@@ -16,6 +16,8 @@ interface MarketBreadthAndSectorsCardProps {
   distributionShape?: MarketStatisticsData['advance_decline']['distribution_shape']
   sectors: MarketStatisticsData['sectors']
   ma: MarketStatisticsData['ma_penetration']
+  /** 总览是否带回了全市场统计；没带回时所有家数显示“—”，不显示成 0 */
+  available?: boolean
   onSelectTicker?: (ticker: string) => void
 }
 
@@ -39,6 +41,90 @@ const TONE_BADGE: Record<BreadthTone, string> = {
   hot: 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30',
 }
 
+type AdvanceDecline = MarketStatisticsData['advance_decline']['us']
+
+/** 当日有行情、参与统计的股票数；为 0 表示没有样本（没读到或当日没有行情），不能显示成“上涨 0 家” */
+function sampledCount(ad: AdvanceDecline): number {
+  return ad.advancers + ad.decliners + ad.unchanged
+}
+
+/** 中位数涨幅：带正负号的百分比才着色，0 为中性灰；没有读数时显示“—” */
+function MedianBadge({ name, ad }: { name: string; ad: AdvanceDecline }) {
+  const raw = ad.median_return_pct
+  const num = sampledCount(ad) > 0 ? Number.parseFloat(raw) : Number.NaN
+  const tone = !Number.isFinite(num)
+    ? 'text-[var(--text-muted)] bg-[var(--surface-color)] border-[var(--border-color)]'
+    : num > 0
+      ? 'text-rose-600 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-500/35'
+      : num < 0
+        ? 'text-blue-600 dark:text-sky-300 bg-blue-50 dark:bg-sky-950/50 border-blue-200 dark:border-sky-500/35'
+        : 'text-[var(--text-secondary)] bg-[var(--surface-color)] border-[var(--border-color)]'
+  return (
+    <span className={`px-2 py-0.5 rounded border ${tone}`}>
+      {name} {Number.isFinite(num) ? raw : MISSING_VALUE}
+    </span>
+  )
+}
+
+function AdvanceDeclineBlock({ code, name, ad }: { code: string; name: string; ad: AdvanceDecline }) {
+  const sampled = sampledCount(ad)
+  const hasSample = sampled > 0
+  const count = (n: number) => (hasSample ? formatNumber(n) : MISSING_VALUE)
+  const pct = (n: number) => (hasSample ? ` (${n}%)` : '')
+  return (
+    <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-xl p-3.5 space-y-2.5 shadow-sm">
+      <div className="flex items-center justify-between text-xs">
+        <span className="font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+          <span className="px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-500/35 font-mono text-xs font-bold">{code}</span>
+          <span>
+            {name}当日涨跌统计（{hasSample ? `${formatNumber(sampled, { digits: 0 })} 只有行情` : '没有可统计的行情'}）
+          </span>
+        </span>
+        <span className={`font-mono font-bold ${!hasSample || ad.ad_ratio == null ? 'text-[var(--text-muted)]' : changeToneClass(ad.ad_ratio >= 1.0)}`}>
+          涨跌比: {hasSample && ad.ad_ratio != null ? ad.ad_ratio : MISSING_VALUE}
+        </span>
+      </div>
+      {/* 比例条 (红涨蓝跌)；没有样本时只留灰底，不画假比例 */}
+      <div className="h-3 w-full bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden flex">
+        {hasSample && (
+          <>
+            <div
+              style={{ width: `${ad.advancers_pct}%` }}
+              className="bg-rose-500 h-full transition-all"
+              title={`上涨: ${ad.advancers} 家 (${ad.advancers_pct}%)`}
+            />
+            <div
+              style={{ width: `${100 - ad.advancers_pct - ad.decliners_pct}%` }}
+              className="bg-slate-300 dark:bg-slate-600 h-full transition-all"
+              title={`平盘: ${ad.unchanged} 家`}
+            />
+            <div
+              style={{ width: `${ad.decliners_pct}%` }}
+              className="bg-blue-500 h-full transition-all"
+              title={`下跌: ${ad.decliners} 家 (${ad.decliners_pct}%)`}
+            />
+          </>
+        )}
+      </div>
+      <div className="flex items-center justify-between text-xs font-mono text-[var(--text-muted)] pt-0.5">
+        <span className={`${hasSample ? 'text-rose-600 dark:text-rose-400' : ''} font-semibold inline-flex items-center gap-1`}>
+          <TrendUpIcon className={`w-2.5 h-2.5 stroke-[3] ${hasSample ? 'text-rose-600 dark:text-rose-400' : ''}`} />
+          <span>上涨 {count(ad.advancers)}{pct(ad.advancers_pct)}</span>
+        </span>
+        <span className="text-[var(--text-muted)]">━ 平盘 {count(ad.unchanged)}</span>
+        <span className={`${hasSample ? 'text-blue-600 dark:text-sky-400' : ''} font-semibold inline-flex items-center gap-1`}>
+          <TrendDownIcon className={`w-2.5 h-2.5 stroke-[3] ${hasSample ? 'text-blue-600 dark:text-sky-400' : ''}`} />
+          <span>下跌 {count(ad.decliners)}{pct(ad.decliners_pct)}</span>
+        </span>
+      </div>
+      <div className="text-xs text-[var(--text-secondary)] bg-[var(--surface-color)] px-2.5 py-1 rounded border border-[var(--border-color)]/50 flex justify-between">
+        <span>定性：{ad.regime}</span>
+        <span className="font-mono">中位数涨幅: {hasSample ? ad.median_return_pct : MISSING_VALUE}</span>
+      </div>
+    </div>
+  )
+}
+
 export function MarketBreadthAndSectorsCard({
   usAD,
   jpAD,
@@ -46,8 +132,11 @@ export function MarketBreadthAndSectorsCard({
   distributionShape,
   sectors,
   ma,
+  available = true,
   onSelectTicker,
 }: MarketBreadthAndSectorsCardProps) {
+  const hl = ma.high_low
+  const signed = (n: number) => (available ? `${n >= 0 ? '+' : ''}${n}` : MISSING_VALUE)
   return (
     <div className="space-y-5">
       {/* 2. 全市场每日股票涨跌分布统计 (Market Advance-Decline Breadth & Return Histogram) */}
@@ -67,117 +156,22 @@ export function MarketBreadthAndSectorsCard({
           <div className="flex items-center gap-2 text-xs font-mono text-[var(--text-muted)]">
             <span className="whitespace-nowrap">全市场中位数涨幅:</span>
             <div className="flex items-center gap-1.5 font-bold">
-              <span className={`px-2 py-0.5 rounded border ${
-                !usAD.median_return_pct.startsWith('-')
-                  ? 'text-rose-600 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-500/35'
-                  : 'text-blue-600 dark:text-sky-300 bg-blue-50 dark:bg-sky-950/50 border-blue-200 dark:border-sky-500/35'
-              }`}>
-                美股 {usAD.median_return_pct}
-              </span>
-              <span className={`px-2 py-0.5 rounded border ${
-                !jpAD.median_return_pct.startsWith('-')
-                  ? 'text-rose-600 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-500/35'
-                  : 'text-blue-600 dark:text-sky-300 bg-blue-50 dark:bg-sky-950/50 border-blue-200 dark:border-sky-500/35'
-              }`}>
-                日股 {jpAD.median_return_pct}
-              </span>
+              <MedianBadge name="美股" ad={usAD} />
+              <MedianBadge name="日股" ad={jpAD} />
             </div>
           </div>
         </div>
 
+        {!available && (
+          <div className="rounded-lg border border-[var(--border-color)] bg-[var(--surface-color)] px-3 py-2 text-xs text-[var(--text-secondary)]">
+            这次没有读到全市场涨跌统计，下面的家数暂不显示，不代表当日没有涨跌。
+          </div>
+        )}
+
         {/* 双市场涨跌数量与比例进度条 */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* 美股 ADR */}
-          <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-xl p-3.5 space-y-2.5 shadow-sm">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-bold text-[var(--text-primary)] flex items-center gap-1.5">
-                <span className="px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-500/35 font-mono text-xs font-bold">US</span>
-                <span>美股当日涨跌统计（{formatNumber(usAD.advancers + usAD.decliners + usAD.unchanged, { digits: 0 })} 只有行情）</span>
-              </span>
-              <span className={`font-mono font-bold ${usAD.ad_ratio == null ? 'text-[var(--text-muted)]' : changeToneClass(usAD.ad_ratio >= 1.0)}`}>
-                涨跌比: {usAD.ad_ratio ?? '暂无'}
-              </span>
-            </div>
-            {/* 比例条 (红涨蓝跌) */}
-            <div className="h-3 w-full bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden flex">
-              <div
-                style={{ width: `${usAD.advancers_pct}%` }}
-                className="bg-rose-500 h-full transition-all"
-                title={`上涨: ${usAD.advancers} 家 (${usAD.advancers_pct}%)`}
-              />
-              <div
-                style={{ width: `${100 - usAD.advancers_pct - usAD.decliners_pct}%` }}
-                className="bg-slate-300 dark:bg-slate-600 h-full transition-all"
-                title={`平盘: ${usAD.unchanged} 家`}
-              />
-              <div
-                style={{ width: `${usAD.decliners_pct}%` }}
-                className="bg-blue-500 h-full transition-all"
-                title={`下跌: ${usAD.decliners} 家 (${usAD.decliners_pct}%)`}
-              />
-            </div>
-            <div className="flex items-center justify-between text-xs font-mono text-[var(--text-muted)] pt-0.5">
-              <span className="text-rose-600 dark:text-rose-400 font-semibold inline-flex items-center gap-1">
-                <TrendUpIcon className="w-2.5 h-2.5 stroke-[3] text-rose-600 dark:text-rose-400" />
-                <span>上涨 {formatNumber(usAD.advancers)} ({usAD.advancers_pct}%)</span>
-              </span>
-              <span className="text-[var(--text-muted)]">━ 平盘 {formatNumber(usAD.unchanged)}</span>
-              <span className="text-blue-600 dark:text-sky-400 font-semibold inline-flex items-center gap-1">
-                <TrendDownIcon className="w-2.5 h-2.5 stroke-[3] text-blue-600 dark:text-sky-400" />
-                <span>下跌 {formatNumber(usAD.decliners)} ({usAD.decliners_pct}%)</span>
-              </span>
-            </div>
-            <div className="text-xs text-[var(--text-secondary)] bg-[var(--surface-color)] px-2.5 py-1 rounded border border-[var(--border-color)]/50 flex justify-between">
-              <span>定性：{usAD.regime}</span>
-              <span className="font-mono">中位数涨幅: {usAD.median_return_pct}</span>
-            </div>
-          </div>
-
-          {/* 日股 ADR */}
-          <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-xl p-3.5 space-y-2.5 shadow-sm">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-bold text-[var(--text-primary)] flex items-center gap-1.5">
-                <span className="px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-500/35 font-mono text-xs font-bold">JP</span>
-                <span>日股当日涨跌统计（{formatNumber(jpAD.advancers + jpAD.decliners + jpAD.unchanged, { digits: 0 })} 只有行情）</span>
-              </span>
-              <span className={`font-mono font-bold ${jpAD.ad_ratio == null ? 'text-[var(--text-muted)]' : changeToneClass(jpAD.ad_ratio >= 1.0)}`}>
-                涨跌比: {jpAD.ad_ratio ?? '暂无'}
-              </span>
-            </div>
-            {/* 比例条 (红涨蓝跌) */}
-            <div className="h-3 w-full bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden flex">
-              <div
-                style={{ width: `${jpAD.advancers_pct}%` }}
-                className="bg-rose-500 h-full transition-all"
-                title={`上涨: ${jpAD.advancers} 家 (${jpAD.advancers_pct}%)`}
-              />
-              <div
-                style={{ width: `${100 - jpAD.advancers_pct - jpAD.decliners_pct}%` }}
-                className="bg-slate-300 dark:bg-slate-600 h-full transition-all"
-                title={`平盘: ${jpAD.unchanged} 家`}
-              />
-              <div
-                style={{ width: `${jpAD.decliners_pct}%` }}
-                className="bg-blue-500 h-full transition-all"
-                title={`下跌: ${jpAD.decliners} 家 (${jpAD.decliners_pct}%)`}
-              />
-            </div>
-            <div className="flex items-center justify-between text-xs font-mono text-[var(--text-muted)] pt-0.5">
-              <span className="text-rose-600 dark:text-rose-400 font-semibold inline-flex items-center gap-1">
-                <TrendUpIcon className="w-2.5 h-2.5 stroke-[3] text-rose-600 dark:text-rose-400" />
-                <span>上涨 {formatNumber(jpAD.advancers)} ({jpAD.advancers_pct}%)</span>
-              </span>
-              <span className="text-[var(--text-muted)]">━ 平盘 {formatNumber(jpAD.unchanged)}</span>
-              <span className="text-blue-600 dark:text-sky-400 font-semibold inline-flex items-center gap-1">
-                <TrendDownIcon className="w-2.5 h-2.5 stroke-[3] text-blue-600 dark:text-sky-400" />
-                <span>下跌 {formatNumber(jpAD.decliners)} ({jpAD.decliners_pct}%)</span>
-              </span>
-            </div>
-            <div className="text-xs text-[var(--text-secondary)] bg-[var(--surface-color)] px-2.5 py-1 rounded border border-[var(--border-color)]/50 flex justify-between">
-              <span>定性：{jpAD.regime}</span>
-              <span className="font-mono">中位数涨幅: {jpAD.median_return_pct}</span>
-            </div>
-          </div>
+          <AdvanceDeclineBlock code="US" name="美股" ad={usAD} />
+          <AdvanceDeclineBlock code="JP" name="日股" ad={jpAD} />
         </div>
 
         {/* 7-分档每日涨跌分布直方图 */}
@@ -440,7 +434,7 @@ export function MarketBreadthAndSectorsCard({
                   </div>
                   <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/40 flex items-center justify-between text-xs text-[var(--text-muted)] font-mono">
                     <span>样本: {ma.high_low.eligible_count ?? '—'} 只</span>
-                    <span>净差: {ma.high_low.net_expansion >= 0 ? '+' : ''}{ma.high_low.net_expansion}</span>
+                    <span>净差: {signed(hl.net_expansion)}</span>
                   </div>
                 </InfoTooltip>
               </div>
@@ -452,16 +446,20 @@ export function MarketBreadthAndSectorsCard({
           <div className="flex items-center gap-4 font-mono">
             <div className="text-center">
               <div className="text-xs text-[var(--text-muted)]">52周新高</div>
-              <div className="text-sm font-black text-rose-600">+{ma.high_low.new_52w_highs} 家</div>
+              <div className={`text-sm font-black ${available ? 'text-rose-600' : 'text-[var(--text-muted)]'}`}>
+                {available ? `+${hl.new_52w_highs} 家` : MISSING_VALUE}
+              </div>
             </div>
             <div className="text-center">
               <div className="text-xs text-[var(--text-muted)]">52周新低</div>
-              <div className="text-sm font-black text-blue-600">-{ma.high_low.new_52w_lows} 家</div>
+              <div className={`text-sm font-black ${available ? 'text-blue-600' : 'text-[var(--text-muted)]'}`}>
+                {available ? `-${hl.new_52w_lows} 家` : MISSING_VALUE}
+              </div>
             </div>
             <div className="text-center pl-3 border-l border-[var(--border-color)]">
               <div className="text-xs text-[var(--text-muted)]">净扩展指数</div>
-              <div className={`text-base font-black ${changeToneClass(ma.high_low.net_expansion)}`}>
-                {ma.high_low.net_expansion >= 0 ? '+' : ''}{ma.high_low.net_expansion} 家
+              <div className={`text-base font-black ${available ? changeToneClass(hl.net_expansion) : 'text-[var(--text-muted)]'}`}>
+                {available ? `${signed(hl.net_expansion)} 家` : MISSING_VALUE}
               </div>
             </div>
           </div>

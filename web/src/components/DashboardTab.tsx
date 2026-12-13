@@ -10,6 +10,7 @@ import { MacroMultiAssetMatrixCard } from './dashboard/MacroMultiAssetMatrixCard
 import { MarketBreadthAndSectorsCard } from './dashboard/MarketBreadthAndSectorsCard'
 import { SepaFunnelAndSentimentCard } from './dashboard/SepaFunnelAndSentimentCard'
 import { SepaValueBreakoutBoard } from './dashboard/SepaValueBreakoutBoard'
+import { LoadErrorNotice } from './common'
 
 interface DashboardTabProps {
   onNavigateTab: (tabId: string) => void
@@ -29,10 +30,10 @@ const DEFAULT_MARKET_STATS: MarketStatisticsData = {
       decliners: 0,
       unchanged: 0,
       total: 0,
-      ad_ratio: 1.0,
+      ad_ratio: null,
       advancers_pct: 0,
       decliners_pct: 0,
-      regime: '全市场数据载入中...',
+      regime: '没有读到',
       median_return_pct: '—',
     },
     jp: {
@@ -40,24 +41,24 @@ const DEFAULT_MARKET_STATS: MarketStatisticsData = {
       decliners: 0,
       unchanged: 0,
       total: 0,
-      ad_ratio: 1.0,
+      ad_ratio: null,
       advancers_pct: 0,
       decliners_pct: 0,
-      regime: '全市场数据载入中...',
+      regime: '没有读到',
       median_return_pct: '—',
     },
     histogram: [],
   },
   ma_penetration: {
-    above_20d_pct: 0,
-    above_50d_pct: 0,
-    above_150d_pct: 0,
-    above_200d_pct: 0,
+    above_20d_pct: null,
+    above_50d_pct: null,
+    above_150d_pct: null,
+    above_200d_pct: null,
     high_low: {
       new_52w_highs: 0,
       new_52w_lows: 0,
       net_expansion: 0,
-      regime: '正在统计均线与高低点...',
+      regime: '没有读到',
     },
   },
   sectors: [],
@@ -221,6 +222,7 @@ export function DashboardTab({
 
   return (
     <div className="p-4 md:p-6 space-y-6 max-w-[1600px] mx-auto">
+      <LoadErrorNotice message={error} subject="总览数据" hasStaleData={Boolean(data)} onRetry={() => void loadData()} />
       <TradingSessionBar
         benchmarkDate={data?.trading_sessions?.benchmark_date || readiness?.latest_date_str}
         benchmarkNote={data?.trading_sessions?.benchmark_note}
@@ -274,6 +276,7 @@ export function DashboardTab({
             distributionShape={stats.advance_decline.distribution_shape}
             sectors={stats.sectors}
             ma={stats.ma_penetration}
+            available={Boolean(data?.market_statistics)}
             onSelectTicker={onSelectTicker}
           />
         </div>
