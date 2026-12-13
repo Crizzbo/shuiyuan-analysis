@@ -12,6 +12,7 @@ import type {
   TaskSchedulerTask,
 } from '../types/api'
 import { api } from '../services/api'
+import { schedulerSummary } from '../services/schedulerState'
 import { getErrorMessage, showToast } from '../utils/toast'
 import { TaskBoard } from './collection/TaskBoard'
 import { DataInventoryOverview } from './collection/DataInventoryOverview'
@@ -409,39 +410,25 @@ export function CollectionTab({
               <span className="p-1.5 rounded-lg bg-sky-100/80 dark:bg-sky-900/50 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-sky-500/30">
                 <DatabaseIcon className="w-5 h-5" />
               </span>
-              数据中心与自动化调度台
+              采集中心
             </h1>
-            <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-500/35 font-bold">
-              核心投研数据资产全景
-            </span>
           </div>
           <p className="text-xs text-[var(--text-secondary)]">
-            集中管理全流程量化投研数据资产：覆盖实时与收盘行情、历史K线、官方权威财报、宏观利率、行业突发舆情与历史投研决策存证。
+            行情、日线、官方财报、利率与消息的采集现状，以及各项后台任务的排程与执行记录。
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 font-mono text-xs">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/35 text-[11px] font-semibold">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            全端自动同步已就绪
-          </span>
-          <span className="text-[var(--text-muted)]">定时守护调度:</span>
-          <span
-            className={`px-2 py-0.5 rounded font-bold border ${
-              schedulerInfo?.automatic_enabled
-                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/35'
-                : 'bg-[var(--bg-card)] text-[var(--text-muted)] border-[var(--border-color)]'
-            }`}
-          >
-            {schedulerInfo?.automatic_enabled ? '已开启' : '已暂停'}
-          </span>
+        {/* 调度现状取自调度接口的真实状态，与首页任务条用同一句话 */}
+        <div className="flex flex-wrap items-center gap-2.5 text-[13px]">
+          <span className="text-[var(--text-secondary)]">{schedulerSummary(schedulerInfo)}</span>
           <button
             type="button"
-            disabled={togglingAutomatic || !schedulerInfo}
+            disabled={togglingAutomatic || !schedulerInfo?.automatic_available}
+            title={schedulerInfo && !schedulerInfo.automatic_available ? '本服务以只手动执行的方式启动，不能打开自动调度' : undefined}
             onClick={() => void handleToggleAutomatic()}
-            className="ml-1 px-3 py-1 rounded-lg border border-sky-200/80 dark:border-sky-500/30 bg-[var(--bg-card)] hover:bg-sky-50 dark:hover:bg-sky-900/30 text-sky-800 dark:text-sky-300 text-[11px] font-bold cursor-pointer disabled:opacity-50 transition-colors"
+            className="px-3 py-1.5 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] hover:border-sky-400 text-[var(--text-secondary)] text-[13px] font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
-            {schedulerInfo?.automatic_enabled ? '暂停自动守护' : '开启自动守护'}
+            {schedulerInfo?.automatic_enabled ? '关闭自动调度' : '打开自动调度'}
           </button>
         </div>
       </div>

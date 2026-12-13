@@ -1,3 +1,8 @@
+/**
+ * @deprecated 2026-12-13 起停用，首页改用 ./dashboard/QuickTaskStrip。
+ * 停用原因：本文件自带一份写死的任务表（与后端任务清单 config/scheduler_tasks.json 重复且会走样），
+ * 顶部“分时调度已开启 · 10大任务通道正常”是固定文字、不反映真实状态。文件保留待确认后清理，不再被任何页面引用。
+ */
 import { useState } from 'react'
 import { api } from '../services/api'
 import { useCompanyNames } from '../services/companyNames'

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { schedulerNotes } from '../../services/schedulerState'
 import type { TaskSchedulerInfo, TaskSchedulerRun, TaskSchedulerTask } from '../../types/api'
 import { formatDeviceTime, toChinese } from '../../utils/format'
 
@@ -25,12 +26,6 @@ const RUN_TONE: Record<string, string> = {
 }
 const MUTED = 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800/70 dark:text-slate-300 dark:border-slate-700'
 const button = 'px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
-
-// 谁在执行任务 → 页面说明
-const EXECUTOR_NOTE: Record<string, string> = {
-  external: '本轮任务由系统定时任务在执行，结束后由本页面的调度接手；此时手动提交的任务会排队，由它一并执行。',
-  none: '调度线程没有在运行，任务只会排队不会执行；请重启终端服务。',
-}
 
 function runMessage(run: TaskSchedulerRun): string {
   return String(run.error || run.result?.error || run.result?.message || '')
@@ -110,10 +105,7 @@ export function TaskBoard({ info, runningTaskId, onToggleSchedule, onRunTask, on
   const lastRun = new Map<string, TaskSchedulerRun>()
   for (const run of runs) if (!lastRun.has(run.task)) lastRun.set(run.task, run)
   const names = new Map(tasks.map((t) => [t.id, t.name]))
-  const notes = [
-    EXECUTOR_NOTE[info?.executor || ''],
-    info && !info.automatic_enabled ? '自动调度总开关当前是关的，下面各项的定时设置暂不生效，任务只在手动点击时执行。' : '',
-  ].filter(Boolean)
+  const notes = schedulerNotes(info)
   const automatic = tasks.filter((t) => t.automatic)
 
   return (

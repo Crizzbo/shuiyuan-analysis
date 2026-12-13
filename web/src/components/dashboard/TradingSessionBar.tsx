@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { api } from '../../services/api'
 import { getErrorMessage, showToast } from '../../utils/toast'
-import { TaskDispatcherPanel } from '../TaskDispatcherPanel'
+import { QuickTaskStrip } from './QuickTaskStrip'
 import type { TaskSchedulerInfo, TradingSessionsData } from '../../types/api'
 
 interface TradingSessionBarProps {
@@ -125,11 +125,9 @@ export function TradingSessionBar({
       </div>
 
       {showDispatcher && (
-        <TaskDispatcherPanel
+        <QuickTaskStrip
           schedulerInfo={schedulerInfo}
-          onTaskCompleted={async () => {
-            await onTaskCompleted()
-          }}
+          onTaskCompleted={onTaskCompleted}
           onManage={() => onNavigateTab('collection')}
           onSelectTicker={(ticker) => {
             onSelectTicker?.(ticker)
