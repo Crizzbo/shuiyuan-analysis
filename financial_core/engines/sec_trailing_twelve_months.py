@@ -278,8 +278,10 @@ def build_trailing_twelve_months(companyfacts: Dict[str, Any], annual_table: Dic
 
     table.update(sheet, balance_sheet_balanced=True)
     cash = _same_tag_instant(namespaces, _tags.CASH_TAGS, unit, annual_end, annual_table.get("cash"), q_end)
+    at_quarter_end: List[str] = []  # 确实取自季度末的时点科目；其余沿用年报日期的数
     if cash is not None and 0.0 <= cash <= sheet["total_assets"] * 1.05:
         table["cash"] = cash
+        at_quarter_end.append("cash")
     else:
         notes.append("季报现金无同口径科目，沿用年报")
     # 有息负债：季末各组科目按与年报相同的方式得出合计。季末合计完整、或得出方式与年报相同时采用；
@@ -287,6 +289,7 @@ def build_trailing_twelve_months(companyfacts: Dict[str, Any], annual_table: Dic
     debt = _tags.compose_debt(lambda tag_group: _instant(namespaces, tag_group, unit, q_end, QUARTERLY_FORMS)[0])
     if debt.total is not None and (debt.basis in _tags.DEBT_COMPLETE_BASES or debt.basis == annual_table.get("total_debt_basis")):
         table.update(total_debt=debt.total, total_debt_basis=debt.basis)
+        at_quarter_end.append("total_debt")
         for key, value in (("short_term_debt", debt.short_term), ("long_term_debt", debt.long_term)):
             if value is not None:
                 table[key] = value
@@ -304,6 +307,7 @@ def build_trailing_twelve_months(companyfacts: Dict[str, Any], annual_table: Dic
         shares = float(cover["val"])
     if shares is not None:
         table["shares"] = shares
+        at_quarter_end.append("shares")
     else:
         notes.append("季报稀释股本无同口径科目，沿用年报")
 
@@ -314,6 +318,7 @@ def build_trailing_twelve_months(companyfacts: Dict[str, Any], annual_table: Dic
         "annual_period": annual_table.get("period"),
         "annual_source": annual_table.get("source"),
         "financial_basis_notes": notes,
+        "quarter_end_items": at_quarter_end,
     })
     summary = f"估值用最近四个季度（截至 {q_end.isoformat()}）：年报全年 + 本财年至今 − 上年同期"
     return table, summary + ("；" + "；".join(notes) if notes else "")

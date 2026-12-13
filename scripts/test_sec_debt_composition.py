@@ -140,6 +140,8 @@ class TestExtractionsShareOneBasis(unittest.TestCase):
         ttm, note = build_trailing_twelve_months(self.raw, dict(self.table), load_valuation_params()["financial_basis"])
         self.assertIsNotNone(ttm, note)
         self.assertEqual((ttm["total_debt"], ttm["short_term_debt"], ttm["long_term_debt"]), (7469.0, 0.0, 7469.0))
+        # 表里写明哪些时点科目确实取自季度末，供个股分析判断能不能用季度末的数
+        self.assertEqual(set(ttm["quarter_end_items"]), {"cash", "total_debt", "shares"})
         self.assertNotIn("有息负债", note)
 
 

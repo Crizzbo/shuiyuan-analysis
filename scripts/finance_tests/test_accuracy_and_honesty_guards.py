@@ -76,18 +76,22 @@ class TestAccuracyAndHonestyGuards(unittest.TestCase):
             self.assertNotIn("m_score", abat_ms)
             self.assertTrue(abat_ms.get("comparison_basis_zh"))
 
-    def test_forensics_probe_marks_single_period_basis_on_audited_equities(self) -> None:
+    def test_forensics_probe_computes_only_from_two_real_periods(self) -> None:
+        # 连续两期科目齐全（英伟达）：给出分数；只有一期人工整理稿（东京电子）：如实说明缺什么，不估算上一期
+        probes = {}
         for corp_sym in ("NVDA", "8035"):
             env = self.svc.get_company_analysis(corp_sym)
             self.assertTrue(env.get("ok"))
             res = env["data"]
-            audit = res["quantitative_probes"]["financial_audit"]
-            self.assertTrue(audit["has_audited_statement"], f"Expected filings for {corp_sym}")
-            ms = res["quantitative_probes"]["forensics_m_score_probe"]
-            self.assertIn(ms["status"], ("SINGLE_PERIOD_PARTIAL", "COMPUTED_VERIFIED"), ms)
-            self.assertIn(ms["data_completeness"], ("SINGLE_PERIOD_PARTIAL", "FULL_TWO_PERIOD"), ms)
-            self.assertIsInstance(ms.get("m_score"), (int, float))
-            self.assertTrue(ms.get("comparison_basis_zh"))
+            self.assertTrue(res["quantitative_probes"]["financial_audit"]["has_audited_statement"], f"Expected filings for {corp_sym}")
+            probes[corp_sym] = res["quantitative_probes"]["forensics_m_score_probe"]
+            self.assertTrue(probes[corp_sym].get("comparison_basis_zh"))
+        full, single = probes["NVDA"], probes["8035"]
+        self.assertEqual((full["status"], full["data_completeness"]), ("COMPUTED_VERIFIED", "FULL_TWO_PERIOD"), full)
+        self.assertIsInstance(full.get("m_score"), (int, float))
+        self.assertEqual(single["status"], "NOT_APPLICABLE", single)
+        self.assertNotIn("m_score", single)
+        self.assertIn("上一期营业收入", single["note"])
 
     def test_suite_model15_honors_non_corporate_and_single_period_guards(self) -> None:
         from financial_reporting import comprehensive_finance_suite as _suite  # 当前生效的落盘目录（固定时钟下为临时目录）
@@ -114,9 +118,9 @@ class TestAccuracyAndHonestyGuards(unittest.TestCase):
 
             nvda_suite = run_all_25_financial_models("NVDA", svc=self.svc)
             nvda_m15 = next(m for m in nvda_suite["models"] if m["model_id"] == "beneish_m_score")
-            self.assertIn(nvda_m15["status"], ("CALCULATED_VERIFIED", "SINGLE_PERIOD_PARTIAL"))
+            self.assertEqual(nvda_m15["status"], "CALCULATED_VERIFIED")
             self.assertIsInstance(nvda_m15["details"].get("m_score"), (int, float))
-            self.assertIn(nvda_m15["details"].get("data_completeness"), ("COMPARATIVE_2Y_VERIFIED", "SINGLE_PERIOD_PARTIAL"))
+            self.assertEqual(nvda_m15["details"].get("data_completeness"), "COMPARATIVE_2Y_VERIFIED")
             nvda_probe_m = self.svc.get_company_analysis("NVDA")["data"]["quantitative_probes"]["forensics_m_score_probe"]
             self.assertAlmostEqual(
                 float(nvda_m15["details"]["m_score"]),

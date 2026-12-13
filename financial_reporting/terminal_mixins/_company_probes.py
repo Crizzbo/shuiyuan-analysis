@@ -10,7 +10,7 @@ from statistics import fmean
 from typing import Any, Dict, List, Optional, Tuple
 
 from financial_core.engines.company_facts_normalizer import NormalizedCompanyFacts
-from financial_core.engines.filing_mapper import OfficialFilingMapper
+from financial_core.engines.forensics_and_trailing_exit_engine import ForensicsAndTrailingExitEngine
 from financial_core.engines.sepa_buy_signal_engine import extract_vcp_contractions
 from financial_reporting.valuation_anchor import IMPLIED_GROWTH_BOUNDS, implied_growth
 
@@ -305,94 +305,45 @@ def build_forensics_m_score_probe(
             "note": "已拦截缺官方财报底账标的的假阳性/假阴性法证打分；需先补充 SEC 10-K/10-Q 或东证有价证券报告书。",
         }
 
+    # 只用财报里真实取到的科目（与新版个股页的同名读数同一口径、同一实现）；缺任何一项都不计算，不估算上一期
     ex_f = nf.extra_fields
-    prev_rev = ex_f.get("revenue_prior") or (sec_rec or {}).get("revenue_prior")
-    prev_assets = ex_f.get("total_assets_prior") or (sec_rec or {}).get("total_assets_prior")
-    if nf.fx_multiplier != 1.0:
-        if prev_rev is None and (sec_rec or {}).get("revenue_prior") is not None:
-            prev_rev = round(float(sec_rec["revenue_prior"]) * nf.fx_multiplier, 2)
-        if prev_assets is None and (sec_rec or {}).get("total_assets_prior") is not None:
-            prev_assets = round(float(sec_rec["total_assets_prior"]) * nf.fx_multiplier, 2)
-    has_two_periods = bool(prev_rev and prev_rev > 0 and prev_assets and prev_assets > 0)
-
-    num_gp = nf.gross_profit
-    num_cogs = nf.cost_of_revenue
-    if num_cogs is None and num_rev is not None and num_gp is not None:
-        num_cogs = max(0.0, num_rev - num_gp)
-
-    raw_for_forensics: Dict[str, Any] = {
-        "Revenue": num_rev,
-        "curr_sales": num_rev,
-        "GrossProfit": num_gp,
-        "TotalAssets": num_assets,
-        "curr_total_assets": num_assets,
-        "OperatingIncome": nf.operating_income,
-        "NetIncome": nf.net_income,
-        "curr_net_income": nf.net_income,
-        "FreeCashFlow": nf.free_cash_flow,
+    cost_now = nf.cost_of_revenue if nf.cost_of_revenue is not None else (
+        num_rev - nf.gross_profit if num_rev is not None and nf.gross_profit is not None else None)
+    rev_before, gp_before = ex_f.get("revenue_prior"), ex_f.get("gross_profit_prior")
+    cost_before = rev_before - gp_before if rev_before is not None and gp_before is not None else None
+    inputs = {
+        "curr_sales": ("营业收入", num_rev), "curr_cogs": ("营业成本", cost_now),
+        "curr_receivables": ("应收账款", ex_f.get("accounts_receivable")), "curr_current_assets": ("流动资产", ex_f.get("current_assets")),
+        "curr_ppe_net": ("固定资产", ex_f.get("ppe_net")), "curr_total_assets": ("总资产", num_assets),
+        "curr_depreciation": ("折旧摊销", nf.depreciation), "curr_sga": ("销售与管理费用", ex_f.get("sga_expense")),
+        "curr_long_term_debt": ("有息负债", nf.total_debt), "curr_current_liabilities": ("流动负债", ex_f.get("current_liabilities")),
+        "curr_net_income": ("净利润", nf.net_income), "curr_cfo": ("经营现金流", nf.operating_cash_flow),
+        "prev_sales": ("上一期营业收入", rev_before), "prev_cogs": ("上一期营业成本", cost_before),
+        "prev_receivables": ("上一期应收账款", ex_f.get("accounts_receivable_prior")),
+        "prev_current_assets": ("上一期流动资产", ex_f.get("current_assets_prior")), "prev_ppe_net": ("上一期固定资产", ex_f.get("ppe_net_prior")),
+        "prev_total_assets": ("上一期总资产", ex_f.get("total_assets_prior")), "prev_depreciation": ("上一期折旧摊销", ex_f.get("depreciation_prior")),
+        "prev_sga": ("上一期销售与管理费用", ex_f.get("sga_expense_prior")), "prev_long_term_debt": ("上一期有息负债", ex_f.get("total_debt_prior")),
+        "prev_current_liabilities": ("上一期流动负债", ex_f.get("current_liabilities_prior")),
     }
-    opt_curr_map = {
-        "curr_cogs": num_cogs,
-        "CostOfRevenue": num_cogs,
-        "curr_receivables": ex_f.get("accounts_receivable"),
-        "curr_current_assets": ex_f.get("current_assets"),
-        "curr_ppe_net": ex_f.get("ppe_net"),
-        "curr_depreciation": nf.depreciation,
-        "curr_sga": ex_f.get("sga_expense"),
-        "curr_long_term_debt": nf.long_term_debt or nf.total_debt,
-        "curr_current_liabilities": ex_f.get("current_liabilities"),
-        "curr_cfo": nf.operating_cash_flow,
-    }
-    for k, v in opt_curr_map.items():
-        if v is not None:
-            raw_for_forensics[k] = v
-    raw_for_forensics.setdefault("AccountsReceivableNetCurrent", opt_curr_map.get("curr_receivables") or 0.0)
-    raw_for_forensics.setdefault("DepreciationAndAmortization", opt_curr_map.get("curr_depreciation") or 0.0)
-    if has_two_periods:
-        prev_gp = ex_f.get("gross_profit_prior")
-        prev_cogs = OfficialFilingMapper.parse_optional_financial_number(
-            raw_table.get("cost_of_revenue_prior") or raw_table.get("cogs_prior"), "cost_of_revenue_prior"
-        )
-        if prev_cogs is None and prev_rev and prev_gp is not None:
-            prev_cogs = max(0.0, prev_rev - prev_gp)
-        opt_prev_map = {
-            "PrevRevenue": prev_rev,
-            "prev_sales": prev_rev,
-            "PrevTotalAssets": prev_assets,
-            "prev_total_assets": prev_assets,
-            "prev_cogs": prev_cogs,
-            "prev_receivables": ex_f.get("accounts_receivable_prior"),
-            "prev_current_assets": ex_f.get("current_assets_prior"),
-            "prev_ppe_net": ex_f.get("ppe_net_prior"),
-            "prev_depreciation": ex_f.get("depreciation_prior"),
-            "prev_sga": ex_f.get("sga_expense_prior"),
-            "prev_long_term_debt": ex_f.get("total_debt_prior"),
-            "prev_current_liabilities": ex_f.get("current_liabilities_prior"),
+    lacking = [label for label, value in inputs.values() if value is None]
+    if lacking:
+        return {
+            "status": "NOT_APPLICABLE", "asset_class": asset_cat_value, "data_completeness": "MISSING_ITEMS",
+            "comparison_basis_zh": "这项筛查要用连续两期的十二个科目，任何一项缺失都不计算。",
+            "note": f"缺少{'、'.join(lacking)}，不计算报表操纵筛查。",
         }
-        for k, v in opt_prev_map.items():
-            if v is not None:
-                raw_for_forensics[k] = v
     try:
-        forensics_res = gw.analyze_forensics(
-            symbol=clean_ticker,
-            raw_financials=raw_for_forensics,
-            as_of_date=as_of_iso[:10],
-        )
-        if forensics_res:
-            return {
-                **forensics_res,
-                "status": "COMPUTED_VERIFIED" if has_two_periods else "SINGLE_PERIOD_PARTIAL",
-                "data_completeness": "FULL_TWO_PERIOD" if has_two_periods else "SINGLE_PERIOD_PARTIAL",
-                "comparison_basis_zh": (
-                    "连续两期官方三表同比法证核算 (SEC/Batch 2Y XBRL)"
-                    if has_two_periods
-                    else "单期财报推演基准（缺连续两年应收/折旧/资产同比明细，先验对比系数按 0.90x 稳健锚定；仅供参考而非独立舞弊定性）"
-                ),
-                "asset_class": asset_cat_value,
-            }
-    except Exception as exc:
-        return {"status": "UNAVAILABLE", "note": f"法证探针分析跳过: {exc}"}
-    return {}
+        res = ForensicsAndTrailingExitEngine().compute_beneish_m_score(
+            **{key: float(value) for key, (_, value) in inputs.items()}, curr_securities=0.0, prev_securities=0.0)
+    except ValueError as exc:
+        return {"status": "NOT_APPLICABLE", "asset_class": asset_cat_value, "data_completeness": "MISSING_ITEMS", "note": str(exc)}
+    return {
+        "symbol": clean_ticker, "m_score": res.m_score, "is_manipulation_suspect": res.is_manipulation_suspect,
+        "risk_rating": res.risk_rating, "manipulation_probability_pct": res.manipulation_probability_pct,
+        "flagged_dimensions": res.flagged_dimensions, "variables": res.metrics.labeled(),
+        "status": "COMPUTED_VERIFIED", "data_completeness": "FULL_TWO_PERIOD", "asset_class": asset_cat_value,
+        "comparison_basis_zh": "连续两期财报的十二个科目实算，系数与分项定义按贝尼什 1999 年原文",
+    }
 
 
 def build_reverse_dcf_and_dio_probes(

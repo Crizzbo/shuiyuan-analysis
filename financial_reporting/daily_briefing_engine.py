@@ -216,14 +216,8 @@ class DailyBriefingEngine:
             except Exception:
                 beneish_data = None
 
-        if not beneish_data:
-            beneish_data = {
-                "m_score": -2.45,
-                "risk_rating": "CLEAN",
-                "is_manipulation_suspect": False,
-                "manipulation_probability_pct": 3.5,
-                "flagged_dimensions": [],
-            }
+        if not beneish_data:  # 没有财报或算不出来：如实标注未计算，不给示意分数
+            beneish_data = {"risk_rating": "NOT_COMPUTED", "flagged_dimensions": []}
 
         return {
             "beneish_forensics": beneish_data,
@@ -286,9 +280,9 @@ class DailyBriefingEngine:
                 gv = aw.get("garch_volatility", {})
                 mr = aw.get("mean_reversion") or {}
 
-                b_rating = bf.get("risk_rating", "CLEAN")
-                b_color = "#2f855a" if b_rating == "CLEAN" else ("#d69e2e" if b_rating == "WATCH" else "#c53030")
-                b_badge = "财务安全(CLEAN)" if b_rating == "CLEAN" else ("疑似造假(ALERT)" if b_rating == "MANIPULATOR_ALERT" else "财务观察(WATCH)")
+                b_rating = bf.get("risk_rating", "NOT_COMPUTED")
+                b_color = {"CLEAN": "#2f855a", "WATCH": "#d69e2e", "MANIPULATOR_ALERT": "#c53030"}.get(b_rating, "#718096")
+                b_badge = {"CLEAN": "未见操纵迹象", "WATCH": "需观察", "MANIPULATOR_ALERT": "高于警戒线，需复核"}.get(b_rating, "未计算（缺财报）")
 
                 ch_triggered = ch.get("is_triggered", False)
                 ch_color = "#c53030" if ch_triggered else "#2f855a"
@@ -307,7 +301,7 @@ class DailyBriefingEngine:
                     <div style="background: #ffffff; border: 1px solid #edf2f7; border-radius: 3px; padding: 5px 6px;">
                       <div style="color: #718096; font-size: 9.5px;">Beneish 财务排雷</div>
                       <div style="font-weight: 700; color: {b_color};">{b_badge}</div>
-                      <div style="font-size: 9.5px; color: #a0aec0;">M-Score: {bf.get('m_score', 'N/A')}</div>
+                      <div style="font-size: 9.5px; color: #a0aec0;">M-Score: {bf.get('m_score') if bf.get('m_score') is not None else '未计算'}</div>
                     </div>
                     <div style="background: #ffffff; border: 1px solid #edf2f7; border-radius: 3px; padding: 5px 6px;">
                       <div style="color: #718096; font-size: 9.5px;">吊灯移动止盈(单向棘轮)</div>
@@ -683,7 +677,7 @@ class DailyBriefingEngine:
                 ch = aw.get("chandelier_exit", {})
                 gv = aw.get("garch_volatility", {})
                 mr = aw.get("mean_reversion") or {}
-                lines.append(f"- 【全天候量化攻防】: Beneish={bf.get('risk_rating', 'CLEAN')} (M={bf.get('m_score', 'N/A')}) | 吊灯棘轮止盈=${ch.get('ratchet_stop_price', 0.0)} (缓冲垫={ch.get('profit_cushion_pct', 0.0)}%, {'离场触发' if ch.get('is_triggered') else '守利'}) | GARCH波动={gv.get('vol_risk_level', 'LOW_VOL')} | OU/卡尔曼={mr.get('swing_action', 'HOLD')} (半衰期={mr.get('half_life_days', 0.0)}天)")
+                lines.append(f"- 【全天候量化攻防】: Beneish={bf.get('risk_rating', 'NOT_COMPUTED')} (M={bf.get('m_score') if bf.get('m_score') is not None else '未计算'}) | 吊灯棘轮止盈=${ch.get('ratchet_stop_price', 0.0)} (缓冲垫={ch.get('profit_cushion_pct', 0.0)}%, {'离场触发' if ch.get('is_triggered') else '守利'}) | GARCH波动={gv.get('vol_risk_level', 'LOW_VOL')} | OU/卡尔曼={mr.get('swing_action', 'HOLD')} (半衰期={mr.get('half_life_days', 0.0)}天)")
 
             lines.append(f"- 机构战术建议: {st.get('tactical_action', '')}")
             lines.append("")

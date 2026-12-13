@@ -14,18 +14,23 @@ import sys
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from financial_core.stock_analysis import (  # noqa: E402
-    Bar, BarsFact, EventItem, EventsFact, FactPack, FactState, Identity, IndustryRef, QuoteFact, RateFact, ReadingState,
+    BalanceSnapshot, Bar, BarsFact, EventItem, EventsFact, FactPack, FactState, Identity, IndustryRef, QuoteFact, RateFact, ReadingState,
     StatementGrade, StatementsFact, ValuationFact, Verdict, analyze, load_rules, parse_rules,
 )
-from financial_core.stock_analysis.models import BENEISH_PARTS, beneish_m_score, realized_volatility  # noqa: E402
+from financial_core.engines.forensics_and_trailing_exit_engine import (  # noqa: E402
+    BENEISH_PARTS, ForensicsAndTrailingExitEngine, beneish_m_score,
+)
+from financial_core.stock_analysis.models import realized_volatility  # noqa: E402
 from financial_core.stock_analysis.readings import RUNNERS, check_registry  # noqa: E402
 from financial_core.stock_analysis.rules import RULES_PATH  # noqa: E402
+from financial_reporting.stock_analysis.fact_pack_builder import _latest_balance, _valuation  # noqa: E402
 from financial_reporting.stock_analysis.service import to_payload  # noqa: E402
 
 CURRENT = {
@@ -61,7 +66,9 @@ def make_pack(**changes) -> FactPack:
         events=EventsFact(FactState.MISSING),
         risk_free=RateFact(0.04, "2026-12-11", "测试利率"),
         valuation=ValuationFact(FactState.AVAILABLE, low=80.0, base=120.0, high=160.0, discount_rate=0.1,
-                                terminal_growth=0.025, implied_growth=0.08, as_of="2026-12-11", source="测试估值"),
+                                terminal_growth=0.025, implied_growth=0.08, as_of="2026-12-11", source="测试估值",
+                                basis="最近四个季度（截至 2026-07-26）", period_end="2026-07-26", price=100.0,
+                                free_cash_flow=900.0, net_debt=-100.0, shares=100.0, enterprise_value=11900.0, equity_value=12000.0),
         industry=SEMIS,
         generated_at="2026-12-13T00:00:00+00:00",
     )
@@ -224,6 +231,26 @@ class TestStockAnalysisTrunk(unittest.TestCase):
         self.assertIsNone(beneish_m_score({**CURRENT, "long_term_debt": 200.0, "total_assets": 0.0},
                                           {**PRIOR, "cost_of_revenue": 370.0, "long_term_debt": 190.0}).score)
 
+    def test_legacy_entry_shares_the_one_formula(self):
+        # 旧页面、25 项指标、批量初筛走的旧入口与主干是同一套系数与分项；算不出来时报错而不是给出截断后的数
+        cur = {"revenue": 1000.0, "cost_of_revenue": 400.0, "accounts_receivable": 150.0, "current_assets": 900.0, "ppe_net": 500.0,
+               "total_assets": 2000.0, "depreciation": 40.0, "sga_expense": 100.0, "long_term_debt": 200.0,
+               "current_liabilities": 400.0, "net_income": 220.0, "operating_cash_flow": 200.0}
+        prev = {"revenue": 900.0, "cost_of_revenue": 370.0, "accounts_receivable": 135.0, "current_assets": 800.0, "ppe_net": 450.0,
+                "total_assets": 1800.0, "depreciation": 36.0, "sga_expense": 92.0, "long_term_debt": 190.0, "current_liabilities": 360.0}
+        legacy_names = {"revenue": "sales", "cost_of_revenue": "cogs", "accounts_receivable": "receivables",
+                        "sga_expense": "sga", "operating_cash_flow": "cfo"}
+        kwargs = {f"{period}_{legacy_names.get(key, key)}": value
+                  for period, items in (("curr", cur), ("prev", prev)) for key, value in items.items()}
+        engine = ForensicsAndTrailingExitEngine()
+        legacy = engine.compute_beneish_m_score(**kwargs, curr_securities=0.0, prev_securities=0.0)
+        direct = beneish_m_score(cur, prev)
+        self.assertAlmostEqual(legacy.m_score, direct.score, places=3)
+        self.assertAlmostEqual(legacy.metrics.tata, direct.parts["tata"], places=3)
+        self.assertEqual(legacy.is_manipulation_suspect, direct.score > ForensicsAndTrailingExitEngine.CRITICAL_M_THRESHOLD)
+        with self.assertRaises(ValueError):
+            engine.compute_beneish_m_score(**{**kwargs, "prev_receivables": 0.0}, curr_securities=0.0, prev_securities=0.0)
+
     def test_realized_volatility(self):
         self.assertIsNone(realized_volatility([100.0] * 10, 60, 252))
         self.assertAlmostEqual(realized_volatility([100.0] * 61, 60, 252), 0.0)
@@ -248,6 +275,43 @@ class TestStockAnalysisTrunk(unittest.TestCase):
         readings = by_id(pack)
         self.assertIs(readings["default_distance"].state, ReadingState.NOT_APPLICABLE)
         self.assertIn(load_rules().labels["debt_basis_notes"]["NOT_REPORTED"], readings["net_cash"].caveat)
+
+    def test_position_readings_use_the_latest_balance_sheet_without_mixing_dates(self):
+        # 年报之后有季报：净现金与违约安全距离用季度末的数，并写明日期
+        quarter = BalanceSnapshot("2026-07-26", "测试季报", {"cash": 250.0, "total_debt": 400.0, "short_term_debt": 100.0,
+                                                          "long_term_debt": 300.0, "diluted_shares": 98.0})
+        readings = by_id(make_pack(statements=replace(make_pack().statements, latest=quarter)))
+        self.assertAlmostEqual(readings["net_cash"].value, -150.0)
+        self.assertEqual({(i.label, i.as_of) for i in readings["net_cash"].inputs}, {("现金", "2026-07-26"), ("有息负债", "2026-07-26")})
+        self.assertEqual(readings["net_cash"].as_of, "2026-07-26")
+        dated = {i.label: i.as_of for i in readings["default_distance"].inputs}
+        self.assertEqual((dated["短期有息负债"], dated["长期有息负债"], dated["稀释后股数"]), ("2026-07-26",) * 3)
+        # 季报只取到现金、没取到有息负债：两项都退回年报，不拿季度末的现金去减年报的负债
+        cash_only = BalanceSnapshot("2026-07-26", "测试季报", {"cash": 250.0})
+        mixed = by_id(make_pack(statements=replace(make_pack().statements, latest=cash_only)))["net_cash"]
+        self.assertAlmostEqual(mixed.value, 100.0)
+        self.assertEqual({i.as_of for i in mixed.inputs}, {"2026-01-25"})
+        # 季度末已无有息负债：违约安全距离不适用
+        repaid = BalanceSnapshot("2026-07-26", "测试季报", {"cash": 250.0, "total_debt": 0.0}, "NOT_REPORTED")
+        self.assertIs(by_id(make_pack(statements=replace(make_pack().statements, latest=repaid)))["default_distance"].state,
+                      ReadingState.NOT_APPLICABLE)
+
+    def test_valuation_readings_take_every_figure_from_the_one_valuation(self):
+        readings = by_id(make_pack())
+        fair = {i.label: (i.value, i.as_of) for i in readings["fair_value_range"].inputs}
+        self.assertEqual(fair["净负债（负数为净现金）"], (-100.0, "2026-07-26"))
+        self.assertEqual(fair["企业价值（中性情景）"][0] - fair["净负债（负数为净现金）"][0], fair["股权价值（中性情景）"][0])
+        self.assertIn("最近四个季度", readings["fair_value_range"].explanation)
+        noted = replace(make_pack().valuation, implied_growth_note="介于保守与中性情景之间")
+        growth = by_id(make_pack(valuation=noted))["implied_growth"]
+        self.assertAlmostEqual(growth.value, 0.08)
+        self.assertEqual(growth.verdict_text, "介于保守与中性情景之间")
+        self.assertEqual({i.label for i in growth.inputs} >= {"股价", "折现率", "净负债（负数为净现金）", "稀释后股数"}, True)
+        # 估值模块没有解出隐含增速：照它给的原因写明，不另行反推
+        unsolved = replace(make_pack().valuation, implied_growth=None, implied_growth_note="现价要求的增速超出测算范围")
+        blocked = by_id(make_pack(valuation=unsolved))["implied_growth"]
+        self.assertIs(blocked.state, ReadingState.MISSING_INPUT)
+        self.assertEqual(blocked.missing, ("现价要求的增速超出测算范围",))
 
     def test_share_count_is_not_shown_as_money(self):
         units = {i.label: i.unit for i in by_id(make_pack())["default_distance"].inputs}
@@ -336,6 +400,50 @@ class TestStockAnalysisTrunk(unittest.TestCase):
         row = to_payload(analyze(make_pack(statements=manual), rules), rules)["facts"][2]
         self.assertEqual(row["state_label"], "未核对")
         self.assertIn("未与官方原件核对", row["text"])
+
+
+
+class TestFactPackAdapters(unittest.TestCase):
+    """取数适配：季度末时点数只收确实取到的科目；估值的每个数字都来自估值模块的同一份结果。"""
+
+    def test_latest_balance_keeps_only_items_taken_at_quarter_end(self):
+        nf = SimpleNamespace(adr_currency_blocked=None, period_end="2026-07-26", source_filing="测试季报", cash=250.0,
+                             diluted_shares=98.0, total_debt=400.0, short_term_debt=100.0, long_term_debt=300.0,
+                             normalized_table={"total_debt_basis": "CURRENT_PLUS_NONCURRENT"})
+        partial = _latest_balance({"quarter_end_items": ["cash", "shares"]}, lambda table: nf)
+        self.assertEqual((dict(partial.items), partial.debt_basis), ({"cash": 250.0, "diluted_shares": 98.0}, ""))
+        full = _latest_balance({"quarter_end_items": ["cash", "total_debt", "shares"]}, lambda table: nf)
+        self.assertEqual(set(full.items), {"cash", "diluted_shares", "total_debt", "short_term_debt", "long_term_debt"})
+        self.assertEqual((full.period_end, full.debt_basis), ("2026-07-26", "CURRENT_PLUS_NONCURRENT"))
+        self.assertIsNone(_latest_balance(None, lambda table: nf))
+        self.assertIsNone(_latest_balance({"quarter_end_items": []}, lambda table: nf))
+
+    def test_valuation_fact_reads_one_result(self):
+        scenario = lambda value: {"value_per_share": value}  # noqa: E731
+        result = {
+            "valuation_mode": "DCF", "quote_timestamp": "2026-12-11T21:00:00Z", "valuation_diagnostics": ["测试说明"],
+            "underlying_facts": {"financial_basis_label": "最近四个季度（截至 2026-07-26）", "period_end": "2026-07-26",
+                                 "free_cash_flow": 900.0, "net_debt": -100.0, "diluted_shares": 100.0},
+            "valuation_corridor": {
+                "conservative_floor": scenario(80.0), "optimistic_target": scenario(160.0), "current_price": 100.0,
+                "base_fair_value": {**scenario(120.0), "equity_value": 12000.0, "enterprise_value": 11900.0, "discount_rate_pct": 10.0,
+                                    "terminal_growth_pct": 2.5, "growth_rates_pct": [8.0], "forecast": [{"year": 1, "cash_flow": 972.0}]},
+                "market_implied_growth": {"cash_flow_growth_5y_pct": 8.0, "solve_status": "SOLVED", "text": "测试"},
+            },
+        }
+        svc = SimpleNamespace(resolve_display_valuation=lambda ticker, **kw: (result, None, {"kind": "SNAPSHOT"}))
+        fact = _valuation(svc, "TEST", "US", {}, "2026-12-11T21:00:00Z")
+        self.assertEqual((fact.low, fact.base, fact.high, fact.price), (80.0, 120.0, 160.0, 100.0))
+        self.assertEqual((fact.net_debt, fact.shares, fact.enterprise_value, fact.equity_value), (-100.0, 100.0, 11900.0, 12000.0))
+        self.assertAlmostEqual(fact.implied_growth, 0.08)
+        self.assertEqual((fact.basis, fact.period_end, fact.source), ("最近四个季度（截至 2026-07-26）", "2026-07-26", "当日收盘后分析快照"))
+        # 估值模块没有解出隐含增速：带回它的说明
+        result["valuation_corridor"]["market_implied_growth"] = {"cash_flow_growth_5y_pct": None, "text": "现价要求的增速超出测算范围"}
+        unsolved = _valuation(svc, "TEST", "US", {}, "2026-12-11T21:00:00Z")
+        self.assertEqual((unsolved.implied_growth, unsolved.implied_growth_note), (None, "现价要求的增速超出测算范围"))
+        # 没有可用估值：写明原因
+        none = SimpleNamespace(resolve_display_valuation=lambda ticker, **kw: (None, "等待通过时效核验的行情，暂缓自动估值", {"kind": "LIVE"}))
+        self.assertEqual(_valuation(none, "TEST", "US", {}, None).blocked_reason, "等待通过时效核验的行情，暂缓自动估值")
 
 
 if __name__ == "__main__":

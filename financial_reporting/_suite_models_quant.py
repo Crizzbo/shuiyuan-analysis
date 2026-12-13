@@ -55,87 +55,57 @@ def compute_quant_and_timing_models(
         })
     elif facts["has_real_filings"] and facts["liabilities_m"] > 0:
         t0 = time.perf_counter()
-        from finance_tools.governance_and_pipeline.financial_analysis_gateway import FinancialAnalysisGateway
+        from financial_core.engines.forensics_and_trailing_exit_engine import ForensicsAndTrailingExitEngine
 
-        gw = FinancialAnalysisGateway.get_instance()
-        s = float(facts.get("scale") or 1.0)
-        has_2y_comp = (
-            facts.get("rev_prior_m") is not None
-            and facts["rev_prior_m"] > 0
-            and facts.get("assets_prior_m") is not None
-            and facts["assets_prior_m"] > 0
-        )
-        raw_forensics = {
-            "curr_sales": facts["rev_m"] * s,
-            "Revenue": facts["rev_m"] * s,
-            "curr_cogs": (facts["cogs_m"] * s) if facts.get("cogs_m") else max(0.0, (facts["rev_m"] - facts["gross_profit_m"]) * s),
-            "GrossProfit": (facts["gross_profit_m"] * s) if facts["gross_profit_m"] else None,
-            "curr_receivables": facts.get("ar_m", 0.0) * s,
-            "AccountsReceivableNetCurrent": facts.get("ar_m", 0.0) * s,
-            "curr_total_assets": facts["assets_m"] * s,
-            "TotalAssets": facts["assets_m"] * s,
-            "curr_depreciation": facts.get("dep_m", 0.0) * s,
-            "DepreciationAndAmortization": facts.get("dep_m", 0.0) * s,
-            "OperatingIncome": facts["op_inc_m"] * s,
-            "curr_net_income": facts["net_inc_m"] * s,
-            "NetIncome": facts["net_inc_m"] * s,
-            "FreeCashFlow": facts["fcf_m"] * s,
-            "curr_cfo": facts.get("ocf_m", facts["fcf_m"]) * s,
-            "OperatingCashFlow": facts.get("ocf_m", facts["fcf_m"]) * s,
+        # 只用财报里真实取到的科目（与个股分析主干的同名读数同一实现）；缺任何一项都不计算，不估算上一期
+        # 营业成本：本表把缺失记成 0，所以只认大于零的数；否则由收入减毛利得出
+        cost = lambda rev, cogs, gp: cogs if cogs else (rev - gp if rev is not None and gp is not None else None)  # noqa: E731
+        m15_inputs = {
+            "curr_sales": ("营业收入", facts.get("rev_m")), "curr_cogs": ("营业成本", cost(facts.get("rev_m"), facts.get("cogs_m"), facts.get("gross_profit_m"))),
+            "curr_receivables": ("应收账款", facts.get("ar_m")), "curr_current_assets": ("流动资产", facts.get("ca_m")),
+            "curr_ppe_net": ("固定资产", facts.get("ppe_m")), "curr_total_assets": ("总资产", facts.get("assets_m")),
+            "curr_depreciation": ("折旧摊销", facts.get("dep_m")), "curr_sga": ("销售与管理费用", facts.get("sga_m")),
+            "curr_long_term_debt": ("有息负债", facts.get("debt_m")), "curr_current_liabilities": ("流动负债", facts.get("cl_m")),
+            "curr_net_income": ("净利润", facts.get("net_inc_m")), "curr_cfo": ("经营现金流", facts.get("ocf_m")),
+            "prev_sales": ("上一期营业收入", facts.get("rev_prior_m")), "prev_cogs": ("上一期营业成本", cost(facts.get("rev_prior_m"), None, facts.get("gp_prior_m"))),
+            "prev_receivables": ("上一期应收账款", facts.get("ar_prior_m")), "prev_current_assets": ("上一期流动资产", facts.get("ca_prior_m")),
+            "prev_ppe_net": ("上一期固定资产", facts.get("ppe_prior_m")), "prev_total_assets": ("上一期总资产", facts.get("assets_prior_m")),
+            "prev_depreciation": ("上一期折旧摊销", facts.get("dep_prior_m")), "prev_sga": ("上一期销售与管理费用", facts.get("sga_prior_m")),
+            "prev_long_term_debt": ("上一期有息负债", facts.get("debt_prior_m")), "prev_current_liabilities": ("上一期流动负债", facts.get("cl_prior_m")),
         }
-        for key_f, f_key in (
-            ("curr_current_assets", "ca_m"),
-            ("curr_ppe_net", "ppe_m"),
-            ("curr_sga", "sga_m"),
-            ("curr_long_term_debt", "lt_debt_m"),
-            ("curr_current_liabilities", "cl_m"),
-            ("prev_sales", "rev_prior_m"),
-            ("prev_receivables", "ar_prior_m"),
-            ("prev_current_assets", "ca_prior_m"),
-            ("prev_ppe_net", "ppe_prior_m"),
-            ("prev_total_assets", "assets_prior_m"),
-            ("prev_depreciation", "dep_prior_m"),
-            ("prev_sga", "sga_prior_m"),
-            ("prev_long_term_debt", "debt_prior_m"),
-            ("prev_current_liabilities", "cl_prior_m"),
-        ):
-            if facts.get(f_key) is not None:
-                raw_forensics[key_f] = float(facts[f_key]) * s
-        if facts.get("rev_prior_m") is not None and facts.get("gp_prior_m") is not None:
-            raw_forensics["prev_cogs"] = max(0.0, (float(facts["rev_prior_m"]) - float(facts["gp_prior_m"])) * s)
-
-        m15_dict = gw.analyze_forensics(
-            symbol=clean_ticker,
-            raw_financials=raw_forensics,
-            as_of_date=_utc_now_iso()[:10],
-        )
-        m_val = float(m15_dict.get("m_score", 0.0))
-        m_prob = float(m15_dict.get("manipulation_probability_pct", 0.0))
-        m_rating = str(m15_dict.get("risk_rating", "CLEAN"))
-        m_vars = m15_dict.get("variables") or {}
-        models_results.append({
-            "model_id": "beneish_m_score",
-            "name_zh": "Beneish M-Score 8 因子财务舞弊操纵手术刀",
-            "category": "法证与舞弊排查群",
-            "status": "CALCULATED_VERIFIED" if has_2y_comp else "SINGLE_PERIOD_PARTIAL",
-            "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
-            "theory_origin": "Beneish (1999) 法务会计侦测财务粉饰与欺诈模型",
-            "output_summary": (
-                f"M 综合得分: {m_val:.3f} (门槛 -1.78 · 官方两年期真实同比) · 操纵概率: {m_prob:.2f}% ({m_rating})"
-                if has_2y_comp
-                else f"M 综合得分: {m_val:.3f} (门槛 -1.78 · 单期对比基准估算) · 操纵概率: {m_prob:.2f}% ({m_rating})"
-            ),
-            "details": {
-                **m15_dict,
-                **{k.lower(): v for k, v in m_vars.items()},
-                "data_completeness": "COMPARATIVE_2Y_VERIFIED" if has_2y_comp else "SINGLE_PERIOD_PARTIAL",
-                "comparison_basis_zh": (
-                    "基于 SEC 官方连续两年同期三表 XBRL 明细实算（DSRI/GMI/AQI/SGI/DEPI/SGAI/LVGI/TATA 全真比对）"
-                    if has_2y_comp
-                    else "单期财报推演基准（先验对比基准系数按 0.90x 稳健锚定；仅供参考）"
-                ),
-            },
-        })
+        m15_lacking = [label for label, value in m15_inputs.values() if value is None]
+        m15_res, m15_issue = None, f"缺少{'、'.join(m15_lacking)}" if m15_lacking else ""
+        if not m15_lacking:
+            try:  # 比率与金额单位无关，直接用百万口径
+                m15_res = ForensicsAndTrailingExitEngine().compute_beneish_m_score(
+                    **{key: float(value) for key, (_, value) in m15_inputs.items()}, curr_securities=0.0, prev_securities=0.0)
+            except ValueError as exc:
+                m15_issue = str(exc)
+        if m15_res is None:
+            models_results.append(_pending_model_entry(
+                "beneish_m_score", "Beneish M-Score 8 因子财务舞弊操纵手术刀", "法证与舞弊排查群",
+                "Beneish (1999) 法务会计侦测财务粉饰与欺诈模型",
+                f"这项筛查要用连续两期的十二个科目：{m15_issue}", facts["missing_reasons"],
+            ))
+        else:
+            m15_vars = m15_res.metrics.labeled()
+            models_results.append({
+                "model_id": "beneish_m_score",
+                "name_zh": "Beneish M-Score 8 因子财务舞弊操纵手术刀",
+                "category": "法证与舞弊排查群",
+                "status": "CALCULATED_VERIFIED",
+                "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
+                "theory_origin": "Beneish (1999) 法务会计侦测财务粉饰与欺诈模型",
+                "output_summary": (f"M 综合得分: {m15_res.m_score:.3f} (门槛 -1.78 · 官方两年期真实同比) · "
+                                   f"操纵概率: {m15_res.manipulation_probability_pct:.2f}% ({m15_res.risk_rating})"),
+                "details": {
+                    "symbol": clean_ticker, "m_score": m15_res.m_score, "is_manipulation_suspect": m15_res.is_manipulation_suspect,
+                    "risk_rating": m15_res.risk_rating, "manipulation_probability_pct": m15_res.manipulation_probability_pct,
+                    "flagged_dimensions": m15_res.flagged_dimensions, "variables": m15_vars, **{k.lower(): v for k, v in m15_vars.items()},
+                    "data_completeness": "COMPARATIVE_2Y_VERIFIED",
+                    "comparison_basis_zh": "连续两期财报的十二个科目实算，系数与分项定义按贝尼什 1999 年原文",
+                },
+            })
     else:
         models_results.append(_pending_model_entry(
             "beneish_m_score", "Beneish M-Score 8 因子财务舞弊操纵手术刀", "法证与舞弊排查群",

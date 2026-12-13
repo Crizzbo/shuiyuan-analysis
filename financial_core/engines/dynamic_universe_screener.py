@@ -21,6 +21,16 @@ from .merton_default_engine import MertonStructuralDefaultEngine
 from .forensics_and_trailing_exit_engine import ForensicsAndTrailingExitEngine
 from .mean_reversion_kalman_engine import MeanReversionKalmanEngine
 
+# 报表操纵筛查需要的财报科目（company_financial_profiles 里每家公司的键）；缺任何一项都不计算
+BENEISH_PROFILE_KEYS = tuple(
+    f"{period}_{item}" for period, items in (
+        ("curr", ("sales", "cogs", "receivables", "current_assets", "ppe_net", "securities", "total_assets", "depreciation",
+                  "sga", "long_term_debt", "current_liabilities", "net_income", "cfo")),
+        ("prev", ("sales", "cogs", "receivables", "current_assets", "ppe_net", "securities", "total_assets", "depreciation",
+                  "sga", "long_term_debt", "current_liabilities")),
+    ) for item in items
+)
+
 VALID_STRATEGY_MODELS = {
     "FULL_QUANTAMENTAL",
     "MOMENTUM_SEPA",
@@ -475,40 +485,15 @@ class DynamicUniverseScreener:
             # 6. Beneish M-Score 八维法务会计财务防舞弊排雷门禁 (一票否决)
             if self.enable_forensics_gate and company_financial_profiles and symbol in company_financial_profiles:
                 fin = company_financial_profiles[symbol]
-                try:
-                    m_res = self.forensics_engine.compute_beneish_m_score(
-                        curr_sales=fin.get("curr_sales", 100.0),
-                        curr_cogs=fin.get("curr_cogs", 60.0),
-                        curr_receivables=fin.get("curr_receivables", 20.0),
-                        curr_current_assets=fin.get("curr_current_assets", 80.0),
-                        curr_ppe_net=fin.get("curr_ppe_net", 50.0),
-                        curr_securities=fin.get("curr_securities", 10.0),
-                        curr_total_assets=fin.get("curr_total_assets", 150.0),
-                        curr_depreciation=fin.get("curr_depreciation", 5.0),
-                        curr_sga=fin.get("curr_sga", 15.0),
-                        curr_long_term_debt=fin.get("curr_long_term_debt", 30.0),
-                        curr_current_liabilities=fin.get("curr_current_liabilities", 25.0),
-                        curr_net_income=fin.get("curr_net_income", 15.0),
-                        curr_cfo=fin.get("curr_cfo", 18.0),
-                        prev_sales=fin.get("prev_sales", 90.0),
-                        prev_cogs=fin.get("prev_cogs", 55.0),
-                        prev_receivables=fin.get("prev_receivables", 18.0),
-                        prev_current_assets=fin.get("prev_current_assets", 75.0),
-                        prev_ppe_net=fin.get("prev_ppe_net", 48.0),
-                        prev_securities=fin.get("prev_securities", 10.0),
-                        prev_total_assets=fin.get("prev_total_assets", 140.0),
-                        prev_depreciation=fin.get("prev_depreciation", 4.8),
-                        prev_sga=fin.get("prev_sga", 14.0),
-                        prev_long_term_debt=fin.get("prev_long_term_debt", 28.0),
-                        prev_current_liabilities=fin.get("prev_current_liabilities", 22.0),
-                    )
+                try:  # 科目缺失（KeyError）或比率分母不是正数（ValueError）时不计算，不代入示意数
+                    m_res = self.forensics_engine.compute_beneish_m_score(**{key: float(fin[key]) for key in BENEISH_PROFILE_KEYS})
                     beneish_m_val = m_res.m_score
                     is_fraud_suspect_val = m_res.is_manipulation_suspect
                     if m_res.is_manipulation_suspect:
                         in_strike_zone = False
                         flag_txt = ", ".join(m_res.flagged_dimensions[:2]) if m_res.flagged_dimensions else "财务指标异常"
                         disqualify_reason = f"BENEISH_FRAUD_ALERT (Beneish M-Score={m_res.m_score:.2f} 触发造假一票否决: {flag_txt})"
-                except Exception:
+                except (KeyError, ValueError):
                     pass
 
             scores.append(StockScreeningScore(

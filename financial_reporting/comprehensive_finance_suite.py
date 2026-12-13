@@ -390,7 +390,7 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
         "gross_profit_m": gross_profit_m,
         "op_inc_m": op_inc_m,
         "net_inc_m": net_inc_m,
-        "ocf_m": (ocf / scale) if ocf is not None else 0.0,
+        "ocf_m": (ocf / scale) if ocf is not None else None,  # 只有报表操纵筛查使用；缺失即不计算，不以零顶替
         "fcf_m": fcf_m,
         "assets_m": assets_m,
         "equity_m": equity_m,

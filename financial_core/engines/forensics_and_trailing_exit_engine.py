@@ -3,19 +3,100 @@
 
 遵循《AGENTS.md》与《CLAUDE.md》：
 1. 底层纯净金融核心层：零逆向依赖，纯数学与统计推导；
-2. Beneish M-Score 八维法务会计财务舞弊排雷模型：
-   - DSRI (应收账款周转天数指数)、GMI (毛利率恶化指数)、AQI (资产质量指数)、SGI (营收增长指数)；
-   - DEPI (折旧率放缓指数)、SGAI (销管费用指数)、LVGI (杠杆扩张指数)、TATA (应计利润占比)；
-   - 综合 M 分数与概率映射: M > -1.78 触发财务操纵一票否决；
+2. 报表操纵风险筛查（贝尼什模型，八个分项）：全系统唯一实现为本文件的 beneish_m_score，
+   出处 Messod D. Beneish, "The Detection of Earnings Manipulation", Financial Analysts Journal, 1999, 55(5)；
+   系数、分项定义与警戒线 -1.78 均按原文。个股分析主干直接调用它；
+   ForensicsAndTrailingExitEngine.compute_beneish_m_score 是保留给旧调用方的入口，内部转调同一实现；
 3. Chandelier Exit 吊灯移动止盈系统 (买方浮盈锁定器)：
    - 基于 HighestHigh(22) - k * ATR(22) 构建动态移动离场基准；
    - 单向棘轮机制 (One-Way Ratchet Effect)：止盈线只升不降，锁定利润，回撤击穿即刻平仓；
-4. 全面防御除零除负与缺失项平滑。
+4. 分母不是正数时不给分数并说明是哪一项，不做静默截断。
 """
 
 from dataclasses import dataclass, asdict
 import math
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
+
+
+# ------------------------------------------------------------ 报表操纵风险筛查（贝尼什模型）
+
+BENEISH_INTERCEPT = -4.84
+BENEISH_WARNING_LINE = -1.78
+# (分项代号, 中文名, 系数, 中性值)：分项等于中性值表示“两期没有变化”
+BENEISH_PARTS: Tuple[Tuple[str, str, float, float], ...] = (
+    ("dsri", "应收账款相对收入的变化", 0.920, 1.0),
+    ("gmi", "毛利率的变化", 0.528, 1.0),
+    ("aqi", "资产质量的变化", 0.404, 1.0),
+    ("sgi", "收入增长", 0.892, 1.0),
+    ("depi", "折旧率的变化", 0.115, 1.0),
+    ("sgai", "销售与管理费用率的变化", -0.172, 1.0),
+    ("tata", "利润中没有现金支撑的部分", 4.679, 0.0),
+    ("lvgi", "杠杆的变化", -0.327, 1.0),
+)
+
+
+@dataclass(frozen=True)
+class BeneishResult:
+    score: Optional[float]            # 无法计算时为 None
+    parts: Mapping[str, float]        # 八个分项的数值
+    undefined: Tuple[str, ...]        # 分母不是正数、算不出来的比率（中文说明）
+
+    def largest_push(self) -> str:
+        """把分数推高最多的分项中文名。"""
+        return max(BENEISH_PARTS, key=lambda p: p[2] * (self.parts[p[0]] - p[3]))[1]
+
+
+def beneish_m_score(cur: Mapping[str, float], prev: Mapping[str, float]) -> BeneishResult:
+    """按原文定义计算八个分项与总分。
+
+    cur 需要：revenue, cost_of_revenue, accounts_receivable, current_assets, ppe_net, total_assets,
+              depreciation, sga_expense, long_term_debt, current_liabilities, net_income, operating_cash_flow
+    prev 需要：前九项加 long_term_debt 与 current_liabilities（不需要利润与现金流）。
+    任何一个比率的分母不是正数时不给分数，由 undefined 说明是哪一个。
+    """
+    def asset_quality(d: Mapping[str, float]) -> float:
+        # 流动资产与固定资产以外的资产占总资产的比例
+        return 1.0 - (d["current_assets"] + d["ppe_net"]) / d["total_assets"]
+
+    def ratios(d: Mapping[str, float]) -> dict:
+        return {
+            "应收账款占收入的比例": d["accounts_receivable"] / d["revenue"],
+            "毛利率": (d["revenue"] - d["cost_of_revenue"]) / d["revenue"],
+            "固定资产以外的长期资产占比": asset_quality(d),
+            "折旧率": d["depreciation"] / (d["depreciation"] + d["ppe_net"]),
+            "销售与管理费用率": d["sga_expense"] / d["revenue"],
+            "负债率": (d["long_term_debt"] + d["current_liabilities"]) / d["total_assets"],
+        }
+
+    base_bad = [f"{period}{name}" for period, d in (("本期", cur), ("上一期", prev))
+                for name, key in (("营业收入", "revenue"), ("总资产", "total_assets")) if d[key] <= 0]
+    if base_bad or cur["depreciation"] + cur["ppe_net"] <= 0 or prev["depreciation"] + prev["ppe_net"] <= 0:
+        return BeneishResult(None, {}, tuple(base_bad) or ("折旧与固定资产合计",))
+    now, before = ratios(cur), ratios(prev)
+    # 作为分母的六个比率：分子在本期的四项看上一期，分子在上一期的两项看本期
+    denominators = {
+        "上一期应收账款占收入的比例": before["应收账款占收入的比例"], "本期毛利率": now["毛利率"],
+        "上一期固定资产以外的长期资产占比": before["固定资产以外的长期资产占比"], "本期折旧率": now["折旧率"],
+        "上一期销售与管理费用率": before["销售与管理费用率"], "上一期负债率": before["负债率"],
+    }
+    undefined = tuple(name for name, value in denominators.items() if value <= 0)
+    if undefined:
+        return BeneishResult(None, {}, undefined)
+    parts = {
+        "dsri": now["应收账款占收入的比例"] / before["应收账款占收入的比例"],
+        "gmi": before["毛利率"] / now["毛利率"],
+        "aqi": now["固定资产以外的长期资产占比"] / before["固定资产以外的长期资产占比"],
+        "sgi": cur["revenue"] / prev["revenue"],
+        "depi": before["折旧率"] / now["折旧率"],
+        "sgai": now["销售与管理费用率"] / before["销售与管理费用率"],
+        "tata": (cur["net_income"] - cur["operating_cash_flow"]) / cur["total_assets"],
+        "lvgi": now["负债率"] / before["负债率"],
+    }
+    score = BENEISH_INTERCEPT + sum(weight * parts[key] for key, _, weight, _ in BENEISH_PARTS)
+    return BeneishResult(score, parts, ())
+
+
+# ------------------------------------------------------------ 旧调用方使用的结果契约
 
 
 @dataclass
@@ -32,6 +113,14 @@ class BeneishMetrics:
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
+
+    def labeled(self) -> Dict[str, float]:
+        """八个分项按旧版页面与 25 项指标使用的展示名给出。"""
+        return {
+            "DSRI_应收账款指数": self.dsri, "GMI_毛利率变动指数": self.gmi, "AQI_资产质量指数": self.aqi,
+            "SGI_营业收入增长指数": self.sgi, "DEPI_折旧率变动指数": self.depi, "SGAI_销售管理费用指数": self.sgai,
+            "LVGI_财务杠杆变动指数": self.lvgi, "TATA_总权责发生额比率": self.tata,
+        }
 
 
 @dataclass
@@ -76,17 +165,16 @@ class ChandelierExitResult:
 class ForensicsAndTrailingExitEngine:
     """攻防护航中枢：Beneish 财务排雷与吊灯移动止盈引擎."""
 
-    # Beneish 官方标准权重参数 (1999)
-    BENEISH_INTERCEPT = -4.84
-    W_DSRI = 0.920
-    W_GMI = 0.528
-    W_AQI = 0.404
-    W_SGI = 0.892
-    W_DEPI = 0.115
-    W_SGAI = -0.172
-    W_TATA = 4.037
-    W_LVGI = 0.0327
-    CRITICAL_M_THRESHOLD = -1.78
+    CRITICAL_M_THRESHOLD = BENEISH_WARNING_LINE
+    WATCH_M_THRESHOLD = -2.00  # 旧版展示用的“观察”档下沿；不属于原文，随旧页面一并退役
+    # 旧版展示用的分项提示线（分项代号, 提示线, 提示文字）；不属于原文
+    FLAG_LINES = (
+        ("dsri", 1.4, "应收账款增速异常远超营业收入(DSRI)"),
+        ("gmi", 1.3, "毛利率严重恶化提示粉饰报表动机(GMI)"),
+        ("aqi", 1.3, "非流动资产比例膨胀疑似成本资本化递延(AQI)"),
+        ("depi", 1.2, "固定资产折旧率放缓虚增当期利润(DEPI)"),
+        ("tata", 0.10, "净利润与经营现金流深度背离(应计利润过高TATA)"),
+    )
 
     def __init__(
         self,
@@ -125,116 +213,35 @@ class ForensicsAndTrailingExitEngine:
         prev_long_term_debt: float,
         prev_current_liabilities: float,
     ) -> BeneishScoreResult:
-        """纯数学解析计算 Beneish M-Score 八维指标与财务舞弊概率."""
-        # 1. DSRI = (Rec_t / Sales_t) / (Rec_{t-1} / Sales_{t-1})
-        dsr_t = curr_receivables / max(curr_sales, 1e-4)
-        dsr_prev = prev_receivables / max(prev_sales, 1e-4)
-        dsri = dsr_t / max(dsr_prev, 1e-4)
+        """旧入口（deprecated）：把旧参数换算成 beneish_m_score 的输入后转调，结果换成旧契约。
 
-        # 2. GMI = [(Sales_{t-1} - COGS_{t-1}) / Sales_{t-1}] / [(Sales_t - COGS_t) / Sales_t]
-        gm_prev = (prev_sales - prev_cogs) / max(prev_sales, 1e-4)
-        gm_t = (curr_sales - curr_cogs) / max(curr_sales, 1e-4)
-        gmi = gm_prev / max(gm_t, 1e-4) if gm_t > 0 else 1.5
-
-        # 3. AQI = [1 - (CA_t + PPE_t + Sec_t) / TA_t] / [1 - (CA_{t-1} + PPE_{t-1} + Sec_{t-1}) / TA_{t-1}]
-        non_hard_t = max(curr_total_assets - (curr_current_assets + curr_ppe_net + curr_securities), 0.0)
-        aq_t = non_hard_t / max(curr_total_assets, 1e-4)
-        non_hard_prev = max(prev_total_assets - (prev_current_assets + prev_ppe_net + prev_securities), 0.0)
-        aq_prev = non_hard_prev / max(prev_total_assets, 1e-4)
-        aqi = (1.0 + aq_t) / max(1.0 + aq_prev, 1e-4)
-
-        # 4. SGI = Sales_t / Sales_{t-1}
-        sgi = curr_sales / max(prev_sales, 1e-4)
-
-        # 5. DEPI = [Depr_{t-1} / (PPE_{t-1} + Depr_{t-1})] / [Depr_t / (PPE_t + Depr_t)]
-        dep_rate_prev = prev_depreciation / max(prev_ppe_net + prev_depreciation, 1e-4)
-        dep_rate_t = curr_depreciation / max(curr_ppe_net + curr_depreciation, 1e-4)
-        depi = dep_rate_prev / max(dep_rate_t, 1e-4)
-
-        # 6. SGAI = (SGA_t / Sales_t) / (SGA_{t-1} / Sales_{t-1})
-        sga_t = curr_sga / max(curr_sales, 1e-4)
-        sga_prev = prev_sga / max(prev_sales, 1e-4)
-        sgai = sga_t / max(sga_prev, 1e-4)
-
-        # 7. LVGI = [(LTD_t + CL_t) / TA_t] / [(LTD_{t-1} + CL_{t-1}) / TA_{t-1}]
-        lev_t = (curr_long_term_debt + curr_current_liabilities) / max(curr_total_assets, 1e-4)
-        lev_prev = (prev_long_term_debt + prev_current_liabilities) / max(prev_total_assets, 1e-4)
-        lvgi = lev_t / max(lev_prev, 1e-4)
-
-        # 8. TATA = (NetIncome_t - CFO_t) / TA_t
-        tata = (curr_net_income - curr_cfo) / max(curr_total_assets, 1e-4)
-
-        # 截断异常值防止极端数值失真
-        def _clamp(v: float, low: float = 0.0, high: float = 10.0) -> float:
-            return max(low, min(high, v))
-
-        dsri_c = _clamp(dsri)
-        gmi_c = _clamp(gmi)
-        aqi_c = _clamp(aqi)
-        sgi_c = _clamp(sgi)
-        depi_c = _clamp(depi)
-        sgai_c = _clamp(sgai)
-        lvgi_c = _clamp(lvgi)
-        tata_c = max(-2.0, min(2.0, tata))
-
-        # 线性求和
-        m_score = (
-            self.BENEISH_INTERCEPT
-            + self.W_DSRI * dsri_c
-            + self.W_GMI * gmi_c
-            + self.W_AQI * aqi_c
-            + self.W_SGI * sgi_c
-            + self.W_DEPI * depi_c
-            + self.W_SGAI * sgai_c
-            + self.W_TATA * tata_c
-            + self.W_LVGI * lvgi_c
+        保留给每日研报、批量初筛与 25 项模型套件等旧调用方，使全系统只有一套系数与分项定义。
+        两个有价证券参数不参与计算（原文的资产质量分项只扣流动资产与固定资产）。
+        任一比率的分母不是正数时抛出 ValueError，说明是哪一项；不再用极小数顶替分母。
+        操纵概率按原文的概率单位模型给出：标准正态分布在 M 处的累积概率。
+        """
+        result = beneish_m_score(
+            {"revenue": curr_sales, "cost_of_revenue": curr_cogs, "accounts_receivable": curr_receivables,
+             "current_assets": curr_current_assets, "ppe_net": curr_ppe_net, "total_assets": curr_total_assets,
+             "depreciation": curr_depreciation, "sga_expense": curr_sga, "long_term_debt": curr_long_term_debt,
+             "current_liabilities": curr_current_liabilities, "net_income": curr_net_income, "operating_cash_flow": curr_cfo},
+            {"revenue": prev_sales, "cost_of_revenue": prev_cogs, "accounts_receivable": prev_receivables,
+             "current_assets": prev_current_assets, "ppe_net": prev_ppe_net, "total_assets": prev_total_assets,
+             "depreciation": prev_depreciation, "sga_expense": prev_sga, "long_term_debt": prev_long_term_debt,
+             "current_liabilities": prev_current_liabilities},
         )
-
-        # 标准正态累积分布函数映射出概率 (Probit CDF)
-        # 简化标准近似: P = 1 / (1 + exp(-0.07056 * M^3 - 1.5976 * M))
-        z = m_score - self.CRITICAL_M_THRESHOLD
-        prob = 1.0 / (1.0 + math.exp(-max(-30.0, min(30.0, 1.2 * z))))
-        prob_pct = round(prob * 100.0, 2)
-
-        # 标记异常爆表维度
-        flagged = []
-        if dsri_c > 1.4:
-            flagged.append("应收账款增速异常远超营业收入(DSRI)")
-        if gmi_c > 1.3:
-            flagged.append("毛利率严重恶化提示粉饰报表动机(GMI)")
-        if aqi_c > 1.3:
-            flagged.append("非流动资产比例膨胀疑似成本资本化递延(AQI)")
-        if depi_c > 1.2:
-            flagged.append("固定资产折旧率放缓虚增当期利润(DEPI)")
-        if tata_c > 0.10:
-            flagged.append("净利润与经营现金流深度背离(应计利润过高TATA)")
-
+        if result.score is None:
+            raise ValueError("报表操纵筛查无法计算：" + "、".join(result.undefined) + "不是正数")
+        m_score = result.score
         is_suspect = m_score > self.CRITICAL_M_THRESHOLD
-        if is_suspect:
-            rating = "MANIPULATOR_ALERT"
-        elif m_score > -2.00:
-            rating = "WATCH"
-        else:
-            rating = "CLEAN"
-
-        metrics = BeneishMetrics(
-            dsri=round(dsri_c, 3),
-            gmi=round(gmi_c, 3),
-            aqi=round(aqi_c, 3),
-            sgi=round(sgi_c, 3),
-            depi=round(depi_c, 3),
-            sgai=round(sgai_c, 3),
-            lvgi=round(lvgi_c, 3),
-            tata=round(tata_c, 3),
-        )
-
+        rating = "MANIPULATOR_ALERT" if is_suspect else "WATCH" if m_score > self.WATCH_M_THRESHOLD else "CLEAN"
         return BeneishScoreResult(
             m_score=round(m_score, 3),
-            manipulation_probability_pct=prob_pct,
+            manipulation_probability_pct=round(50.0 * (1.0 + math.erf(m_score / math.sqrt(2.0))), 2),
             risk_rating=rating,
             is_manipulation_suspect=is_suspect,
-            metrics=metrics,
-            flagged_dimensions=flagged,
+            metrics=BeneishMetrics(**{key: round(value, 3) for key, value in result.parts.items()}),
+            flagged_dimensions=[text for key, line, text in self.FLAG_LINES if result.parts[key] > line],
         )
 
     def compute_chandelier_exit(

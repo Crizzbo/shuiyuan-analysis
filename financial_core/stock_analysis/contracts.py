@@ -90,6 +90,16 @@ class BarsFact:
 
 
 @dataclass(frozen=True)
+class BalanceSnapshot:
+    """比年报更新的一期资产负债表时点数（最近一个季度末）。只含确实取自该日期的科目，键名同财报科目。"""
+
+    period_end: str
+    source: str
+    items: Mapping[str, float]
+    debt_basis: str = ""  # 该日期有息负债合计的得出方式
+
+
+@dataclass(frozen=True)
 class StatementsFact:
     """最近一期与上一期的财报科目；键名见规则表 statement_items，缺的科目值为 None。"""
 
@@ -102,6 +112,7 @@ class StatementsFact:
     prior: Mapping[str, Optional[float]] = field(default_factory=dict)
     note: str = ""
     debt_basis: str = ""  # 有息负债合计的得出方式（财报摘录给出）；来源没有说明时为空
+    latest: Optional[BalanceSnapshot] = None  # 年报之后最近一个季度末的时点数；没有更新的季报时为空
 
 
 @dataclass(frozen=True)
@@ -143,7 +154,7 @@ class RateFact:
 
 @dataclass(frozen=True)
 class ValuationFact:
-    """现金流折现估值。打样阶段沿用现有估值模块的结果，主干只负责准入与判断。"""
+    """现金流折现估值。数字全部取自估值模块的同一份结果（含它使用的财报口径、净负债与股数），主干只负责准入与判断。"""
 
     state: FactState
     low: Optional[float] = None    # 保守情景每股价值
@@ -151,11 +162,20 @@ class ValuationFact:
     high: Optional[float] = None   # 乐观情景每股价值
     discount_rate: Optional[float] = None
     terminal_growth: Optional[float] = None
-    implied_growth: Optional[float] = None  # 现价隐含的未来 5 年自由现金流年增速
+    implied_growth: Optional[float] = None  # 现价隐含的未来 5 年自由现金流年增速（估值模块按同一口径反推）
     as_of: Optional[str] = None
     source: str = ""
     notes: Tuple[str, ...] = ()
     blocked_reason: str = ""
+    basis: str = ""                         # 估值所用财报口径，如“最近四个季度（截至 2026-07-26）”
+    period_end: Optional[str] = None        # 估值所用财报的截止日
+    price: Optional[float] = None           # 估值所用股价
+    free_cash_flow: Optional[float] = None  # 起点自由现金流
+    net_debt: Optional[float] = None        # 有息负债减现金；负数表示净现金
+    shares: Optional[float] = None          # 稀释后股数
+    enterprise_value: Optional[float] = None  # 中性情景企业价值
+    equity_value: Optional[float] = None      # 中性情景股权价值 = 企业价值 − 净负债
+    implied_growth_note: str = ""           # 估值模块对隐含增速的说明：与三种情景的对照；解不出来时是原因
 
 
 @dataclass(frozen=True)

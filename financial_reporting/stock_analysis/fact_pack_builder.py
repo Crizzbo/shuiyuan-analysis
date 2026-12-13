@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from typing import Any, Dict, Optional, Tuple
 
@@ -21,14 +22,14 @@ from financial_core.engines.multi_asset_screening_engine import AssetClassClassi
 from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from financial_core.engines.valuation_params import is_official_filing
 from financial_core.stock_analysis import (
-    Bar, BarsFact, EventItem, EventsFact, FactPack, FactState, Identity, IndustryRef, QuoteFact, RateFact,
+    BalanceSnapshot, Bar, BarsFact, EventItem, EventsFact, FactPack, FactState, Identity, IndustryRef, QuoteFact, RateFact,
     RuleBook, StatementGrade, StatementsFact, ValuationFact,
 )
 from finance_tools.governance_and_pipeline.company_names import company_identity
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels
 from financial_reporting.terminal_mixins._common import _safe_read_json, resolve_verified_archive_quote_fallback
-from financial_reporting.valuation_anchor import corridor_anchor, implied_growth
+from financial_reporting.valuation_anchor import corridor_anchor
 
 UNMAPPED_INDUSTRIES = ("general", "general_corporate")
 FINANCIAL_INDUSTRIES = ("banks", "insurance")
@@ -116,6 +117,24 @@ def _statements(nf: NormalizedCompanyFacts, official: bool) -> StatementsFact:
     )
 
 
+def _latest_balance(ttm_table: Optional[Dict[str, Any]], normalize: Any) -> Optional[BalanceSnapshot]:
+    """年报之后最近一个季度末的时点数。只收季报里确实取到的科目；按与年报相同的方式归一（币种、股数口径）。"""
+    taken = set((ttm_table or {}).get("quarter_end_items") or ())
+    if not taken:
+        return None
+    nf = normalize(ttm_table)
+    if nf.adr_currency_blocked or not nf.period_end:
+        return None
+    picked = {"cash": nf.cash if "cash" in taken else None, "diluted_shares": nf.diluted_shares if "shares" in taken else None}
+    if "total_debt" in taken:
+        picked.update(total_debt=nf.total_debt, short_term_debt=nf.short_term_debt, long_term_debt=nf.long_term_debt)
+    return BalanceSnapshot(
+        period_end=nf.period_end, source=_FILING_NUMBER.sub(r"（文件编号 \1）", nf.source_filing or ""),
+        items={key: float(value) for key, value in picked.items() if value is not None},
+        debt_basis=str(nf.normalized_table.get("total_debt_basis") or "") if "total_debt" in taken else "",
+    )
+
+
 def _events(svc: Any, ticker: str, name: str, rules: RuleBook) -> EventsFact:
     """与这家公司相关的消息。来源类别、能否当事实用、申报事项的看法都取自消息来源登记表。"""
     filing_items = load_registry().filing_items
@@ -138,25 +157,27 @@ def _events(svc: Any, ticker: str, name: str, rules: RuleBook) -> EventsFact:
                       by_kind=tuple(sorted(counts.items(), key=lambda kv: -kv[1])))
 
 
-def _valuation(svc: Any, ticker: str, market: str, quote: QuoteFact, nf: NormalizedCompanyFacts,
-               quotes_map: Dict[str, Any], as_of_iso: str) -> ValuationFact:
-    """沿用现有估值模块的那一份结果（当日快照优先），并用同一套折现参数反推现价隐含的增长。"""
+def _valuation(svc: Any, ticker: str, market: str, quotes_map: Dict[str, Any], as_of_iso: str) -> ValuationFact:
+    """读出估值模块的那一份结果（当日快照优先）。三种情景、隐含增速及其所用的口径、净负债、股数都取自同一份结果，不另算。"""
     valuation, issue, origin = svc.resolve_display_valuation(ticker, quotes_map=quotes_map, as_of_iso=as_of_iso, market=market)
     anchor = corridor_anchor(valuation)
     if anchor is None:
         return ValuationFact(state=FactState.MISSING, blocked_reason=issue or "这只股票没有可用的现金流折现估值")
-    corridor = valuation["valuation_corridor"]
+    corridor, facts = valuation["valuation_corridor"], valuation.get("underlying_facts") or {}
     low, high = ((corridor.get(k) or {}).get("value_per_share") for k in ("conservative_floor", "optimistic_target"))
-    growth = None
-    if quote.price and nf.diluted_shares and anchor["owner_fcf_m"] > 0:
-        solved = implied_growth(quote.price, anchor, float(nf.diluted_shares), float(nf.total_debt or 0.0) - float(nf.cash or 0.0))
-        growth = float(solved["implied_growth"]) if solved.get("status") == "converged" else None
+    implied = corridor.get("market_implied_growth") or {}
+    solved = implied.get("cash_flow_growth_5y_pct")
     return ValuationFact(
         state=FactState.AVAILABLE, low=low, base=anchor["value_per_share"], high=high,
-        discount_rate=anchor["discount_rate"], terminal_growth=anchor["terminal_growth"], implied_growth=growth,
+        discount_rate=anchor["discount_rate"], terminal_growth=anchor["terminal_growth"],
+        implied_growth=float(solved) / 100.0 if isinstance(solved, (int, float)) else None,
+        implied_growth_note=str(implied.get("text") or ""),
         as_of=str(valuation.get("quote_timestamp") or "")[:10] or None,
         source="当日收盘后分析快照" if origin.get("kind") == "SNAPSHOT" else "按当前数据实时试算",
         notes=tuple(str(n) for n in valuation.get("valuation_diagnostics") or ()),
+        basis=str(facts.get("financial_basis_label") or ""), period_end=facts.get("period_end"),
+        price=corridor.get("current_price"), free_cash_flow=facts.get("free_cash_flow"), net_debt=facts.get("net_debt"),
+        shares=facts.get("diluted_shares"), enterprise_value=anchor["enterprise_value_m"], equity_value=anchor["equity_value_m"],
     )
 
 
@@ -188,19 +209,23 @@ def build_fact_pack(svc: Any, ticker: str, rules: RuleBook) -> FactPack:
 
     raw_table = (dossier or {}).get("raw_financials_table") or {}
     official = is_official_filing(raw_table.get("provenance")) if raw_table else sec_rec is not None
-    nf = build_normalized_company_facts(
-        ticker=clean, market=market, display_currency=currency, raw_table=raw_table, dossier=dossier, sec_rec=sec_rec,
-        cur_price=quote.price, quotes_map=quotes_map, data_dir=svc.data_dir,
-        is_financial_industry=industry.industry_id in FINANCIAL_INDUSTRIES,
-    )
-    statements = _statements(nf, official) if is_company else StatementsFact(state=FactState.MISSING)
+    def normalize(table: Optional[Dict[str, Any]]) -> NormalizedCompanyFacts:
+        return build_normalized_company_facts(
+            ticker=clean, market=market, display_currency=currency, raw_table=table, dossier=dossier, sec_rec=sec_rec,
+            cur_price=quote.price, quotes_map=quotes_map, data_dir=svc.data_dir,
+            is_financial_industry=industry.industry_id in FINANCIAL_INDUSTRIES,
+        )
+
+    statements = _statements(normalize(raw_table), official) if is_company else StatementsFact(state=FactState.MISSING)
+    if statements.grade is StatementGrade.OFFICIAL:
+        statements = replace(statements, latest=_latest_balance((dossier or {}).get("trailing_twelve_months_table"), normalize))
 
     rate, rate_day, rate_source = svc._resolve_risk_free_baseline(market, quotes_map=quotes_map, as_of_iso=as_of_iso)
     risk_free = RateFact(value=rate, as_of=rate_day or None, source=_RATE_ORIGIN.sub(r"\1", rate_source or ""))
 
     # 估值只在有官方财报时调用：人工整理稿不进入估值，也省去一次无效计算
     if is_company and statements.grade is StatementGrade.OFFICIAL:
-        valuation = _valuation(svc, clean, market, quote, nf, quotes_map, as_of_iso)
+        valuation = _valuation(svc, clean, market, quotes_map, as_of_iso)
     else:
         valuation = ValuationFact(state=FactState.MISSING, blocked_reason="官方财报")
 

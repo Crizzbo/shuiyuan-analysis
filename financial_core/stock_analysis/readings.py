@@ -14,9 +14,10 @@ from statistics import fmean
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from ..engines._sepa_contracts import SepaAdaptiveParams
+from ..engines.forensics_and_trailing_exit_engine import BENEISH_PARTS, BENEISH_WARNING_LINE, beneish_m_score
 from ..engines.merton_default_engine import MertonStructuralDefaultEngine
 from .contracts import FactPack, FactState, InputUsed, Reading, ReadingState, StatementGrade, Verdict
-from .models import BENEISH_PARTS, BENEISH_WARNING_LINE, beneish_m_score, realized_volatility
+from .models import realized_volatility
 from .rules import ReadingRule, RuleBook
 
 Runner = Callable[[FactPack, ReadingRule, RuleBook], Reading]
@@ -266,17 +267,32 @@ def earnings_quality(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Read
 
 # ---------------------------------------------------------------- 偿债与风险
 
+def _position(pack: FactPack, rules: RuleBook, keys: Sequence[str]) -> Tuple[Dict[str, float], List[str], List[InputUsed], str]:
+    """取资产负债表时点科目：返回（数值、缺的科目中文名、输入明细、有息负债合计的得出方式）。
+
+    年报之后有更新的季报、且这几个科目在季度末都取到了，就用季度末的数；否则全部用年报的数。两个日期的数不混用。
+    """
+    st = pack.statements
+    snap = st.latest
+    if snap is not None and all(key in snap.items for key in keys):
+        values = {key: snap.items[key] for key in keys}
+        used = [InputUsed(rules.statement_items[key], values[key], ITEM_UNITS.get(key, "money"), snap.period_end, snap.source) for key in keys]
+        return values, [], used, snap.debt_basis
+    cur, _, lacking, used = _take(pack, rules, keys)
+    return cur, lacking, used, st.debt_basis
+
+
 @register("net_cash")
 def net_cash(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Reading:
-    cur, _, lacking, used = _take(pack, rules, ("cash", "total_debt"))
+    cur, lacking, used, debt_basis = _position(pack, rules, ("cash", "total_debt"))
     if lacking:
         return missing(rule, lacking)
     # 合计的口径在财报摘录处统一得出；合计可能不完整时，摘录会给出得出方式，这里照登记的说明写明
-    caveats = ["只计现金及现金等价物，短期理财与有价证券未计入", rules.labels["debt_basis_notes"].get(pack.statements.debt_basis, "")]
+    caveats = ["只计现金及现金等价物，短期理财与有价证券未计入", rules.labels["debt_basis_notes"].get(debt_basis, "")]
     value = cur["cash"] - cur["total_debt"]
     verdict, text = (Verdict.GOOD, "账上现金多于有息负债") if value >= 0 else (Verdict.NEUTRAL, "有息负债多于账上现金")
-    return computed(pack, rule, value, verdict, text, inputs=used, caveats=caveats,
-                    explanation="现金及现金等价物减有息负债")
+    return computed(pack, rule, value, verdict, text, inputs=used, caveats=caveats, as_of=used[0].as_of,
+                    explanation="现金及现金等价物减有息负债，取最近一期资产负债表")
 
 
 @register("recent_disclosures")
@@ -328,10 +344,10 @@ def volatility(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Reading:
 
 @register("default_distance")
 def default_distance(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Reading:
-    total_debt = pack.statements.current.get("total_debt")
-    if total_debt is not None and total_debt <= 0:
+    total_debt, no_total, _, _ = _position(pack, rules, ("total_debt",))
+    if not no_total and total_debt["total_debt"] <= 0:
         return not_applicable(rule, "财报没有列示有息负债，不存在债务违约问题")
-    cur, _, lacking, used = _take(pack, rules, ("diluted_shares", "short_term_debt", "long_term_debt"))
+    cur, lacking, used, _ = _position(pack, rules, ("diluted_shares", "short_term_debt", "long_term_debt"))
     vol = _volatility_of(pack, rules)
     if pack.quote.state is FactState.MISSING or pack.quote.price is None:
         lacking.append("股价")
@@ -414,6 +430,18 @@ def trend_structure(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Readi
 
 # ---------------------------------------------------------------- 估值
 
+def _valuation_inputs(val) -> List[InputUsed]:
+    """估值用到的输入，全部来自估值模块的同一份结果：折现参数，以及从企业价值到每股价值这一步用的净负债与股数。"""
+    basis = val.basis or val.source
+    return [
+        InputUsed("折现率", val.discount_rate, "pct", val.as_of, val.source),
+        InputUsed("永续增长率", val.terminal_growth, "pct", val.as_of, val.source),
+        InputUsed("起点自由现金流", val.free_cash_flow, "money", val.period_end, basis),
+        InputUsed("净负债（负数为净现金）", val.net_debt, "money", val.period_end, basis),
+        InputUsed("稀释后股数", val.shares, "shares", val.period_end, basis),
+    ]
+
+
 @register("fair_value_range")
 def fair_value_range(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Reading:
     val = pack.valuation
@@ -421,9 +449,12 @@ def fair_value_range(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Read
         return missing(rule, [val.blocked_reason or "现金流折现估值结果"])
     detail = {"low": val.low, "base": val.base, "high": val.high, "price": pack.quote.price,
               "discount_rate": val.discount_rate, "terminal_growth": val.terminal_growth, "notes": list(val.notes)}
-    inputs = [InputUsed("折现率", val.discount_rate, "pct", val.as_of, val.source),
-              InputUsed("永续增长率", val.terminal_growth, "pct", val.as_of, val.source)]
-    explanation = "把未来自由现金流按折现率折回今天，给出保守、中性、乐观三种情景的每股价值"
+    inputs = _valuation_inputs(val) + [
+        InputUsed("企业价值（中性情景）", val.enterprise_value, "money", val.as_of, val.source),
+        InputUsed("股权价值（中性情景）", val.equity_value, "money", val.as_of, val.source),
+    ]
+    explanation = ("把未来自由现金流按折现率折回今天得到企业价值，减去净负债得到股权价值，再除以股数，"
+                   "给出保守、中性、乐观三种情景的每股价值" + (f"；财报口径为{val.basis}" if val.basis else ""))
     if pack.quote.state is not FactState.AVAILABLE or pack.quote.price is None:
         return computed(pack, rule, val.base, Verdict.NONE, "", as_of=val.as_of, detail=detail, inputs=inputs,
                         explanation=explanation, caveats=["行情缺失或已过期，不判断现价所处位置"])
@@ -441,10 +472,14 @@ def fair_value_range(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Read
 @register("implied_growth")
 def implied_growth(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Reading:
     val = pack.valuation
-    if val.implied_growth is None or val.discount_rate is None:
+    if val.state is FactState.MISSING:
         return missing(rule, [val.blocked_reason or "可用的估值结果与有效股价"])
+    if val.implied_growth is None:
+        return missing(rule, [val.implied_growth_note or "能解出的隐含增速"],
+                       explanation="隐含增速由估值模块按与合理价值区间相同的口径反推，这次没有解出")
     stale = STALE_QUOTE_CAVEAT if pack.quote.state is FactState.STALE else ""
-    return computed(pack, rule, val.implied_growth, Verdict.NONE, "", as_of=pack.quote.as_of, caveats=[stale],
-                    explanation=f"按与合理价值区间相同的折现率 {percent(val.discount_rate)} 反推：要撑住现价，未来 5 年自由现金流每年需要增长多少",
-                    inputs=[InputUsed("股价", pack.quote.price, "price", pack.quote.as_of, pack.quote.source),
-                            InputUsed("折现率", val.discount_rate, "pct", val.as_of, val.source)])
+    # 判断文字用估值模块自己的对照说明（现价要求的增速落在三种情景的哪一段），主干不另下判断
+    return computed(pack, rule, val.implied_growth, Verdict.NONE, val.implied_growth_note, as_of=val.as_of, caveats=[stale],
+                    explanation=f"按与合理价值区间相同的折现率 {percent(val.discount_rate)}、同一份净负债与股数反推："
+                                "要撑住现价，未来 5 年自由现金流每年需要增长多少",
+                    inputs=[InputUsed("股价", val.price, "price", val.as_of, val.source), *_valuation_inputs(val)])

@@ -375,16 +375,7 @@ class FinancialAnalysisGateway:
             "risk_rating": res.risk_rating,
             "manipulation_probability_pct": round(res.manipulation_probability_pct, 2),
             "flagged_dimensions": res.flagged_dimensions,
-            "variables": {
-                "DSRI_应收账款指数": round(m.dsri, 3),
-                "GMI_毛利率变动指数": round(m.gmi, 3),
-                "AQI_资产质量指数": round(m.aqi, 3),
-                "SGI_营业收入增长指数": round(m.sgi, 3),
-                "DEPI_折旧率变动指数": round(m.depi, 3),
-                "SGAI_销售管理费用指数": round(m.sgai, 3),
-                "LVGI_财务杠杆变动指数": round(m.lvgi, 3),
-                "TATA_总权责发生额比率": round(m.tata, 3),
-            },
+            "variables": m.labeled(),
             "interpretation_zh": (
                 "M-Score > -1.78，高度怀疑财务粉饰与激进权责发生制操纵！"
                 if res.is_manipulation_suspect
