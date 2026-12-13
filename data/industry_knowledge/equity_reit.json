@@ -14,7 +14,7 @@
     "typical_markup_ratio": 1.25,
     "capex_intensity": "极高重资产",
     "operating_leverage_exposure": "中等偏高经营杠杆",
-    "typical_gross_margin_range": [0.53, 0.74]
+    "typical_gross_margin_range": [0.54, 0.73]
   },
   "financial_guardrails": {
     "dio_healthy_days": 0.0,
@@ -68,10 +68,10 @@
     "fiscal_years": [2025],
     "gross_margin": {
       "verified": true,
-      "sample_n": 11,
-      "tickers": ["WELL", "EQIX", "IRM", "CCI", "EXR", "VICI", "ESS", "SBAC", "WY", "CPT", "BXP"],
-      "median_pct": 64.3,
-      "basis_zh": "同行 11 家 2025 财年年报，毛利率中间一半"
+      "sample_n": 12,
+      "tickers": ["WELL", "EQIX", "IRM", "CCI", "EXR", "VICI", "ESS", "SBAC", "WY", "DOC", "CPT", "BXP"],
+      "median_pct": 62.1,
+      "basis_zh": "同行 12 家 2025 财年年报，毛利率中间一半"
     },
     "inventory": {
       "verified": false,

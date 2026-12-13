@@ -68,12 +68,12 @@
     "fiscal_years": [2025],
     "gross_margin": {
       "verified": false,
-      "sample_n": 5,
+      "sample_n": 6,
       "basis_zh": "未经财报核对（样本不足）"
     },
     "inventory": {
       "verified": false,
-      "sample_n": 3,
+      "sample_n": 4,
       "basis_zh": "本行业不设存货周转基准"
     }
   }
