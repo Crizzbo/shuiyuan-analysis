@@ -414,7 +414,7 @@ export function MarketBreadthAndSectorsCard({
             <div>
               <div className="flex items-center gap-1.5">
                 <span className="text-xs font-bold text-[var(--text-primary)]">
-                  52 周新高 vs 52 周新低净扩展 (Net New Highs)
+                  接近 52 周新高与新低的家数之差
                 </span>
 
                 <InfoTooltip
@@ -452,16 +452,16 @@ export function MarketBreadthAndSectorsCard({
           <div className="flex items-center gap-4 font-mono">
             <div className="text-center">
               <div className="text-xs text-[var(--text-muted)]">52周新高</div>
-              <div className="text-sm font-black text-rose-600">+{ma.high_low.new_52w_highs} 席</div>
+              <div className="text-sm font-black text-rose-600">+{ma.high_low.new_52w_highs} 家</div>
             </div>
             <div className="text-center">
               <div className="text-xs text-[var(--text-muted)]">52周新低</div>
-              <div className="text-sm font-black text-blue-600">-{ma.high_low.new_52w_lows} 席</div>
+              <div className="text-sm font-black text-blue-600">-{ma.high_low.new_52w_lows} 家</div>
             </div>
             <div className="text-center pl-3 border-l border-[var(--border-color)]">
               <div className="text-xs text-[var(--text-muted)]">净扩展指数</div>
               <div className={`text-base font-black ${changeToneClass(ma.high_low.net_expansion)}`}>
-                {ma.high_low.net_expansion >= 0 ? '+' : ''}{ma.high_low.net_expansion} 席
+                {ma.high_low.net_expansion >= 0 ? '+' : ''}{ma.high_low.net_expansion} 家
               </div>
             </div>
           </div>

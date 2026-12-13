@@ -437,7 +437,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                                   : 'bg-slate-50 dark:bg-slate-800/70 text-[var(--text-muted)] border-[var(--border-color)]'
                             }`}
                           >
-                            MoS {formatPct(row.margin_of_safety_pct, { digits: 0, signed: true })}
+                            安全边际 {formatPct(row.margin_of_safety_pct, { digits: 0, signed: true })}
                           </span>
                         )}
                       </div>
@@ -510,7 +510,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                   <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-[var(--text-secondary)]">
                     {wsSummary.win_rate_pct != null && (
                       <span className="text-emerald-700 dark:text-emerald-300 font-bold">
-                        胜率 {formatPct(wsSummary.win_rate_pct)} · 均R {formatNumber(wsSummary.avg_r_multiple, { digits: 2 })}R
+                        胜率 {formatPct(wsSummary.win_rate_pct)} · 平均盈亏比 {formatNumber(wsSummary.avg_r_multiple, { digits: 2 })} 倍
                       </span>
                     )}
                     {wsSummary.us.deployed_capital > 0 && (
@@ -554,7 +554,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                           </div>
                           <div className="text-xs font-mono text-[var(--text-muted)]">
                             成本 {formatMoney(pos.entry_price, pos.market)} → 现价 {formatMoney(pos.current_price, pos.market)} · 止损 {formatMoney(pos.stop_price, pos.market)}
-                            {pos.chandelier_stop_price ? ` · 22D ${formatMoney(pos.chandelier_stop_price, pos.market)}` : ''}
+                            {pos.chandelier_stop_price ? ` · 跟踪止损 ${formatMoney(pos.chandelier_stop_price, pos.market)}` : ''}
                           </div>
                         </div>
                         <div className="text-right font-mono shrink-0 flex items-center gap-2">

@@ -144,7 +144,7 @@ export function SepaFunnelAndSentimentCard({
         {/* 顶尖 VCP 突破候选个股卡片直达 */}
         <div className="space-y-2 pt-2 border-t border-[var(--border-color)]/60">
           <div className="flex items-center justify-between text-xs font-semibold text-[var(--text-secondary)]">
-            <span>临界突破 VCP 精选标的 ({funnel.top_candidates.length}席)</span>
+            <span>临近突破的候选股票（{funnel.top_candidates.length} 只）</span>
             <span className="text-xs text-sky-700 dark:text-sky-300 font-medium">点击进入分析 &rarr;</span>
           </div>
           <div className="space-y-2">

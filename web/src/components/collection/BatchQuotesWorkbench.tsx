@@ -204,7 +204,7 @@ export function BatchQuotesWorkbench({
               )}
               <span className="text-sm font-black">
                 {runningBatchCollect || runningFullUniverse
-                  ? parsedTickerCount === 0 ? '正在流式并发跑完全盘…' : `正在同步 ${parsedTickerCount} 只标的…`
+                  ? parsedTickerCount === 0 ? '正在分批更新全市场报价…' : `正在同步 ${parsedTickerCount} 只标的…`
                   : parsedTickerCount === 0
                   ? `默认一键跑完全盘 (${marketLabel})`
                   : `一键同步指定行情 (${parsedTickerCount} 只)`}
@@ -239,24 +239,24 @@ export function BatchQuotesWorkbench({
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-bold text-[var(--text-primary)] text-xs sm:text-sm">
-                  全盘流式分批并发采集管线 (Chunk-and-Stream 方案1)
+                  全市场报价分批更新
                 </span>
                 <span className="text-xs bg-sky-100 dark:bg-sky-900/50 text-sky-800 dark:text-sky-300 font-bold px-2 py-0.5 rounded-full border border-sky-200 dark:border-sky-500/35 font-mono">
                   全量 {formatNumber(totalUniverse)} 家上市公司
                 </span>
               </div>
               <p className="text-xs text-[var(--text-secondary)]">
-                将万家企业按批次切分（每批 50~100 家），流式轮询生成公式矩阵并并发入账，边渲染边采集，防范云端超时崩溃
+                把全部上市公司分成每批 50 到 100 家依次更新，每批完成就保存，中途断开也能从断点接着做
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2 text-xs">
             <span className="text-xs font-mono text-[var(--text-secondary)] bg-[var(--surface-color)] border border-[var(--border-color)] px-2.5 py-1 rounded-lg">
-              已入账标的: <strong className="text-emerald-600 dark:text-emerald-400">{streamStatus?.total_tickers_archived ?? 0}</strong> 条
+              已保存报价: <strong className="text-emerald-600 dark:text-emerald-400">{streamStatus?.total_tickers_archived ?? 0}</strong> 条
             </span>
             <span className="text-xs font-mono text-[var(--text-secondary)] bg-[var(--surface-color)] border border-[var(--border-color)] px-2.5 py-1 rounded-lg">
-              已完成分块: <strong className="text-sky-600 dark:text-sky-400">{streamStatus?.completed_chunks_count ?? 0}</strong> / {streamStatus?.total_chunks_available ?? 100}
+              已完成批次: <strong className="text-sky-600 dark:text-sky-400">{streamStatus?.completed_chunks_count ?? 0}</strong> / {streamStatus?.total_chunks_available ?? 100}
             </span>
           </div>
         </div>
@@ -264,7 +264,7 @@ export function BatchQuotesWorkbench({
         {streamStatus && (
           <div className="space-y-1">
             <div className="flex justify-between items-center text-xs font-mono text-[var(--text-muted)]">
-              <span>全盘分块覆盖进度: {streamStatus.completed_chunks_count} / {streamStatus.total_chunks_available} Chunks</span>
+              <span>批次进度: {streamStatus.completed_chunks_count} / {streamStatus.total_chunks_available} 批</span>
               <span>{Math.round(((streamStatus.completed_chunks_count || 0) / (streamStatus.total_chunks_available || 100)) * 100)}%</span>
             </div>
             <div className="w-full bg-slate-200/70 dark:bg-slate-800 rounded-full h-2 overflow-hidden">
@@ -278,18 +278,18 @@ export function BatchQuotesWorkbench({
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[var(--text-muted)]">当前断点检查点:</span>
+            <span className="text-[var(--text-muted)]">下次从这里开始:</span>
             <span className="font-mono font-bold text-sky-700 dark:text-sky-300 bg-sky-100/80 dark:bg-sky-900/50 border border-sky-200/70 dark:border-sky-500/30 px-2 py-0.5 rounded-md">
-              Chunk {streamStatus?.next_chunk_to_process ?? 1} (全盘 {formatNumber(totalUniverse)} 家上市公司)
+              第 {streamStatus?.next_chunk_to_process ?? 1} 批（全市场 {formatNumber(totalUniverse)} 家上市公司）
             </span>
             <span className="text-xs text-[var(--text-muted)]">
-              · 最近调度: {streamStatus?.last_run_at ? formatDeviceTime(streamStatus.last_run_at) : '尚未运行'}
+              · 最近一次运行: {streamStatus?.last_run_at ? formatDeviceTime(streamStatus.last_run_at) : '尚未运行'}
             </span>
           </div>
 
           <div className="text-xs text-[var(--text-secondary)] font-medium flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span>断点续传检查点生效中：点击上方主按钮即可从当前断点流式并发推进覆盖。</span>
+            <span>点上方主按钮，会从上次停下的批次接着更新。</span>
           </div>
         </div>
 
@@ -298,7 +298,7 @@ export function BatchQuotesWorkbench({
             <div className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-300 font-medium">
               <CheckIcon className="w-4 h-4 shrink-0" />
               <span>
-                本轮流式成功处理 <strong>{streamResult.total_shards}</strong> 个分片，新落盘 <strong>{streamResult.total_tickers_collected}</strong> 条权威行情，总耗时 {streamResult.elapsed_seconds} 秒
+                这次完成 <strong>{streamResult.total_shards}</strong> 批，新保存 <strong>{streamResult.total_tickers_collected}</strong> 条报价，用时 {streamResult.elapsed_seconds} 秒
               </span>
             </div>
             <div className="text-xs text-[var(--text-muted)] font-mono">
@@ -323,13 +323,13 @@ export function BatchQuotesWorkbench({
               </div>
             </div>
             <div className="ice-block rounded-xl p-3 shadow-2xs space-y-0.5">
-              <div className="text-xs text-[var(--text-muted)]">交易时段感知状态</div>
+              <div className="text-xs text-[var(--text-muted)]">交易时段</div>
               <div className="text-xs font-bold text-[var(--text-primary)] truncate" title={batchResult.market_session_note}>
-                {batchResult.market_session_note || '动态时钟感知就绪'}
+                {batchResult.market_session_note || '已按当前交易时段核对'}
               </div>
             </div>
             <div className="ice-block rounded-xl p-3 shadow-2xs space-y-0.5">
-              <div className="text-xs text-[var(--text-muted)]">落盘时间戳</div>
+              <div className="text-xs text-[var(--text-muted)]">保存时间</div>
               <div className="text-xs font-mono text-[var(--text-secondary)] truncate">{formatDeviceTime(batchResult.collected_at)}</div>
             </div>
           </div>
