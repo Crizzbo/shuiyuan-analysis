@@ -177,7 +177,7 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
           {activeEvent.is_quarantined_rumor && (
             <div className="bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/50 rounded-lg p-3 text-xs text-rose-800 dark:text-rose-300 space-y-1.5">
               <div className="font-bold text-rose-700 dark:text-rose-400 flex items-center gap-1.5">
-                <span>未核实传闻已启动安全隔离</span>
+                <span>这是一条尚未核实的传闻，不进入分析</span>
               </div>
               <p className="text-[11px] opacity-90 leading-relaxed">
                 {activeEvent.verification_note || '尚未核验'}

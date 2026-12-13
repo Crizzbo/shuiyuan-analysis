@@ -6,6 +6,17 @@
  */
 
 /**
+ * 消息的重要级别：名称、说明与样式只在这里定义一次，事件页的卡片、筛选项与各处徽章共用。
+ * 名称与说明须与 config/news_sources.json 的 importance_levels 一致（scripts/test_dashboard_honesty.py 核对）。
+ */
+export const EVENT_LEVELS = [
+  { id: 'P0', label: '极高影响', hint: '可能冲击整个市场或公司存续的消息', badge: 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800', accent: 'rose' },
+  { id: 'P1', label: '重要关注', hint: '业绩、重大合同、并购、管理层变动等', badge: 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800', accent: 'amber' },
+  { id: 'P2', label: '一般披露', hint: '公司治理、融资安排等一般披露', badge: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700', accent: 'cyan' },
+  { id: 'P3', label: '例行资讯', hint: '例行公告与日常披露', badge: 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700', accent: 'slate' },
+] as const
+
+/**
  * 将任意 ISO 8601 或时间戳转换为客户端设备的系统当地时间
  * 输出范式：2026-11-14 09:42:07（UTC+09:00）
  */
@@ -76,10 +87,7 @@ export const CHINESE_LABELS: Record<string, string> = {
   browser_required: '待官方原文核验',
 
   // 3. 事件与情报分级
-  P0: 'P0 极高影响',
-  P1: 'P1 重要关注',
-  P2: 'P2 行业动态',
-  P3: 'P3 常规资讯',
+  ...Object.fromEntries(EVENT_LEVELS.map((level) => [level.id, level.label])),
   Confirmed_Fact: '官方原文',
   Issuer_Statement: '公司自家发布',
   Corroborated_Report: '媒体报道',
@@ -278,20 +286,10 @@ export function toList(val?: string[] | string | null): string[] {
   return String(val).split(/\s+/).filter(Boolean)
 }
 
-/**
- * 事件严重性徽章样式与自然中文文本映射 (SSOT)
- */
+/** 事件重要级别的徽章：名称与样式取自 EVENT_LEVELS，不认识的级别按最低一级显示 */
 export function getSeverityBadge(sev?: string): { text: string; cls: string } {
-  switch (String(sev || '').toUpperCase()) {
-    case 'P0':
-      return { text: '极高影响', cls: 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800' }
-    case 'P1':
-      return { text: '重要关注', cls: 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800' }
-    case 'P2':
-      return { text: '行业动态', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700' }
-    default:
-      return { text: '常规资讯', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700' }
-  }
+  const level = EVENT_LEVELS.find((l) => l.id === String(sev || '').toUpperCase()) ?? EVENT_LEVELS[EVENT_LEVELS.length - 1]
+  return { text: level.label, cls: level.badge }
 }
 
 /**

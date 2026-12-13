@@ -13,6 +13,12 @@
     {"id": "unregistered", "label": "来源未登记", "counts_as_fact": false, "verification": "Unregistered_Source",
      "hint": "来源不在登记表内，不当事实用"}
   ],
+  "importance_levels": [
+    {"id": "P0", "label": "极高影响", "hint": "可能冲击整个市场或公司存续的消息"},
+    {"id": "P1", "label": "重要关注", "hint": "业绩、重大合同、并购、管理层变动等"},
+    {"id": "P2", "label": "一般披露", "hint": "公司治理、融资安排等一般披露"},
+    {"id": "P3", "label": "例行资讯", "hint": "例行公告与日常披露"}
+  ],
   "verification_labels": {
     "Confirmed_Fact": {"label": "官方原文", "tone": "success"},
     "Issuer_Statement": {"label": "公司自家发布", "tone": "info"},

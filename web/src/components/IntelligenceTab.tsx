@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { EVENT_LEVELS, toChinese } from '../utils/format'
 import type { EventsData, EventItem, TerminalNewsItem } from '../types/api'
 import { api } from '../services/api'
 import { getErrorMessage, showToast } from '../utils/toast'
@@ -18,7 +19,7 @@ export interface IntelligenceTabProps {
 
 /**
  * 事件情报总控工作台 (Intelligence Tab)
- * 双模式驱动：权威事件雷达 (Event Radar) + 官方资讯流水 (Official News Stream)
+ * 两个视图：全部消息（按重要级别与核实状态筛选）与消息原文流水
  * 严格践行 pstack 极简架构与原子解耦准则
  */
 export function IntelligenceTab({
@@ -91,8 +92,8 @@ export function IntelligenceTab({
     setIsExtracting(true)
     showToast({
       type: 'info',
-      title: '官方公告与资讯同步',
-      message: '正在同步权威监管披露与官方新闻最新资讯...',
+      title: '消息采集',
+      message: '正在提交消息采集任务…',
     })
 
     try {
@@ -100,8 +101,8 @@ export function IntelligenceTab({
       if (res.ok) {
         showToast({
           type: 'success',
-          title: '官方资讯同步已完成',
-          message: '最新官方监管披露与权威资讯已完成核验与存证。',
+          title: '消息采集任务已提交',
+          message: '执行情况与结果见采集中心的任务清单。',
         })
         await Promise.all([loadEvents(), loadNews()])
       } else {
@@ -128,8 +129,8 @@ export function IntelligenceTab({
     setIsDistilling(true)
     showToast({
       type: 'info',
-      title: '资讯深度解析与影响评估',
-      message: '正在对权威资讯进行标的识别、影响级别评估与业务传导深度分析...',
+      title: '整理新消息',
+      message: '正在识别新消息涉及的公司并评定重要级别…',
     })
 
     try {
@@ -142,8 +143,8 @@ export function IntelligenceTab({
             : 0
         showToast({
           type: 'success',
-          title: '资讯影响分析完成',
-          message: `新增解析 ${newCount} 篇重要资讯，共收录 ${stats.total_events || 0} 篇官方核实事件。`,
+          title: '整理完成',
+          message: `新整理 ${newCount} 条，消息库共 ${stats.total_events || 0} 条。`,
         })
         await Promise.all([loadEvents(), loadNews()])
       } else {
@@ -321,13 +322,20 @@ export function IntelligenceTab({
   const rumorCount = verCounts.Unverified_Rumor ?? 0
   const ratioDenom = Math.max(1, totalEventsCount)
 
+  // 各重要级别卡片的配色（级别名称与说明取自 EVENT_LEVELS）
+  const LEVEL_CARD_STYLE: Record<string, { topBorder: string; barColor: string; textColor: string; activeRing: string }> = {
+    rose: { topBorder: 'border-t-rose-500', barColor: 'bg-rose-500', textColor: 'text-rose-600 dark:text-rose-400', activeRing: 'ring-2 ring-rose-500 border-rose-400' },
+    amber: { topBorder: 'border-t-amber-500', barColor: 'bg-amber-500', textColor: 'text-amber-600 dark:text-amber-400', activeRing: 'ring-2 ring-amber-500 border-amber-400' },
+    cyan: { topBorder: 'border-t-cyan-500', barColor: 'bg-cyan-500', textColor: 'text-cyan-700 dark:text-cyan-300', activeRing: 'ring-2 ring-cyan-500 border-cyan-400' },
+    slate: { topBorder: 'border-t-slate-400', barColor: 'bg-slate-400', textColor: 'text-slate-600 dark:text-slate-300', activeRing: 'ring-2 ring-sky-400 border-sky-400' },
+  }
+
   const kpiCards = [
     {
       id: 'ALL',
       kind: 'severity' as const,
-      title: '全市场收录事件',
-      sub: '美日官方与核心信源',
-      tag: '全部',
+      title: '全部消息',
+      sub: '消息库里的全部消息',
       count: data?.total_events ?? '—',
       ratio: 100,
       isSelected: severityFilter === 'ALL' && statusFilter === 'ALL' && activeView === 'radar',
@@ -342,92 +350,30 @@ export function IntelligenceTab({
         setActiveView('radar')
       },
     },
-    {
-      id: 'P0',
-      kind: 'severity' as const,
-      title: '极高影响事件',
-      sub: '重大催化与风险冲击',
-      tag: 'P0',
-      count: sevCounts.P0 ?? 0,
-      ratio: Math.min(100, Math.round(((sevCounts.P0 ?? 0) / ratioDenom) * 100)),
-      isSelected: severityFilter === 'P0' && activeView === 'radar',
-      topBorder: 'border-t-rose-500',
-      barColor: 'bg-rose-500',
-      textColor: 'text-rose-600 dark:text-rose-400',
-      activeRing: 'ring-2 ring-rose-500 border-rose-400',
-      effectCls: (sevCounts.P0 ?? 0) > 0 && severityFilter === 'P0' ? 'flame-surge' : '',
-      onClick: () => {
-        handleSeverityFilterChange('P0')
-        handleStatusFilterChange('ALL')
-        setActiveView('radar')
-      },
-    },
-    {
-      id: 'P1',
-      kind: 'severity' as const,
-      title: '重要关注事件',
-      sub: '业绩指引与产业异动',
-      tag: 'P1',
-      count: sevCounts.P1 ?? 0,
-      ratio: Math.min(100, Math.round(((sevCounts.P1 ?? 0) / ratioDenom) * 100)),
-      isSelected: severityFilter === 'P1' && activeView === 'radar',
-      topBorder: 'border-t-amber-500',
-      barColor: 'bg-amber-500',
-      textColor: 'text-amber-600 dark:text-amber-400',
-      activeRing: 'ring-2 ring-amber-500 border-amber-400',
-      effectCls: '',
-      onClick: () => {
-        handleSeverityFilterChange('P1')
-        handleStatusFilterChange('ALL')
-        setActiveView('radar')
-      },
-    },
-    {
-      id: 'P2',
-      kind: 'severity' as const,
-      title: '行业动态情报',
-      sub: '供应链与板块轮动',
-      tag: 'P2',
-      count: sevCounts.P2 ?? 0,
-      ratio: Math.min(100, Math.round(((sevCounts.P2 ?? 0) / ratioDenom) * 100)),
-      isSelected: severityFilter === 'P2' && activeView === 'radar',
-      topBorder: 'border-t-cyan-500',
-      barColor: 'bg-cyan-500',
-      textColor: 'text-cyan-700 dark:text-cyan-300',
-      activeRing: 'ring-2 ring-cyan-500 border-cyan-400',
-      effectCls: '',
-      onClick: () => {
-        handleSeverityFilterChange('P2')
-        handleStatusFilterChange('ALL')
-        setActiveView('radar')
-      },
-    },
-    {
-      id: 'P3',
-      kind: 'severity' as const,
-      title: '常规资讯归档',
-      sub: '常规公告与日度例行披露',
-      tag: 'P3',
-      count: sevCounts.P3 ?? 0,
-      ratio: Math.min(100, Math.round(((sevCounts.P3 ?? 0) / ratioDenom) * 100)),
-      isSelected: severityFilter === 'P3' && activeView === 'radar',
-      topBorder: 'border-t-slate-400',
-      barColor: 'bg-slate-400',
-      textColor: 'text-slate-600 dark:text-slate-300',
-      activeRing: 'ring-2 ring-sky-400 border-sky-400',
-      effectCls: severityFilter === 'P3' ? 'frost-crystal' : '',
-      onClick: () => {
-        handleSeverityFilterChange('P3')
-        handleStatusFilterChange('ALL')
-        setActiveView('radar')
-      },
-    },
+    ...EVENT_LEVELS.map((level) => {
+      const count = sevCounts[level.id] ?? 0
+      return {
+        id: level.id as string,
+        kind: 'severity' as const,
+        title: level.label as string,
+        sub: level.hint as string,
+        count,
+        ratio: Math.min(100, Math.round((count / ratioDenom) * 100)),
+        isSelected: severityFilter === level.id && activeView === 'radar',
+        ...LEVEL_CARD_STYLE[level.accent],
+        effectCls: '',
+        onClick: () => {
+          handleSeverityFilterChange(level.id)
+          handleStatusFilterChange('ALL')
+          setActiveView('radar')
+        },
+      }
+    }),
     {
       id: 'Unverified_Rumor',
       kind: 'status' as const,
-      title: '传闻风险隔离',
-      sub: rumorCount > 0 ? '未获官方证实已熔断' : '全盘零未核实传闻',
-      tag: '隔离池',
+      title: '待核实传闻',
+      sub: rumorCount > 0 ? '未经证实，不进入分析' : '当前没有待核实的传闻',
       count: rumorCount,
       ratio: Math.min(100, Math.round((rumorCount / ratioDenom) * 100)),
       isSelected: statusFilter === 'Unverified_Rumor' && activeView === 'radar',
@@ -435,7 +381,7 @@ export function IntelligenceTab({
       barColor: 'bg-rose-600',
       textColor: rumorCount > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400',
       activeRing: 'ring-2 ring-rose-500 border-rose-500',
-      effectCls: rumorCount > 0 && statusFilter === 'Unverified_Rumor' ? 'flame-surge' : '',
+      effectCls: '',
       onClick: () => {
         handleStatusFilterChange('Unverified_Rumor')
         handleSeverityFilterChange('ALL')
@@ -455,20 +401,21 @@ export function IntelligenceTab({
           <div className="space-y-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-black text-[var(--text-primary)] tracking-tight">
-                事件情报与权威监管雷达
+                事件情报
               </h1>
-              <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-bold font-mono">
-                SEC · JPX · 传闻隔离风控
-              </span>
               {rumorCount > 0 && (
                 <span className="text-[10px] px-2 py-0.5 rounded-full font-bold flame-badge flex items-center gap-1">
                   <ShieldCheckIcon className="w-3 h-3" />
-                  <span>隔离 {rumorCount} 条未核实传闻</span>
+                  <span>{rumorCount} 条待核实传闻</span>
                 </span>
               )}
             </div>
             <p className="text-xs text-[var(--text-muted)]">
-              实时追踪 SEC 8-K/10-K、东证适时披露与央行监管动态，自动隔离未核实传闻并穿透微观业务传导影响。
+              消息库共 {totalEventsCount} 条
+              {Object.keys(verCounts).length > 0
+                ? `：${Object.entries(verCounts).map(([status, count]) => `${toChinese(status)} ${count} 条`).join('、')}`
+                : ''}
+              。只有官方原文可以当作事实使用。
             </p>
           </div>
         </div>
@@ -483,10 +430,10 @@ export function IntelligenceTab({
                 ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800'
                 : 'bg-white/90 dark:bg-slate-800/90 hover:bg-sky-50 dark:hover:bg-slate-700 text-sky-900 dark:text-sky-200 border border-sky-200 dark:border-sky-800 hover:border-sky-300'
             }`}
-            title="同步官方披露公告，实时核验与拉取最新公开资讯"
+            title="联网读取已登记来源的最新消息（提交为后台任务）"
           >
             <ZapIcon className={`w-3.5 h-3.5 text-amber-500 ${isExtracting ? 'animate-spin' : ''}`} />
-            <span>{isExtracting ? '同步资讯中...' : '即时同步官方资讯'}</span>
+            <span>{isExtracting ? '提交中…' : '采集最新消息'}</span>
           </button>
 
           <button
@@ -498,10 +445,10 @@ export function IntelligenceTab({
                 ? 'bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-300'
                 : 'bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white'
             }`}
-            title="对已收录资讯进行标的归属识别、影响级别评估与微观业务传导分析"
+            title="对消息库里尚未整理的消息识别涉及的公司、评定重要级别（只用本地数据）"
           >
             <BrainIcon className={`w-3.5 h-3.5 ${isDistilling ? 'animate-spin text-sky-600' : 'text-white'}`} />
-            <span>{isDistilling ? '深度分析中...' : '深度解析与影响评估'}</span>
+            <span>{isDistilling ? '整理中…' : '整理并评级新消息'}</span>
           </button>
         </div>
       </div>
@@ -520,9 +467,6 @@ export function IntelligenceTab({
             <div className="flex items-center justify-between gap-1">
               <span className="text-[11px] font-semibold text-[var(--text-secondary)] truncate">
                 {card.title}
-              </span>
-              <span className="text-[9px] px-1.5 py-0.2 rounded font-mono bg-sky-50/90 dark:bg-slate-800/90 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800/60 shrink-0">
-                {card.tag}
               </span>
             </div>
             <div className={`text-2xl font-black font-mono ${card.textColor}`}>
@@ -554,7 +498,7 @@ export function IntelligenceTab({
             }`}
           >
             <TargetIcon className="w-3.5 h-3.5" />
-            <span>权威事件雷达</span>
+            <span>全部消息</span>
             <span
               className={`text-[10px] px-2 py-0.5 rounded-full font-mono ${
                 activeView === 'radar'
@@ -576,7 +520,7 @@ export function IntelligenceTab({
             }`}
           >
             <NewspaperIcon className="w-3.5 h-3.5" />
-            <span>官方资讯流水</span>
+            <span>消息原文流水</span>
             <span
               className={`text-[10px] px-2 py-0.5 rounded-full font-mono ${
                 activeView === 'news'
@@ -592,7 +536,7 @@ export function IntelligenceTab({
         <div className="flex items-center gap-2 text-[11px] font-mono text-[var(--text-muted)] px-1">
           <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse" />
           <span>
-            覆盖 {data?.available_dates?.length ?? 0} 个日期归档 · 点击下方事件卡穿透研报与估值影响
+            消息分布在 {data?.available_dates?.length ?? 0} 个日期 · 点击消息卡片查看详情
           </span>
         </div>
       </div>

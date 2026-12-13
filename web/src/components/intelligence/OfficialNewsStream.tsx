@@ -79,7 +79,7 @@ export const OfficialNewsStream: React.FC<OfficialNewsStreamProps> = ({
               官方监管机构与交易所资讯流
             </h3>
             <p className="text-xs text-[var(--text-muted)] mt-0.5">
-              覆盖 SEC、东京证券交易所 (JPX)、美联储 (FED) 及官方通讯社权威公开信源。
+              已登记来源的消息原文，按发布时间排列。
             </p>
           </div>
         </div>

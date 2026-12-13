@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react'
 import type { EventItem, EventsData } from '../../types/api'
 import { Pagination } from '../Pagination'
-import { toList, getSeverityBadge, getVerificationBadge, formatSourceName, formatDeviceTime } from '../../utils/format'
+import { EVENT_LEVELS, toList, getSeverityBadge, getVerificationBadge, formatSourceName, formatDeviceTime } from '../../utils/format'
 import {
   EntityPills,
   MicroImpactBox,
@@ -49,13 +49,7 @@ export interface EventRadarViewProps {
   onSelectTicker?: (ticker: string) => void
 }
 
-const SEVERITY_FILTERS = [
-  { id: 'ALL', label: '全部级别' },
-  { id: 'P0', label: '极高影响' },
-  { id: 'P1', label: '重要关注' },
-  { id: 'P2', label: '行业动态' },
-  { id: 'P3', label: '常规资讯' },
-]
+const SEVERITY_FILTERS = [{ id: 'ALL', label: '全部级别' }, ...EVENT_LEVELS.map((level) => ({ id: level.id as string, label: level.label as string }))]
 
 function cleanContentSnippet(raw?: string): string {
   if (!raw) return ''
@@ -207,7 +201,7 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
           {/* 右侧：总览与已收录统计 */}
           <div className="text-xs text-[var(--text-muted)] font-mono flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse" />
-            <span>收录 {availableDates.length} 个历史日期（按世界标准时间 UTC 归日） · 共 {data?.total_events ?? 0} 篇权威事件</span>
+            <span>收录 {availableDates.length} 个历史日期（按世界标准时间 UTC 归日） · 共 {data?.total_events ?? 0} 条消息</span>
           </div>
         </div>
 
@@ -453,7 +447,7 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
                       <div className="shrink-0">
                         {ev.is_quarantined_rumor ? (
                           <span className="px-2 py-0.5 rounded text-[11px] flame-badge font-semibold flex items-center gap-1">
-                            传闻隔离
+                            待核实传闻
                           </span>
                         ) : (
                           <span className={`px-2 py-0.5 rounded text-[11px] border font-medium ${vBadge.cls}`}>
