@@ -20,12 +20,14 @@ UNKNOWN_REASON = "名称表、登记名单、行情与财报里都查不到这�
 CURRENCY_NAMES = {"USD": "美元", "JPY": "日元"}
 
 
-def _gate(pack: FactPack, rule: ReadingRule) -> Optional[Reading]:
+def _gate(pack: FactPack, rule: ReadingRule, book: RuleBook) -> Optional[Reading]:
     """共用准入；返回 None 表示放行。"""
     if not pack.identity.known:
         return not_applicable(rule, UNKNOWN_REASON)
     if rule.company_only and not pack.identity.is_company:
         return not_applicable(rule, NON_COMPANY_REASON)
+    if rule.skip_financial and pack.industry.industry_id in book.financial_industries:
+        return not_applicable(rule, book.labels["financial_not_applicable"])
     if rule.statements == "NONE":
         return None
     if pack.statements.state is FactState.MISSING or pack.statements.grade is StatementGrade.NONE:
@@ -100,5 +102,5 @@ def analyze(pack: FactPack, rules: Optional[RuleBook] = None) -> StockAnalysis:
     """对一只股票的事实包做全部读数并归纳结论。"""
     book = rules or load_rules()
     check_registry(book)
-    readings = [_gate(pack, rule) or RUNNERS[rule.id](pack, rule, book) for rule in book.readings]
+    readings = [_gate(pack, rule, book) or RUNNERS[rule.id](pack, rule, book) for rule in book.readings]
     return StockAnalysis(pack=pack, readings=tuple(readings), conclusion=_conclude(pack, readings, book), rules_version=book.version)

@@ -269,6 +269,18 @@ class TestStockAnalysisTrunk(unittest.TestCase):
         self.assertAlmostEqual(partial.value, 100.0)
         self.assertIn(load_rules().labels["debt_basis_notes"]["SINGLE_INSTRUMENT"], partial.caveat)
 
+    def test_bank_skips_readings_that_assume_an_ordinary_company(self):
+        bank = IndustryRef(mapped=True, industry_id="banks", name="银行", sector_name="金融")
+        readings = by_id(make_pack(industry=bank))
+        skipped = {rule.id for rule in load_rules().readings if rule.skip_financial}
+        self.assertEqual(skipped, {"cash_conversion", "earnings_quality", "net_cash", "default_distance"})
+        for rid in skipped:
+            self.assertIs(readings[rid].state, ReadingState.NOT_APPLICABLE, rid)
+            self.assertEqual(readings[rid].explanation, load_rules().labels["financial_not_applicable"])
+        # 其余读数照常计算；非金融行业不受影响
+        self.assertIs(readings["operating_margin"].state, ReadingState.COMPUTED)
+        self.assertIs(by_id(make_pack())["net_cash"].state, ReadingState.COMPUTED)
+
     def test_company_without_debt_has_no_default_question(self):
         no_debt = {**CURRENT, "total_debt": 0.0, "short_term_debt": None, "long_term_debt": None}
         pack = make_pack(statements=replace(make_pack().statements, current=no_debt, debt_basis="NOT_REPORTED"))

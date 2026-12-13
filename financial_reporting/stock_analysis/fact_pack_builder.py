@@ -32,7 +32,6 @@ from financial_reporting.terminal_mixins._common import _safe_read_json, resolve
 from financial_reporting.valuation_anchor import corridor_anchor
 
 UNMAPPED_INDUSTRIES = ("general", "general_corporate")
-FINANCIAL_INDUSTRIES = ("banks", "insurance")
 TONE_STATES = {"live": FactState.AVAILABLE, "baseline": FactState.AVAILABLE, "stale": FactState.STALE}
 # 财报科目：规则表键名 → 归一化财报对象上的字段名（其余科目在 extra_fields 里，键名相同）
 STATEMENT_FIELDS = {
@@ -213,7 +212,7 @@ def build_fact_pack(svc: Any, ticker: str, rules: RuleBook) -> FactPack:
         return build_normalized_company_facts(
             ticker=clean, market=market, display_currency=currency, raw_table=table, dossier=dossier, sec_rec=sec_rec,
             cur_price=quote.price, quotes_map=quotes_map, data_dir=svc.data_dir,
-            is_financial_industry=industry.industry_id in FINANCIAL_INDUSTRIES,
+            is_financial_industry=industry.industry_id in rules.financial_industries,
         )
 
     statements = _statements(normalize(raw_table), official) if is_company else StatementsFact(state=FactState.MISSING)

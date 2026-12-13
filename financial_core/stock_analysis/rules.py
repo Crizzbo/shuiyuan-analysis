@@ -32,6 +32,7 @@ class ReadingRule:
     company_only: bool
     statements: str  # OFFICIAL / ANY / NONE
     own_gap: bool = False  # 缺口不属于行情、日线、财报三类事实，缺少输入时单独列入待补清单
+    skip_financial: bool = False  # 银行、保险类公司不适用（按一般企业口径计算没有意义）
 
     def accepts(self, grade: StatementGrade) -> bool:
         """这项读数能否用该可信等级的财报计算。"""
@@ -53,6 +54,7 @@ class RuleBook:
     trend_checks: Mapping[str, str]
     asset_class_labels: Mapping[str, str]
     labels: Mapping[str, Any]
+    financial_industries: Tuple[str, ...] = ()  # 归入这些行业的公司按金融类处理
 
 
 def parse_rules(raw: Dict[str, Any]) -> RuleBook:
@@ -71,6 +73,7 @@ def parse_rules(raw: Dict[str, Any]) -> RuleBook:
             id=str(item.get("id") or ""), group=str(item.get("group") or ""), label=str(item.get("label") or ""),
             unit=str(item.get("unit") or ""), company_only=item.get("company_only"), statements=str(item.get("statements") or ""),
             own_gap=item.get("own_gap", False),
+            skip_financial=item.get("skip_financial", False),
         )
         if not rule.id or not rule.label:
             raise ValueError(f"读数规则缺少 id 或 label：{item}")
@@ -80,8 +83,8 @@ def parse_rules(raw: Dict[str, Any]) -> RuleBook:
             raise ValueError(f"读数 {rule.id} 的单位 {rule.unit} 不在允许范围 {UNITS}")
         if rule.statements not in STATEMENT_NEEDS:
             raise ValueError(f"读数 {rule.id} 的 statements 必须是 {STATEMENT_NEEDS} 之一")
-        if not isinstance(rule.company_only, bool) or not isinstance(rule.own_gap, bool):
-            raise ValueError(f"读数 {rule.id} 的 company_only、own_gap 必须是 true 或 false")
+        if not all(isinstance(flag, bool) for flag in (rule.company_only, rule.own_gap, rule.skip_financial)):
+            raise ValueError(f"读数 {rule.id} 的 company_only、own_gap、skip_financial 必须是 true 或 false")
         readings.append(rule)
     ids = [r.id for r in readings]
     if not readings or len(set(ids)) != len(ids):
@@ -109,6 +112,11 @@ def parse_rules(raw: Dict[str, Any]) -> RuleBook:
                 "disclosure_stances": {"alert", "watch", "neutral"}}
     if not isinstance(labels.get("quote_sources"), dict) or not labels.get("unknown_quote_source"):
         raise ValueError("个股分析规则表 labels 缺少 quote_sources 或 unknown_quote_source")
+    financial = raw.get("financial_industries")
+    if not isinstance(financial, list) or not financial or not all(isinstance(i, str) and i for i in financial):
+        raise ValueError("个股分析规则表 financial_industries 为空或含空值")
+    if not isinstance(labels.get("financial_not_applicable"), str) or not labels["financial_not_applicable"]:
+        raise ValueError("个股分析规则表 labels 缺少 financial_not_applicable")
     notes = labels.get("debt_basis_notes")
     if not isinstance(notes, dict) or not all(isinstance(v, str) and v for v in notes.values()):
         raise ValueError("个股分析规则表 labels.debt_basis_notes 缺失或含空文字")
@@ -121,6 +129,7 @@ def parse_rules(raw: Dict[str, Any]) -> RuleBook:
         version=version, groups=groups, readings=tuple(readings), thresholds=dict(thresholds),
         statement_items=dict(raw["statement_items"]), credit_grades=dict(credit_grades),
         trend_checks=dict(raw["trend_checks"]), asset_class_labels=dict(raw["asset_class_labels"]), labels=dict(labels),
+        financial_industries=tuple(financial),
     )
 
 

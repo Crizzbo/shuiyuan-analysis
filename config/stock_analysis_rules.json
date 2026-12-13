@@ -1,6 +1,7 @@
 {
-  "version": "2026-12-13.3",
+  "version": "2026-12-13.4",
   "说明": "个股分析主干的唯一规则表（financial_core/stock_analysis/rules.py 读取并校验）。新增一项读数：在 readings 追加一项，并在 financial_core/stock_analysis/readings.py 登记同名计算函数，页面无需改动。行业阈值不写在这里，一律取自 data/industry_knowledge 的行业档案。statements 取值：OFFICIAL＝只接受官方财报底账；ANY＝人工整理的财报也可计算但标注“未核对”；NONE＝不需要财报。改动请升级 version。",
+  "financial_industries": ["banks", "insurance"],
   "groups": [
     {"id": "industry", "label": "行业方法", "hint": "用公司自己的数字对照所属行业的典型区间与红线"},
     {"id": "quality", "label": "经营与财务质量", "hint": "盈利能力、现金含量与报表可信度"},
@@ -17,10 +18,10 @@
     {"id": "revenue_growth", "group": "quality", "label": "收入同比增长", "unit": "pct", "company_only": true, "statements": "ANY"},
     {"id": "operating_margin", "group": "quality", "label": "营业利润率", "unit": "pct", "company_only": true, "statements": "ANY"},
     {"id": "return_on_equity", "group": "quality", "label": "净资产收益率", "unit": "pct", "company_only": true, "statements": "ANY"},
-    {"id": "cash_conversion", "group": "quality", "label": "利润的现金含量", "unit": "pct", "company_only": true, "statements": "ANY"},
-    {"id": "earnings_quality", "group": "quality", "label": "报表操纵风险筛查", "unit": "score", "company_only": true, "statements": "OFFICIAL"},
-    {"id": "net_cash", "group": "risk", "label": "净现金", "unit": "money", "company_only": true, "statements": "ANY"},
-    {"id": "default_distance", "group": "risk", "label": "违约安全距离", "unit": "times", "company_only": true, "statements": "OFFICIAL"},
+    {"id": "cash_conversion", "group": "quality", "label": "利润的现金含量", "unit": "pct", "company_only": true, "statements": "ANY", "skip_financial": true},
+    {"id": "earnings_quality", "group": "quality", "label": "报表操纵风险筛查", "unit": "score", "company_only": true, "statements": "OFFICIAL", "skip_financial": true},
+    {"id": "net_cash", "group": "risk", "label": "净现金", "unit": "money", "company_only": true, "statements": "ANY", "skip_financial": true},
+    {"id": "default_distance", "group": "risk", "label": "违约安全距离", "unit": "times", "company_only": true, "statements": "OFFICIAL", "skip_financial": true},
     {"id": "volatility", "group": "risk", "label": "近 60 个交易日波动率", "unit": "pct", "company_only": false, "statements": "NONE"},
     {"id": "recent_disclosures", "group": "disclosure", "label": "近期申报事项", "unit": "docs", "company_only": true, "statements": "NONE", "own_gap": true},
     {"id": "trend_structure", "group": "trend", "label": "均线趋势结构", "unit": "count", "company_only": false, "statements": "NONE"},
@@ -88,6 +89,7 @@
     "quote_sources": {"google_sheets_concurrent_collector": "Google 行情表", "google_finance_raw": "Google 行情表", "Yahoo Finance 历史归档日线 (前收盘基准)": "日线归档的最近收盘价"},
     "unknown_quote_source": "未登记的行情来源",
     "disclosure_stances": {"alert": "要立即核对", "watch": "需关注", "neutral": "例行事项"},
+    "financial_not_applicable": "银行与保险公司的资产、负债和现金流以存贷款与保险准备金为主，这项按一般企业的口径计算没有意义",
     "debt_basis_notes": {
       "NOT_REPORTED": "财报没有列示任何有息负债科目，这里按没有有息负债计算",
       "SINGLE_INSTRUMENT": "财报只按单项债务工具列示，有息负债取其中最大的一组，合计可能偏低",
