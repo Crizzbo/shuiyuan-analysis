@@ -143,7 +143,7 @@ export function IndustrySupplyChainCard({
           {eco && (
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div className="p-2 rounded-lg bg-slate-50/70 dark:bg-slate-900/50 border border-[var(--border-color)]/50">
-                <div className="text-xs text-[var(--text-muted)]">行业常态毛利率带</div>
+                <div className="text-xs text-[var(--text-muted)]">行业常态毛利率区间（仅供参考）</div>
                 <div className="font-mono font-bold text-[var(--text-primary)] mt-0.5">
                   {eco.typical_gross_margin_range_pct[0]}% ~ {eco.typical_gross_margin_range_pct[1]}%
                 </div>
@@ -166,6 +166,44 @@ export function IndustrySupplyChainCard({
               {vsInd.dio_verdict && (
                 <div className="text-[var(--text-secondary)]">• 存货周转：{vsInd.dio_verdict}</div>
               )}
+            </div>
+          )}
+
+          {vsInd?.peer_comparison && vsInd.peer_comparison.rows.length > 0 && (
+            <div className="p-2.5 rounded-lg bg-slate-50/70 dark:bg-slate-900/50 border border-[var(--border-color)]/50 space-y-1.5 text-xs">
+              <div className="font-bold text-[var(--text-primary)]">
+                [{ticker}] 与同行中位数比较
+                {vsInd.peer_comparison.company_fiscal_year ? `（${vsInd.peer_comparison.company_fiscal_year} 财年）` : ''}
+              </div>
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="text-[var(--text-muted)]">
+                    <th className="text-left font-normal py-0.5">指标</th>
+                    <th className="text-right font-normal py-0.5">本公司</th>
+                    <th className="text-right font-normal py-0.5">同行中位数</th>
+                    <th className="text-right font-normal py-0.5">高低</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {vsInd.peer_comparison.rows.map(row => (
+                    <tr key={row.key} className="border-t border-[var(--border-color)]/40">
+                      <td className="py-0.5 text-[var(--text-secondary)]">{row.label_zh}</td>
+                      <td className="py-0.5 text-right font-mono text-[var(--text-primary)]">
+                        {row.company == null ? '—' : `${formatNumber(row.company, { digits: 1 })}%`}
+                      </td>
+                      <td className="py-0.5 text-right font-mono text-[var(--text-primary)]">
+                        {row.peer_median == null ? '—' : `${formatNumber(row.peer_median, { digits: 1 })}%`}
+                      </td>
+                      <td className="py-0.5 text-right text-[var(--text-secondary)]">
+                        {row.position === 'ABOVE' ? '高于' : row.position === 'BELOW' ? '低于' : row.position === 'EQUAL' ? '持平' : '无法比较'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="text-[var(--text-muted)] leading-relaxed">
+                {vsInd.peer_comparison.basis_zh}：{vsInd.peer_comparison.peer_tickers.join('、')}
+              </div>
             </div>
           )}
 

@@ -230,6 +230,20 @@ export interface CompanyAnalysisData {
       dio_verdict?: string | null
       dio_status?: 'HEALTHY' | 'SLOW' | 'WARNING' | 'PROCESS_INVENTORY' | null
       industry_dio_warning_days?: number | null
+      /** 与规模最接近的同行逐项比较：只标高低，不下结论 */
+      peer_comparison?: {
+        peer_tickers: string[]
+        company_fiscal_year?: number | null
+        basis_zh: string
+        rows: {
+          key: string
+          label_zh: string
+          company: number | null
+          peer_median: number | null
+          peer_count: number
+          position: 'ABOVE' | 'BELOW' | 'EQUAL' | null
+        }[]
+      } | null
     } | null
   }
   industry_peers?: IndustryPeerItem[]
