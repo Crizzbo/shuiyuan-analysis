@@ -438,7 +438,7 @@ class OfficialSecEdgarCollector:
             return _series_val_for_date(get_all_series(tag_list, prefer_ccy=primary_ccy), end_date, strict=True)
 
         rev_series = get_all_series(cls.REVENUE_TAGS, prefer_ccy=primary_ccy)
-        cogs_series = get_all_series(cls.COGS_TAGS, prefer_ccy=primary_ccy)
+        cogs_series = get_all_series(_tags.order_cost_tags_for_company(cls.COGS_TAGS, [us_gaap, ifrs]), prefer_ccy=primary_ccy)
         op_inc_series = get_all_series(cls.OP_INCOME_TAGS, prefer_ccy=primary_ccy)
         net_inc_series = get_all_series(cls.NET_INCOME_TAGS, prefer_ccy=primary_ccy)
         cfo_series = get_all_series(cls.CFO_TAGS, prefer_ccy=primary_ccy)

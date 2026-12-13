@@ -98,7 +98,7 @@ def extract_multi_year_history(
     rev_s = _ann(collector_cls.REVENUE_TAGS)
     if not rev_s:
         return []
-    cogs_s = _ann(collector_cls.COGS_TAGS)
+    cogs_s = _ann(_tags.order_cost_tags_for_company(collector_cls.COGS_TAGS, namespaces))
     op_s = _ann(collector_cls.OP_INCOME_TAGS)
     ni_s = _ann(collector_cls.NET_INCOME_TAGS)
     cfo_s = _ann(collector_cls.CFO_TAGS)

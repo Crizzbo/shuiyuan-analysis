@@ -385,3 +385,40 @@ LIABILITIES_AND_EQUITY_TAGS: Tuple[str, ...] = (
     "TotalEquityAndLiabilities",
     "LiabilitiesAndEquity",
 )
+
+
+def order_cost_tags_for_company(tags: Tuple[str, ...], namespaces) -> Tuple[str, ...]:
+    """同一份年报里同时申报了多个营业成本科目时，按最新年报全年数从大到小排在前面。
+
+    营业成本总额必然不小于其中任何一个分项：卡特彼勒同一份 10-K 里 CostOfGoodsAndServicesSold 只有 4900 万
+    （某一分部的小项），CostOfRevenue 才是 447 亿的总额，按固定顺序取第一个会算出 99.9% 的毛利率与 13 万天的库存周转。
+    只在两个以上科目落在同一个最新年报截止日时调整，其余情况保持原顺序。
+    """
+    from datetime import date
+
+    latest = {}
+    for tag in tags:
+        for ns in namespaces or []:
+            for unit_rows in ((ns or {}).get(tag) or {}).get("units", {}).values():
+                for it in unit_rows:
+                    if it.get("form") not in ("10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A"):
+                        continue
+                    if not it.get("start") or not it.get("end") or not isinstance(it.get("val"), (int, float)):
+                        continue
+                    try:
+                        days = (date.fromisoformat(str(it["end"])[:10]) - date.fromisoformat(str(it["start"])[:10])).days
+                    except ValueError:
+                        continue
+                    if days < 300:
+                        continue
+                    key = (str(it["end"])[:10], str(it.get("filed", "")))
+                    if tag not in latest or key > latest[tag][0]:
+                        latest[tag] = (key, float(it["val"]))
+    if len(latest) < 2:
+        return tuple(tags)
+    newest_end = max(k[0] for k, _ in latest.values())
+    tied = [t for t in tags if t in latest and latest[t][0][0] == newest_end]
+    if len(tied) < 2:
+        return tuple(tags)
+    ranked = sorted(tied, key=lambda t: -latest[t][1])
+    return tuple(ranked) + tuple(t for t in tags if t not in ranked)

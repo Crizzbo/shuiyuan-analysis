@@ -232,7 +232,10 @@ def build_trailing_twelve_months(companyfacts: Dict[str, Any], annual_table: Dic
     q_end, accn, sheet = found
     tol = int(rules["date_tolerance_days"])
 
-    pairs = {key: _flow_ttm(namespaces, tags, unit, annual_end, q_end, tol) for key, tags, _abs in _FLOWS}
+    # 营业成本：同一份年报申报多个成本科目时取总额那个（见 order_cost_tags_for_company）
+    flows = tuple((key, _tags.order_cost_tags_for_company(tags, namespaces) if key == "cost_of_revenue" else tags, take_abs)
+                  for key, tags, take_abs in _FLOWS)
+    pairs = {key: _flow_ttm(namespaces, tags, unit, annual_end, q_end, tol) for key, tags, _abs in flows}
     ttm = {key: pair[0] for key, pair in pairs.items()}
     # 年报资本开支取自补充科目时，季报按同样的科目逐个合计（任一科目对不上就当没取到）
     if annual_table.get("capex_basis"):
