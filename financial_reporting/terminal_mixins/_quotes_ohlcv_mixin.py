@@ -21,6 +21,7 @@ from finance_tools.governance_and_pipeline.data_readiness_tracker import exclude
 from finance_tools.governance_and_pipeline.company_names import company_identity, display_name
 from finance_tools.governance_and_pipeline.market_close_store import close_quotes, close_root, load_latest_market_close
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
+from financial_reporting.market_regime_rules import daily_history_is_current, load_regime_rules
 from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels
 
 from ._common import (
@@ -703,6 +704,7 @@ class _QuotesOhlcvMixin:
 
         val_idx = load_screener_valuation_index(self.data_dir)
         freshness_labels = load_freshness_labels()
+        regime_rules = load_regime_rules()
         rows: List[Dict[str, Any]] = []
         for tk in cleaned:
             q = quotes_map.get(tk) or {}
@@ -711,6 +713,17 @@ class _QuotesOhlcvMixin:
             sepa_meta = sepa_lookup.get(tk) or {}
             ohlcv_entry = self._load_single_ticker_ohlcv(tk)
             bars = ohlcv_entry[1] if (ohlcv_entry and ohlcv_entry[0] == "daily_archive") else []
+            # 日线过旧时不拿来和当前价格比较：均线、量比、参考价与走势线都留空，并告诉页面日线止于哪一天
+            history_as_of = bars[-1].get("date") if bars else None
+            history_current = daily_history_is_current(regime_rules, history_as_of)
+            if not history_current:
+                bars = []
+            # 报价自带的走势线同样可能来自旧归档：最后一天过旧就不画，并记下它止于哪一天
+            quote_spark = q.get("sparkline_data") or []
+            quote_spark_dates = q.get("sparkline_dates") or []
+            if quote_spark and quote_spark_dates and not daily_history_is_current(regime_rules, quote_spark_dates[-1]):
+                history_as_of = history_as_of or str(quote_spark_dates[-1])[:10]
+                quote_spark = []
             identity = company_identity(tk, mkt)
             c_name = identity["display_name"]
             classify_name = identity["official_name"] or c_name  # 按名称关键词归类时用官方登记名，信息比中文简称完整
@@ -844,6 +857,8 @@ class _QuotesOhlcvMixin:
                 "rs_rank": sepa_meta.get("rs_rank"),
                 "pivot_price": round(float(piv_px), 2) if isinstance(piv_px, (int, float)) else None,
                 "pivot_basis": pivot_basis,
+                "daily_history_as_of": history_as_of,
+                "daily_history_current": history_current,
                 "dist_to_pivot_pct": dist_to_pivot_pct,
                 "ma50": ma50_val,
                 "above_ma50": above_ma50,
@@ -863,7 +878,7 @@ class _QuotesOhlcvMixin:
                 "alert_triggered": alert_triggered,
                 "alert_tag": alert_tag,
                 "alert_zh": alert_zh,
-                "sparkline_data": spark_closes or q.get("sparkline_data", []),
+                "sparkline_data": spark_closes or quote_spark,
             })
 
         return self._envelope(

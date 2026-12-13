@@ -17,7 +17,7 @@ from financial_core.engines.holistic_market_synthesis_engine import (
 from financial_core.engines.prediction_ledger import PredictionLedger
 from finance_tools.governance_and_pipeline.company_names import display_name
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
-from financial_reporting.market_regime_rules import load_regime_rules, reading_band
+from financial_reporting.market_regime_rules import daily_history_is_current, load_regime_rules, reading_band
 from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels
 
 from ._common import (
@@ -195,6 +195,7 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             ("SCHD", "红利现金流", "红利防御", "高股息质量轮动防守", "US", "USD", "$"),
         ]
         labels = load_freshness_labels()
+        regime_rules = load_regime_rules()
         rows: List[Dict[str, Any]] = []
         loader = getattr(self, "_load_single_ticker_ohlcv", None)
         for tk, name_zh, grp, role, mkt, curr, sym in asset_specs:
@@ -220,8 +221,12 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             elif price_val is None and spark["sparkline_data"]:
                 price_val = float(spark["sparkline_data"][-1])
 
+            # 日线过旧时，不拿它和当前价格比较：均线、近 20 日涨幅留空，由研判记为缺数据
+            live = bool(q and q.get("is_valid") and raw_p is not None)
+            history_as_of = bars[-1].get("date") if bars else None
+            history_current = daily_history_is_current(regime_rules, history_as_of)
             chg_pct = q.get("change_percent") if (q and q.get("is_valid") and isinstance(q.get("change_percent"), (int, float))) else None
-            if chg_pct is None and len(bars) >= 2 and price_val is not None:
+            if chg_pct is None and len(bars) >= 2 and price_val is not None and (history_current or not live):
                 prev_c = float(bars[-2]["close"])
                 if prev_c > 0 and 0.55 <= (price_val / prev_c) <= 1.85:
                     chg_pct = round(((price_val - prev_c) / prev_c) * 100.0, 2)
@@ -233,13 +238,12 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             mom_20d: Optional[float] = None
             above_ma50: Optional[bool] = None
             closes = [float(b["close"]) for b in bars if isinstance(b.get("close"), (int, float)) and b["close"] > 0]
-            if len(closes) >= 21 and closes[-21] > 0:
+            if history_current and len(closes) >= 21 and closes[-21] > 0:
                 mom_20d = round(((closes[-1] / closes[-21]) - 1.0) * 100.0, 2)
-            if len(closes) >= 50:
+            if history_current and len(closes) >= 50:
                 ma50 = sum(closes[-50:]) / 50.0
                 above_ma50 = bool(closes[-1] >= ma50)
 
-            live = bool(q and q.get("is_valid") and raw_p is not None)
             d_status = (q.get("data_status") or "PREVIOUS_CLOSE") if live else ("ARCHIVED_DAILY" if price_val is not None else "NO_QUOTE")
             d_as_of = q.get("timestamp_iso") if live else (bars[-1].get("date") if bars else (spark["sparkline_dates"] or [None])[-1])
             freshness = freshness_label(d_status, d_as_of, mkt, labels)
@@ -259,6 +263,8 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
                 "change_pct_str": chg_str,
                 "momentum_20d_pct": mom_20d,
                 "above_ma50": above_ma50,
+                "daily_history_as_of": history_as_of,
+                "daily_history_current": history_current,
                 "is_up": bool((chg_pct or 0) >= 0),
                 "data_status": d_status,
                 "data_status_zh": freshness["label_zh"],

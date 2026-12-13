@@ -135,5 +135,54 @@ class TestDashboardPageCarriesNoClaimsOfItsOwn(unittest.TestCase):
                 self.assertNotIn(phrase, text, f"{path.name} 里出现了 {phrase}")
 
 
+
+class TestOldDailyHistoryIsNotCompared(unittest.TestCase):
+    """日线过旧时，不拿它算均线、涨幅、参考价去和当前价格比较。"""
+
+    def test_recency_rule(self) -> None:
+        from datetime import date
+        from financial_reporting.market_regime_rules import daily_history_is_current, load_regime_rules, validate_regime_rules
+
+        rules = load_regime_rules()
+        limit = rules["daily_history_max_age_days"]
+        today = date(2026, 12, 13)
+        self.assertTrue(daily_history_is_current(rules, "2026-12-11", today))
+        self.assertTrue(daily_history_is_current(rules, date.fromordinal(today.toordinal() - limit).isoformat(), today))
+        self.assertFalse(daily_history_is_current(rules, date.fromordinal(today.toordinal() - limit - 1).isoformat(), today))
+        self.assertFalse(daily_history_is_current(rules, "2024-12-31", today))
+        self.assertFalse(daily_history_is_current(rules, None, today))
+        self.assertFalse(daily_history_is_current(rules, "不是日期", today))
+        with self.assertRaises(ValueError):
+            validate_regime_rules({**rules, "daily_history_max_age_days": 0})
+
+    def test_benchmark_rows_leave_trend_readings_empty(self) -> None:
+        svc = WatersourceTerminalService(PROJECT_ROOT)
+        rows = svc.get_dashboard_summary()["data"]["macro_multi_assets"]
+        self.assertTrue(rows)
+        for row in rows:
+            if not row["daily_history_current"]:
+                self.assertIsNone(row["momentum_20d_pct"], row["ticker"])
+                self.assertIsNone(row["above_ma50"], row["ticker"])
+
+    def test_watchlist_rows_leave_trend_readings_empty(self) -> None:
+        svc = WatersourceTerminalService(PROJECT_ROOT)
+        data = svc.get_watchlist_monitor(["NVDA", "AAPL", "MSFT", "8035", "7203", "SPY", "QQQ"])["data"]
+        rows = data.get("rows") or data.get("items") or data
+        self.assertTrue(rows)
+        for row in rows:
+            if not row["daily_history_current"]:
+                for key in ("ma50", "above_ma50", "vol_ratio"):
+                    self.assertIsNone(row[key], (row["ticker"], key))
+                if row["pivot_basis"] != "screening":
+                    self.assertIsNone(row["pivot_price"], row["ticker"])
+                if row["daily_history_as_of"]:
+                    self.assertEqual(row["sparkline_data"], [], row["ticker"])
+
+    def test_watchlist_card_says_when_history_is_old(self) -> None:
+        text = (DASHBOARD_DIR / "WatchlistMonitorCard.tsx").read_text(encoding="utf-8")
+        self.assertIn("日线止于", text)
+        self.assertIn("daily_history_current === false", text)
+
+
 if __name__ == "__main__":
     unittest.main()

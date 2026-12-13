@@ -350,11 +350,15 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                       {row.sparkline_data && row.sparkline_data.length >= 2 ? (
                         <Sparkline data={row.sparkline_data} width={78} height={22} currencySymbol={currencySymbol(row.market)} />
                       ) : (
-                        <span className="text-[10px] text-[var(--text-muted)] font-mono">无走势序列</span>
+                        <span className="text-xs text-[var(--text-muted)]" data-testid="watchlist-history-note">
+                          {row.daily_history_as_of && row.daily_history_current === false
+                            ? `日线止于 ${row.daily_history_as_of}，未算走势`
+                            : '没有日线'}
+                        </span>
                       )}
                       <div className="text-right font-mono text-[10px]">
                         <div className="text-[var(--text-muted)]">
-                          {row.pivot_basis === 'screening' ? '枢轴' : '近60日最高'} {pivStr}
+                          {row.pivot_price == null ? '暂无参考价' : `${row.pivot_basis === 'screening' ? '枢轴' : '近60日最高'} ${pivStr}`}
                         </div>
                         <div
                           className={

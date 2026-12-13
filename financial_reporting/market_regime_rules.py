@@ -8,10 +8,11 @@
 
 from __future__ import annotations
 
+from datetime import date, datetime, timezone
 import json
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict, List, Mapping
+from typing import Any, Dict, List, Mapping, Optional
 
 from financial_core.engines.holistic_market_synthesis_engine import band_for
 
@@ -57,6 +58,8 @@ def validate_regime_rules(rules: Mapping[str, Any]) -> None:
                 raise ValueError(f"读数 {inp['id']} 的替补对象 {fallback_for} 不在同一方面")
     if not 0 < float(rules["min_evidence_weight"]) <= 1:
         raise ValueError("依据下限必须在 0 到 1 之间")
+    if int(rules["daily_history_max_age_days"]) <= 0:
+        raise ValueError("日线历史的有效天数必须大于 0")
     for route in _ROUTES:
         if route not in rules["routing"] or route not in rules["stances"]:
             raise ValueError(f"研判规则缺少结论档 {route}")
@@ -78,3 +81,16 @@ def reading_band(rules: Mapping[str, Any], input_id: str, value: float) -> Mappi
             if inp["id"] == input_id:
                 return band_for(inp["bands"], value)
     raise KeyError(input_id)
+
+
+def daily_history_is_current(rules: Mapping[str, Any], last_bar_date: Optional[str], today: Optional[date] = None) -> bool:
+    """日线历史的最后一根距今不超过规则给定的天数，才拿来和当前价格比较、计算走势读数。
+
+    过旧的日线只能说明当时的走势；拿它算出的均线、涨幅去和今天的价格比较，得到的是错的读数。
+    """
+    try:
+        last = date.fromisoformat(str(last_bar_date)[:10])
+    except ValueError:
+        return False
+    reference = today or datetime.now(timezone.utc).date()
+    return (reference - last).days <= int(rules["daily_history_max_age_days"])

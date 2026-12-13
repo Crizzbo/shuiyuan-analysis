@@ -460,6 +460,9 @@ export interface WatchlistMonitorItem {
   pivot_price?: number | null
   // 参考价的出处：筛选给出的突破价，或近 60 日最高价
   pivot_basis?: 'screening' | 'high_60d' | null
+  /** 日线历史的最后一天；过旧（daily_history_current 为 false）时不计算均线、量比与参考价 */
+  daily_history_as_of?: string | null
+  daily_history_current?: boolean
   dist_to_pivot_pct?: number | null
   ma50?: number | null
   above_ma50?: boolean | null

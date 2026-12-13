@@ -1,7 +1,8 @@
 {
-  "version": "2026-12-13.1",
+  "version": "2026-12-13.2",
   "说明": "大盘综合研判的判定分界，引擎与首页的波动率、国债收益率卡片共用这一份。每个方面由若干读数组成；每个读数按 bands 自上而下取第一个满足的档：min 表示读数不小于该值，gt 表示读数大于该值，两者都没有的档兜住其余读数。signal 为 null 的档只展示、不计分。缺数据的读数与方面不计入，综合分只在有数据的方面之间按权重折算；有数据的方面权重合计低于 min_evidence_weight 时不给结论与仓位。",
   "min_evidence_weight": 0.5,
+  "daily_history_max_age_days": 10,
   "pillar_status": [
     {"min": 0.35, "code": "FAVORABLE", "label": "偏有利", "tone": "good"},
     {"min": -0.15, "code": "NEUTRAL", "label": "中性", "tone": "accent"},
