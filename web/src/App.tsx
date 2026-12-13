@@ -87,6 +87,8 @@ export default function App() {
     return 'light'
   })
   const [health, setHealth] = useState<HealthData | null>(null)
+  // 最近一次服务检测是否失败；首次检测完成前 health 为空、healthFailed 为 false，页头显示“检测中”
+  const [healthFailed, setHealthFailed] = useState(false)
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null)
   const [selectedTicker, setSelectedTicker] = useState<string | null>(() => {
     if (typeof window !== 'undefined') {
@@ -148,9 +150,12 @@ export default function App() {
   const refreshHealth = useCallback(async (signal?: AbortSignal) => {
     try {
       const healthResponse = await api.getHealth(signal)
-      if (!signal?.aborted && healthResponse.ok) setHealth(healthResponse.data)
+      if (signal?.aborted) return
+      if (healthResponse.ok) setHealth(healthResponse.data)
+      setHealthFailed(!healthResponse.ok)
     } catch {
-      // 网络暂不可用或请求取消时静默跳过
+      // 请求取消时跳过；网络不可用时页头显示离线
+      if (!signal?.aborted) setHealthFailed(true)
     }
   }, [])
 
@@ -269,6 +274,7 @@ export default function App() {
     <>
       <Header
         health={health}
+        healthFailed={healthFailed}
         sseConnected={connected}
         theme={theme}
         onToggleTheme={toggleTheme}

@@ -5,6 +5,8 @@ import { BookOpenIcon, SearchIcon, SunIcon, MoonIcon } from './common/Icons'
 
 interface HeaderProps {
   health: HealthData | null
+  /** 最近一次服务检测失败（网络不通或服务报错） */
+  healthFailed?: boolean
   sseConnected: boolean
   theme?: 'light' | 'dark'
   onToggleTheme?: () => void
@@ -15,6 +17,7 @@ interface HeaderProps {
 
 export function Header({
   health,
+  healthFailed = false,
   sseConnected,
   theme = 'light',
   onToggleTheme,
@@ -22,6 +25,14 @@ export function Header({
   onOpenCommandPalette,
   onOpenKnowledgeHub,
 }: HeaderProps) {
+  // 服务状态灯与文字同源：检测中为灰，在线为绿，服务自报未连通为琥珀，检测失败为红
+  const service = healthFailed
+    ? { dot: 'bg-rose-600 dark:bg-rose-400', text: '离线（无法连接）' }
+    : !health
+      ? { dot: 'bg-slate-400 dark:bg-slate-500', text: '检测中' }
+      : health.service_connected
+        ? { dot: 'bg-emerald-600 dark:bg-emerald-400', text: '正常在线' }
+        : { dot: 'bg-amber-500 dark:bg-amber-400', text: '离线' }
   return (
     <header className="terminal-top">
       <div className="container flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
@@ -49,8 +60,8 @@ export function Header({
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)] mt-1.5">
               <span className="flex items-center gap-1 text-[var(--text-secondary)]">
-                <span className="w-2 h-2 rounded-full bg-emerald-600 dark:bg-emerald-400" />
-                服务: {health?.service_connected ? '正常在线' : '离线'}
+                <span className={`w-2 h-2 rounded-full ${service.dot}`} />
+                服务: {service.text}
               </span>
               <span>·</span>
               <span title="可核实：记账时附有行情出处、可回查当日基准价的记录。其余为早期记录，缺少出处，只保留不删除">
