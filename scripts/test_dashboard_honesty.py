@@ -221,7 +221,10 @@ class TestNoDirectionWithoutAChange(unittest.TestCase):
     def test_page_handles_missing_direction(self) -> None:
         text = (PROJECT_ROOT / "web/src/components/dashboard/MacroCompassCard.tsx").read_text(encoding="utf-8")
         self.assertNotIn("is_up ?? true", text)
-        self.assertIn("idx.is_up == null", text)
+        # 方向统一由 directionFromFlag 判断：没有涨跌读数（is_up 为空）时返回 null，不着涨跌色
+        self.assertIn("directionFromFlag(idx.is_up", text)
+        fmt = (PROJECT_ROOT / "web/src/utils/format.ts").read_text(encoding="utf-8")
+        self.assertRegex(fmt, r"export function directionFromFlag[\s\S]{0,400}isUp === null")
 
 
 if __name__ == "__main__":
