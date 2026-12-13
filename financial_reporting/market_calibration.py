@@ -387,15 +387,19 @@ def resolve_cost_of_capital_choice(
         beta, basis, basis_zh = adj_beta, "USER_CUSTOM_BETA", "用户自定义压力测试 Beta"
     elif industry_anchor is not None:
         anchor_beta, basis, source_zh = industry_anchor
-        lo, hi = coc["beta_shrinkage"]["final_bounds"]
-        beta = round(max(lo, min(hi, anchor_beta)), 4)
-        mature_beta = beta  # 没有自身数据时永续期也按同一行业贝塔，不再向全市场回归
+        shrink_cfg = coc["beta_shrinkage"]
+        lo, hi = shrink_cfg["final_bounds"]
+        # 与实测贝塔同样向 1 回归 mean_reversion_weight（三分之一）：低贝塔按公式算出的回报要求往往低于市场实际要求
+        reversion = shrink_cfg["mean_reversion_weight"]
+        pulled = (1.0 - reversion) * anchor_beta + reversion * shrink_cfg["market_mean"]
+        beta = round(max(lo, min(hi, pulled)), 4)
+        mature_beta = beta  # 没有自身数据时永续期也按同一贝塔
         basis_zh = (
             f"日线重合样本不足 30 日 · 采用{source_zh}，按本公司有息负债/市值 {debt_to_equity * 100:.0f}% 换算杠杆为 "
-            f"{anchor_beta:.2f}；没有自身数据，不再向 1 回归"
+            f"{anchor_beta:.2f}，再向 1 回归 {reversion:.0%} 得 {pulled:.2f}"
         )
-        if beta != round(anchor_beta, 4):
-            notices.append(f"贝塔合理区间保护：行业贝塔换算后 {anchor_beta:.2f} 超出 {lo}~{hi}，按 {beta:.2f} 计")
+        if beta != round(pulled, 4):
+            notices.append(f"贝塔合理区间保护：行业贝塔回归后 {pulled:.2f} 超出 {lo}~{hi}，按 {beta:.2f} 计")
     else:
         prior_used = prior
         relever_zh = ""
