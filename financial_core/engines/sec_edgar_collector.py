@@ -111,10 +111,12 @@ class SecExtractedFinancialFacts:
 
 
 def effective_tax_rate(tax_expense: Optional[float], pretax_income: Optional[float]) -> Optional[float]:
-    """实际税率 = 所得税 / 税前利润；税前亏损或税额异常（超过税前利润六成）时不给，结果限在 5%~45%。"""
+    """实际税率 = 所得税 / 税前利润；税前亏损或税额异常（超过税前利润六成）时不给，
+    结果限在 cost_of_capital.effective_tax_rate_bounds（与估值同一来源）。"""
     if tax_expense is None or pretax_income is None or pretax_income <= 0 or not 0.0 <= tax_expense <= pretax_income * 0.60:
         return None
-    return round(max(0.05, min(0.45, tax_expense / pretax_income)), 4)
+    lo, hi = load_valuation_params()["cost_of_capital"]["effective_tax_rate_bounds"]
+    return round(max(lo, min(hi, tax_expense / pretax_income)), 4)
 
 
 class OfficialSecEdgarCollector:

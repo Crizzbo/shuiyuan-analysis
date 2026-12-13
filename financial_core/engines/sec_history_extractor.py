@@ -6,6 +6,8 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import sec_xbrl_tags as _tags
+from .sec_edgar_collector import effective_tax_rate
+from .valuation_params import load_valuation_params
 
 
 def _resolve_primary_filing_currency(facts: Dict[str, Any]) -> Optional[str]:
@@ -150,7 +152,10 @@ def extract_multi_year_history(
         shares = collector_cls._match_series_val(sh_s, end_dt, strict=True)
         tax_e = collector_cls._match_series_val(tax_s, end_dt, strict=True)
         pre_i = collector_cls._match_series_val(pre_s, end_dt, strict=True)
-        eff_tax = (max(0.05, min(0.40, tax_e / pre_i)) if (tax_e is not None and pre_i and pre_i > 0 and 0 <= tax_e <= pre_i * 0.6) else 0.21)
+        # 与估值同一口径：实际税率规则与区间见 sec_edgar_collector.effective_tax_rate，取不到时用美国法定税率
+        eff_tax = effective_tax_rate(tax_e, pre_i)
+        if eff_tax is None:
+            eff_tax = load_valuation_params()["cost_of_capital"]["statutory_tax_rate"]["US"]
         inv_cap = (eq + (debt or 0.0) - (cash or 0.0)) if eq is not None else None
         roic_pct = round((ebit * (1.0 - eff_tax) / inv_cap) * 100.0, 2) if (ebit is not None and inv_cap and inv_cap > 1e6) else None
         rows.append({
