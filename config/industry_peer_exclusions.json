@@ -1,6 +1,25 @@
 {
-  "version": "2026-12-14.1",
+  "version": "2026-12-14.2",
   "description": "同行对比的排除规则：SEC 行业代码过粗时，把业务不可比的公司从同行列表里剔除。按行业编号配置，新增只追加，不改代码。",
+  "peer_metrics": {
+    "说明": "2026-12-14.2 起：公司页与规模最接近的同行逐项比较（同行按 SEC 名单的市值名次由近到远，取有官方年报的前 max_peers 家），各项取同行最近一个完整财年年报的中位数，只标高于、低于或持平（相差不超过 equal_tolerance_points 个百分点），不下结论。某项有数的同行少于 min_peers 家时该项不比较。omit_by_industry 列出对该行业没有意义的项。",
+    "max_peers": 8,
+    "min_peers": 3,
+    "equal_tolerance_points": 1.0,
+    "basis_zh": "规模最接近的 {n} 家同行，各取最近一个完整财年官方年报，列中位数",
+    "metrics": [
+      {"key": "gross_margin_pct", "label_zh": "毛利率"},
+      {"key": "operating_margin_pct", "label_zh": "营业利润率"},
+      {"key": "fcf_margin_pct", "label_zh": "自由现金流率"},
+      {"key": "roic_pct", "label_zh": "投入资本回报率"},
+      {"key": "revenue_yoy_pct", "label_zh": "营收增速"}
+    ],
+    "omit_by_industry": {
+      "banks": ["gross_margin_pct", "fcf_margin_pct", "roic_pct"],
+      "insurance": ["gross_margin_pct", "fcf_margin_pct", "roic_pct"],
+      "managed_care": ["gross_margin_pct"]
+    }
+  },
   "gross_margin_not_applicable": {
     "说明": "2026-12-14.1 起：这些行业的主要成本不记在营业成本科目里，按营业收入减营业成本算出的毛利率与行业常态不可比，公司页只写原因、不判断高低；库存周转与同行列表照常。",
     "industries": {

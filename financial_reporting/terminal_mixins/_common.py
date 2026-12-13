@@ -444,6 +444,102 @@ def sec_size_rank(data_dir: Path) -> Dict[str, int]:
     return _SIZE_RANK_CACHE[key]
 
 
+_TICKER_CIK_CACHE: Dict[Tuple[str, int], Dict[str, int]] = {}
+_LATEST_YEAR_CACHE: Dict[Tuple[str, int], Optional[Dict[str, Any]]] = {}
+
+
+def sec_ticker_cik(data_dir: Path) -> Dict[str, int]:
+    """股票代码 → CIK（SEC 官方 company_tickers 名单），按文件修改时间缓存。"""
+    path = data_dir / "universe" / "sec_company_tickers.json"
+    try:
+        key = (str(path), path.stat().st_mtime_ns)
+    except OSError:
+        return {}
+    if key not in _TICKER_CIK_CACHE:
+        _TICKER_CIK_CACHE.clear()
+        _TICKER_CIK_CACHE[key] = {
+            str(row["ticker"]).upper(): int(row["cik_str"])
+            for row in (_safe_read_json(path, {}) or {}).values()
+            if isinstance(row, dict) and row.get("ticker") and row.get("cik_str") is not None
+        }
+    return _TICKER_CIK_CACHE[key]
+
+
+def latest_annual_metrics(data_dir: Path, ticker: str) -> Optional[Dict[str, Any]]:
+    """该公司最近一个完整财年的官方年报走势行（sec_history_extractor，与公司页“近几年走势”同一来源）。
+
+    按财报文件修改时间缓存；没有归档的官方财报返回 None。
+    """
+    from financial_core.engines.sec_edgar_collector import OfficialSecEdgarCollector
+    from financial_core.engines.sec_history_extractor import extract_multi_year_history
+
+    cik = sec_ticker_cik(data_dir).get(str(ticker).upper())
+    if cik is None:
+        return None
+    path = data_dir / "official_filings" / "sec" / f"CIK{cik:010d}.json"
+    try:
+        key = (str(path), path.stat().st_mtime_ns)
+    except OSError:
+        return None
+    if key not in _LATEST_YEAR_CACHE:
+        try:
+            rows = extract_multi_year_history(OfficialSecEdgarCollector, _safe_read_json(path, {}) or {})
+        except Exception:  # 单家同行财报解析失败不影响公司页，跳过这一家
+            rows = []
+        _LATEST_YEAR_CACHE[key] = rows[-1] if rows else None
+    return _LATEST_YEAR_CACHE[key]
+
+
+def build_peer_metric_comparison(
+    data_dir: Path,
+    clean_ticker: str,
+    industry_id: str,
+    candidates: List[str],
+    config: Dict[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """本公司与规模最接近的同行逐项比较（同行规则见 config/industry_peer_exclusions.json 的 peer_metrics）。
+
+    candidates 已按规模由近到远排好；取前 max_peers 家有官方年报的同行，各项取中位数，只标高于、低于或持平，
+    不下结论。同行不足 min_peers 家的项不比较。
+    """
+    import statistics
+
+    own = latest_annual_metrics(data_dir, clean_ticker)
+    if not own or not config:
+        return None
+    omit = set((config.get("omit_by_industry") or {}).get(industry_id) or [])
+    metrics = [m for m in config["metrics"] if m["key"] not in omit]
+    peers: Dict[str, Dict[str, Any]] = {}
+    for tk in candidates:
+        if len(peers) >= int(config["max_peers"]):
+            break
+        row = latest_annual_metrics(data_dir, tk)
+        if row:
+            peers[tk] = row
+    if len(peers) < int(config["min_peers"]):
+        return None
+    tol = float(config["equal_tolerance_points"])
+    rows: List[Dict[str, Any]] = []
+    for m in metrics:
+        values = [float(r[m["key"]]) for r in peers.values() if isinstance(r.get(m["key"]), (int, float))]
+        mine = own.get(m["key"])
+        median = round(statistics.median(values), 1) if len(values) >= int(config["min_peers"]) else None
+        if not isinstance(mine, (int, float)) and median is None:
+            continue  # 本公司与同行都没有这项数，不列空行
+        position = None
+        if isinstance(mine, (int, float)) and median is not None:
+            position = "EQUAL" if abs(mine - median) <= tol else ("ABOVE" if mine > median else "BELOW")
+        rows.append({"key": m["key"], "label_zh": m["label_zh"],
+                     "company": round(float(mine), 1) if isinstance(mine, (int, float)) else None,
+                     "peer_median": median, "peer_count": len(values), "position": position})
+    return {
+        "peer_tickers": list(peers),
+        "company_fiscal_year": own.get("fiscal_year"),
+        "rows": rows,
+        "basis_zh": config["basis_zh"].format(n=len(peers)),
+    }
+
+
 def build_industry_peers_and_benchmark(
     svc: Any,
     clean_ticker: str,
@@ -476,6 +572,7 @@ def build_industry_peers_and_benchmark(
     bridge = IndustryTaxonomyBridge()
     rep_tickers = set(bridge.get_representative_tickers(ind_rep.industry_id, limit=None))
     peers: List[Dict[str, Any]] = []
+    size_ranked_tickers: List[str] = []
     if hasattr(svc, "_get_full_universe_index") and rep_tickers:
         universe = svc._get_full_universe_index() or []
         listing = _sec_listing_registry(Path(svc.data_dir))
@@ -526,6 +623,7 @@ def build_industry_peers_and_benchmark(
         if own_rank is not None:
             ranked = [p for p in peers if p["market"] == market and p["ticker"] in size_rank]
             ranked.sort(key=lambda p: (abs(math.log((size_rank[p["ticker"]] + 1) / (own_rank + 1))), p["ticker"]))
+            size_ranked_tickers = [p["ticker"] for p in ranked]
             bench_peers = ranked[: max(1, limit // 2)]
         else:
             bench_set = set(getattr(ind_rep, "representative_tickers", ()) or ())
@@ -555,13 +653,13 @@ def build_industry_peers_and_benchmark(
                           f"{cyclical['benchmark_gross_margin_note_zh']}")
         elif actual_gm_pct >= gm_rng[1]:
             gm_status = "ABOVE"
-            gm_verdict = f"领先行业常态上沿 ({actual_gm_pct:.1f}% vs {gm_rng[0]:.0f}%~{gm_rng[1]:.0f}%)，具备强定价溢价"
+            gm_verdict = f"高于行业常态区间上沿 ({actual_gm_pct:.1f}% vs {gm_rng[0]:.0f}%~{gm_rng[1]:.0f}%，区间仅供参考)"
         elif actual_gm_pct >= gm_rng[0]:
             gm_status = "WITHIN"
-            gm_verdict = f"处于行业常态毛利带 ({actual_gm_pct:.1f}% vs {gm_rng[0]:.0f}%~{gm_rng[1]:.0f}%)"
+            gm_verdict = f"处于行业常态区间内 ({actual_gm_pct:.1f}% vs {gm_rng[0]:.0f}%~{gm_rng[1]:.0f}%，区间仅供参考)"
         else:
             gm_status = "BELOW"
-            gm_verdict = f"低于行业下沿 ({actual_gm_pct:.1f}% < {gm_rng[0]:.0f}%)，需警惕成本挤压或竞争恶化"
+            gm_verdict = f"低于行业常态区间下沿 ({actual_gm_pct:.1f}% vs {gm_rng[0]:.0f}%~{gm_rng[1]:.0f}%，区间仅供参考)"
         if cost_basis == COGS_BASIS_EXCL_DA:
             gm_verdict += "（营业成本不含折旧摊销，毛利率比常规口径偏高）"
 
@@ -583,7 +681,11 @@ def build_industry_peers_and_benchmark(
             dio_status = "WARNING"
             dio_verdict = f"库存积压预警 ({dio_days:.0f} 天 > 警戒线 {dio_warn:.0f} 天)"
 
+    peer_comparison = build_peer_metric_comparison(
+        Path(svc.data_dir), clean_ticker, industry_id, size_ranked_tickers, exclusions.get("peer_metrics") or {},
+    ) if size_ranked_tickers else None
     benchmark = {
+        "peer_comparison": peer_comparison,
         "actual_gross_margin_pct": actual_gm_pct,
         "gross_margin_verdict": gm_verdict,
         "gross_margin_status": gm_status,
@@ -593,7 +695,7 @@ def build_industry_peers_and_benchmark(
         "dio_verdict": dio_verdict,
         "dio_status": dio_status,
         "industry_dio_warning_days": dio_warn or None,
-    } if (gm_status is not None or dio_days is not None) else None
+    } if (gm_status is not None or dio_days is not None or peer_comparison is not None) else None
     return peers, benchmark
 
 
