@@ -321,6 +321,8 @@ DEPRECIATION_TAGS: Tuple[str, ...] = (
     "DepreciationDepletionAndAmortization",
     "DepreciationAndAmortization",
     "Depreciation",
+    # 沃尔玛等现金流量表只报“折旧摊销及弃置义务增值”合计；增值部分很小，缺前三项时用它，不再当作没有折旧
+    "DepreciationAmortizationAndAccretionNet",
 )
 
 AR_TAGS: Tuple[str, ...] = (
