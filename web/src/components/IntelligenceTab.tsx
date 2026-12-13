@@ -8,6 +8,8 @@ import { EventRadarView } from './intelligence/EventRadarView'
 import { OfficialNewsStream } from './intelligence/OfficialNewsStream'
 
 const EVENTS_FETCH_LIMIT = 2000 // 与后端 /api/events 的上限一致
+/** 搜索框停止输入这么久之后才去查，避免每敲一个字就请求一次 */
+const SEARCH_DEBOUNCE_MS = 300
 
 export interface IntelligenceTabProps {
   selectedEventId?: string | null
@@ -42,6 +44,8 @@ export function IntelligenceTab({
   const [dateFilter, setDateFilter] = useState('ALL')
   const [segmentFilter, setSegmentFilter] = useState('ALL')
   const [searchQuery, setSearchQuery] = useState('')
+  // 实际用来查询的关键词：输入停顿后才跟上输入框
+  const [appliedQuery, setAppliedQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const pageSize = 10
   const [activeEvent, setActiveEvent] = useState<EventItem | null>(null)
@@ -174,7 +178,7 @@ export function IntelligenceTab({
         if (severityFilter !== 'ALL') params.severity = severityFilter
         if (statusFilter !== 'ALL') params.verification_status = statusFilter
         if (dateFilter !== 'ALL') params.date = dateFilter
-        if (searchQuery.trim()) params.q = searchQuery.trim()
+        if (appliedQuery) params.q = appliedQuery
 
         const res = await api.getEvents(params, signal)
         if (signal?.aborted) return
@@ -191,7 +195,7 @@ export function IntelligenceTab({
         if (!signal?.aborted) setLoading(false)
       }
     },
-    [severityFilter, statusFilter, dateFilter, searchQuery]
+    [severityFilter, statusFilter, dateFilter, appliedQuery]
   )
 
   const loadNews = useCallback(async (signal?: AbortSignal) => {
@@ -264,6 +268,7 @@ export function IntelligenceTab({
     setDateFilter('ALL')
     setSegmentFilter('ALL')
     setSearchQuery('')
+    setAppliedQuery('')
     setHideIgnored(false)
     setWatchlistOnly(false)
     setCurrentPage(1)
@@ -274,6 +279,26 @@ export function IntelligenceTab({
     void loadEvents(controller.signal)
     return () => controller.abort()
   }, [loadEvents, refreshKey])
+
+  useEffect(() => {
+    const next = searchQuery.trim()
+    const timer = window.setTimeout(() => setAppliedQuery(next), SEARCH_DEBOUNCE_MS)
+    return () => window.clearTimeout(timer)
+  }, [searchQuery])
+
+  // 关键词一变就回到第一页，否则停在后面的页码上会显示成空结果
+  const handleSearchQueryChange = useCallback((q: string) => {
+    setSearchQuery(q)
+    setCurrentPage(1)
+  }, [])
+
+  // 回车或点“搜索”：不等停顿，立即按当前关键词查询
+  const handleSearchNow = useCallback(() => {
+    const next = searchQuery.trim()
+    setCurrentPage(1)
+    if (next === appliedQuery) void loadEvents()
+    else setAppliedQuery(next)
+  }, [searchQuery, appliedQuery, loadEvents])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -562,8 +587,8 @@ export function IntelligenceTab({
           segmentFilter={segmentFilter}
           setSegmentFilter={handleSegmentFilterChange}
           searchQuery={searchQuery}
-          setSearchQuery={setSearchQuery}
-          onSearch={loadEvents}
+          setSearchQuery={handleSearchQueryChange}
+          onSearch={handleSearchNow}
           onResetFilters={handleResetFilters}
           readEventIds={readEventIds}
           ignoredEventIds={ignoredEventIds}
