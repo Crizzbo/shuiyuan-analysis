@@ -94,6 +94,23 @@ class TestStatementIdentities(unittest.TestCase):
             facts, _ = _extract(only_prior_year_cost)
         self.assertEqual(facts.cost_of_revenue, 380.0)
 
+    def test_cost_of_revenue_continues_under_same_line_operating_costs(self):
+        # 本年不再报营业成本、改报“营业成本与费用”；往年两者同数（CCL、DOC 2025 年报）：接着用并注明口径
+        def renamed(gaap, prior_same=True):
+            cost = gaap["CostOfRevenue"]["units"]["USD"]
+            annual = [r for r in cost if r["form"] == "10-K"]
+            gaap["CostOfRevenue"]["units"]["USD"] = [r for r in cost if r["end"] != "2025-12-31"]
+            gaap["OperatingCostsAndExpenses"] = {"units": {"USD": [
+                {**r, "val": r["val"] if (prior_same or r["end"] == "2025-12-31") else r["val"] + 300.0} for r in annual]}}
+
+        facts, _ = _extract(renamed)
+        self.assertEqual(facts.cost_of_revenue, 400.0)
+        self.assertEqual(facts.cost_of_revenue_basis, tags.COGS_BASIS_SAME_LINE_OPERATING_COSTS)
+
+        # 往年两科目不同数（这个科目在该公司指全部经营费用）：不用，记为未披露
+        facts, _ = _extract(lambda gaap: renamed(gaap, prior_same=False))
+        self.assertEqual(facts.cost_of_revenue, 0.0)
+
     def test_lessor_revenue_adds_lease_income(self):
         # 没有总营收科目，只列少量客户合同收入和更大的租金收入（CPT 2025 年报）：营收按两者相加并注明口径
         def lessor(gaap):

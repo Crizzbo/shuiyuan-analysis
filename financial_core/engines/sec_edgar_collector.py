@@ -310,6 +310,21 @@ class OfficialSecEdgarCollector:
             pass
         return None
 
+    @staticmethod
+    def _same_line_in_earlier_year(
+        cogs_series: Dict[str, Tuple[float, Dict[str, Any]]],
+        op_cost_series: Dict[str, Tuple[float, Dict[str, Any]]],
+        best_end: str,
+    ) -> bool:
+        """往年（本财年之前）有满一年的营业成本，且同一天“营业成本与费用”与之相同（差不超过 0.5），说明两者是同一行."""
+        for day, (cost, meta) in cogs_series.items():
+            if day >= best_end or not meta.get("_is_full_year", True) or day not in op_cost_series:
+                continue
+            other, other_meta = op_cost_series[day]
+            if other_meta.get("_is_full_year", True) and cost > 0 and abs(other - cost) <= 0.5:
+                return True
+        return False
+
     @classmethod
     def _lessor_revenue_parts(
         cls,
@@ -528,6 +543,13 @@ class OfficialSecEdgarCollector:
                 # 各期营业成本同样由该期营业收入减毛利得出，供上一期比较使用
                 cogs_series = {day: (rev_series[day][0] - gp, meta) for day, (gp, meta) in gp_series.items()
                                if day in rev_series and 0.0 < gp < rev_series[day][0]}
+        if cogs_val <= 0 and same_period_cost and fin_basis["cost_of_revenue_from_same_line_operating_costs"]:
+            # 本年营业成本科目停用、改报“营业成本与费用”时：只有往年两个科目是同一个数（公司自己表明是同一行），才接着用
+            op_cost_series = get_all_series(_tags.OPERATING_COSTS_SAME_LINE_TAGS, prefer_ccy=primary_ccy)
+            op_cost_val = _cost_val(op_cost_series)
+            if 0.0 < op_cost_val < rev_val and cls._same_line_in_earlier_year(cogs_series, op_cost_series, best_end):
+                cogs_val, cogs_basis = op_cost_val, _tags.COGS_BASIS_SAME_LINE_OPERATING_COSTS
+                cogs_series = {**op_cost_series, **cogs_series}
         op_inc_val = _series_val_for_date(op_inc_series, best_end, strict=False) or 0.0
         net_inc_val = _series_val_for_date(net_inc_series, best_end, strict=False) or 0.0
 

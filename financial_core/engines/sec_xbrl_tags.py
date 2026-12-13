@@ -57,6 +57,9 @@ LESSOR_LEASE_INCOME_TAGS: Tuple[str, ...] = (
     "OperatingLeasesIncomeStatementLeaseRevenue",
 )
 REVENUE_BASIS_CONTRACT_PLUS_LEASE = "CONTRACT_REVENUE_PLUS_LEASE_INCOME"
+# 本年营业成本科目停用、改报“营业成本与费用”：往年两科目同数时才视为同一行接着用（各公司含义不一，有的是全部经营费用）
+OPERATING_COSTS_SAME_LINE_TAGS: Tuple[str, ...] = ("OperatingCostsAndExpenses",)
+COGS_BASIS_SAME_LINE_OPERATING_COSTS = "SAME_LINE_REPORTED_AS_OPERATING_COSTS"
 
 OP_INCOME_TAGS: Tuple[str, ...] = (
     "OperatingIncomeLoss",

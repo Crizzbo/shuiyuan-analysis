@@ -567,7 +567,9 @@ def build_industry_peers_and_benchmark(
     周期行业名单与说明取估值参数 cyclical 节（与周期估值规则同一份名单）。
     """
     from financial_core.engines.industry_taxonomy_bridge import IndustryTaxonomyBridge
-    from financial_core.engines.sec_xbrl_tags import COGS_BASIS_EXCL_DA, REVENUE_BASIS_CONTRACT_PLUS_LEASE
+    from financial_core.engines.sec_xbrl_tags import (
+        COGS_BASIS_EXCL_DA, COGS_BASIS_SAME_LINE_OPERATING_COSTS, REVENUE_BASIS_CONTRACT_PLUS_LEASE,
+    )
     from financial_core.engines.valuation_params import load_valuation_params
 
     exclusions = _safe_read_json(ROOT / "config" / "industry_peer_exclusions.json", {})
@@ -673,6 +675,8 @@ def build_industry_peers_and_benchmark(
             gm_verdict = f"低于行业常态区间下沿 ({actual_gm_pct:.1f}% vs {gm_rng[0]:.0f}%~{gm_rng[1]:.0f}%，区间仅供参考)"
         if cost_basis == COGS_BASIS_EXCL_DA:
             gm_verdict += "（营业成本不含折旧摊销，毛利率比常规口径偏高）"
+        if cost_basis == COGS_BASIS_SAME_LINE_OPERATING_COSTS:
+            gm_verdict += "（本年年报把营业成本列在“营业成本与费用”名下，往年两者是同一个数）"
         if revenue_basis == REVENUE_BASIS_CONTRACT_PLUS_LEASE:
             gm_verdict += "（年报没有总营收，营业收入按客户合同收入加租金收入合计）"
 
