@@ -1510,18 +1510,18 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
         # 验证 25 项模型套件对齐：VTRS 收盘回退、ALL 非占位符、SONY 实盘汇率归一、KOF 无本地汇率拦截、ALL 不误匹配 all-female
         c_mv, d_mv = self._http_json("/api/finance/models?ticker=VTRS")
         self.assertEqual(c_mv, 200)
-        self.assertEqual(d_mv["data"].get("suite_status"), "CALCULATED_VERIFIED")
-        self.assertGreaterEqual(int(d_mv["data"].get("verified_count", 0)), 18)
+        self.assertIn(d_mv["data"].get("suite_status"), ("CALCULATED_VERIFIED", "CALCULATED_ESTIMATED"))
+        self.assertGreaterEqual(int(d_mv["data"].get("calculated_count", 0)), 18)
 
         c_ma, d_ma = self._http_json("/api/finance/models?ticker=ALL")
         self.assertEqual(c_ma, 200)
-        self.assertEqual(d_ma["data"].get("suite_status"), "CALCULATED_VERIFIED")
-        self.assertGreaterEqual(int(d_ma["data"].get("verified_count", 0)), 18)
+        self.assertIn(d_ma["data"].get("suite_status"), ("CALCULATED_VERIFIED", "CALCULATED_ESTIMATED"))
+        self.assertGreaterEqual(int(d_ma["data"].get("calculated_count", 0)), 18)
 
         c_ms, d_ms = self._http_json("/api/finance/models?ticker=SONY")
         self.assertEqual(c_ms, 200)
         sony_dcf = next(m for m in d_ms["data"].get("models", []) if m.get("model_id") == "multistage_dcf")
-        self.assertEqual(sony_dcf.get("status"), "CALCULATED_VERIFIED")
+        self.assertIn(sony_dcf.get("status"), ("CALCULATED_VERIFIED", "CALCULATED_ESTIMATED"))
 
         c_mk, d_mk = self._http_json("/api/finance/models?ticker=KOF")
         self.assertEqual(c_mk, 200)

@@ -447,7 +447,7 @@ class TestBusinessCorrectnessPstack(unittest.TestCase):
         gld_dcf = next(m for m in gld_s25.get("models", []) if m.get("model_id") == "multistage_dcf")
         self.assertEqual(gld_dcf.get("status"), "NOT_APPLICABLE_NON_CORPORATE")
         gld_bl = next(m for m in gld_s25.get("models", []) if m.get("model_id") == "black_litterman")
-        self.assertEqual(gld_bl.get("status"), "CALCULATED_VERIFIED")
+        self.assertEqual(gld_bl.get("status"), "CALCULATED_ESTIMATED")  # 基准权重与观点置信度为设定值
         self.assertEqual(
             [m["model_id"] for m in gld_s25.get("models", []) if m.get("status") == "REQUIRES_FILING_DATA"],
             [],

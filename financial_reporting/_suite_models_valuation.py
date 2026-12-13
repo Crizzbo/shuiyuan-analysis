@@ -9,6 +9,38 @@ from financial_reporting.valuation_anchor import implied_growth
 
 _RANGE_TXT = f"[{IMPLIED_GROWTH_BOUNDS[0]*100:+.0f}%, {IMPLIED_GROWTH_BOUNDS[1]*100:+.0f}%]"
 
+# 模型算出结果后的两种状态：输入全部为财报或行情实测值 -> 已核验；
+# 有任何输入用了代理变量、固定假设或缺数回退 -> 按估算输入计算，并写明哪些输入是估算的。
+STATUS_VERIFIED = "CALCULATED_VERIFIED"
+STATUS_ESTIMATED = "CALCULATED_ESTIMATED"
+
+
+def with_input_basis(entry: Dict[str, Any], estimated: List[str]) -> Dict[str, Any]:
+    """按输入是否含估算值给已算出的模型定状态，并把估算输入写进条目与 details（解读与页面都读这一份）。"""
+    est = [str(e) for e in estimated if e]
+    entry["status"] = STATUS_ESTIMATED if est else STATUS_VERIFIED
+    entry["estimated_inputs"] = est
+    entry["details"] = {**dict(entry.get("details") or {}), "estimated_inputs": est}
+    return entry
+
+
+def growth_estimates(growth_basis: Optional[str]) -> List[str]:
+    """增长率没有历史增速可用、按内置分档默认值时记为估算输入。"""
+    return ["增长率按内置分档默认值（缺少历史增速）"] if growth_basis == "CURATED_TIER_FALLBACK" else []
+
+
+def capital_cost_estimates(facts: Dict[str, Any]) -> List[str]:
+    """资本成本里用了法定税率、经验利差或行业平均贝塔时记为估算输入。"""
+    detail = facts.get("wacc_detail") or {}
+    out: List[str] = []
+    if detail.get("tax_basis") == "STATUTORY_FALLBACK":
+        out.append("税率按法定税率估算（未取得财报实际税率）")
+    if detail.get("cost_of_debt_basis") == "HEURISTIC_SPREAD" and float(detail.get("debt_weight") or 0.0) > 0:
+        out.append("债务成本按无风险利率加固定利差估算")
+    if str(facts.get("beta_basis") or "").endswith("_PRIOR"):
+        out.append("贝塔取行业或全市场平均值（自身日线样本不足）")
+    return out
+
 def compute_valuation_and_credit_models(
     facts: Dict[str, Any],
     calculate: Callable[[str, Dict[str, Any]], Dict[str, Any]],
@@ -40,16 +72,16 @@ def compute_valuation_and_credit_models(
             "value_per_share": anchor["value_per_share"],
             "ssot_aligned": True,
         }
-        models_results.append({
+        models_results.append(with_input_basis({
             "model_id": "multistage_dcf",
             "name_zh": "多阶段 FCFF 现金流折现估值走廊",
             "category": "估值走廊模型群",
-            "status": "CALCULATED_VERIFIED",
+            "status": STATUS_VERIFIED,
             "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
             "theory_origin": "Damodaran (2012) 三阶段内生自由现金流贴现模型",
             "output_summary": f"每股公允价值 {sym}{anchor['value_per_share']:.2f} · 企业价值 {sym}{anchor['enterprise_value_m']/1e3:.1f}B",
             "details": dcf_details,
-        })
+        }, growth_estimates((facts.get("wacc_detail") or {}).get("growth_basis"))))
     elif can_calc_capm:
         models_results.append(_pending_model_entry(
             "multistage_dcf", "多阶段 FCFF 现金流折现估值走廊", "估值走廊模型群",
@@ -92,16 +124,16 @@ def compute_valuation_and_credit_models(
                 })
             else:
                 growth_pct = float(raw_ig) * 100.0
-                models_results.append({
+                models_results.append(with_input_basis({
                     "model_id": "reverse_dcf",
                     "name_zh": "反向 DCF 市场隐含预期差推演",
                     "category": "估值走廊模型群",
-                    "status": "CALCULATED_VERIFIED",
+                    "status": STATUS_VERIFIED,
                     "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
                     "theory_origin": "Mauboussin & Rappaport (2001) 预期反解与预期差检验",
-                    "output_summary": f"市价隐含未来年化自由现金流增速: {growth_pct:.2f}% (迭代收敛 {res2.get('iterations', 32)} 次)",
+                    "output_summary": f"市价隐含未来 5 年自由现金流年均增速: {growth_pct:.2f}%",
                     "details": res2,
-                })
+                }, growth_estimates((facts.get("wacc_detail") or {}).get("growth_basis"))))
         except Exception as exc:
             models_results.append(_pending_model_entry(
                 "reverse_dcf", "反向 DCF 市场隐含预期差推演", "估值走廊模型群",
@@ -130,16 +162,19 @@ def compute_valuation_and_credit_models(
             "terminal_roe": min(0.30, max(0.06, roe_val * 0.4)),
             "terminal_growth": min(t_growth, ke - 0.015),
         })
-        models_results.append({
+        models_results.append(with_input_basis({
             "model_id": "residual_income",
             "name_zh": "EBO 剩余收益超额利润估值",
             "category": "估值走廊模型群",
-            "status": "CALCULATED_VERIFIED",
+            "status": STATUS_VERIFIED,
             "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
             "theory_origin": "Ohlson (1995) 账面价值与未来超常盈利能力贴现",
             "output_summary": f"基于超常资本回报率的内在每股估值: {sym}{m3['result']['value_per_share']:.2f}",
             "details": m3["result"],
-        })
+        }, [
+            "未来三年 ROE 按当期 ROE 的 100%/85%/70% 递减假设，长期 ROE 按当期的 40% 假设（限定在 6%~30%）",
+            "利润留存率按 75% 假设（未取自分红记录）",
+        ]))
     else:
         models_results.append(_pending_model_entry(
             "residual_income", "EBO 剩余收益超额利润估值", "估值走廊模型群",
@@ -151,16 +186,16 @@ def compute_valuation_and_credit_models(
     if can_calc_capm and facts["wacc_detail"]:
         t0 = time.perf_counter()
         w_res = facts["wacc_detail"]
-        models_results.append({
+        models_results.append(with_input_basis({
             "model_id": "wacc",
             "name_zh": "WACC 加权平均资本成本与 CAPM 权益成本",
             "category": "资本成本与杜邦拆解群",
-            "status": "CALCULATED_VERIFIED",
+            "status": STATUS_VERIFIED,
             "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
             "theory_origin": "Sharpe-Lintner CAPM 资产定价与 Modigliani-Miller 加权成本",
             "output_summary": f"综合 WACC 资本成本: {float(w_res['value'])*100:.2f}% (Beta: {facts['beta']:.2f})",
             "details": w_res,
-        })
+        }, capital_cost_estimates(facts)))
     else:
         models_results.append(_pending_model_entry(
             "wacc", "WACC 加权平均资本成本与 CAPM 权益成本", "资本成本与杜邦拆解群",
@@ -181,16 +216,16 @@ def compute_valuation_and_credit_models(
             "shares": facts["shares_m"],
             "years": 5,
         })
-        models_results.append({
+        models_results.append(with_input_basis({
             "model_id": "fixed_dcf",
             "name_zh": "固定离散期限现金流折现",
             "category": "估值走廊模型群",
-            "status": "CALCULATED_VERIFIED",
+            "status": STATUS_VERIFIED,
             "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
             "theory_origin": "Fisher (1930) 离散跨期现值理论",
             "output_summary": f"固定5年期每股公允价值: {sym}{m5['result']['value_per_share']:.2f} · 企业价值: {sym}{m5['result']['enterprise_value']/1e3:.1f}B",
             "details": m5["result"],
-        })
+        }, growth_estimates(facts.get("growth_basis"))))
     else:
         models_results.append(_pending_model_entry(
             "fixed_dcf", "固定离散期限现金流折现", "估值走廊模型群",
@@ -219,16 +254,22 @@ def compute_valuation_and_credit_models(
             "other_adjustments": 0.0,
             "shares": facts["shares_m"],
         })
-        models_results.append({
+        # 资产分项只影响展示，不影响结果（净值 = 各项资产合计 - 负债），按比例拆分不算估算输入
+        models_results.append(with_input_basis({
             "model_id": "nav",
             "name_zh": "NAV 重置成本资产净值重估法",
             "category": "估值走廊模型群",
-            "status": "CALCULATED_VERIFIED",
+            "status": STATUS_VERIFIED,
             "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
             "theory_origin": "Graham & Dodd (1934) 清算净值与安全重置边际",
             "output_summary": f"每股账面净资产 ({'XBRL实分' if nav_basis == 'XBRL_BALANCE_SHEET_EXACT' else '资产总计重估'}): {sym}{m6['result']['value_per_share']:.2f}",
-            "details": {**m6["result"], "nav_basis": nav_basis},
-        })
+            "details": {
+                **m6["result"],
+                "nav_basis": nav_basis,
+                "total_assets_m": round(sum(asset_buckets), 4),
+                "liabilities_m": facts["liabilities_m"],
+            },
+        }, []))
     else:
         models_results.append(_pending_model_entry(
             "nav", "NAV 重置成本资产净值重估法", "估值走廊模型群",
@@ -272,11 +313,11 @@ def compute_valuation_and_credit_models(
             "net_debt": facts["net_debt_m"],
             "shares": facts["shares_m"],
         })
-        models_results.append({
+        models_results.append(with_input_basis({
             "model_id": "multiple_valuation",
             "name_zh": "相对估值乘数定价矩阵 (EV/EBITDA, P/E)",
             "category": "估值走廊模型群",
-            "status": "CALCULATED_VERIFIED",
+            "status": STATUS_VERIFIED,
             "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
             "theory_origin": "行业对标中位数与历史分位数横向锚定定价",
             "output_summary": f"对标行业 EBITDA {target_mult}x 隐含每股价值: {sym}{m7['result']['value_per_share']:.2f}",
@@ -284,8 +325,12 @@ def compute_valuation_and_credit_models(
                 **m7["result"],
                 "ebitda_basis": "XBRL_EBIT_PLUS_DA" if has_real_dep else "OPERATING_INCOME_PROXY",
                 "industry_anchor_id": facts.get("industry_id") or "general",
+                "metric_value": ebitda_val,
+                "target_multiple": target_mult,
+                "net_debt": facts["net_debt_m"],
             },
-        })
+        }, ["目标 EV/EBITDA 倍数取内置行业参考值（非实时同业数据）"]
+           + ([] if has_real_dep else ["EBITDA 按营业利润 × 1.15 估算（缺少折旧摊销）"])))
     else:
         models_results.append(_pending_model_entry(
             "multiple_valuation", "相对估值乘数定价矩阵 (EV/EBITDA, P/E)", "估值走廊模型群",
@@ -329,16 +374,21 @@ def compute_valuation_and_credit_models(
             "affo_adjustments": [],
             "shares": facts["shares_m"],
         })
-        models_results.append({
+        models_results.append(with_input_basis({
             "model_id": "reit_bridge",
             "name_zh": "REITs 专属 FFO / AFFO 真实营运现金流桥接",
             "category": "估值走廊模型群",
-            "status": "CALCULATED_VERIFIED",
+            "status": STATUS_VERIFIED,
             "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
             "theory_origin": "NAREIT 营运现金流剥离资本开支标准",
             "output_summary": f"每股 FFO: {sym}{m8['result']['ffo_per_share']:.2f} · 每股 AFFO: {sym}{m8['result']['affo_per_share']:.2f}",
-            "details": m8["result"],
-        })
+            "details": {
+                **m8["result"],
+                "real_estate_depreciation": re_dep,
+                "recurring_capex": facts["capex_m"] * 0.3,
+            },
+        }, ["经常性资本开支按资本开支的 30% 估算"]
+           + ([] if facts["dep_m"] > 0 else ["不动产折旧按资本开支的 50% 估算（缺少折旧科目）"])))
     else:
         models_results.append(_pending_model_entry(
             "reit_bridge", "REITs 专属 FFO / AFFO 真实营运现金流桥接", "估值走廊模型群",
@@ -349,20 +399,21 @@ def compute_valuation_and_credit_models(
     # [模型 9] 投资现金流内含报酬率与净现值
     if facts["has_real_filings"] and facts["capex_m"] > 0 and facts["fcf_m"] > 0:
         t0 = time.perf_counter()
+        irr_flows = [-facts["capex_m"], facts["fcf_m"] * 0.25, facts["fcf_m"] * 0.35, facts["fcf_m"] * 0.45, facts["fcf_m"] * 0.55]
         m9 = calculate("cashflow", {
             "operation": "irr",
-            "cashflows": [-facts["capex_m"], facts["fcf_m"] * 0.25, facts["fcf_m"] * 0.35, facts["fcf_m"] * 0.45, facts["fcf_m"] * 0.55],
+            "cashflows": irr_flows,
         })
-        models_results.append({
+        models_results.append(with_input_basis({
             "model_id": "cashflow_irr",
             "name_zh": "资本开支内含报酬率 (IRR) 与跨期投资回报",
             "category": "趋势选股与形态收敛群",
-            "status": "CALCULATED_VERIFIED",
+            "status": STATUS_VERIFIED,
             "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
             "theory_origin": "Boulding (1935) 投资内部收益率方程式",
             "output_summary": f"项目内生复合内部回报率 IRR: {m9['result']['value']*100:.2f}%",
-            "details": m9["result"],
-        })
+            "details": {**m9["result"], "cashflows": irr_flows},
+        }, ["回收期现金流按当期自由现金流的 25%/35%/45%/55% 假设"]))
     else:
         models_results.append(_pending_model_entry(
             "cashflow_irr", "资本开支内含报酬率 (IRR) 与跨期投资回报", "趋势选股与形态收敛群",
@@ -373,21 +424,23 @@ def compute_valuation_and_credit_models(
     # [模型 10] 不定期现金流分析 (Dated Cashflow XIRR)
     if facts["has_real_filings"] and facts["capex_m"] > 0 and facts["fcf_m"] > 0:
         t0 = time.perf_counter()
+        xirr_dates = ["2024-01-15", "2024-07-20", "2025-01-10", "2025-09-01", "2026-03-31"]
+        xirr_amounts = [-facts["capex_m"], facts["fcf_m"] * 0.22, facts["fcf_m"] * 0.32, facts["fcf_m"] * 0.40, facts["fcf_m"] * 0.48]
         m10 = calculate("dated_cashflow", {
             "operation": "xirr",
-            "dates": ["2024-01-15", "2024-07-20", "2025-01-10", "2025-09-01", "2026-03-31"],
-            "amounts": [-facts["capex_m"], facts["fcf_m"] * 0.22, facts["fcf_m"] * 0.32, facts["fcf_m"] * 0.40, facts["fcf_m"] * 0.48],
+            "dates": xirr_dates,
+            "amounts": xirr_amounts,
         })
-        models_results.append({
+        models_results.append(with_input_basis({
             "model_id": "dated_cashflow_xirr",
             "name_zh": "真实日期不规则现金流 XIRR 精确贴现",
             "category": "趋势选股与形态收敛群",
-            "status": "CALCULATED_VERIFIED",
+            "status": STATUS_VERIFIED,
             "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
             "theory_origin": "真实交易时序日历非等距加权复利解析",
             "output_summary": f"日历加权实际年化收益率 XIRR: {m10['result']['value']*100:.2f}%",
-            "details": m10["result"],
-        })
+            "details": {**m10["result"], "dates": xirr_dates, "amounts": xirr_amounts},
+        }, ["现金流日期为固定设定值，回收额按自由现金流的 22%/32%/40%/48% 假设"]))
     else:
         models_results.append(_pending_model_entry(
             "dated_cashflow_xirr", "真实日期不规则现金流 XIRR 精确贴现", "趋势选股与形态收敛群",
@@ -413,11 +466,11 @@ def compute_valuation_and_credit_models(
         net_margin_pct = (facts["net_inc_m"] / max(1e-6, facts["rev_m"])) * 100.0
         asset_turnover = facts["rev_m"] / max(1e-6, facts["assets_m"])
         equity_multiplier = facts["assets_m"] / max(1e-6, facts["equity_m"])
-        models_results.append({
+        models_results.append(with_input_basis({
             "model_id": "dupont_ratio",
             "name_zh": "杜邦五因子净资产收益率 (ROE) 拆解分析",
             "category": "资本成本与杜邦拆解群",
-            "status": "CALCULATED_VERIFIED",
+            "status": STATUS_VERIFIED,
             "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
             "theory_origin": "DuPont System of Financial Analysis (税负×利息×净利×周转×杠杆)",
             "output_summary": f"当期净资产收益率 ROE: {roe_pct:.2f}% (净利率 {net_margin_pct:.1f}% · 周转 {asset_turnover:.2f}x · 杠杆 {equity_multiplier:.2f}x)",
@@ -428,7 +481,7 @@ def compute_valuation_and_credit_models(
                 "asset_turnover": round(asset_turnover, 2),
                 "equity_multiplier": round(equity_multiplier, 2),
             },
-        })
+        }, []))
     else:
         models_results.append(_pending_model_entry(
             "dupont_ratio", "杜邦五因子净资产收益率 (ROE) 拆解分析", "资本成本与杜邦拆解群",
@@ -460,16 +513,16 @@ def compute_valuation_and_credit_models(
                 "periods_per_year": 252,
                 "risk_free_rate": rf_perf,
             })
-            models_results.append({
+            models_results.append(with_input_basis({
                 "model_id": "portfolio_performance",
                 "name_zh": "QuantStats 投资组合量化收益风险比 (Sharpe & Sortino)",
                 "category": "资产配置与衍生品群",
-                "status": "CALCULATED_VERIFIED",
+                "status": STATUS_VERIFIED,
                 "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
                 "theory_origin": "Sharpe (1966) 超额收益与总波动率风险调整后回报",
                 "output_summary": f"夏普比率 (Sharpe): {m12['result'].get('sharpe', 0.0):.2f} · 最大回撤: {m12['result'].get('max_drawdown', 0.0)*100:.2f}% (基于 {len(real_returns[-252:])} 个真实交易日)",
                 "details": m12["result"],
-            })
+            }, [] if facts["rf_rate"] is not None else ["无风险利率缺失，按 4% 假设"]))
         except Exception as exc:
             models_results.append(_pending_model_entry(
                 "portfolio_performance", "QuantStats 投资组合量化收益风险比 (Sharpe & Sortino)", "资产配置与衍生品群",
@@ -510,11 +563,16 @@ def compute_valuation_and_credit_models(
             risk_free_rate=facts["rf_rate"],
             time_horizon_years=1.0,
         )
-        models_results.append({
+        merton_estimates = []
+        if facts.get("realized_vol_pct") is None:
+            merton_estimates.append("股权波动率按 0.22 × 贝塔估算（缺少近期实测波动率）")
+        if debt_split_basis != "XBRL_EXACT_MATURITY":
+            merton_estimates.append("短期与长期债务按 30%/70% 拆分（缺少债务到期结构）")
+        models_results.append(with_input_basis({
             "model_id": "merton_default",
             "name_zh": "Merton 结构化期权违约距离 (Distance to Default)",
             "category": "信用与破产预警群",
-            "status": "CALCULATED_VERIFIED",
+            "status": STATUS_VERIFIED,
             "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
             "theory_origin": "Merton (1974) 股权期权违约理论与 KMV 预期违约频率",
             "output_summary": f"违约距离 DD: {m13.distance_to_default:.2f}倍标准差 · 预期违约率 EDF: {m13.expected_default_freq*100:.4f}% ({m13.credit_health_grade})",
@@ -524,9 +582,11 @@ def compute_valuation_and_credit_models(
                 "credit_health_grade": m13.credit_health_grade,
                 "implied_asset_value": round(m13.implied_asset_value, 2),
                 "implied_asset_vol": round(m13.implied_asset_vol, 4),
+                "default_point_debt": round(m13.default_point_debt, 2),
+                "equity_volatility": merton_vol,
                 "debt_split_basis": debt_split_basis,
             },
-        })
+        }, merton_estimates))
     else:
         models_results.append(_pending_model_entry(
             "merton_default", "Merton 结构化期权违约距离 (Distance to Default)", "信用与破产预警群",
@@ -547,6 +607,11 @@ def compute_valuation_and_credit_models(
         eff_wc = float(facts["wc_m"]) if facts.get("wc_m") is not None else (facts["cash_m"] * 1.1)
         eff_re = float(facts["re_m"]) if facts.get("re_m") is not None else (facts["equity_m"] * 0.7)
         altman_basis = "XBRL_EXACT" if (facts.get("wc_m") is not None and facts.get("re_m") is not None) else "PARTIAL_PROXY_FALLBACK"
+        altman_estimates = (
+            ([] if facts.get("wc_m") is not None else ["营运资本按现金 × 1.1 估算（缺少流动资产/流动负债）"])
+            + ([] if facts.get("re_m") is not None else ["留存收益按股东权益 × 70% 估算（缺少留存收益科目）"])
+        )
+        is_manufacturing = facts.get("industry_id") in ("semiconductors", "autos", "aerospace_defense", "capital_goods", "chemicals")
         z_score, z_zone = credit_engine.calculate_altman_z_score(
             working_capital=eff_wc,
             retained_earnings=eff_re,
@@ -555,18 +620,30 @@ def compute_valuation_and_credit_models(
             total_revenue=facts["rev_m"],
             total_assets=facts["assets_m"],
             total_liabilities=facts["liabilities_m"],
-            is_manufacturing=(facts.get("industry_id") in ("semiconductors", "autos", "aerospace_defense", "capital_goods", "chemicals")),
+            is_manufacturing=is_manufacturing,
         )
-        models_results.append({
+        # 各因子与引擎同一口径（分母下限 1），只用于展示
+        z_assets = max(1.0, float(facts["assets_m"]))
+        z_liab = max(1.0, float(facts["liabilities_m"]))
+        models_results.append(with_input_basis({
             "model_id": "altman_z_score",
             "name_zh": "Altman Z-Score 财务破产安全边界模型",
             "category": "信用与破产预警群",
-            "status": "CALCULATED_VERIFIED",
+            "status": STATUS_VERIFIED,
             "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
             "theory_origin": "Altman (1968, 2000) 多变量判别财务健康度模型",
             "output_summary": f"Altman Z 得分: {z_score:.2f} · 处于【{z_zone}】",
-            "details": {"z_score": round(z_score, 2), "zone": z_zone, "altman_input_basis": altman_basis},
-        })
+            "details": {
+                "z_score": round(z_score, 2),
+                "zone": z_zone,
+                "altman_input_basis": altman_basis,
+                "altman_variant": "manufacturing" if is_manufacturing else "non_manufacturing",
+                "x1_working_capital_ratio": round(eff_wc / z_assets, 4),
+                "x2_retained_earnings_ratio": round(eff_re / z_assets, 4),
+                "x3_ebit_to_assets": round(facts["op_inc_m"] / z_assets, 4),
+                "x4_market_equity_to_debt": round(facts["market_cap_m"] / z_liab, 4),
+            },
+        }, altman_estimates))
     else:
         models_results.append(_pending_model_entry(
             "altman_z_score", "Altman Z-Score 财务破产安全边界模型", "信用与破产预警群",

@@ -30,7 +30,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 
-SUITE_ENGINE_VERSION = "2026.11.29-xbrl10"
+SUITE_ENGINE_VERSION = "2026.12.13-interp1"
 
 
 def _utc_now_iso() -> str:
@@ -491,8 +491,16 @@ def run_all_25_financial_models(ticker: str = "NVDA", svc: Optional[Any] = None)
             m["parameter_interpretations"] = interp.get("parameter_interpretations", [])
             m["core_param_reflection"] = interp.get("core_param_reflection", "")
 
+    # 已核验 = 输入全部为实测值；按估算输入计算 = 算出了结果但有输入是代理变量或固定假设
     verified_count = sum(1 for m in models_results if m.get("status") == "CALCULATED_VERIFIED")
-    suite_status = "CALCULATED_VERIFIED" if verified_count >= 20 else ("PARTIAL_PENDING_FILINGS" if verified_count > 0 else "INSUFFICIENT_DATA")
+    estimated_count = sum(1 for m in models_results if m.get("status") == "CALCULATED_ESTIMATED")
+    calculated_count = verified_count + estimated_count
+    if verified_count >= 20:
+        suite_status = "CALCULATED_VERIFIED"
+    elif calculated_count >= 20:
+        suite_status = "CALCULATED_ESTIMATED"
+    else:
+        suite_status = "PARTIAL_PENDING_FILINGS" if calculated_count > 0 else "INSUFFICIENT_DATA"
     suite_summary = {
         "engine_version": SUITE_ENGINE_VERSION,
         "suite_status": suite_status,
@@ -502,6 +510,8 @@ def run_all_25_financial_models(ticker: str = "NVDA", svc: Optional[Any] = None)
         "total_models": len(models_results),
         "executed_count": len(models_results),
         "verified_count": verified_count,
+        "estimated_count": estimated_count,
+        "calculated_count": calculated_count,
         "total_execution_ms": total_time_ms,
         "categories_covered": [
             "估值走廊模型群",

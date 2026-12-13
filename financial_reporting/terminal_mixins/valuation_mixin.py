@@ -192,7 +192,7 @@ class TerminalValuationMixin:
                         cached,
                         as_of=cached.get("as_of", _utc_now_iso()),
                         source=cache_src,
-                        status="CALCULATED_VERIFIED",
+                        status=cached.get("suite_status", "CALCULATED_VERIFIED"),
                     )
             except Exception:
                 continue

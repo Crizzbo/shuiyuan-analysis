@@ -811,6 +811,8 @@ export interface FinanceModelItem {
   executive_takeaway?: string
   core_param_reflection?: string
   parameter_interpretations?: ModelParameterInterpretation[]
+  /** 状态为 CALCULATED_ESTIMATED 时，列出按代理变量或固定假设估算的输入 */
+  estimated_inputs?: string[]
 }
 
 export interface ComprehensiveFinanceSuiteData {
@@ -819,6 +821,8 @@ export interface ComprehensiveFinanceSuiteData {
   total_models: number
   executed_count: number
   verified_count: number
+  estimated_count?: number
+  calculated_count?: number
   total_execution_ms: number
   categories_covered: string[]
   models: FinanceModelItem[]

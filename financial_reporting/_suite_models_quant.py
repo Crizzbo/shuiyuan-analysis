@@ -5,6 +5,10 @@ import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from financial_reporting.terminal_mixins._company_probes import build_sepa_trade_plan
+from financial_reporting._suite_models_valuation import STATUS_VERIFIED, growth_estimates, with_input_basis
+
+# 流动性模型估算价格冲击所用的单笔订单金额（交易币种）；与引擎缺省值一致，写明以便页面说明
+AMIHUD_IMPACT_ORDER_VALUE = 50_000.0
 
 def compute_quant_and_timing_models(
     facts: Dict[str, Any],
@@ -89,11 +93,11 @@ def compute_quant_and_timing_models(
             ))
         else:
             m15_vars = m15_res.metrics.labeled()
-            models_results.append({
+            models_results.append(with_input_basis({
                 "model_id": "beneish_m_score",
                 "name_zh": "Beneish M-Score 8 因子财务舞弊操纵手术刀",
                 "category": "法证与舞弊排查群",
-                "status": "CALCULATED_VERIFIED",
+                "status": STATUS_VERIFIED,
                 "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
                 "theory_origin": "Beneish (1999) 法务会计侦测财务粉饰与欺诈模型",
                 "output_summary": (f"M 综合得分: {m15_res.m_score:.3f} (门槛 -1.78 · 官方两年期真实同比) · "
@@ -105,7 +109,7 @@ def compute_quant_and_timing_models(
                     "data_completeness": "COMPARATIVE_2Y_VERIFIED",
                     "comparison_basis_zh": "连续两期财报的十二个科目实算，系数与分项定义按贝尼什 1999 年原文",
                 },
-            })
+            }, []))
     else:
         models_results.append(_pending_model_entry(
             "beneish_m_score", "Beneish M-Score 8 因子财务舞弊操纵手术刀", "法证与舞弊排查群",
@@ -118,12 +122,15 @@ def compute_quant_and_timing_models(
     if len(amihud_bars) >= 20:
         t0 = time.perf_counter()
         amihud_engine = AmihudLiquidityEngine()
-        m16 = amihud_engine.evaluate_liquidity(symbol=clean_ticker, bars=amihud_bars[-60:], market="JP" if facts["is_jp"] else "US")
-        models_results.append({
+        m16 = amihud_engine.evaluate_liquidity(
+            symbol=clean_ticker, bars=amihud_bars[-60:], market="JP" if facts["is_jp"] else "US",
+            intended_order_value=AMIHUD_IMPACT_ORDER_VALUE,
+        )
+        models_results.append(with_input_basis({
             "model_id": "amihud_liquidity",
             "name_zh": "Amihud 微观流动性深度与大单冲击滑点模型",
             "category": "微观流动性与波动率群",
-            "status": "CALCULATED_VERIFIED",
+            "status": STATUS_VERIFIED,
             "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
             "theory_origin": "Amihud (2002) 价格冲击弹性与不流动性溢价",
             "output_summary": f"流动性分级: {m16.capacity_tier} · 大单冲击滑点: {m16.market_impact_penalty_bps:.2f} bps (真实 {len(amihud_bars[-60:])} 日量价)",
@@ -132,8 +139,9 @@ def compute_quant_and_timing_models(
                 "amihud_ratio": round(m16.amihud_illiquidity_ratio, 6),
                 "impact_penalty_bps": round(m16.market_impact_penalty_bps, 2),
                 "recommended_max_order_size": m16.recommended_max_order_size,
+                "impact_order_value": AMIHUD_IMPACT_ORDER_VALUE,
             },
-        })
+        }, []))
     else:
         models_results.append(_pending_model_entry(
             "amihud_liquidity", "Amihud 微观流动性深度与大单冲击滑点模型", "微观流动性与波动率群",
@@ -147,11 +155,11 @@ def compute_quant_and_timing_models(
         garch_engine = GARCHVolatilityEngine()
         m17_fit = garch_engine.fit_garch(returns=real_returns[-252:])
         m17_forecast = garch_engine.forecast_volatility(m17_fit, last_residual=real_returns[-1])
-        models_results.append({
+        models_results.append(with_input_basis({
             "model_id": "garch_volatility",
             "name_zh": "GARCH(1,1) 条件异方差与前瞻波动率聚类预测",
             "category": "微观流动性与波动率群",
-            "status": "CALCULATED_VERIFIED",
+            "status": STATUS_VERIFIED,
             "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
             "theory_origin": "Bollerslev (1986) 广义自回归条件异方差模型",
             "output_summary": f"长期无条件年化波动率: {m17_fit.unconditional_vol_annual*100:.2f}% · 次日前瞻波动率: {m17_forecast.forecast_1d_annual*100:.2f}%",
@@ -161,7 +169,7 @@ def compute_quant_and_timing_models(
                 "forecast_1d": round(m17_forecast.forecast_1d_annual, 4),
                 "forecast_22d": round(m17_forecast.forecast_22d_annual, 4),
             },
-        })
+        }, []))
     else:
         models_results.append(_pending_model_entry(
             "garch_volatility", "GARCH(1,1) 条件异方差与前瞻波动率聚类预测", "微观流动性与波动率群",
@@ -176,11 +184,11 @@ def compute_quant_and_timing_models(
         real_closes = [float(b["close"]) for b in real_bars[-60:]]
         m18_ou = kalman_engine.fit_ou_process(price_series=real_closes)
         m18_kf = kalman_engine.apply_kalman_filter(price_series=real_closes)
-        models_results.append({
+        models_results.append(with_input_basis({
             "model_id": "kalman_filter",
             "name_zh": "卡尔曼滤波动态状态估计与 OU 均值回归通道",
             "category": "微观流动性与波动率群",
-            "status": "CALCULATED_VERIFIED",
+            "status": STATUS_VERIFIED,
             "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
             "theory_origin": "Kalman (1960) 状态空间滤波与 Ornstein-Uhlenbeck 均值回归",
             "output_summary": f"卡尔曼平滑价格: {sym}{m18_kf.filtered_price:.2f} · 通道区间: [{sym}{m18_kf.kalman_lower_band:.2f}, {sym}{m18_kf.kalman_upper_band:.2f}]",
@@ -191,7 +199,7 @@ def compute_quant_and_timing_models(
                 "signal": m18_ou.signal_recommendation,
                 "zscore": round(m18_ou.current_zscore, 2),
             },
-        })
+        }, []))
     else:
         models_results.append(_pending_model_entry(
             "kalman_filter", "卡尔曼滤波动态状态估计与 OU 均值回归通道", "微观流动性与波动率群",
@@ -243,18 +251,25 @@ def compute_quant_and_timing_models(
             ]
             view_ret = 0.05
 
+        bl_bench_weights = [0.50, 0.30, 0.20]
+        bl_confidence = 0.70
         m19 = bl_engine.optimize_black_litterman(
             tickers=bl_tickers,
             covariance_matrix=cov_mat,
-            market_benchmark_weights=[0.50, 0.30, 0.20],
+            market_benchmark_weights=bl_bench_weights,
             views_dict={clean_ticker: view_ret},
-            views_confidence={clean_ticker: 0.70},
+            views_confidence={clean_ticker: bl_confidence},
         )
-        models_results.append({
+        bl_estimates = ["基准权重按 50%/30%/20% 设定（不是市值权重）", "观点置信度按 70% 设定"]
+        if cov_basis == "HEURISTIC_COVARIANCE_FALLBACK":
+            bl_estimates += ["协方差矩阵为固定经验值（对齐日线不足 30 日）", "观点收益按固定 5% 设定"]
+        else:
+            bl_estimates.append("观点收益按近 60 日相对指数超额收益的一半推算")
+        models_results.append(with_input_basis({
             "model_id": "black_litterman",
             "name_zh": "Black-Litterman 贝叶斯后验收缩最优资产配置",
             "category": "资产配置与衍生品群",
-            "status": "CALCULATED_VERIFIED",
+            "status": STATUS_VERIFIED,
             "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
             "theory_origin": "Black & Litterman (1992) 贝叶斯先验均衡与主观观点融合配置",
             "output_summary": f"标的建议最优配比: {clean_ticker} {m19.optimized_weights.get(clean_ticker, 0.5)*100:.1f}% ({'Ledoit-Wolf 实算协方差' if cov_basis == 'LEDOIT_WOLF_EMPIRICAL_OHLCV' else '回退矩阵'})",
@@ -266,8 +281,11 @@ def compute_quant_and_timing_models(
                 "covariance_basis": cov_basis,
                 "shrinkage_intensity": shrink_delta,
                 "aligned_days": len(common_dates),
+                "benchmark_weights": dict(zip(bl_tickers, bl_bench_weights)),
+                "view_return": view_ret,
+                "view_confidence": bl_confidence,
             },
-        })
+        }, bl_estimates))
     else:
         models_results.append(_pending_model_entry(
             "black_litterman", "Black-Litterman 贝叶斯后验收缩最优资产配置", "资产配置与衍生品群",
@@ -279,27 +297,33 @@ def compute_quant_and_timing_models(
     if facts["has_real_price"] and facts["rf_rate"] is not None:
         t0 = time.perf_counter()
         crr_vol = round(max(0.12, min(1.20, facts["realized_vol_pct"] / 100.0)), 4) if facts.get("realized_vol_pct") is not None else round(0.22 * facts["beta"], 2)
+        crr_div, crr_tenor = 0.005, 0.25
         crr_engine = AmericanOptionTreeEngine()
         m20 = crr_engine.price_crr_tree(AmericanOptionTreeInput(
             spot_price=p_base,
             strike_price=p_base,
-            time_to_expiry_years=0.25,
+            time_to_expiry_years=crr_tenor,
             risk_free_rate=facts["rf_rate"],
             implied_vol=crr_vol,
-            dividend_yield=0.005,
+            dividend_yield=crr_div,
             is_call=True,
             steps=100,
         ))
-        models_results.append({
+        crr_estimates = [
+            "波动率以近期实测波动率代替期权隐含波动率" if facts.get("realized_vol_pct") is not None
+            else "波动率按 0.22 × 贝塔估算（缺少近期实测波动率）",
+            "股息率按 0.5% 假设",
+        ]
+        models_results.append(with_input_basis({
             "model_id": "american_option_tree",
             "name_zh": "CRR 美式期权二叉树早偿定价与完整 Greeks",
             "category": "资产配置与衍生品群",
-            "status": "CALCULATED_VERIFIED",
+            "status": STATUS_VERIFIED,
             "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
             "theory_origin": "Cox, Ross & Rubinstein (1979) 美式提前行权离散网格动态规划",
             "output_summary": f"平价看涨美式定价: {sym}{m20['american_price']:.2f} · 欧式对照: {sym}{m20['european_price']:.2f} · 早偿溢价: {sym}{m20['early_exercise_premium']:.2f}",
-            "details": m20,
-        })
+            "details": {**m20, "input_implied_vol": crr_vol, "dividend_yield": crr_div, "time_to_expiry_years": crr_tenor},
+        }, crr_estimates))
     else:
         models_results.append(_pending_model_entry(
             "american_option_tree", "CRR 美式期权二叉树早偿定价与完整 Greeks", "资产配置与衍生品群",
@@ -320,16 +344,21 @@ def compute_quant_and_timing_models(
             risk_free_rate=facts["rf_rate"],
             dividend_yield=0.005,
         )
-        models_results.append({
+        svi_estimates = ["各行权价隐含波动率由平值波动率加固定偏斜构造（不是期权报价）"]
+        svi_estimates.append(
+            "平值波动率以近期实测波动率代替" if facts.get("realized_vol_pct") is not None
+            else "平值波动率按 33% 假设（缺少近期实测波动率）"
+        )
+        models_results.append(with_input_basis({
             "model_id": "volatility_surface_svi",
             "name_zh": "SVI 波动率微笑偏斜与尾部风险溢价拟合",
             "category": "资产配置与衍生品群",
-            "status": "CALCULATED_VERIFIED",
+            "status": STATUS_VERIFIED,
             "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
             "theory_origin": "Gatheral (2004) 随机波动率 SVI 无套利曲面参数化",
             "output_summary": f"25 Delta 偏斜: {m21_skew.skew_25d*100:.2f}% · 情绪信号: {m21_skew.market_sentiment_signal_zh}",
             "details": m21_skew.to_dict(),
-        })
+        }, svi_estimates))
     else:
         models_results.append(_pending_model_entry(
             "volatility_surface_svi", "SVI 波动率微笑偏斜与尾部风险溢价拟合", "资产配置与衍生品群",
@@ -358,11 +387,11 @@ def compute_quant_and_timing_models(
             iterations=5000,
             random_seed=42,
         )
-        models_results.append({
+        models_results.append(with_input_basis({
             "model_id": "monte_carlo_var",
             "name_zh": "蒙特卡洛 5,000 次内在价值概率分布与低估概率",
             "category": "资产配置与衍生品群",
-            "status": "CALCULATED_VERIFIED",
+            "status": STATUS_VERIFIED,
             "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
             "theory_origin": "Hertz (1964) 投资风险分析与连续概率分布随机贴现",
             "output_summary": f"蒙特卡洛中位数估值: {sym}{m22.median_fair_value:.2f} · 买方低估获胜概率: {m22.prob_undervalued_pct:.1f}%",
@@ -373,7 +402,7 @@ def compute_quant_and_timing_models(
                 "p90_optimistic": round(m22.percentile_90, 2),
                 "prob_undervalued_pct": round(m22.prob_undervalued_pct, 1),
             },
-        })
+        }, ["增长率、折现率与永续增长的波动幅度为设定值（3%/1.5%/0.5%）"] + growth_estimates(facts.get("growth_basis"))))
     else:
         models_results.append(_pending_model_entry(
             "monte_carlo_var", "蒙特卡洛 5,000 次内在价值概率分布与低估概率", "资产配置与衍生品群",
@@ -393,11 +422,11 @@ def compute_quant_and_timing_models(
         )
     if sepa_plan and sepa_plan.get("status") == "READY":
         levels = sepa_plan.get("price_levels") or {}
-        models_results.append({
+        models_results.append(with_input_basis({
             "model_id": "sepa_vcp",
             "name_zh": "Minervini SEPA 趋势模板第二阶段与 VCP 波动收缩判定",
             "category": "趋势选股与形态收敛群",
-            "status": "CALCULATED_VERIFIED",
+            "status": STATUS_VERIFIED,
             "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
             "theory_origin": "Mark Minervini (2013) 动量主升浪与波动收缩枢轴买点理论",
             "output_summary": f"形态判定: {sepa_plan.get('trend_stage_zh')} · 信号: {sepa_plan.get('buy_signal_zh')} · 足迹: {sepa_plan.get('vcp_footprint')}",
@@ -413,7 +442,7 @@ def compute_quant_and_timing_models(
                 "pivot_price": levels.get("pivot_price"),
                 "hard_stop_loss_price": levels.get("hard_stop_loss_price"),
             },
-        })
+        }, []))
     else:
         models_results.append(_pending_model_entry(
             "sepa_vcp", "Minervini SEPA 趋势模板第二阶段与 VCP 波动收缩判定", "趋势选股与形态收敛群",
@@ -434,7 +463,7 @@ def compute_quant_and_timing_models(
             "model_id": "three_statement_identity",
             "name_zh": "资产负债表底层刚性勾稽自检 (Assets = Liabilities + Equity)",
             "category": "法证与舞弊排查群",
-            "status": "CALCULATED_VERIFIED" if is_identity_holds else "WARNING",
+            "status": STATUS_VERIFIED if is_identity_holds else "WARNING",
             "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
             "theory_origin": "Luca Pacioli (1494) 复式簿记平衡会计恒等式",
             "output_summary": f"总资产 {sym}{test_assets:,.1f}M = 负债 {sym}{test_liabilities:,.1f}M + 权益 {sym}{test_equity:,.1f}M · {'绝对平账自检通过' if is_identity_holds else '存在平账偏差'}",
@@ -470,28 +499,37 @@ def compute_quant_and_timing_models(
             wc_delta = float(facts["wc_m"]) - wc_prior_m
         else:
             wc_delta = facts["fcf_m"] * 0.04
+        maintenance_ratio = 0.65
+        buffett_estimates = [f"维护性资本开支按资本开支的 {maintenance_ratio:.0%} 估算"]
+        if facts["dep_m"] <= 0:
+            buffett_estimates.append("折旧摊销按资本开支的 90% 估算（缺少折旧科目）")
+        if facts.get("sbc_m") is None:
+            buffett_estimates.append("股权激励按净利润的 8% 估算（缺少股权激励科目）")
+        if not (facts.get("wc_m") is not None and facts.get("ca_prior_m") is not None and facts.get("cl_prior_m") is not None):
+            buffett_estimates.append("营运资本变动按自由现金流的 4% 估算（缺少上一期营运资本）")
         m25 = moat_engine.calculate_buffett_owner_earnings(OwnerEarningsInput(
             reported_net_income=facts["net_inc_m"],
             depreciation_amortization=da_val,
             total_capex=facts["capex_m"],
-            maintenance_capex_ratio=0.65,
+            maintenance_capex_ratio=maintenance_ratio,
             stock_based_compensation=sbc_val,
             working_capital_change=wc_delta,
             shares_outstanding=facts["shares_m"],
         ))
-        models_results.append({
+        models_results.append(with_input_basis({
             "model_id": "buffett_owner_earnings",
             "name_zh": "巴菲特所有者收益与真实造血模型",
             "category": "估值走廊模型群",
-            "status": "CALCULATED_VERIFIED",
+            "status": STATUS_VERIFIED,
             "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
             "theory_origin": "Warren Buffett (1986) 伯克希尔所有者真实自由盈余定义",
             "output_summary": f"真实每股所有者收益: {sym}{m25['owner_earnings_per_share']:.2f} · 造血匹配度: {m25['earnings_quality_ratio']*100:.1f}% ({m25['earnings_quality_verdict_zh']})",
             "details": {
                 **m25,
                 "sbc_basis": "XBRL_EXACT" if facts.get("sbc_m") is not None else "PROXY_8PCT_NI",
+                "maintenance_capex_ratio": maintenance_ratio,
             },
-        })
+        }, buffett_estimates))
     else:
         models_results.append(_pending_model_entry(
             "buffett_owner_earnings", "巴菲特所有者收益与真实造血模型", "估值走廊模型群",
