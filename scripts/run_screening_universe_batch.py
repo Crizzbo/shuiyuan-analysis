@@ -10,7 +10,14 @@
    - 状态机记录 COMPLETED, PENDING, FAILED，断点续传，中断无缝重启;
 3. 严格契约：生成符合 schemas/stock_screening_metrics.schema.json 的 4 大类 12 项指标;
 4. 筛查结果归档至 data/screening/results/ 并动态汇总至 data/screening/screening_summary.json.
+
+注意（2026-12-14 起）：本流水线的价格、均线与成交量仍是按股票代码哈希模拟的，不是真实日线。
+默认拒绝运行；只有显式传入 allow_simulated（命令行 --allow-simulated）才执行，结果分块标注
+input_mode = SIMULATED_HASH，候选池排序会跳过这类分块，不会写进 qualified_candidates.json。
+真实初筛走调度器的两段式日线初筛（screening_mode = real_2stage_ohlcv_sepa）。
 """
+
+SIMULATED_INPUT_MODE = "SIMULATED_HASH"
 
 import argparse
 from datetime import datetime, timezone
@@ -33,8 +40,9 @@ from finance_tools.screening_universe_builder import ScreeningUniverseBuilder
 class ScreeningUniverseBatchPipeline:
     """全盘万家上市企业初筛批处理调度流水线."""
 
-    def __init__(self, data_root: Optional[Path] = None):
+    def __init__(self, data_root: Optional[Path] = None, allow_simulated: bool = False):
         self.data_root = data_root or (PROJECT_ROOT / "data")
+        self.allow_simulated = allow_simulated
         self.screening_dir = self.data_root / "screening"
         self.us_chunk_dir = self.screening_dir / "us_10k"
         self.jp_chunk_dir = self.screening_dir / "jp_4k"
@@ -78,7 +86,9 @@ class ScreeningUniverseBatchPipeline:
     def process_chunk(
         self, chunk_file: Path, market: str, checkpoint: Dict[str, Any]
     ) -> Dict[str, Any]:
-        """处理单一分块 (100 家公司) 的 0-Token 本地初筛计算."""
+        """处理单一分块 (100 家公司) 的 0-Token 本地初筛计算（输入为模拟行情，见模块说明）."""
+        if not self.allow_simulated:
+            raise RuntimeError("初筛批处理的行情输入仍是模拟数据，未传 allow_simulated 时拒绝运行")
         chunk_name = chunk_file.name
         raw_content = json.loads(chunk_file.read_text(encoding="utf-8"))
         items = raw_content.get("items", [])
@@ -172,6 +182,7 @@ class ScreeningUniverseBatchPipeline:
         result_data = {
             "chunk_name": chunk_name,
             "market": market,
+            "input_mode": SIMULATED_INPUT_MODE,
             "processed_at": datetime.now(timezone.utc).isoformat(),
             "total_items": len(screened_records),
             "stage_2_pivot_ready_count": chunk_pivot_ready,
@@ -291,9 +302,15 @@ def main() -> int:
     parser.add_argument("--market", choices=["US", "JP", "ALL"], default="ALL", help="指定筛选市场")
     parser.add_argument("--max-chunks", type=int, default=None, help="本次调度处理的最大分块数 (None 为全量)")
     parser.add_argument("--status", action="store_true", help="打印当前批处理调度进度总账")
+    parser.add_argument("--allow-simulated", action="store_true",
+                        help="明知行情输入是按代码哈希模拟的仍要运行（结果标注为模拟，不进候选池）")
     args = parser.parse_args()
 
-    pipeline = ScreeningUniverseBatchPipeline()
+    pipeline = ScreeningUniverseBatchPipeline(allow_simulated=args.allow_simulated)
+    if not args.status and not args.allow_simulated:
+        print("本流水线的价格、均线与成交量是按股票代码哈希模拟的，不是真实日线，默认不运行。")
+        print("真实初筛请用调度器的两段式日线初筛；如只想测试流程，加 --allow-simulated。")
+        return 2
 
     print(get_data_readiness_banner())
     print("\n" + "=" * 80)

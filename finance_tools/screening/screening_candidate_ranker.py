@@ -99,6 +99,14 @@ class ScreeningCandidateRanker:
                 content = json.loads(result_file.read_text(encoding="utf-8"))
             except Exception:
                 continue
+            if content.get("input_mode") == "SIMULATED_HASH":
+                # 行情输入是模拟的分块（scripts/run_screening_universe_batch.py），不进候选池
+                processed_files -= 1
+                if "us_" in fname:
+                    us_chunks_count -= 1
+                elif "jp_" in fname:
+                    jp_chunks_count -= 1
+                continue
 
             records = content.get("records", [])
             for r in records:

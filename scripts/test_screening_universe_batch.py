@@ -40,7 +40,10 @@ class TestScreeningUniverseBatchPipeline(unittest.TestCase):
             chunk_file = us_chunk_dir / "us_screening_chunk_001.json"
             chunk_file.write_text(json.dumps(sample_chunk), encoding="utf-8")
 
-            pipeline = ScreeningUniverseBatchPipeline(data_root=tmp_root)
+            with self.assertRaises(RuntimeError):  # 行情输入是模拟的，默认拒绝运行
+                ScreeningUniverseBatchPipeline(data_root=tmp_root).run_pipeline(market_filter="US", max_chunks=1, verbose=False)
+
+            pipeline = ScreeningUniverseBatchPipeline(data_root=tmp_root, allow_simulated=True)
             summary = pipeline.run_pipeline(market_filter="US", max_chunks=1, verbose=False)
 
             self.assertEqual(summary["total_completed_chunks"], 1)
@@ -51,6 +54,9 @@ class TestScreeningUniverseBatchPipeline(unittest.TestCase):
             # 验证断点续传跳过已完成批次
             checkpoint = pipeline.load_checkpoint()
             self.assertIn("us_screening_chunk_001.json", checkpoint["completed_chunks"])
+
+            result = json.loads((pipeline.results_dir / "screened_us_screening_chunk_001.json").read_text(encoding="utf-8"))
+            self.assertEqual(result["input_mode"], "SIMULATED_HASH")
 
             # 再次运行应跳过已完成批次
             summary2 = pipeline.run_pipeline(market_filter="US", max_chunks=1, verbose=False)
@@ -133,6 +139,25 @@ class TestScreeningUniverseBatchPipeline(unittest.TestCase):
             self.assertEqual(ranked_data["pivot_ready_candidates"][0]["ticker"], "WIN1")
             self.assertEqual(ranked_data["watchlist_candidates"][0]["ticker"], "WATCH1")
             self.assertTrue(ranker.qualified_file.exists())
+
+    def test_ranker_skips_simulated_chunks(self):
+        """行情输入是模拟的分块不进候选池."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_root = Path(tmpdir)
+            results_dir = tmp_root / "screening" / "results"
+            results_dir.mkdir(parents=True, exist_ok=True)
+            fake = {"chunk_name": "us_x.json", "market": "US", "input_mode": "SIMULATED_HASH", "records": [{
+                "ticker": "FAKE", "market": "US", "company_name": "Fake", "cik_or_code": "1",
+                "price_and_moving_averages": {"latest_price": 10.0},
+                "cycle_and_high_low_positions": {"gain_from_52w_low_pct": 50.0, "pullback_from_52w_high_pct": 5.0},
+                "volume_and_supply_dryup": {"dryup_ratio": 0.3},
+                "vcp_pattern_footprints": {"pivot_price": 10.5, "vcp_code": "x", "contraction_sequence": [24.0, 2.0]},
+                "sepa_qualification": {"decision_action": "Stage_2_Pivot_Ready", "business_rationale_zh": "模拟"},
+            }]}
+            (results_dir / "screened_us_x.json").write_text(json.dumps(fake), encoding="utf-8")
+            data = ScreeningCandidateRanker(data_root=tmp_root).aggregate_and_rank_candidates()
+            self.assertEqual(data["source_result_chunks_count"], 0)
+            self.assertEqual(data["tier0_pivot_ready_count"], 0)
 
 
 if __name__ == "__main__":
