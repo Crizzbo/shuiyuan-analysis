@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../services/api'
 import type { ReplenishmentTaskItem } from '../../types/api'
 import { getErrorMessage, showToast } from '../../utils/toast'
+import { LoadErrorNotice } from '../common'
 
 type ReplenishmentFilter = 'ALL' | 'PENDING' | 'PRIORITIZED' | 'VERIFIED' | 'COMPLETED' | 'IGNORED'
 type MarketFilter = 'ALL' | 'US' | 'JP'
@@ -56,6 +57,7 @@ export function FilingsReplenishmentPanel({
     free_cash_flow: '',
   })
   const [submittingImport, setSubmittingImport] = useState(false)
+  const [listError, setListError] = useState<string | null>(null)
 
   const loadPaged = useCallback(
     async (signal?: AbortSignal) => {
@@ -71,7 +73,9 @@ export function FilingsReplenishmentPanel({
           },
           signal
         )
-        if (!signal?.aborted && res.ok && res.data) {
+        if (signal?.aborted) return
+        setListError(res.ok && res.data ? null : res.error?.message || '请求没有成功')
+        if (res.ok && res.data) {
           setPagedItems(res.data.items as ReplenishmentTaskItem[])
           setTotalItems(res.data.total ?? res.data.items.length)
           setTotalPages(res.data.total_pages ?? 1)
@@ -81,7 +85,7 @@ export function FilingsReplenishmentPanel({
         }
       } catch (err) {
         if (!signal?.aborted) {
-          showToast({ type: 'error', title: '加载补数清单失败', message: getErrorMessage(err) })
+          setListError(getErrorMessage(err))
         }
       } finally {
         if (!signal?.aborted) setLoading(false)
@@ -384,11 +388,17 @@ export function FilingsReplenishmentPanel({
             className="px-2.5 py-1 text-xs rounded-lg border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-primary)] placeholder-[var(--text-muted)] font-mono focus:outline-none focus:border-sky-500 w-48"
           />
           <span className="text-xs text-[var(--text-muted)] font-mono">
-            共 {totalItems} 条
+            共 {listError && pagedItems.length === 0 ? '—' : totalItems} 条
           </span>
         </div>
       </div>
 
+      <LoadErrorNotice
+        message={listError}
+        subject="补财报清单"
+        hasStaleData={pagedItems.length > 0}
+        onRetry={() => void loadPaged()}
+      />
       <div className="overflow-x-auto rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] shadow-2xs">
         <table className="w-full text-left text-xs border-collapse">
           <thead>
@@ -411,7 +421,7 @@ export function FilingsReplenishmentPanel({
             ) : pagedItems.length === 0 ? (
               <tr>
                 <td colSpan={6} className="py-6 text-center text-[var(--text-muted)] font-sans">
-                  当前筛选条件下暂无待补数记录
+                  {listError ? '补财报清单没有读到，暂时无法显示' : '当前筛选条件下暂无待补数记录'}
                 </td>
               </tr>
             ) : (

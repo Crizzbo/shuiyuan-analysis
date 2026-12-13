@@ -11,6 +11,7 @@ import {
   SearchIcon,
   XIcon,
   LayersIcon,
+  LoadErrorNotice,
 } from '../common'
 import { EventDetailDrawer } from './EventDetailDrawer'
 import { CardListSkeleton } from '../common/Skeleton'
@@ -18,6 +19,9 @@ import { CardListSkeleton } from '../common/Skeleton'
 export interface EventRadarViewProps {
   data: EventsData | null
   loading: boolean
+  /** 事件列表读取失败的原因；读取成功时为空 */
+  loadError?: string | null
+  onRetry?: () => void
   severityFilter: string
   setSeverityFilter: (s: string) => void
   statusFilter: string
@@ -71,6 +75,8 @@ function cleanContentSnippet(raw?: string): string {
 export const EventRadarView: React.FC<EventRadarViewProps> = ({
   data,
   loading,
+  loadError = null,
+  onRetry,
   severityFilter,
   setSeverityFilter,
   statusFilter,
@@ -344,6 +350,7 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
       {/* 主界面：左侧事件列表 + 右侧事件详情抽屉 */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className={`space-y-3 ${activeEvent ? 'lg:col-span-7' : 'lg:col-span-12'}`}>
+          <LoadErrorNotice message={loadError} subject="事件列表" hasStaleData={Boolean(data?.events?.length)} onRetry={onRetry} />
           {loading ? (
             <CardListSkeleton count={4} />
           ) : pagedEvents.length > 0 ? (
@@ -507,7 +514,7 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
             </>
           ) : (
             <div className="ice-panel text-center py-12 text-xs text-[var(--text-muted)] rounded-2xl">
-              未找到匹配条件的事件记录
+              {loadError && !data?.events?.length ? '事件列表没有读到，暂时无法显示' : '未找到匹配条件的事件记录'}
             </div>
           )}
         </div>

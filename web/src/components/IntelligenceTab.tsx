@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { EVENT_LEVELS, toChinese } from '../utils/format'
 import type { EventsData, EventItem, TerminalNewsItem } from '../types/api'
-import { api } from '../services/api'
+import { api, loadErrorOf } from '../services/api'
 import { getErrorMessage, showToast } from '../utils/toast'
 import { ZapIcon, BrainIcon, TargetIcon, NewspaperIcon, ShieldCheckIcon } from './common'
 import { EventRadarView } from './intelligence/EventRadarView'
@@ -36,6 +36,7 @@ export function IntelligenceTab({
   // 1. 事件雷达相关状态
   const [data, setData] = useState<EventsData | null>(null)
   const [loading, setLoading] = useState(true)
+  const [eventsError, setEventsError] = useState<string | null>(null)
   const [severityFilter, setSeverityFilter] = useState('ALL')
   const [statusFilter, setStatusFilter] = useState('ALL')
   const [dateFilter, setDateFilter] = useState('ALL')
@@ -180,8 +181,10 @@ export function IntelligenceTab({
         if (res.ok) {
           setData(res.data)
         }
+        setEventsError(loadErrorOf(res))
       } catch (err) {
         if (!signal?.aborted) {
+          setEventsError(getErrorMessage(err))
           showToast({ type: 'error', title: '加载事件雷达失败', message: getErrorMessage(err) })
         }
       } finally {
@@ -219,6 +222,8 @@ export function IntelligenceTab({
       if (signal?.aborted) return
       if (res.ok) {
         setActiveEvent(res.data)
+      } else {
+        showToast({ type: 'error', title: '事件详情读取失败', message: loadErrorOf(res) || '读取失败' })
       }
     } catch {
       // 忽略取消
@@ -546,6 +551,8 @@ export function IntelligenceTab({
         <EventRadarView
           data={data}
           loading={loading}
+          loadError={eventsError}
+          onRetry={() => void loadEvents()}
           severityFilter={severityFilter}
           setSeverityFilter={handleSeverityFilterChange}
           statusFilter={statusFilter}

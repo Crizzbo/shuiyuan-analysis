@@ -7,11 +7,12 @@ import type {
   LedgerEntriesData,
   SettingsData,
 } from '../types/api'
-import { api } from '../services/api'
+import { api, loadErrorOf } from '../services/api'
 import { formatDeviceTime, formatMoney, formatNumber, formatPct } from '../utils/format'
 import { getErrorMessage, showToast } from '../utils/toast'
 import {
   InfoCircleIcon,
+  LoadErrorNotice,
   RefreshIcon,
   ShieldCheckIcon,
   ZapIcon,
@@ -47,6 +48,10 @@ export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: Compli
   const [ledgerStatus, setLedgerStatus] = useState<'ALL' | 'ACTIVE' | 'RESOLVED'>('ALL')
   const [ledgerPage, setLedgerPage] = useState(1)
   const [ledgerLoading, setLedgerLoading] = useState(false)
+  const [ledgerError, setLedgerError] = useState<string | null>(null)
+  const [auditError, setAuditError] = useState<string | null>(null)
+  const [overviewError, setOverviewError] = useState<string | null>(null)
+  const [reloadTick, setReloadTick] = useState(0)
 
   const loadLedger = useCallback(
     async (signal?: AbortSignal) => {
@@ -65,8 +70,10 @@ export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: Compli
         if (!signal?.aborted && res.ok && res.data) {
           setLedgerData(res.data)
         }
+        if (!signal?.aborted) setLedgerError(loadErrorOf(res))
       } catch (err) {
         if (!signal?.aborted) {
+          setLedgerError(getErrorMessage(err))
           showToast({ type: 'error', title: '读取决策账本失败', message: getErrorMessage(err) })
         }
       } finally {
@@ -103,9 +110,11 @@ export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: Compli
         if (healthRes.ok && healthRes.data) {
           setHealthData(healthRes.data)
         }
+        setOverviewError(loadErrorOf(settingsRes))
       })
-      .catch(() => {
-        // 概览失败不阻塞主视图
+      .catch((err) => {
+        // 概览失败不阻塞主视图，但要提示
+        if (!controller.signal.aborted) setOverviewError(getErrorMessage(err))
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
@@ -119,9 +128,11 @@ export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: Compli
           setAuditReport(auditRes.data)
           setLastAuditTime(formatDeviceTime(auditRes.data.audited_at))
         }
+        setAuditError(loadErrorOf(auditRes))
       })
       .catch((err) => {
         if (!controller.signal.aborted) {
+          setAuditError(getErrorMessage(err))
           showToast({ type: 'error', title: '读取审计结果失败', message: getErrorMessage(err) })
         }
       })
@@ -130,7 +141,7 @@ export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: Compli
       })
 
     return () => controller.abort()
-  }, [refreshKey])
+  }, [refreshKey, reloadTick])
 
   const handleRunFullAudit = async () => {
     if (runningAudit) return
@@ -289,9 +300,11 @@ export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: Compli
   }
 
   const overallHealth = auditReport?.overall_health_score ?? null
-  const totalChecked = auditReport?.total_records_checked ?? 0
-  const corruptCount = auditReport?.total_corrupt_count ?? 0
-  const incompleteCount = auditReport?.total_incomplete_count ?? 0
+  // 审计结果没读到时三项数都显示“—”，不显示成 0（0 项会被看成“数据都干净”）
+  const totalChecked = auditReport?.total_records_checked ?? null
+  const corruptCount = auditReport?.total_corrupt_count ?? null
+  const incompleteCount = auditReport?.total_incomplete_count ?? null
+  const noAuditNote = auditError ? '审计结果没有读到' : '暂无审计结果'
   const ledger = settings?.prediction_ledger
   const lifecycle = settings?.lifecycle_policy
   const env = settings?.environment_discovery
@@ -309,29 +322,29 @@ export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: Compli
       value: formatAuditScore(overallHealth),
       note: auditReport
         ? `${dimensionList.length} 类数据，${ruleTotal} 条规则通过 ${rulePassed} 条${ruleUnchecked > 0 ? `，${ruleUnchecked} 条未查验` : ''}`
-        : '暂无审计结果',
+        : noAuditNote,
       valueCls: 'text-[var(--text-primary)]',
       title: '各类数据得分的平均。一条规则通过记满分、预警记一半、不通过不记分；没有数据可查的规则不参与计分',
     },
-    { label: '查验记录数', value: formatNumber(totalChecked), note: '各类数据合计', valueCls: 'text-sky-700 dark:text-sky-300' },
+    { label: '查验记录数', value: formatNumber(totalChecked), note: auditReport ? '各类数据合计' : noAuditNote, valueCls: 'text-sky-700 dark:text-sky-300' },
     {
       label: issueTypeMeta('CORRUPT').label,
-      value: `${formatNumber(corruptCount)} 项`,
-      note: corruptCount === 0 ? '没有发现' : '需要处理',
-      valueCls: corruptCount > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-[var(--text-primary)]',
+      value: corruptCount === null ? formatNumber(null) : `${formatNumber(corruptCount)} 项`,
+      note: corruptCount === null ? noAuditNote : corruptCount === 0 ? '没有发现' : '需要处理',
+      valueCls: corruptCount !== null && corruptCount > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-[var(--text-primary)]',
     },
     {
       label: issueTypeMeta('INCOMPLETE').label,
-      value: `${formatNumber(incompleteCount)} 项`,
-      note: '缺报价、缺日线、缺财报等',
-      valueCls: incompleteCount > 0 ? 'text-amber-700 dark:text-amber-300' : 'text-[var(--text-primary)]',
+      value: incompleteCount === null ? formatNumber(null) : `${formatNumber(incompleteCount)} 项`,
+      note: incompleteCount === null ? noAuditNote : '缺报价、缺日线、缺财报等',
+      valueCls: incompleteCount !== null && incompleteCount > 0 ? 'text-amber-700 dark:text-amber-300' : 'text-[var(--text-primary)]',
     },
     {
       label: '决策账本',
       value: ledger ? (ledger.integrity_valid ? '验签通过' : '验签未通过') : '—',
       note: ledger
         ? `${formatNumber(ledger.total_predictions)} 笔记录，其中可核实 ${formatNumber(ledger.verifiable_predictions)} 笔`
-        : '暂无账本统计',
+        : overviewError ? '账本统计没有读到' : '暂无账本统计',
       valueCls: ledger && !ledger.integrity_valid ? 'text-rose-600 dark:text-rose-400' : 'text-cyan-700 dark:text-cyan-300',
       title: '可核实：记账时附有行情出处、可回查当日基准价的记录。其余为早期记录，缺少出处，只保留不删除',
     },
@@ -366,6 +379,8 @@ export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: Compli
 
   return (
     <div className="p-4 md:p-6 max-w-[1600px] mx-auto space-y-6">
+      <LoadErrorNotice message={auditError} subject="审计结果" hasStaleData={Boolean(auditReport)} onRetry={() => setReloadTick((n) => n + 1)} />
+      <LoadErrorNotice message={overviewError} subject="账本与运行概况" hasStaleData={Boolean(settings)} onRetry={() => setReloadTick((n) => n + 1)} />
       <div className="ice-panel rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4" data-testid="audit-header">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2.5">
@@ -539,6 +554,7 @@ export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: Compli
           </div>
         </div>
 
+        <LoadErrorNotice message={ledgerError} subject="决策账本" hasStaleData={Boolean(ledgerData?.items?.length)} onRetry={() => void loadLedger()} />
         {ledgerData?.scorecard && <LedgerScorecardStrip scorecard={ledgerData.scorecard} />}
 
         <div className="overflow-x-auto rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)]">
@@ -563,7 +579,7 @@ export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: Compli
               ) : !ledgerData?.items || ledgerData.items.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-6 text-center text-[var(--text-muted)] font-sans">
-                    当前筛选条件下暂无存证记录
+                    {ledgerError && !ledgerData?.items?.length ? '决策账本没有读到，暂时无法显示' : '当前筛选条件下暂无存证记录'}
                   </td>
                 </tr>
               ) : (

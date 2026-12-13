@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api } from '../../services/api'
+import { api, ensureOk } from '../../services/api'
 import type { CandidatesData } from '../../types/api'
 import type { AnalyticsFilterPreset } from '../../App'
 import { getErrorMessage, showToast } from '../../utils/toast'
 import { mosText, trendText } from '../../utils/marketTone'
-import { ValuationIndexPill } from '../common'
+import { LoadErrorNotice, ValuationIndexPill } from '../common'
 import { formatMoney, formatMultiple, formatPct } from '../../utils/format'
 import { valuationIndexNote, valuationIndexState } from '../../utils/valuationIndex'
 
@@ -31,6 +31,8 @@ export function SepaValueBreakoutBoard({
   const [loading, setLoading] = useState(true)
   const [refreshingIdx, setRefreshingIdx] = useState(false)
   const [data, setData] = useState<CandidatesData | null>(null)
+  const [boardError, setBoardError] = useState<string | null>(null)
+  const [reloadTick, setReloadTick] = useState(0)
 
   const fetchBoard = useCallback(
     () =>
@@ -50,33 +52,36 @@ export function SepaValueBreakoutBoard({
         sortBy: 'value_quality',
         maxBudgetJpy,
       })
-      .then((res) => {
-        if (!controller.signal.aborted) setData(res.data)
+      .then(ensureOk)
+      .then((board) => {
+        if (controller.signal.aborted) return
+        setData(board)
+        setBoardError(null)
       })
       .catch((err) => {
         if (!controller.signal.aborted) {
-          showToast({ type: 'error', title: '加载价值共振榜单失败', message: getErrorMessage(err) })
+          setBoardError(getErrorMessage(err))
         }
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
       })
     return () => controller.abort()
-  }, [market, maxBudgetJpy, valueOnly, refreshKey])
+  }, [market, maxBudgetJpy, valueOnly, refreshKey, reloadTick])
 
   const handleRebuildIndex = async () => {
     setRefreshingIdx(true)
     try {
-      const res = await api.refreshValueIndex()
+      const indexed = ensureOk(await api.refreshValueIndex())
       showToast({
         type: 'success',
-        title: '估值共振索引已刷新',
-        message: `已重新核验 ${res.data.total_indexed} 家官方财报标的`,
+        title: '估值榜已刷新',
+        message: `已按官方财报重新测算 ${indexed.total_indexed} 家公司`,
       })
-      const refreshed = await fetchBoard()
-      setData(refreshed.data)
+      setData(ensureOk(await fetchBoard()))
+      setBoardError(null)
     } catch (err) {
-      showToast({ type: 'error', title: '刷新估值索引失败', message: getErrorMessage(err) })
+      showToast({ type: 'error', title: '估值榜刷新失败', message: getErrorMessage(err) })
     } finally {
       setRefreshingIdx(false)
     }
@@ -93,7 +98,7 @@ export function SepaValueBreakoutBoard({
               价值低估且走势接近突破的股票
             </h2>
             <span className="px-2 py-0.5 rounded-full text-xs font-mono font-semibold bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
-              入选 {data?.value_quality_count ?? data?.total ?? 0} 只 · 已测算估值 {data?.value_index_size ?? 0} 只
+              入选 {data ? `${data.value_quality_count ?? data.total ?? 0} 只` : '—'} · 已测算估值 {data ? `${data.value_index_size ?? 0} 只` : '—'}
             </span>
           </div>
           <p className="text-xs text-[var(--text-muted)] mt-0.5">
@@ -186,9 +191,10 @@ export function SepaValueBreakoutBoard({
         </div>
       </div>
 
+      <LoadErrorNotice message={boardError} subject="候选榜" hasStaleData={rows.length > 0} onRetry={() => setReloadTick((n) => n + 1)} />
       {loading && rows.length === 0 ? (
         <div className="py-8 text-center text-xs text-[var(--text-muted)]">正在读取估值与走势筛选结果…</div>
-      ) : rows.length === 0 ? (
+      ) : boardError && !data ? null : rows.length === 0 ? (
         <div className="py-6 text-center text-xs text-[var(--text-muted)] border border-dashed border-[var(--border-color)] rounded-lg">
           {(data?.value_index_size ?? 0) === 0
             ? '还没有测算过估值，暂时无法筛选。点右上角“刷新估值榜”，用本地已归档的官方财报测算。'

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../services/api'
 import type { KlineGapItem, MarketArchiveItem, MarketReconciliationMap } from '../../types/api'
-import { getErrorMessage, showToast } from '../../utils/toast'
-import { CheckIcon, InfoCircleIcon, LightBulbIcon, ZapIcon } from '../common'
+import { getErrorMessage } from '../../utils/toast'
+import { CheckIcon, InfoCircleIcon, LightBulbIcon, LoadErrorNotice, ZapIcon } from '../common'
 import { formatNumber } from '../../utils/format'
 
 interface KlineCalibrationPanelProps {
@@ -26,6 +26,7 @@ export function KlineCalibrationPanel({
   const [gapItems, setGapItems] = useState<KlineGapItem[]>([])
   const [gapTotal, setGapTotal] = useState(0)
   const [gapTotalPages, setGapTotalPages] = useState(1)
+  const [gapError, setGapError] = useState<string | null>(null)
 
   const loadGaps = useCallback(
     async (signal?: AbortSignal) => {
@@ -41,14 +42,18 @@ export function KlineCalibrationPanel({
           },
           signal
         )
-        if (!signal?.aborted && res.ok && res.data) {
+        if (signal?.aborted) return
+        if (res.ok && res.data) {
           setGapItems(res.data.items || [])
           setGapTotal(res.data.total ?? 0)
           setGapTotalPages(res.data.total_pages ?? 1)
+          setGapError(null)
+        } else {
+          setGapError(res.error?.message || '请求没有成功')
         }
       } catch (err) {
         if (!signal?.aborted) {
-          showToast({ type: 'error', title: '加载 K 线缺口明细失败', message: getErrorMessage(err) })
+          setGapError(getErrorMessage(err))
         }
       } finally {
         if (!signal?.aborted) setGapLoading(false)
@@ -242,11 +247,17 @@ export function KlineCalibrationPanel({
               className="px-2.5 py-1 text-xs rounded-lg border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-primary)] font-mono w-44"
             />
             <span className="text-xs text-[var(--text-muted)] font-mono">
-              命中 {formatNumber(gapTotal)} 家
+              命中 {gapError && gapItems.length === 0 ? '—' : formatNumber(gapTotal)} 家
             </span>
           </div>
         </div>
 
+        <LoadErrorNotice
+          message={gapError}
+          subject="日线缺口清单"
+          hasStaleData={gapItems.length > 0}
+          onRetry={() => void loadGaps()}
+        />
         <div className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] divide-y divide-[var(--border-color)]/50 font-mono text-xs overflow-hidden">
           {gapLoading && gapItems.length === 0 ? (
             <div className="py-6 text-center text-[var(--text-muted)] font-sans">
@@ -304,7 +315,9 @@ export function KlineCalibrationPanel({
             ))
           ) : (
             <div className="py-6 text-center text-[var(--text-muted)] font-sans">
-              当前筛选条件下无匹配 K 线记录，可切换“全市场”或调整关键词查看。
+              {gapError
+                ? '日线缺口清单没有读到，暂时无法显示'
+                : '当前筛选条件下无匹配 K 线记录，可切换“全市场”或调整关键词查看。'}
             </div>
           )}
         </div>

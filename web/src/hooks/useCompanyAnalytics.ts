@@ -186,13 +186,17 @@ export function useCompanyAnalytics({
           maxBudgetJpy,
           includeOddLot,
         })
-        if (!signal?.aborted && res.ok) {
+        if (signal?.aborted) return
+        if (res.ok) {
           setCandidatesData(res.data)
           setCurrentPage(res.data.page || page)
+        } else {
+          // 读取失败时保留上一次的列表，并明确提示，不把失败当成“没有股票”
+          showToast({ type: 'error', title: '股票列表没有读到', message: res.error?.message || '请稍后重试' })
         }
       } catch (err) {
         if (!signal?.aborted) {
-          showToast({ type: 'error', title: '加载标的池失败', message: getErrorMessage(err) })
+          showToast({ type: 'error', title: '股票列表没有读到', message: getErrorMessage(err) })
         }
       } finally {
         if (!signal?.aborted) setLoadingCandidates(false)

@@ -19,7 +19,7 @@ import { TaskChainCard } from './collection/TaskChainCard'
 import { BatchQuotesWorkbench, type BatchQuotesResultState } from './collection/BatchQuotesWorkbench'
 import { KlineCalibrationPanel } from './collection/KlineCalibrationPanel'
 import { FilingsReplenishmentPanel } from './collection/FilingsReplenishmentPanel'
-import { DatabaseIcon, LayersIcon, ZapIcon } from './common'
+import { DatabaseIcon, LayersIcon, LoadErrorNotice, ZapIcon } from './common'
 import { formatNumber } from '../utils/format'
 
 const REPLENISHMENT_STATUS_ZH: Record<string, string> = {
@@ -66,6 +66,7 @@ export function CollectionTab({
   const [selectedFullUniverseMarket, setSelectedFullUniverseMarket] = useState<'ALL' | 'US' | 'JP'>('ALL')
 
   const [replenishmentItems, setReplenishmentItems] = useState<ReplenishmentTaskItem[]>([])
+  const [collectionError, setCollectionError] = useState<string | null>(null)
   const [updatingReplenishmentTicker, setUpdatingReplenishmentTicker] = useState<string | null>(null)
 
   const usUniverseCount = reconciliation?.us?.universe_count ?? overview?.data_type_inventory?.universe?.us_count ?? 0
@@ -96,6 +97,16 @@ export function CollectionTab({
       if (streamRes.ok && streamRes.data?.data) {
         setStreamStatus(streamRes.data.data)
       }
+      // 哪一块没读到就如实说出来，避免页面把读取失败当成“0 条”展示
+      const failedParts = [
+        [ovRes, '采集概况'],
+        [schedRes, '后台任务'],
+        [archRes, '行情存档'],
+        [streamRes, '分批更新进度'],
+      ]
+        .filter(([res]) => !(res as { ok: boolean }).ok)
+        .map(([, label]) => label as string)
+      setCollectionError(failedParts.length ? `${failedParts.join('、')}没有读到` : null)
     },
     []
   )
@@ -112,7 +123,7 @@ export function CollectionTab({
         if (!signal?.aborted) applyCollectionBundle(bundle)
       } catch (err) {
         if (!signal?.aborted) {
-          showToast({ type: 'error', title: '加载采集中心失败', message: getErrorMessage(err) })
+          setCollectionError(getErrorMessage(err))
         }
       }
     },
@@ -132,7 +143,7 @@ export function CollectionTab({
       })
       .catch((err) => {
         if (!controller.signal.aborted) {
-          showToast({ type: 'error', title: '加载采集中心失败', message: getErrorMessage(err) })
+          setCollectionError(getErrorMessage(err))
         }
       })
     return () => controller.abort()
@@ -177,7 +188,7 @@ export function CollectionTab({
     showToast({
       type: 'info',
       title: `默认一键跑完全盘: ${mktName}`,
-      message: '正在分批切片（每表 50 只）并流式并发入账，边渲染边存证...',
+      message: '正在按每批 50 只分批更新报价，每批完成就保存…',
     })
     const timer = window.setInterval(() => {
       setBatchProgress((prev) => (prev === null || prev >= 90 ? prev : prev + 15))
@@ -195,13 +206,13 @@ export function CollectionTab({
           success_count: streamData.total_tickers_collected,
           failed_count: streamData.total_tickers_failed || 0,
           collected_at: new Date().toISOString(),
-          market_session_note: `全盘流式覆盖完成: 处理 ${streamData.successful_shards}/${streamData.total_shards} 分片，入账 ${streamData.total_tickers_collected} 只标的`,
+          market_session_note: `全市场更新完成：完成 ${streamData.successful_shards}/${streamData.total_shards} 批，保存 ${streamData.total_tickers_collected} 只股票的报价`,
           items: [],
         })
-        const doneMsg = `已入账 ${formatNumber(streamData.total_tickers_collected)} 条报价`
+        const doneMsg = `已保存 ${formatNumber(streamData.total_tickers_collected)} 条报价`
         showToast({
           type: 'success',
-          title: '全盘万家标的抽取成功',
+          title: '全市场报价更新完成',
           message: res.data.message || doneMsg,
         })
         void loadData()
@@ -209,13 +220,13 @@ export function CollectionTab({
       } else {
         showToast({
           type: 'error',
-          title: '全盘抽取未完全成功',
-          message: res.error?.message || '全盘抽取过程中遇到错误',
+          title: '全市场报价没有全部更新',
+          message: res.error?.message || '可以再点一次接着更新',
         })
       }
     } catch (err) {
       window.clearInterval(timer)
-      showToast({ type: 'error', title: '全盘抽取请求异常', message: getErrorMessage(err) })
+      showToast({ type: 'error', title: '全市场报价更新没有完成', message: getErrorMessage(err) })
     } finally {
       window.setTimeout(() => {
         setRunningBatchCollect(false)
@@ -235,7 +246,7 @@ export function CollectionTab({
     showToast({
       type: 'info',
       title: `启动指定行情报价同步 (${parsedTickerList.length} 只标的)`,
-      message: '正在从 Google Sheets 拉取最新报价，并核对报价是否过期…',
+      message: '正在拉取最新报价，并核对报价是否过期…',
     })
     const timer = window.setInterval(() => {
       setBatchProgress((prev) => (prev === null || prev >= 85 ? prev : prev + 25))
@@ -249,7 +260,7 @@ export function CollectionTab({
         showToast({
           type: 'success',
           title: `批量行情同步完成 (成功 ${res.data.success_count}/${res.data.total_requested})`,
-          message: `时效状态: ${res.data.market_session_note || '已安全落盘'}`,
+          message: `时效状态: ${res.data.market_session_note || '已保存'}`,
         })
         void loadData()
         onCollectionComplete?.()
@@ -420,6 +431,12 @@ export function CollectionTab({
 
   return (
     <div className="p-4 md:p-6 max-w-[1600px] mx-auto space-y-6">
+      <LoadErrorNotice
+        message={collectionError}
+        subject="采集中心"
+        hasStaleData={overview !== null}
+        onRetry={() => void loadData()}
+      />
       <div className="ice-panel rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2.5">

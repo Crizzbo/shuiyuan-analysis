@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { LogItem, LogFileContentData, LogFileInfo } from '../types/api'
-import { api } from '../services/api'
+import { api, loadErrorOf } from '../services/api'
 import { Pagination } from './Pagination'
 import { formatDeviceTime, formatNumber, toChinese } from '../utils/format'
 import { getErrorMessage, showToast } from '../utils/toast'
-import { RefreshIcon, TerminalIcon, XIcon } from './common'
+import { LoadErrorNotice, RefreshIcon, TerminalIcon, XIcon } from './common'
 
 interface LogsTabProps {
   realtimeLogs?: LogItem[]
@@ -53,6 +53,7 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
   const [currentPage, setCurrentPage] = useState(1)
   const pageSize = 40
   const [loading, setLoading] = useState(true)
+  const [logsError, setLogsError] = useState<string | null>(null)
 
   const [pauseLive, setPauseLive] = useState(false)
   const [frozenRealtimeLogs, setFrozenRealtimeLogs] = useState<LogItem[]>([])
@@ -74,6 +75,7 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
   }, [presetRunId, onClearPresetRunId])
 
   const applyLogsResponse = useCallback((res: Awaited<ReturnType<typeof api.getLogs>>) => {
+    setLogsError(loadErrorOf(res))
     if (res.ok) {
       setLogs(res.data.logs)
       if (res.data.available_modules) {
@@ -98,8 +100,8 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
           signal
         )
         if (!signal?.aborted) applyLogsResponse(res)
-      } catch {
-        // 忽略取消
+      } catch (err) {
+        if (!signal?.aborted) setLogsError(getErrorMessage(err))
       } finally {
         if (!signal?.aborted) setLoading(false)
       }
@@ -122,8 +124,8 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
       .then((res) => {
         if (!controller.signal.aborted) applyLogsResponse(res)
       })
-      .catch(() => {
-        // 忽略取消
+      .catch((err) => {
+        if (!controller.signal.aborted) setLogsError(getErrorMessage(err))
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
@@ -475,6 +477,7 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
           </span>
         </div>
 
+        <LoadErrorNotice message={logsError} subject="日志" hasStaleData={logs.length > 0} onRetry={() => void loadLogs()} className="mb-2" />
         {loading && logs.length === 0 ? (
           <div className="text-slate-400 py-12 text-center flex items-center justify-center gap-2">
             <span className="w-3.5 h-3.5 border-2 border-sky-500 border-t-transparent rounded-full animate-spin" />
@@ -482,7 +485,7 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
           </div>
         ) : pagedLogs.length === 0 ? (
           <div className="text-slate-400 py-12 text-center">
-            没有符合条件的日志
+            {logsError && logs.length === 0 ? '日志没有读到，暂时无法显示' : '没有符合条件的日志'}
           </div>
         ) : (
           <div className="space-y-1.5">
