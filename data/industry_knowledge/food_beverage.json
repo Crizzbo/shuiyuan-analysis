@@ -14,11 +14,11 @@
     "typical_markup_ratio": 1.35,
     "capex_intensity": "中等偏高",
     "operating_leverage_exposure": "中等经营杠杆",
-    "typical_gross_margin_range": [0.45, 0.90]
+    "typical_gross_margin_range": [0.18, 0.52]
   },
   "financial_guardrails": {
-    "dio_healthy_days": 180.0,
-    "dio_warning_days": 320.0,
+    "dio_healthy_days": 68.0,
+    "dio_warning_days": 99.0,
     "rd_capitalization_max_allowed": 0.02,
     "top_customer_concentration_redline": 0.15,
     "debt_covenant_buffer_minimum_ratio": 0.15
@@ -61,5 +61,23 @@
       "经销商应收账款异常激增，背离食品饮料行业传统的先款后货商业惯例",
       "关联方经销商或大股东体外空壳公司代垫销售与返利费用以虚增上市公司营业利润"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-13",
+    "fiscal_years": [2025, 2026],
+    "gross_margin": {
+      "verified": true,
+      "sample_n": 16,
+      "tickers": ["KO", "PEP", "MNST", "MDLZ", "KDP", "ADM", "SYY", "HSY", "KHC", "STZ", "BG", "TSN", "GIS", "SJM", "MKC", "HRL"],
+      "median_pct": 33.5,
+      "basis_zh": "同行 16 家 2025~2026 财年年报，毛利率中间一半"
+    },
+    "inventory": {
+      "verified": true,
+      "sample_n": 16,
+      "tickers": ["KO", "PEP", "MNST", "MDLZ", "KDP", "ADM", "SYY", "HSY", "KHC", "STZ", "BG", "TSN", "GIS", "SJM", "MKC", "HRL"],
+      "basis_zh": "同行 16 家 2025~2026 财年年报，健康线取中位数，警戒线取最慢的十分之一"
+    }
   }
 }

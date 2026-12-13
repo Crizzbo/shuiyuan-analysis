@@ -14,11 +14,11 @@
     "typical_markup_ratio": 1.16,
     "capex_intensity": "中等偏高",
     "operating_leverage_exposure": "高经营杠杆",
-    "typical_gross_margin_range": [0.22, 0.40]
+    "typical_gross_margin_range": [0.34, 0.40]
   },
   "financial_guardrails": {
-    "dio_healthy_days": 80.0,
-    "dio_warning_days": 140.0,
+    "dio_healthy_days": 95.0,
+    "dio_warning_days": 141.0,
     "rd_capitalization_max_allowed": 0.05,
     "top_customer_concentration_redline": 0.30,
     "debt_covenant_buffer_minimum_ratio": 0.20
@@ -61,5 +61,23 @@
       "长期应收款信用减值准备计提是否真实充分反映终端客户的分期逾期违约风险",
       "下游经销商是否存在非正常的渠道压库与厂商承诺保价回购协议"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-13",
+    "fiscal_years": [2025, 2026],
+    "gross_margin": {
+      "verified": true,
+      "sample_n": 23,
+      "tickers": ["CAT", "GEV", "ETN", "PH", "VRT", "EMR", "MMM", "BE", "ITW", "CMI", "HON", "URI", "GWW", "FAST", "PCAR", "AME", "ROK", "WAB", "FERG", "IR", "DOV", "HUBB", "XYL"],
+      "median_pct": 37.6,
+      "basis_zh": "同行 23 家 2025~2026 财年年报，毛利率中间一半"
+    },
+    "inventory": {
+      "verified": true,
+      "sample_n": 22,
+      "tickers": ["CAT", "GEV", "ETN", "PH", "VRT", "EMR", "MMM", "BE", "ITW", "CMI", "HON", "URI", "GWW", "FAST", "AME", "ROK", "WAB", "FERG", "IR", "DOV", "HUBB", "XYL"],
+      "basis_zh": "同行 22 家 2025~2026 财年年报，健康线取中位数，警戒线取最慢的十分之一"
+    }
   }
 }

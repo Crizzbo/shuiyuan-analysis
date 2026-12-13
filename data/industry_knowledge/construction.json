@@ -61,5 +61,20 @@
       "向专业劳务分包与工程外包服务商支付工程款的实际履约单据真实性穿透审查",
       "特许经营基础设施 (BOT/PPP) 项目金融资产与无形资产会计核算模式划分审验"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-13",
+    "fiscal_years": [2025],
+    "gross_margin": {
+      "verified": false,
+      "sample_n": 4,
+      "basis_zh": "未经财报核对（样本不足）"
+    },
+    "inventory": {
+      "verified": false,
+      "sample_n": 2,
+      "basis_zh": "未经财报核对（样本不足）"
+    }
   }
 }

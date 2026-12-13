@@ -61,5 +61,20 @@
       "处方药销售从毛额到净额 (Gross-to-Net, GTN) 调整中渠道折扣、医疗回扣计提的合理性与充分性",
       "重大药品不良反应事件引发的未决集体诉讼潜在赔付责任预计负债计提审计"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-13",
+    "fiscal_years": [2025],
+    "gross_margin": {
+      "verified": false,
+      "sample_n": 7,
+      "basis_zh": "未经财报核对（样本不足）"
+    },
+    "inventory": {
+      "verified": false,
+      "sample_n": 7,
+      "basis_zh": "未经财报核对（样本不足）"
+    }
   }
 }

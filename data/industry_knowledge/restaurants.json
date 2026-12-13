@@ -61,5 +61,20 @@
       "直营门店长期租赁合同使用权资产与租赁负债折现计量的会计处理审慎性",
       "向加盟商销售专用调味包与半成品物料的加价率合理性及关联交易公允性穿透审查"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-13",
+    "fiscal_years": [2025, 2026],
+    "gross_margin": {
+      "verified": false,
+      "sample_n": 3,
+      "basis_zh": "未经财报核对（样本不足）"
+    },
+    "inventory": {
+      "verified": false,
+      "sample_n": 2,
+      "basis_zh": "未经财报核对（样本不足）"
+    }
   }
 }

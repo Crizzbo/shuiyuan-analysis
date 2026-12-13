@@ -61,5 +61,20 @@
       "大额结构性存款与同业存单集中度异常上升以掩盖核心存款流失",
       "表外理财与信托通道资产信用风险穿透回表敞口"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-13",
+    "fiscal_years": [2025],
+    "gross_margin": {
+      "verified": false,
+      "sample_n": 0,
+      "basis_zh": "未经财报核对（样本不足）"
+    },
+    "inventory": {
+      "verified": false,
+      "sample_n": 0,
+      "basis_zh": "本行业不设存货周转基准"
+    }
   }
 }

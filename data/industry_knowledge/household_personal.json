@@ -61,5 +61,20 @@
       "向大型商超客户支付的年度阶梯销售返利 (Rebates) 冲减营业收入的会计处理充分性与合规性",
       "电商大促爆发期虚假刷单退货与实际留存签收率的真实性核验"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-13",
+    "fiscal_years": [2025, 2026],
+    "gross_margin": {
+      "verified": false,
+      "sample_n": 7,
+      "basis_zh": "未经财报核对（样本不足）"
+    },
+    "inventory": {
+      "verified": false,
+      "sample_n": 7,
+      "basis_zh": "未经财报核对（样本不足）"
+    }
   }
 }

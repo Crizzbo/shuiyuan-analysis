@@ -61,5 +61,20 @@
       "药企处方药回扣返利冲减主营医疗赔付成本的权责发生制匹配度与真实性审验",
       "法定最低医疗损失率返还条款 (MLR Rebates) 预计应付款项计提的充分性审查"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-13",
+    "fiscal_years": [2025],
+    "gross_margin": {
+      "verified": false,
+      "sample_n": 3,
+      "basis_zh": "未经财报核对（样本不足）"
+    },
+    "inventory": {
+      "verified": false,
+      "sample_n": 1,
+      "basis_zh": "本行业不设存货周转基准"
+    }
   }
 }

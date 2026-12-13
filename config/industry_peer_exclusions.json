@@ -1,6 +1,16 @@
 {
-  "version": "2026-12-14.2",
+  "version": "2026-12-14.3",
   "description": "同行对比的排除规则：SEC 行业代码过粗时，把业务不可比的公司从同行列表里剔除。按行业编号配置，新增只追加，不改代码。",
+  "knowledge_benchmarks": {
+    "说明": "2026-12-14.3 起：知识库里的行业毛利率参考区间与存货健康线、警戒线由同行官方年报生成（scripts/refresh_industry_benchmarks.py 重算）。每个行业取规模最大、有官方年报的前 max_members 家，各取最近一个完整财年；毛利率区间取第 gross_margin_low_pct 到 gross_margin_high_pct 百分位，存货健康线取第 dio_healthy_pct 百分位，警戒线取第 dio_warning_pct 百分位。样本少于 min_samples 家的项保留原来的手写数，标明未经财报核对。知识库里原本不设存货基准（健康线与警戒线为 0）的行业不新增。",
+    "max_members": 25,
+    "min_samples": 8,
+    "gross_margin_low_pct": 25,
+    "gross_margin_high_pct": 75,
+    "dio_healthy_pct": 50,
+    "dio_warning_pct": 90,
+    "gross_margin_valid_range_pct": [-100, 100]
+  },
   "peer_metrics": {
     "说明": "2026-12-14.2 起：公司页与规模最接近的同行逐项比较（同行按 SEC 名单的市值名次由近到远，取有官方年报的前 max_peers 家），各项取同行最近一个完整财年年报的中位数，只标高于、低于或持平（相差不超过 equal_tolerance_points 个百分点），不下结论。某项有数的同行少于 min_peers 家时该项不比较。omit_by_industry 列出对该行业没有意义的项。",
     "max_peers": 8,

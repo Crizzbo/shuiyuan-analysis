@@ -14,7 +14,7 @@
     "typical_markup_ratio": 1.15,
     "capex_intensity": "中等偏高",
     "operating_leverage_exposure": "中等经营杠杆",
-    "typical_gross_margin_range": [0.30, 0.45]
+    "typical_gross_margin_range": [0.43, 0.58]
   },
   "financial_guardrails": {
     "dio_healthy_days": 0.0,
@@ -61,5 +61,22 @@
       "市政特许经营权无形资产摊销期限与实际特许合同剩余年限的匹配性审验",
       "检验认证服务中检测服务实际完工进度与期末收入权责发生制确认核验"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-13",
+    "fiscal_years": [2025, 2026],
+    "gross_margin": {
+      "verified": true,
+      "sample_n": 11,
+      "tickers": ["ADP", "WM", "CTAS", "RSG", "PAYX", "VLTO", "VRSK", "BR", "EFX", "ROL", "LDOS"],
+      "median_pct": 50.7,
+      "basis_zh": "同行 11 家 2025~2026 财年年报，毛利率中间一半"
+    },
+    "inventory": {
+      "verified": false,
+      "sample_n": 6,
+      "basis_zh": "本行业不设存货周转基准"
+    }
   }
 }

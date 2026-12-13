@@ -61,5 +61,20 @@
       "对外授权 License-out 里程碑付款确认条件是否附带严苛退款或后续联合研发返还条款",
       "临床入组受试者异常脱落率与严重不良反应安全性数据是否在附注中被选择性隐瞒"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-13",
+    "fiscal_years": [2025],
+    "gross_margin": {
+      "verified": false,
+      "sample_n": 7,
+      "basis_zh": "未经财报核对（样本不足）"
+    },
+    "inventory": {
+      "verified": false,
+      "sample_n": 7,
+      "basis_zh": "未经财报核对（样本不足）"
+    }
   }
 }

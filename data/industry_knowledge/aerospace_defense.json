@@ -61,5 +61,20 @@
       "重大退役与报废武器系统拆解再制造业务中账面价值与实物存在严重脱节",
       "商业干线客机延期交付违约索赔预计负债是否在附注中被充分计提"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-13",
+    "fiscal_years": [2025],
+    "gross_margin": {
+      "verified": false,
+      "sample_n": 7,
+      "basis_zh": "未经财报核对（样本不足）"
+    },
+    "inventory": {
+      "verified": false,
+      "sample_n": 6,
+      "basis_zh": "未经财报核对（样本不足）"
+    }
   }
 }

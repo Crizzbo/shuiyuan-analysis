@@ -61,5 +61,20 @@
       "代收代付的巨额国家烟草消费税与营业收入会计核算总额法与净额法划分合规性审验",
       "烟叶多年醇化储存发酵过程中自然损耗、挥发折干与期末实物盘点真实性审查"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-13",
+    "fiscal_years": [2025],
+    "gross_margin": {
+      "verified": false,
+      "sample_n": 2,
+      "basis_zh": "未经财报核对（样本不足）"
+    },
+    "inventory": {
+      "verified": false,
+      "sample_n": 2,
+      "basis_zh": "未经财报核对（样本不足）"
+    }
   }
 }

@@ -14,11 +14,11 @@
     "typical_markup_ratio": 1.35,
     "capex_intensity": "中等偏高",
     "operating_leverage_exposure": "极高经营杠杆",
-    "typical_gross_margin_range": [0.45, 0.65]
+    "typical_gross_margin_range": [0.45, 0.60]
   },
   "financial_guardrails": {
-    "dio_healthy_days": 95.0,
-    "dio_warning_days": 160.0,
+    "dio_healthy_days": 142.0,
+    "dio_warning_days": 186.0,
     "rd_capitalization_max_allowed": 0.05,
     "top_customer_concentration_redline": 0.25,
     "debt_covenant_buffer_minimum_ratio": 0.20
@@ -61,5 +61,23 @@
       "现货批发价低于官方标称出厂价出现倒挂",
       "季度合同负债骤降 20% 以上表明渠道客户预付款订购意愿瓦解"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-13",
+    "fiscal_years": [2025, 2026],
+    "gross_margin": {
+      "verified": true,
+      "sample_n": 15,
+      "tickers": ["NVDA", "AVGO", "MU", "AMD", "INTC", "TXN", "MRVL", "ADI", "QCOM", "MPWR", "NXPI", "MCHP", "ON", "FSLR", "SWKS"],
+      "median_pct": 55.2,
+      "basis_zh": "同行 15 家 2025~2026 财年年报，毛利率中间一半"
+    },
+    "inventory": {
+      "verified": true,
+      "sample_n": 15,
+      "tickers": ["NVDA", "AVGO", "MU", "AMD", "INTC", "TXN", "MRVL", "ADI", "QCOM", "MPWR", "NXPI", "MCHP", "ON", "FSLR", "SWKS"],
+      "basis_zh": "同行 15 家 2025~2026 财年年报，健康线取中位数，警戒线取最慢的十分之一"
+    }
   }
 }

@@ -61,5 +61,20 @@
       "未平仓电力远期虚拟交易合同衍生品浮动盈亏计量与保证金流动性风险核验",
       "长期供售电协议 (PPA) 中履约义务划分与容量费收入确认跨期审验"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-13",
+    "fiscal_years": [2025],
+    "gross_margin": {
+      "verified": false,
+      "sample_n": 2,
+      "basis_zh": "未经财报核对（样本不足）"
+    },
+    "inventory": {
+      "verified": false,
+      "sample_n": 2,
+      "basis_zh": "未经财报核对（样本不足）"
+    }
   }
 }

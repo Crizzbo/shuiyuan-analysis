@@ -14,7 +14,7 @@
     "typical_markup_ratio": 1.25,
     "capex_intensity": "极高重资产",
     "operating_leverage_exposure": "中等偏高经营杠杆",
-    "typical_gross_margin_range": [0.55, 0.75]
+    "typical_gross_margin_range": [0.53, 0.74]
   },
   "financial_guardrails": {
     "dio_healthy_days": 0.0,
@@ -61,5 +61,22 @@
       "跨周期租金收入直线性平摊确认 (Straight-Line Rent) 会计计量的平滑度与真实性审验",
       "租户提前解约清偿违约赔偿金确认为当期利润的会计核算合规性审查"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-13",
+    "fiscal_years": [2025],
+    "gross_margin": {
+      "verified": true,
+      "sample_n": 11,
+      "tickers": ["WELL", "EQIX", "IRM", "CCI", "EXR", "VICI", "ESS", "SBAC", "WY", "DOC", "BXP"],
+      "median_pct": 61.9,
+      "basis_zh": "同行 11 家 2025 财年年报，毛利率中间一半"
+    },
+    "inventory": {
+      "verified": false,
+      "sample_n": 1,
+      "basis_zh": "本行业不设存货周转基准"
+    }
   }
 }

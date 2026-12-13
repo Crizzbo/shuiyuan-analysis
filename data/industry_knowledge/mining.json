@@ -61,5 +61,20 @@
       "向大客户销售大宗矿石时采用暂定作价 (Provisional Pricing) 条款未及时按期末市价公允调整",
       "保税区与在途矿石现货质押融资及代销合规穿透"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-13",
+    "fiscal_years": [2025],
+    "gross_margin": {
+      "verified": false,
+      "sample_n": 7,
+      "basis_zh": "未经财报核对（样本不足）"
+    },
+    "inventory": {
+      "verified": false,
+      "sample_n": 5,
+      "basis_zh": "未经财报核对（样本不足）"
+    }
   }
 }

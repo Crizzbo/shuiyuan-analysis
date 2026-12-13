@@ -14,7 +14,7 @@
     "typical_markup_ratio": 1.45,
     "capex_intensity": "纯轻资产研发",
     "operating_leverage_exposure": "弱经营杠杆",
-    "typical_gross_margin_range": [0.70, 0.85]
+    "typical_gross_margin_range": [0.69, 0.82]
   },
   "financial_guardrails": {
     "dio_healthy_days": 0.0,
@@ -61,5 +61,22 @@
       "应收账款周转天数 (DSO) 异常拉长，表明为了粉饰营收放宽信用账期让客户延期付款",
       "未开票收入 (Unbilled Receivables) 异常飙升"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-13",
+    "fiscal_years": [2025, 2026],
+    "gross_margin": {
+      "verified": true,
+      "sample_n": 21,
+      "tickers": ["MSFT", "PLTR", "PANW", "CRWD", "CRM", "NOW", "FTNT", "DDOG", "SNPS", "ADBE", "ADSK", "VEEV", "VRSN", "PTC", "FICO", "SOLV", "AKAM", "TRMB", "GEN", "TYL", "GDDY"],
+      "median_pct": 77.5,
+      "basis_zh": "同行 21 家 2025~2026 财年年报，毛利率中间一半"
+    },
+    "inventory": {
+      "verified": false,
+      "sample_n": 6,
+      "basis_zh": "本行业不设存货周转基准"
+    }
   }
 }

@@ -61,5 +61,20 @@
       "官方指导价 (MSRP) 与终端门店真实成交落地价倒挂折价超过 15%",
       "售后维修与产品质量索赔预计负债 (Warranty Accruals) 计提比率异常低于行业基准"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-13",
+    "fiscal_years": [2025],
+    "gross_margin": {
+      "verified": false,
+      "sample_n": 3,
+      "basis_zh": "未经财报核对（样本不足）"
+    },
+    "inventory": {
+      "verified": false,
+      "sample_n": 3,
+      "basis_zh": "未经财报核对（样本不足）"
+    }
   }
 }

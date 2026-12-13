@@ -14,11 +14,11 @@
     "typical_markup_ratio": 1.05,
     "capex_intensity": "中等偏高",
     "operating_leverage_exposure": "中等经营杠杆",
-    "typical_gross_margin_range": [0.05, 0.20]
+    "typical_gross_margin_range": [0.04, 0.32]
   },
   "financial_guardrails": {
-    "dio_healthy_days": 30.0,
-    "dio_warning_days": 55.0,
+    "dio_healthy_days": 23.0,
+    "dio_warning_days": 46.0,
     "rd_capitalization_max_allowed": 0.05,
     "top_customer_concentration_redline": 0.25,
     "debt_covenant_buffer_minimum_ratio": 0.15
@@ -61,5 +61,23 @@
       "向制药上游收取的特殊药品返利与保价补贴收益在报告期间内确认的真实性与合规性",
       "专科医疗并购连锁门店商誉减值测试中未来门诊客流量与人均客单价预测假设审慎性核验"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-13",
+    "fiscal_years": [2025, 2026],
+    "gross_margin": {
+      "verified": true,
+      "sample_n": 8,
+      "tickers": ["CVS", "MCK", "CI", "COR", "CAH", "LH", "DGX", "HSIC"],
+      "median_pct": 25.3,
+      "basis_zh": "同行 8 家 2025~2026 财年年报，毛利率中间一半"
+    },
+    "inventory": {
+      "verified": true,
+      "sample_n": 8,
+      "tickers": ["CVS", "MCK", "CI", "COR", "CAH", "LH", "DGX", "HSIC"],
+      "basis_zh": "同行 8 家 2025~2026 财年年报，健康线取中位数，警戒线取最慢的十分之一"
+    }
   }
 }

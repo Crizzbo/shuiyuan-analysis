@@ -1,0 +1,172 @@
+#!/usr/bin/env python
+"""用同行官方年报重算知识库里的行业毛利率参考区间与存货健康线、警戒线。
+
+规则集中在 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节：
+每个行业取规模最大、有官方年报的前 max_members 家（规模按 SEC 名单市值名次），各取最近一个完整财年，
+毛利率与存货周转天数的算法与公司页相同（OfficialSecEdgarCollector.extract_aligned_financial_facts）。
+样本不足 min_samples 家的项保留原数，在 benchmark_source 里标明未经财报核对。
+
+用法：python scripts/refresh_industry_benchmarks.py            # 写回 data/industry_knowledge/*.json
+      python scripts/refresh_industry_benchmarks.py --dry-run  # 只打印改前改后
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+from datetime import date
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+UNVERIFIED_ZH = "未经财报核对（样本不足）"
+
+
+def percentile(values: List[float], pct: float) -> float:
+    """线性插值百分位（与 numpy 默认算法一致）。"""
+    v = sorted(values)
+    k = (len(v) - 1) * pct / 100.0
+    lo = math.floor(k)
+    hi = min(lo + 1, len(v) - 1)
+    return v[lo] + (v[hi] - v[lo]) * (k - lo)
+
+
+def collect_samples(data_dir: Path, industry_id: str, max_members: int) -> List[Dict[str, Any]]:
+    """该行业规模最大的前 max_members 家（有官方年报的）最近一个完整财年的毛利率与存货周转天数。"""
+    from financial_core.engines.industry_taxonomy_bridge import IndustryTaxonomyBridge
+    from financial_core.engines.sec_edgar_collector import OfficialSecEdgarCollector
+    from financial_reporting.terminal_mixins._common import sec_size_rank, sec_ticker_cik
+
+    rank = sec_size_rank(data_dir)
+    ciks = sec_ticker_cik(data_dir)
+    members = [t for t in IndustryTaxonomyBridge().get_representative_tickers(industry_id, limit=None) if t in rank]
+    members.sort(key=lambda t: rank[t])
+    rows: List[Dict[str, Any]] = []
+    seen = set()
+    for tk in members:
+        if len(rows) >= max_members:
+            break
+        cik = ciks.get(tk)
+        if cik is None or cik in seen:
+            continue
+        path = data_dir / "official_filings" / "sec" / f"CIK{int(cik):010d}.json"
+        if not path.exists():
+            continue
+        seen.add(cik)
+        try:
+            facts = OfficialSecEdgarCollector.extract_aligned_financial_facts(json.loads(path.read_text(encoding="utf-8")), ticker=tk)
+        except Exception:
+            continue
+        rev, cogs, inv = facts.revenue, facts.cost_of_revenue, facts.inventory
+        if not rev or rev <= 0:
+            continue
+        has_cogs = bool(cogs and cogs > 0)
+        rows.append({
+            "ticker": tk,
+            "fiscal_year": getattr(facts, "fiscal_year", None),
+            "gross_margin_pct": (1.0 - cogs / rev) * 100.0 if has_cogs else None,
+            "dio_days": inv / cogs * 365.0 if has_cogs and inv and inv > 0 else None,
+        })
+    return rows
+
+
+def compute_update(profile: Dict[str, Any], rows: List[Dict[str, Any]], rules: Dict[str, Any], today: str) -> Dict[str, Any]:
+    """返回新的知识库内容（不改入参）；benchmark_source 记录每项的来源或未核对。"""
+    out = json.loads(json.dumps(profile))
+    lo_ok, hi_ok = rules["gross_margin_valid_range_pct"]
+    min_n = int(rules["min_samples"])
+    gm_rows = [r for r in rows if r["gross_margin_pct"] is not None and lo_ok < r["gross_margin_pct"] < hi_ok]
+    dio_rows = [r for r in rows if r["dio_days"] is not None]
+    years = sorted({r["fiscal_year"] for r in rows if r.get("fiscal_year")})
+    year_zh = (f"{years[0]}" if len(years) == 1 else f"{years[0]}~{years[-1]}") if years else "最近"
+    source: Dict[str, Any] = {
+        "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+        "generated_on": today,
+        "fiscal_years": years,
+    }
+
+    if len(gm_rows) >= min_n:
+        gms = [r["gross_margin_pct"] for r in gm_rows]
+        low = round(percentile(gms, rules["gross_margin_low_pct"]))
+        high = round(percentile(gms, rules["gross_margin_high_pct"]))
+        out["economic_structure"]["typical_gross_margin_range"] = [round(low / 100.0, 2), round(high / 100.0, 2)]
+        source["gross_margin"] = {
+            "verified": True, "sample_n": len(gm_rows), "tickers": [r["ticker"] for r in gm_rows],
+            "median_pct": round(percentile(gms, 50), 1),
+            "basis_zh": f"同行 {len(gm_rows)} 家 {year_zh} 财年年报，毛利率中间一半",
+        }
+    else:
+        source["gross_margin"] = {"verified": False, "sample_n": len(gm_rows), "basis_zh": UNVERIFIED_ZH}
+
+    rails = out["financial_guardrails"]
+    has_dio_rule = float(rails.get("dio_warning_days") or 0) > 0
+    if not has_dio_rule:
+        source["inventory"] = {"verified": False, "sample_n": len(dio_rows), "basis_zh": "本行业不设存货周转基准"}
+    elif len(dio_rows) >= min_n:
+        dios = [r["dio_days"] for r in dio_rows]
+        rails["dio_healthy_days"] = float(round(percentile(dios, rules["dio_healthy_pct"])))
+        rails["dio_warning_days"] = float(round(percentile(dios, rules["dio_warning_pct"])))
+        source["inventory"] = {
+            "verified": True, "sample_n": len(dio_rows), "tickers": [r["ticker"] for r in dio_rows],
+            "basis_zh": f"同行 {len(dio_rows)} 家 {year_zh} 财年年报，健康线取中位数，警戒线取最慢的十分之一",
+        }
+    else:
+        source["inventory"] = {"verified": False, "sample_n": len(dio_rows), "basis_zh": UNVERIFIED_ZH}
+    out["benchmark_source"] = source
+    return out
+
+
+def render(original_text: str, new: Dict[str, Any]) -> str:
+    """只改动三处数值并追加或替换 benchmark_source，保留文件原有的手写排版。"""
+    import re
+
+    lo, hi = new["economic_structure"]["typical_gross_margin_range"]
+    rails = new["financial_guardrails"]
+    text = re.sub(r'("typical_gross_margin_range":\s*)\[[^\]]*\]', lambda m: f"{m.group(1)}[{lo:.2f}, {hi:.2f}]", original_text, count=1)
+    for key in ("dio_healthy_days", "dio_warning_days"):
+        text = re.sub(rf'("{key}":\s*)[-0-9.]+', lambda m, k=key: f"{m.group(1)}{float(rails[k]):.1f}", text, count=1)
+    block = json.dumps(new["benchmark_source"], ensure_ascii=False, indent=2).replace("\n", "\n  ")
+    # 代码与年份这类短列表排在一行，和知识库原有写法一致
+    block = re.sub(r'\[\s*([^\[\]{}]*?)\s*\]', lambda m: "[" + re.sub(r",\s+", ", ", m.group(1)) + "]", block)
+    # 已有来源节（它总在文件末尾）先去掉，再在最外层右括号前追加
+    text = re.sub(r',\s*"benchmark_source":\s*\{.*\}\s*\}\s*$', "\n}\n", text, flags=re.S)
+    body = text.rstrip()
+    if not body.endswith("}"):
+        raise ValueError("知识库文件末尾不是右括号")
+    text = body[:-1].rstrip() + ',\n  "benchmark_source": ' + block + '\n}\n'
+    if json.loads(text) != new:
+        raise ValueError("改写后的知识库内容与计算结果不一致")
+    return text
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args()
+    rules = json.loads((ROOT / "config" / "industry_peer_exclusions.json").read_text(encoding="utf-8"))["knowledge_benchmarks"]
+    data_dir = ROOT / "data"
+    today = date.today().isoformat()
+    for path in sorted((data_dir / "industry_knowledge").glob("*.json")):
+        profile = json.loads(path.read_text(encoding="utf-8"))
+        rows = collect_samples(data_dir, path.stem, int(rules["max_members"]))
+        new = compute_update(profile, rows, rules, today)
+        old_gm = profile["economic_structure"]["typical_gross_margin_range"]
+        new_gm = new["economic_structure"]["typical_gross_margin_range"]
+        old_r, new_r = profile["financial_guardrails"], new["financial_guardrails"]
+        print(f"{path.stem:22} 毛利率 {old_gm} -> {new_gm} ({new['benchmark_source']['gross_margin']['basis_zh']}); "
+              f"存货 {old_r.get('dio_healthy_days')}/{old_r.get('dio_warning_days')} -> "
+              f"{new_r.get('dio_healthy_days')}/{new_r.get('dio_warning_days')} ({new['benchmark_source']['inventory']['basis_zh']})")
+        if not args.dry_run:
+            raw = path.read_bytes()
+            crlf = b"\r\n" in raw
+            text = render(raw.decode("utf-8").replace("\r\n", "\n"), new)
+            path.write_bytes((text.replace("\n", "\r\n") if crlf else text).encode("utf-8"))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

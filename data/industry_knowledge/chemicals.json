@@ -14,11 +14,11 @@
     "typical_markup_ratio": 1.08,
     "capex_intensity": "极高重资产",
     "operating_leverage_exposure": "极高经营杠杆",
-    "typical_gross_margin_range": [0.15, 0.35]
+    "typical_gross_margin_range": [0.15, 0.45]
   },
   "financial_guardrails": {
-    "dio_healthy_days": 45.0,
-    "dio_warning_days": 80.0,
+    "dio_healthy_days": 67.0,
+    "dio_warning_days": 121.0,
     "rd_capitalization_max_allowed": 0.05,
     "top_customer_concentration_redline": 0.25,
     "debt_covenant_buffer_minimum_ratio": 0.15
@@ -61,5 +61,23 @@
       "利用关联方或合作贸易公司进行无货物实际转移的大宗商品买卖循环以虚增营业收入体量",
       "化工原料仓单质押融资业务可能存在的实质性代垫与隐性违约连带清偿风险"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-13",
+    "fiscal_years": [2025],
+    "gross_margin": {
+      "verified": true,
+      "sample_n": 12,
+      "tickers": ["LIN", "ECL", "SHW", "APD", "PPG", "IFF", "DOW", "LYB", "CF", "ALB", "CTVA", "MOS"],
+      "median_pct": 37.3,
+      "basis_zh": "同行 12 家 2025 财年年报，毛利率中间一半"
+    },
+    "inventory": {
+      "verified": true,
+      "sample_n": 12,
+      "tickers": ["LIN", "ECL", "SHW", "APD", "PPG", "IFF", "DOW", "LYB", "CF", "ALB", "CTVA", "MOS"],
+      "basis_zh": "同行 12 家 2025 财年年报，健康线取中位数，警戒线取最慢的十分之一"
+    }
   }
 }
