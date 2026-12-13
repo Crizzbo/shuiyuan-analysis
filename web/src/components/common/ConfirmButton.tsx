@@ -5,7 +5,7 @@ import React, { useEffect, useState } from 'react'
 const ARM_TIMEOUT_MS = 4000
 
 const ARMED_CLASS =
-  'px-1.5 py-0.5 rounded text-[10px] font-sans font-semibold bg-rose-600 text-white border border-rose-600 cursor-pointer'
+  'px-1.5 py-0.5 rounded text-xs font-sans font-semibold bg-rose-600 text-white border border-rose-600 cursor-pointer'
 
 interface ConfirmButtonProps {
   label: React.ReactNode

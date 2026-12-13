@@ -190,6 +190,14 @@ export function formatPct(v: number | null | undefined, { digits = 1, signed = f
   return body === MISSING_VALUE ? body : `${body}%`
 }
 
+/**
+ * 涨跌文字色（红涨蓝跌）：全站唯一入口，颜色定义在 index.css 的 --tone-rise-text / --tone-fall-text。
+ * 传数字时按是否不小于 0 判断，传布尔值时 true 为涨。
+ */
+export function changeToneClass(up: number | boolean): string {
+  return (typeof up === 'number' ? up >= 0 : up) ? 'text-rise' : 'text-fall'
+}
+
 /** 倍数（估值倍数、量比等）：12.3x；缺值“—”。 */
 export function formatMultiple(v: number | null | undefined, { digits = 1 }: NumberStyle = {}): string {
   const body = formatNumber(v, { digits })

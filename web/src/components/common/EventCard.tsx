@@ -23,7 +23,6 @@ export interface EventCardProps {
   onClick?: () => void;
   onSelectTicker?: (ticker: string) => void;
   onViewRadarDetail?: () => void;
-  compact?: boolean;
   className?: string;
 }
 
@@ -43,7 +42,6 @@ export const EventCard: React.FC<EventCardProps> = ({
   onClick,
   onSelectTicker,
   onViewRadarDetail,
-  compact = false,
   className = '',
 }) => {
   const segments = toList(affected_business_segments);
@@ -65,14 +63,14 @@ export const EventCard: React.FC<EventCardProps> = ({
       {/* 头部标题与徽章行 */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <SeverityBadge level={severity} size={compact ? 'sm' : 'md'} />
+          <SeverityBadge level={severity} />
           <h4 className="text-xs font-bold text-[var(--text-primary)] hover:text-sky-700 dark:hover:text-sky-300 leading-snug truncate transition-colors">
             {title}
           </h4>
           {(() => {
             const catLabel = formatEventCategory(category);
             return catLabel ? (
-              <span className="text-[10px] px-1.5 py-0.5 rounded font-medium bg-[var(--surface-color)] text-[var(--text-secondary)] border border-[var(--border-color)] shrink-0 whitespace-nowrap">
+              <span className="text-xs px-1.5 py-0.5 rounded font-medium bg-[var(--surface-color)] text-[var(--text-secondary)] border border-[var(--border-color)] shrink-0 whitespace-nowrap">
                 {catLabel}
               </span>
             ) : null;
@@ -84,7 +82,7 @@ export const EventCard: React.FC<EventCardProps> = ({
                 e.stopPropagation();
                 onViewRadarDetail();
               }}
-              className="text-[10px] px-2 py-0.2 rounded font-semibold bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900/70 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 cursor-pointer transition-all flex items-center gap-1 shrink-0"
+              className="text-xs px-2 py-0.2 rounded font-semibold bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900/70 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 cursor-pointer transition-all flex items-center gap-1 shrink-0"
               title="查看权威事件雷达研判档案"
             >
               <TargetIcon className="w-3 h-3 text-sky-600 dark:text-sky-400" />
@@ -95,15 +93,15 @@ export const EventCard: React.FC<EventCardProps> = ({
 
         <div className="flex items-center gap-2 shrink-0">
           {is_quarantined_rumor ? (
-            <span className="text-[11px] px-2 py-0.5 rounded bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-900/50 font-semibold flex items-center gap-1">
+            <span className="text-xs px-2 py-0.5 rounded bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-900/50 font-semibold flex items-center gap-1">
               <ShieldCheckIcon className="w-3 h-3 text-rose-600 dark:text-rose-400" />
               <span>传闻隔离</span>
             </span>
           ) : (
-            <VerificationBadge status={verification_status} size={compact ? 'sm' : 'md'} />
+            <VerificationBadge status={verification_status} />
           )}
           {published_at && (
-            <span className="text-[10px] text-[var(--text-muted)] font-mono">
+            <span className="text-xs text-[var(--text-muted)] font-mono">
               {formatDeviceTime(published_at)}
             </span>
           )}
@@ -117,7 +115,7 @@ export const EventCard: React.FC<EventCardProps> = ({
 
       {/* 关联主体与业务分部 */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <div className="flex flex-wrap items-center gap-2 text-[10px]">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
           {(source_publisher || source_name) && (
             <span className="text-[var(--text-muted)]">
               来源：<span className="text-[var(--text-secondary)]">{source_publisher || formatSourceName(source_name)}</span>

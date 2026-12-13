@@ -3,15 +3,13 @@ import { getSeverityBadge, getVerificationBadge } from '../../utils/format';
 
 interface SeverityBadgeProps {
   level?: string;
-  size?: 'sm' | 'md';
   style?: React.CSSProperties;
 }
 
-export const SeverityBadge: React.FC<SeverityBadgeProps> = ({ level, size = 'md', style }) => {
+export const SeverityBadge: React.FC<SeverityBadgeProps> = ({ level, style }) => {
   const sev = getSeverityBadge(level);
-  const fontSize = size === 'sm' ? '0.7rem' : '0.75rem';
   return (
-    <span className={`badge ${sev.cls}`} style={{ fontSize, ...style }}>
+    <span className={`badge ${sev.cls}`} style={style}>
       {sev.text}
     </span>
   );
@@ -19,15 +17,13 @@ export const SeverityBadge: React.FC<SeverityBadgeProps> = ({ level, size = 'md'
 
 interface VerificationBadgeProps {
   status?: string;
-  size?: 'sm' | 'md';
   style?: React.CSSProperties;
 }
 
-export const VerificationBadge: React.FC<VerificationBadgeProps> = ({ status, size = 'md', style }) => {
+export const VerificationBadge: React.FC<VerificationBadgeProps> = ({ status, style }) => {
   const ver = getVerificationBadge(status);
-  const fontSize = size === 'sm' ? '0.7rem' : '0.75rem';
   return (
-    <span className={`badge ${ver.cls}`} style={{ fontSize, ...style }}>
+    <span className={`badge ${ver.cls}`} style={style}>
       {ver.text}
     </span>
   );

@@ -1,6 +1,6 @@
 import type { CompanyAnalysisData } from '../../types/api'
 import { EventCard } from '../common'
-import { formatPct } from '../../utils/format'
+import { formatPct, changeToneClass } from '../../utils/format'
 
 interface EventImpactStreamCardProps {
   eventsAnalysis: CompanyAnalysisData['events_analysis']
@@ -52,10 +52,10 @@ export function EventImpactStreamCard({
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-xs text-[var(--text-primary)]">{seg.segment_name}</span>
                   <div className="flex items-center gap-2 text-[10px] font-mono">
-                    <span className={seg.revenue_impact_pct >= 0 ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-sky-400'}>
+                    <span className={changeToneClass(seg.revenue_impact_pct)}>
                       营收冲击: {formatPct(seg.revenue_impact_pct, { digits: 1, signed: true })}
                     </span>
-                    <span className={seg.margin_impact_bps >= 0 ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-sky-400'}>
+                    <span className={changeToneClass(seg.margin_impact_bps)}>
                       利润率: {seg.margin_impact_bps >= 0 ? '+' : ''}{seg.margin_impact_bps} bps
                     </span>
                   </div>
@@ -91,7 +91,6 @@ export function EventImpactStreamCard({
                 affected_business_segments={evt.affected_business_segments}
                 onSelectTicker={onSelectTicker}
                 onClick={onSelectEvent ? () => onSelectEvent(evt.event_id) : undefined}
-                compact
               />
             ))}
           </div>

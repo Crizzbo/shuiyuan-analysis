@@ -21,7 +21,7 @@ interface BenchmarkIndexItem {
   symbol: string
   change: string
   change_pct: string
-  is_up: boolean
+  is_up: boolean | null
   data_status: string
   data_status_zh: string
   freshness?: QuoteFreshness | null
@@ -105,7 +105,7 @@ export function MacroCompassCard({
         <div className="flex items-center justify-between text-xs font-semibold text-[var(--text-secondary)]">
           <div className="flex items-center gap-1.5">
             <span>双市场核心基准指数 (Benchmark Indices)</span>
-            <span className="text-[11px] text-[var(--text-muted)] font-normal hidden sm:inline">
+            <span className="text-xs text-[var(--text-muted)] font-normal hidden sm:inline">
               · 点击右上角感叹号图标聚焦查看详细图表说明
             </span>
           </div>
@@ -113,7 +113,8 @@ export function MacroCompassCard({
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {benchmarkIndices.map((idx) => {
             const q = idx.quote
-            const isUp = idx.is_up ?? true
+            const noDirection = idx.is_up == null  // 没有涨跌读数：不着涨跌色
+            const isUp = idx.is_up === true
             const chgPct = idx.change_pct || MISSING_VALUE
 
             return (
@@ -129,7 +130,7 @@ export function MacroCompassCard({
                   }
                 }}
                 title={onSelectTicker ? `点击下钻分析 ${idx.ticker} (${idx.nameZh})` : undefined}
-                className={`ice-block ${isUp ? 'flame-surge' : 'frost-crystal'} ${onSelectTicker ? 'cursor-pointer hover:ring-1 hover:ring-sky-400/60' : ''} rounded-xl p-3.5 flex flex-col justify-between transition-all group relative`}
+                className={`ice-block ${noDirection ? '' : isUp ? 'flame-surge' : 'frost-crystal'} ${onSelectTicker ? 'cursor-pointer hover:ring-1 hover:ring-sky-400/60' : ''} rounded-xl p-3.5 flex flex-col justify-between transition-all group relative`}
               >
                 <div>
                   <div className="flex items-center justify-between gap-1">
@@ -152,24 +153,24 @@ export function MacroCompassCard({
                             <span className="font-mono font-bold text-xs text-[var(--text-primary)]">
                               {idx.ticker}
                             </span>
-                            <span className="text-[11px] text-[var(--text-secondary)] font-medium truncate">
+                            <span className="text-xs text-[var(--text-secondary)] font-medium truncate">
                               {idx.nameZh}
                             </span>
                           </div>
-                          <span className="text-[9px] px-1.5 py-0.2 rounded bg-[var(--bg-card)] text-[var(--text-secondary)] border border-[var(--border-color)] font-medium shrink-0">
+                          <span className="text-xs px-1.5 py-0.2 rounded bg-[var(--bg-card)] text-[var(--text-secondary)] border border-[var(--border-color)] font-medium shrink-0">
                             {idx.desc}
                           </span>
                         </div>
-                        <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                        <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                           {idx.detail}
                         </p>
                         {idx.param_reflection && (
-                          <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
+                          <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-xs text-[var(--text-secondary)] leading-relaxed">
                             <span className="font-semibold text-[var(--text-primary)]">【参数反映情况】：</span>
                             {idx.param_reflection}
                           </div>
                         )}
-                        <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/60 flex items-center justify-between text-[10px] text-[var(--text-muted)] font-mono">
+                        <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/60 flex items-center justify-between text-xs text-[var(--text-muted)] font-mono">
                           <span>市场: {idx.market}</span>
                           <span>货币: {idx.currency}</span>
                           <FreshnessBadge freshness={idx.freshness} />
@@ -179,7 +180,7 @@ export function MacroCompassCard({
                     </div>
                   </div>
 
-                  <div className="text-[11px] text-[var(--text-muted)] truncate mt-1">
+                  <div className="text-xs text-[var(--text-muted)] truncate mt-1">
                     {idx.nameZh}
                   </div>
 
@@ -187,11 +188,11 @@ export function MacroCompassCard({
                     {idx.formatted_price || q?.formatted_price || formatMoney(q?.price, idx.market)}
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 mt-1 text-[11px] font-mono font-bold">
+                  <div className="flex items-center justify-between gap-2 mt-1 text-xs font-mono font-bold">
                     <span className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded border shrink-0 ${
-                      isUp ? 'flame-badge font-black' : 'frost-badge font-bold'
+                      noDirection ? 'border-[var(--border-color)] text-[var(--text-muted)]' : isUp ? 'flame-badge font-black' : 'frost-badge font-bold'
                     }`}>
-                      {isUp ? <TrendUpIcon className="w-2.5 h-2.5 stroke-[3] text-rose-600" /> : <TrendDownIcon className="w-2.5 h-2.5 stroke-[3] text-blue-600" />}
+                      {noDirection ? null : isUp ? <TrendUpIcon className="w-2.5 h-2.5 stroke-[3] text-rose-600" /> : <TrendDownIcon className="w-2.5 h-2.5 stroke-[3] text-blue-600" />}
                       <span>{chgPct}</span>
                     </span>
                     {(() => {
@@ -228,7 +229,7 @@ export function MacroCompassCard({
         <div className="flex items-center justify-between text-xs font-semibold text-[var(--text-secondary)]">
           <div className="flex items-center gap-1.5">
             <span>宏观流动性、无风险利率与恐慌情绪指标 (Macro Liquidity & Volatility)</span>
-            <span className="text-[11px] text-[var(--text-muted)] font-normal hidden sm:inline">
+            <span className="text-xs text-[var(--text-muted)] font-normal hidden sm:inline">
               · 点击右上角感叹号图标展开宏观影响解析
             </span>
           </div>
@@ -242,7 +243,7 @@ export function MacroCompassCard({
               >
                 <div>
                   <div className="flex items-center justify-between gap-1">
-                    <div className="text-[10px] text-[var(--text-muted)] truncate font-medium">
+                    <div className="text-xs text-[var(--text-muted)] truncate font-medium">
                       {g.nameZh}
                     </div>
 
@@ -257,24 +258,24 @@ export function MacroCompassCard({
                           <span className="font-mono font-bold text-xs text-[var(--text-primary)]">
                             {g.id}
                           </span>
-                          <span className="text-[11px] text-[var(--text-secondary)] font-medium truncate">
+                          <span className="text-xs text-[var(--text-secondary)] font-medium truncate">
                             {g.nameZh}
                           </span>
                         </div>
-                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-sky-50 dark:bg-slate-800 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-slate-700 font-medium shrink-0">
+                        <span className="text-xs px-1.5 py-0.2 rounded bg-sky-50 dark:bg-slate-800 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-slate-700 font-medium shrink-0">
                           {g.role}
                         </span>
                       </div>
-                      <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                      <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                         {g.detail}
                       </p>
                       {g.param_reflection && (
-                        <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
+                        <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-xs text-[var(--text-secondary)] leading-relaxed">
                           <span className="font-semibold text-sky-700 dark:text-sky-300">【参数读数反映情况】：</span>
                           {g.param_reflection}
                         </div>
                       )}
-                      <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/40 flex items-center justify-between text-[10px] text-[var(--text-muted)] font-mono">
+                      <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/40 flex items-center justify-between text-xs text-[var(--text-muted)] font-mono">
                         <span>当前读数: <strong className="text-[var(--text-primary)]">{g.value}</strong></span>
                         <span>状态: <span className={
                           g.tone === 'warning' ? 'text-amber-500 font-semibold' :
@@ -285,20 +286,20 @@ export function MacroCompassCard({
                     </InfoTooltip>
                   </div>
 
-                  <div className="text-base font-black font-mono text-[var(--text-primary)] mt-1 tracking-tight">
-                    {g.value}
+                  <div className="mt-1 flex items-center justify-between gap-2">
+                    <span className="text-base font-black font-mono text-[var(--text-primary)] tracking-tight">{g.value}</span>
+                    <span className={`text-xs px-1.5 py-0.5 rounded font-medium border whitespace-nowrap shrink-0 ${
+                      g.tone === 'warning' ? 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-500/35' :
+                      g.tone === 'good' ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-500/35' :
+                      'text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
+                    }`}>
+                      {g.status}
+                    </span>
                   </div>
                 </div>
 
-                <div className="mt-1.5 flex items-center justify-between gap-1 pt-1 border-t border-[var(--border-color)]/40">
+                <div className="mt-1.5 pt-1 border-t border-[var(--border-color)]/40">
                   <FreshnessBadge freshness={g.freshness} className="truncate min-w-0" />
-                  <span className={`text-[9px] px-1 py-0.2 rounded font-medium border ${
-                    g.tone === 'warning' ? 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-500/35' :
-                    g.tone === 'good' ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-500/35' :
-                    'text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
-                  }`}>
-                    {g.status}
-                  </span>
                 </div>
               </div>
             )

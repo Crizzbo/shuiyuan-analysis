@@ -184,5 +184,45 @@ class TestOldDailyHistoryIsNotCompared(unittest.TestCase):
         self.assertIn("daily_history_current === false", text)
 
 
+class TestRiskDisciplineMatchesTheStopActuallyUsed(unittest.TestCase):
+    """风险纪律的文字必须与仓位测算实际使用的跟踪止损参数一致。"""
+
+    def test_text_carries_the_engine_parameters(self) -> None:
+        from financial_core.engines.forensics_and_trailing_exit_engine import ForensicsAndTrailingExitEngine
+        from financial_reporting.market_regime_rules import load_regime_rules
+
+        stop = ForensicsAndTrailingExitEngine()
+        text = load_regime_rules()["risk_discipline"]
+        self.assertIn(f"近 {stop.chandelier_period} 个交易日", text)
+        self.assertIn(f"{stop.chandelier_atr_mult:g} 倍", text)
+        self.assertNotIn("{", text)
+
+    def test_callers_do_not_carry_their_own_stop_parameters(self) -> None:
+        for rel in ("financial_reporting/watersource_terminal_service.py", "financial_core/engines/trade_execution_engine.py"):
+            self.assertNotIn("chandelier_atr_mult=", (PROJECT_ROOT / rel).read_text(encoding="utf-8"), rel)
+
+
+class TestNoDirectionWithoutAChange(unittest.TestCase):
+    """没有涨跌读数的指数与资产不带涨跌方向，页面不给它着红或着蓝。"""
+
+    def test_rows_without_change_have_no_direction(self) -> None:
+        data = WatersourceTerminalService(PROJECT_ROOT).get_dashboard_summary()["data"]
+        for row in data["benchmark_indices"]:
+            if row["change_pct"] == "—":
+                self.assertIsNone(row["is_up"], row["ticker"])
+            else:
+                self.assertEqual(row["is_up"], not row["change_pct"].startswith("-"), row["ticker"])
+        for row in data["macro_multi_assets"]:
+            if row["change_pct"] is None:
+                self.assertIsNone(row["is_up"], row["ticker"])
+            else:
+                self.assertEqual(row["is_up"], row["change_pct"] >= 0, row["ticker"])
+
+    def test_page_handles_missing_direction(self) -> None:
+        text = (PROJECT_ROOT / "web/src/components/dashboard/MacroCompassCard.tsx").read_text(encoding="utf-8")
+        self.assertNotIn("is_up ?? true", text)
+        self.assertIn("idx.is_up == null", text)
+
+
 if __name__ == "__main__":
     unittest.main()

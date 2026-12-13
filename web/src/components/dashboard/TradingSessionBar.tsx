@@ -48,13 +48,13 @@ export function TradingSessionBar({
           <div className="flex flex-wrap items-center gap-3 text-[var(--text-secondary)] font-mono">
             <span className="flex items-center gap-1.5">
               <span className="text-[var(--text-muted)]">美股:</span>
-              <span className={`px-1.5 py-0.2 rounded border font-sans text-[11px] ${sessionBadgeClass(usSess?.is_open, usSess?.status_tone)}`}>
+              <span className={`px-1.5 py-0.2 rounded border font-sans text-xs ${sessionBadgeClass(usSess?.is_open, usSess?.status_tone)}`}>
                 {usSess?.session_status_zh || '状态同步中'}
               </span>
             </span>
             <span className="flex items-center gap-1.5">
               <span className="text-[var(--text-muted)]">日股:</span>
-              <span className={`px-1.5 py-0.2 rounded border font-sans text-[11px] ${sessionBadgeClass(jpSess?.is_open, jpSess?.status_tone)}`}>
+              <span className={`px-1.5 py-0.2 rounded border font-sans text-xs ${sessionBadgeClass(jpSess?.is_open, jpSess?.status_tone)}`}>
                 {jpSess?.session_status_zh || '状态同步中'}
               </span>
             </span>
@@ -68,7 +68,7 @@ export function TradingSessionBar({
           <button
             type="button"
             onClick={onToggleDispatcher}
-            className="text-[11px] text-[var(--text-muted)] hover:text-sky-700 dark:hover:text-sky-300 cursor-pointer"
+            className="text-xs text-[var(--text-muted)] hover:text-sky-700 dark:hover:text-sky-300 cursor-pointer"
           >
             {showDispatcher ? '收起任务面板 ↑' : '后台数据任务 ↓'}
           </button>

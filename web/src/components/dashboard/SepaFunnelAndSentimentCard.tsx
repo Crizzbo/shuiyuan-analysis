@@ -102,9 +102,9 @@ export function SepaFunnelAndSentimentCard({
                   title={`下钻筛选：${f.stage}`}
                   className="w-full text-left space-y-1 p-1.5 -mx-1.5 rounded-lg hover:bg-sky-50/70 dark:hover:bg-sky-900/25 cursor-pointer transition-colors group"
                 >
-                  <div className="flex items-center justify-between text-[11px]">
+                  <div className="flex items-center justify-between text-xs">
                     <div className="flex items-center gap-1.5">
-                      <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[9px] font-bold ${
+                      <span className={`w-4 h-4 rounded-full flex items-center justify-center text-xs font-bold ${
                         i === 4
                           ? 'bg-gradient-to-r from-amber-500 to-rose-600 text-white shadow-xs'
                           : 'bg-sky-100 dark:bg-sky-900/50 text-sky-700 dark:text-sky-300'
@@ -116,7 +116,7 @@ export function SepaFunnelAndSentimentCard({
                       </span>
                     </div>
                     <span className="font-mono font-bold text-[var(--text-primary)]">
-                      {formatNumber(f.count)} 家 <span className="text-[var(--text-muted)] text-[10px]">({f.pct})</span> <span className="text-sky-600 dark:text-sky-400 opacity-0 group-hover:opacity-100">&rarr;</span>
+                      {formatNumber(f.count)} 家 <span className="text-[var(--text-muted)] text-xs">({f.pct})</span> <span className="text-sky-600 dark:text-sky-400 opacity-0 group-hover:opacity-100">&rarr;</span>
                     </span>
                   </div>
                   <div className="w-full bg-slate-200/80 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
@@ -145,7 +145,7 @@ export function SepaFunnelAndSentimentCard({
         <div className="space-y-2 pt-2 border-t border-[var(--border-color)]/60">
           <div className="flex items-center justify-between text-xs font-semibold text-[var(--text-secondary)]">
             <span>临界突破 VCP 精选标的 ({funnel.top_candidates.length}席)</span>
-            <span className="text-[10px] text-sky-700 dark:text-sky-300 font-medium">点击进入分析 &rarr;</span>
+            <span className="text-xs text-sky-700 dark:text-sky-300 font-medium">点击进入分析 &rarr;</span>
           </div>
           <div className="space-y-2">
             {funnel.top_candidates.map((c) => (
@@ -162,14 +162,14 @@ export function SepaFunnelAndSentimentCard({
                     <span className="font-mono font-bold text-xs text-[var(--text-primary)] group-hover:text-sky-700 dark:group-hover:text-sky-300 transition-colors">
                       {c.ticker}
                     </span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded font-medium bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                    <span className="text-xs px-1.5 py-0.2 rounded font-medium bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
                       {c.vcp_contraction_stages}次收缩 VCP
                     </span>
-                    <span className="text-[11px] text-[var(--text-secondary)] font-medium truncate">
+                    <span className="text-xs text-[var(--text-secondary)] font-medium truncate">
                       {c.name_zh}
                     </span>
                   </div>
-                  <p className="text-[10px] text-[var(--text-muted)] truncate mt-1">
+                  <p className="text-xs text-[var(--text-muted)] truncate mt-1">
                     催化: {c.catalyst_driver}
                   </p>
                 </div>
@@ -178,10 +178,10 @@ export function SepaFunnelAndSentimentCard({
                   <div className="font-bold text-xs text-[var(--text-primary)]">
                     {c.price}
                   </div>
-                  <div className={`text-[10px] font-bold ${c.chg_pct?.startsWith('-') ? 'text-blue-600' : 'text-rose-600'}`}>
+                  <div className={`text-xs font-bold ${c.chg_pct?.startsWith('-') ? 'text-blue-600' : 'text-rose-600'}`}>
                     {c.chg_pct}
                   </div>
-                  <div className="text-[9px] text-[var(--text-muted)] mt-0.5">
+                  <div className="text-xs text-[var(--text-muted)] mt-0.5">
                     突破线: {c.pivot_price}
                   </div>
                 </div>
@@ -200,7 +200,7 @@ export function SepaFunnelAndSentimentCard({
               宏观资金能级与期权情绪
             </h3>
           </div>
-          <span className="text-[10px] text-[var(--text-muted)] font-mono">量能与真实市场温度</span>
+          <span className="text-xs text-[var(--text-muted)] font-mono">量能与真实市场温度</span>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5">
@@ -263,7 +263,7 @@ export function SepaFunnelAndSentimentCard({
                 className="ice-block rounded-xl p-2.5 text-center relative group shadow-2xs hover:border-sky-300 transition-all"
               >
                 <div className="flex items-center justify-between gap-1 mb-1">
-                  <div className="text-[10px] text-[var(--text-muted)] truncate font-medium text-left">
+                  <div className="text-xs text-[var(--text-muted)] truncate font-medium text-left">
                     {item.title}
                   </div>
 
@@ -278,16 +278,16 @@ export function SepaFunnelAndSentimentCard({
                         {item.title}
                       </span>
                     </div>
-                    <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                    <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                       {item.detail}
                     </p>
                     {item.param_reflection && (
-                      <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
+                      <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-xs text-[var(--text-secondary)] leading-relaxed">
                         <span className="font-semibold text-sky-700 dark:text-sky-300">【参数反映情况】：</span>
                         {item.param_reflection}
                       </div>
                     )}
-                    <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/40 flex items-center justify-between text-[10px] text-[var(--text-muted)] font-mono">
+                    <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/40 flex items-center justify-between text-xs text-[var(--text-muted)] font-mono">
                       <span>读数: <strong className="text-[var(--text-primary)]">{item.value}</strong></span>
                       <span>定性: <span className="text-sky-700 dark:text-sky-300 font-semibold">{item.sub}</span></span>
                     </div>
@@ -297,7 +297,7 @@ export function SepaFunnelAndSentimentCard({
                 <div className={`text-lg font-black font-mono ${item.valColor} mt-0.5`}>
                   {item.value}
                 </div>
-                <div className="text-[10px] text-[var(--text-secondary)] mt-0.5 font-medium truncate">
+                <div className="text-xs text-[var(--text-secondary)] mt-0.5 font-medium truncate">
                   {item.sub}
                 </div>
               </div>
@@ -320,7 +320,7 @@ export function SepaFunnelAndSentimentCard({
             <button
               type="button"
               onClick={() => onNavigateTab('intelligence')}
-              className="text-[10px] text-sky-700 dark:text-sky-300 hover:underline cursor-pointer font-medium"
+              className="text-xs text-sky-700 dark:text-sky-300 hover:underline cursor-pointer font-medium"
             >
               全部 &rarr;
             </button>
@@ -344,7 +344,6 @@ export function SepaFunnelAndSentimentCard({
                 micro_physical_impact={ev.micro_physical_impact}
                 involved_entities={ev.involved_entities}
                 affected_business_segments={ev.affected_business_segments}
-                compact={true}
                 onClick={() => {
                   onSelectEvent(ev.event_id)
                   onNavigateTab('intelligence')

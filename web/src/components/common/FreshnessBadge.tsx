@@ -19,7 +19,7 @@ export function FreshnessBadge({ freshness, className = '' }: FreshnessBadgeProp
     <span
       data-freshness={freshness?.status ?? 'UNKNOWN'}
       title={`行情时效：${text}`}
-      className={`inline-block text-[9px] leading-none px-1 py-0.5 rounded border font-sans whitespace-nowrap ${
+      className={`inline-block text-xs leading-none px-1 py-0.5 rounded border font-sans whitespace-nowrap ${
         TONE_CLASS[freshness?.tone ?? 'missing'] ?? TONE_CLASS.missing
       } ${className}`}
     >

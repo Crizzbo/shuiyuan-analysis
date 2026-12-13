@@ -1,6 +1,6 @@
 import type { MarketStatisticsData } from '../../types/api'
 import type { BreadthTone } from '../../types/dashboard'
-import { formatNumber } from '../../utils/format'
+import { formatNumber, changeToneClass } from '../../utils/format'
 import {
   BarChartIcon,
   InfoTooltip,
@@ -91,10 +91,10 @@ export function MarketBreadthAndSectorsCard({
           <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-xl p-3.5 space-y-2.5 shadow-sm">
             <div className="flex items-center justify-between text-xs">
               <span className="font-bold text-[var(--text-primary)] flex items-center gap-1.5">
-                <span className="px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-500/35 font-mono text-[10px] font-bold">US</span>
+                <span className="px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-500/35 font-mono text-xs font-bold">US</span>
                 <span>美股当日涨跌统计（{formatNumber(usAD.advancers + usAD.decliners + usAD.unchanged, { digits: 0 })} 只有行情）</span>
               </span>
-              <span className={`font-mono font-bold ${usAD.ad_ratio == null ? 'text-[var(--text-muted)]' : usAD.ad_ratio >= 1.0 ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-sky-400'}`}>
+              <span className={`font-mono font-bold ${usAD.ad_ratio == null ? 'text-[var(--text-muted)]' : changeToneClass(usAD.ad_ratio >= 1.0)}`}>
                 涨跌比: {usAD.ad_ratio ?? '暂无'}
               </span>
             </div>
@@ -116,7 +116,7 @@ export function MarketBreadthAndSectorsCard({
                 title={`下跌: ${usAD.decliners} 家 (${usAD.decliners_pct}%)`}
               />
             </div>
-            <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-muted)] pt-0.5">
+            <div className="flex items-center justify-between text-xs font-mono text-[var(--text-muted)] pt-0.5">
               <span className="text-rose-600 dark:text-rose-400 font-semibold inline-flex items-center gap-1">
                 <TrendUpIcon className="w-2.5 h-2.5 stroke-[3] text-rose-600 dark:text-rose-400" />
                 <span>上涨 {formatNumber(usAD.advancers)} ({usAD.advancers_pct}%)</span>
@@ -127,7 +127,7 @@ export function MarketBreadthAndSectorsCard({
                 <span>下跌 {formatNumber(usAD.decliners)} ({usAD.decliners_pct}%)</span>
               </span>
             </div>
-            <div className="text-[10px] text-[var(--text-secondary)] bg-[var(--surface-color)] px-2.5 py-1 rounded border border-[var(--border-color)]/50 flex justify-between">
+            <div className="text-xs text-[var(--text-secondary)] bg-[var(--surface-color)] px-2.5 py-1 rounded border border-[var(--border-color)]/50 flex justify-between">
               <span>定性：{usAD.regime}</span>
               <span className="font-mono">中位数涨幅: {usAD.median_return_pct}</span>
             </div>
@@ -137,10 +137,10 @@ export function MarketBreadthAndSectorsCard({
           <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-xl p-3.5 space-y-2.5 shadow-sm">
             <div className="flex items-center justify-between text-xs">
               <span className="font-bold text-[var(--text-primary)] flex items-center gap-1.5">
-                <span className="px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-500/35 font-mono text-[10px] font-bold">JP</span>
+                <span className="px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-500/35 font-mono text-xs font-bold">JP</span>
                 <span>日股当日涨跌统计（{formatNumber(jpAD.advancers + jpAD.decliners + jpAD.unchanged, { digits: 0 })} 只有行情）</span>
               </span>
-              <span className={`font-mono font-bold ${jpAD.ad_ratio == null ? 'text-[var(--text-muted)]' : jpAD.ad_ratio >= 1.0 ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-sky-400'}`}>
+              <span className={`font-mono font-bold ${jpAD.ad_ratio == null ? 'text-[var(--text-muted)]' : changeToneClass(jpAD.ad_ratio >= 1.0)}`}>
                 涨跌比: {jpAD.ad_ratio ?? '暂无'}
               </span>
             </div>
@@ -162,7 +162,7 @@ export function MarketBreadthAndSectorsCard({
                 title={`下跌: ${jpAD.decliners} 家 (${jpAD.decliners_pct}%)`}
               />
             </div>
-            <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-muted)] pt-0.5">
+            <div className="flex items-center justify-between text-xs font-mono text-[var(--text-muted)] pt-0.5">
               <span className="text-rose-600 dark:text-rose-400 font-semibold inline-flex items-center gap-1">
                 <TrendUpIcon className="w-2.5 h-2.5 stroke-[3] text-rose-600 dark:text-rose-400" />
                 <span>上涨 {formatNumber(jpAD.advancers)} ({jpAD.advancers_pct}%)</span>
@@ -173,7 +173,7 @@ export function MarketBreadthAndSectorsCard({
                 <span>下跌 {formatNumber(jpAD.decliners)} ({jpAD.decliners_pct}%)</span>
               </span>
             </div>
-            <div className="text-[10px] text-[var(--text-secondary)] bg-[var(--surface-color)] px-2.5 py-1 rounded border border-[var(--border-color)]/50 flex justify-between">
+            <div className="text-xs text-[var(--text-secondary)] bg-[var(--surface-color)] px-2.5 py-1 rounded border border-[var(--border-color)]/50 flex justify-between">
               <span>定性：{jpAD.regime}</span>
               <span className="font-mono">中位数涨幅: {jpAD.median_return_pct}</span>
             </div>
@@ -184,7 +184,7 @@ export function MarketBreadthAndSectorsCard({
         <div className="space-y-2 pt-2 border-t border-[var(--border-color)]/50">
           <div className="flex items-center justify-between text-xs font-semibold text-[var(--text-secondary)]">
             <span>全市场个股当日涨跌幅分布</span>
-            <span className="text-[11px] text-[var(--text-muted)] font-normal">
+            <span className="text-xs text-[var(--text-muted)] font-normal">
               {distributionShape
                 ? `${distributionShape.label}（${formatNumber(distributionShape.sample_count)} 只）`
                 : '样本不足，暂不判断分布形状'}
@@ -196,7 +196,7 @@ export function MarketBreadthAndSectorsCard({
               return histogram.map((bucket) => {
                 const isUp = bucket.tone === 'up'
                 const barColor = isUp ? 'bg-rose-500' : 'bg-blue-500'
-                const textColor = isUp ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-sky-400'
+                const textColor = changeToneClass(isUp)
                 const barHeightPct =
                   bucket.pct <= 0 ? 4 : Math.max(12, Math.round((bucket.pct / maxBucketPct) * 100))
                 return (
@@ -204,7 +204,7 @@ export function MarketBreadthAndSectorsCard({
                     key={bucket.range}
                     className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-xl p-2.5 flex flex-col justify-between items-center text-center hover:border-slate-300 transition-all"
                   >
-                    <div className="text-[10px] text-[var(--text-muted)] font-mono font-semibold truncate w-full">
+                    <div className="text-xs text-[var(--text-muted)] font-mono font-semibold truncate w-full">
                       {bucket.range}
                     </div>
                     <div className="w-full flex items-end justify-center h-16 py-1">
@@ -218,7 +218,7 @@ export function MarketBreadthAndSectorsCard({
                       <div className={`text-xs font-mono font-black ${textColor}`}>
                         {bucket.pct}%
                       </div>
-                      <div className="text-[9px] text-[var(--text-muted)] font-mono truncate">
+                      <div className="text-xs text-[var(--text-muted)] font-mono truncate">
                         {formatNumber(bucket.count)} 家
                       </div>
                     </div>
@@ -257,7 +257,7 @@ export function MarketBreadthAndSectorsCard({
             >
               {/* 左：排名与板块名称 */}
               <div className="flex items-center gap-3 min-w-[200px]">
-                <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold font-mono ${
+                <span className={`w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold font-mono ${
                   sec.strength_rank <= 3
                     ? 'bg-gradient-to-br from-sky-600 to-blue-600 text-white shadow-2xs'
                     : 'bg-[var(--surface-color)] text-[var(--text-muted)] border border-[var(--border-color)]'
@@ -268,7 +268,7 @@ export function MarketBreadthAndSectorsCard({
                   <div className="text-xs font-bold text-[var(--text-primary)]">
                     {sec.name_zh}
                   </div>
-                  <div className="flex items-center flex-wrap gap-1 mt-0.5 text-[10px] text-[var(--text-muted)] font-mono">
+                  <div className="flex items-center flex-wrap gap-1 mt-0.5 text-xs text-[var(--text-muted)] font-mono">
                     <span>涨幅靠前（{sec.sample_count ?? 0}/{sec.member_count ?? 0} 只有行情）:</span>
                     {(() => {
                       const tickers: string[] = Array.isArray(sec.top_driver_tickers) && sec.top_driver_tickers.length > 0
@@ -295,14 +295,14 @@ export function MarketBreadthAndSectorsCard({
 
               {/* 中：上涨个股比例微进度条 */}
               <div className="hidden md:flex items-center gap-2 min-w-[150px]">
-                <span className="text-[10px] text-[var(--text-muted)] font-mono shrink-0">上涨率:</span>
+                <span className="text-xs text-[var(--text-muted)] font-mono shrink-0">上涨率:</span>
                 <div className="w-24 bg-slate-200 dark:bg-slate-800 h-2 rounded-full overflow-hidden">
                   <div
                     className="bg-rose-500 h-full rounded-full"
                     style={{ width: `${sec.advancers_pct ?? 0}%` }}
                   />
                 </div>
-                <span className="text-[10px] text-[var(--text-secondary)] font-mono">
+                <span className="text-xs text-[var(--text-secondary)] font-mono">
                   {sec.advancers_pct == null ? '—' : `${sec.advancers_pct}%`}
                 </span>
               </div>
@@ -310,7 +310,7 @@ export function MarketBreadthAndSectorsCard({
               {/* 右：成交量倍率与涨跌幅 (红涨蓝跌) */}
               <div className="flex items-center gap-4 text-right">
                 <div className="text-right">
-                  <div className="text-[9px] text-[var(--text-muted)]">量能倍率</div>
+                  <div className="text-xs text-[var(--text-muted)]">量能倍率</div>
                   <div className="text-xs font-mono font-semibold text-[var(--text-primary)]">
                     {typeof sec.volume_ratio === 'number' ? `${formatNumber(sec.volume_ratio, { digits: 2 })}x` : '—'}
                   </div>
@@ -358,7 +358,7 @@ export function MarketBreadthAndSectorsCard({
                 className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-xl p-3 space-y-2 relative group shadow-sm hover:border-slate-300 transition-all"
               >
                 <div className="flex items-center justify-between gap-1">
-                  <div className="text-[11px] text-[var(--text-muted)] font-medium truncate">
+                  <div className="text-xs text-[var(--text-muted)] font-medium truncate">
                     {item.title}
                   </div>
 
@@ -372,18 +372,18 @@ export function MarketBreadthAndSectorsCard({
                       <span className="font-bold text-xs text-[var(--text-primary)]">
                         {item.title}
                       </span>
-                      <span className="text-[9px] px-1.5 py-0.2 rounded bg-sky-50 dark:bg-slate-800 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-slate-700 font-medium shrink-0">
+                      <span className="text-xs px-1.5 py-0.2 rounded bg-sky-50 dark:bg-slate-800 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-slate-700 font-medium shrink-0">
                         {item.role}
                       </span>
                     </div>
-                    <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                    <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                       {item.definition_zh}
                     </p>
-                    <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
+                    <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-xs text-[var(--text-secondary)] leading-relaxed">
                       <span className="font-semibold text-sky-700 dark:text-sky-300">【当前读数】：</span>
                       {item.reflection_zh}
                     </div>
-                    <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/40 flex items-center justify-between text-[10px] text-[var(--text-muted)] font-mono">
+                    <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/40 flex items-center justify-between text-xs text-[var(--text-muted)] font-mono">
                       <span>样本: <strong className="text-[var(--text-primary)]">{item.eligible_count} 只</strong></span>
                       <span className={`font-semibold ${TONE_TEXT[item.tone]}`}>{item.status_zh}</span>
                     </div>
@@ -394,7 +394,7 @@ export function MarketBreadthAndSectorsCard({
                   <span className="text-xl font-black font-mono text-[var(--text-primary)]">
                     {item.pct != null ? `${item.pct}%` : '—'}
                   </span>
-                  <span className={`text-[10px] font-semibold truncate ${TONE_TEXT[item.tone]}`}>{item.status_zh}</span>
+                  <span className={`text-xs font-semibold truncate ${TONE_TEXT[item.tone]}`}>{item.status_zh}</span>
                 </div>
                 <div className="w-full bg-slate-200/80 dark:bg-slate-800 h-2 rounded-full overflow-hidden">
                   <div
@@ -427,40 +427,40 @@ export function MarketBreadthAndSectorsCard({
                     <span className="font-bold text-xs text-[var(--text-primary)]">
                       52 周新高净扩展
                     </span>
-                    <span className={`text-[9px] px-1.5 py-0.2 rounded border font-medium shrink-0 ${TONE_BADGE[ma.high_low.tone ?? 'neutral']}`}>
+                    <span className={`text-xs px-1.5 py-0.2 rounded border font-medium shrink-0 ${TONE_BADGE[ma.high_low.tone ?? 'neutral']}`}>
                       {ma.high_low.role ?? '新高新低对比'}
                     </span>
                   </div>
-                  <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                  <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                     {ma.high_low.definition_zh}
                   </p>
-                  <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
+                  <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-xs text-[var(--text-secondary)] leading-relaxed">
                     <span className="font-semibold text-sky-700 dark:text-sky-300">【当前读数】：</span>
                     {ma.high_low.reflection_zh}
                   </div>
-                  <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/40 flex items-center justify-between text-[10px] text-[var(--text-muted)] font-mono">
+                  <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/40 flex items-center justify-between text-xs text-[var(--text-muted)] font-mono">
                     <span>样本: {ma.high_low.eligible_count ?? '—'} 只</span>
                     <span>净差: {ma.high_low.net_expansion >= 0 ? '+' : ''}{ma.high_low.net_expansion}</span>
                   </div>
                 </InfoTooltip>
               </div>
-              <div className="text-[10px] text-[var(--text-muted)] mt-0.5">
+              <div className="text-xs text-[var(--text-muted)] mt-0.5">
                 双市场广度指标 · 新高 vs 新低净差监测
               </div>
             </div>
           </div>
           <div className="flex items-center gap-4 font-mono">
             <div className="text-center">
-              <div className="text-[9px] text-[var(--text-muted)]">52周新高</div>
+              <div className="text-xs text-[var(--text-muted)]">52周新高</div>
               <div className="text-sm font-black text-rose-600">+{ma.high_low.new_52w_highs} 席</div>
             </div>
             <div className="text-center">
-              <div className="text-[9px] text-[var(--text-muted)]">52周新低</div>
+              <div className="text-xs text-[var(--text-muted)]">52周新低</div>
               <div className="text-sm font-black text-blue-600">-{ma.high_low.new_52w_lows} 席</div>
             </div>
             <div className="text-center pl-3 border-l border-[var(--border-color)]">
-              <div className="text-[9px] text-[var(--text-muted)]">净扩展指数</div>
-              <div className={`text-base font-black ${ma.high_low.net_expansion >= 0 ? 'text-rose-600' : 'text-blue-600'}`}>
+              <div className="text-xs text-[var(--text-muted)]">净扩展指数</div>
+              <div className={`text-base font-black ${changeToneClass(ma.high_low.net_expansion)}`}>
                 {ma.high_low.net_expansion >= 0 ? '+' : ''}{ma.high_low.net_expansion} 席
               </div>
             </div>

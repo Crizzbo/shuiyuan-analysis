@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { AutomatedValuationData, CompanyAnalysisData } from '../../types/api'
-import { formatDeviceTime, formatMoney, formatMultiple, formatNumber, formatPct } from '../../utils/format'
+import { formatDeviceTime, formatMoney, formatMultiple, formatNumber, formatPct, changeToneClass } from '../../utils/format'
 import { showToast } from '../../utils/toast'
 import { FreshnessBadge, InfoTooltip, RefreshIcon, Sparkline } from '../common'
 import { mosText } from '../../utils/marketTone'
@@ -222,7 +222,7 @@ export function CompanyHeaderCard({
                 <div className="flex items-center gap-1.5 text-[9px] font-mono text-[var(--text-muted)]">
                   <span>{sparkCaption}</span>
                   {sparkDeltaPct !== null && (
-                    <span className={sparkDeltaPct >= 0 ? 'text-rose-600 dark:text-rose-400 font-bold' : 'text-blue-600 dark:text-sky-400 font-bold'}>
+                    <span className={`${changeToneClass(sparkDeltaPct)} font-bold`}>
                       {formatPct(sparkDeltaPct, { digits: 1, signed: true })}
                     </span>
                   )}

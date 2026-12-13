@@ -285,9 +285,9 @@ const TradeExecutionPlannerBody: React.FC<{
             </div>
             {ch && (
               <div className="text-[11px] text-[var(--text-secondary)] pt-1 border-t border-[var(--border-color)]/40">
-                吊灯棘轮追踪 (HH22 {formatMoney(ch.highest_high_period, market)} − 3×ATR {formatMoney(ch.atr_period, market)}):{' '}
+                跟踪止损线 {formatMoney(ch.ratchet_stop_price, market)}（由近期最高价 {formatMoney(ch.highest_high_period, market)} 与日均波动幅度 {formatMoney(ch.atr_period, market)} 得出，只上移不下移）：{' '}
                 <strong className={ch.is_triggered ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-300'}>
-                  {ch.is_triggered ? '已击穿移动止盈线（触发锁利平仓）' : `缓冲垫 +${ch.profit_cushion_pct}%（持仓守利中）`}
+                  {ch.is_triggered ? '收盘价已跌破止损线' : `现价高出止损线 ${ch.profit_cushion_pct}%`}
                 </strong>
               </div>
             )}
@@ -497,11 +497,10 @@ const TradeExecutionPlannerBody: React.FC<{
               {sizingResult.holistic_regime_budget && (
                 <div className="p-2.5 rounded-lg bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-800/60 text-[11px] text-[var(--text-secondary)] flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <span className="font-bold text-[var(--text-primary)]">全盘六维仓位预算约束：</span>
+                    <span className="font-bold text-[var(--text-primary)]">大盘研判给出的仓位上限：</span>
                     <span>
                       {sizingResult.holistic_regime_budget.overall_stance_zh || sizingResult.holistic_regime_budget.overall_stance}
-                      {' · '}模型 <span className="font-mono font-semibold">{sizingResult.holistic_regime_budget.recommended_strategy_model}</span>
-                      {' · '}建议全盘权益上限 <span className="font-mono font-bold text-sky-700 dark:text-sky-300">{sizingResult.holistic_regime_budget.suggested_equity_exposure_pct}%</span>
+                      {' · '}股票总仓位不超过 <span className="font-mono font-bold text-sky-700 dark:text-sky-300">{sizingResult.holistic_regime_budget.suggested_equity_exposure_pct}%</span>
                       （约 {formatMoney(sizingResult.holistic_regime_budget.regime_equity_cap_amount, market)}）
                     </span>
                   </div>

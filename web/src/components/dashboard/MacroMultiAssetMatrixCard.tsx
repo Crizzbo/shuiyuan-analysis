@@ -28,12 +28,12 @@ export const MacroMultiAssetMatrixCard: React.FC<MacroMultiAssetMatrixCardProps>
             <h2 className="text-sm font-bold text-[var(--text-primary)] tracking-tight">
               跨资产轮动与 ETF 定价矩阵（股 · 债 · 金 · 红利）
             </h2>
-            <p className="text-[11px] text-[var(--text-muted)]">
+            <p className="text-xs text-[var(--text-muted)]">
               透视美股宽基、半导体算力、东证指数、长短久期美债与实物黄金实盘/归档水位，缺失标的不作估算
             </p>
           </div>
         </div>
-        <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[var(--bg-secondary)] border border-[var(--border-color)] text-[var(--text-muted)]">
+        <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-[var(--bg-secondary)] border border-[var(--border-color)] text-[var(--text-muted)]">
           已对齐 {readyCount}/{items.length} 标的
         </span>
       </div>
@@ -62,11 +62,11 @@ export const MacroMultiAssetMatrixCard: React.FC<MacroMultiAssetMatrixCardProps>
                     <span className="font-mono font-bold text-xs text-[var(--text-primary)]">
                       {row.ticker}
                     </span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)] truncate">
+                    <span className="text-xs px-1.5 py-0.2 rounded bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)] truncate">
                       {row.group}
                     </span>
                   </div>
-                  <div className="text-[11px] font-medium text-[var(--text-secondary)] truncate mt-0.5">
+                  <div className="text-xs font-medium text-[var(--text-secondary)] truncate mt-0.5">
                     {row.name_zh}
                   </div>
                 </div>
@@ -74,7 +74,7 @@ export const MacroMultiAssetMatrixCard: React.FC<MacroMultiAssetMatrixCardProps>
                   <div className="font-mono font-bold text-xs text-[var(--text-primary)]">
                     {row.formatted_price}
                   </div>
-                  <div className={`font-mono text-[10px] font-semibold ${chgTone}`}>
+                  <div className={`font-mono text-xs font-semibold ${chgTone}`}>
                     {row.change_pct_str}
                   </div>
                   <FreshnessBadge freshness={row.freshness} className="mt-0.5" />
@@ -82,7 +82,7 @@ export const MacroMultiAssetMatrixCard: React.FC<MacroMultiAssetMatrixCardProps>
               </div>
 
               <div className="flex items-center justify-between gap-2 pt-1 border-t border-[var(--border-color)]/40">
-                <div className="flex items-center gap-1.5 text-[10px] font-mono">
+                <div className="flex items-center gap-1.5 text-xs font-mono">
                   <span className={momTone}>
                     20 日 {formatPct(row.momentum_20d_pct, { digits: 1, signed: true })}
                   </span>

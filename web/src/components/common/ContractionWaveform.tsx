@@ -1,5 +1,5 @@
 import React, { useId, useMemo } from 'react'
-import { formatPct, formatPrice } from '../../utils/format'
+import { formatPct, formatPrice, changeToneClass } from '../../utils/format'
 
 export interface ContractionWaveformProps {
   contractions?: Array<{ drop_pct: number; duration_days: number }>
@@ -94,13 +94,13 @@ export const ContractionWaveform: React.FC<ContractionWaveformProps> = ({
             <span className="w-2 h-2 rounded-full bg-slate-400" />
             <span>K线走势与形态诊断</span>
           </div>
-          <span className="px-1.5 py-0.2 rounded text-[10px] font-mono bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+          <span className="px-1.5 py-0.2 rounded text-xs font-mono bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
             待同步日线
           </span>
         </div>
-        <div className="h-[88px] rounded-lg border border-dashed border-[var(--border-color)] flex flex-col items-center justify-center text-center px-3 text-[11px] text-[var(--text-muted)]">
+        <div className="h-[88px] rounded-lg border border-dashed border-[var(--border-color)] flex flex-col items-center justify-center text-center px-3 text-xs text-[var(--text-muted)]">
           <span>暂无本地 60 日 / 250 日 OHLCV 收盘序列</span>
-          <span className="text-[10px] mt-0.5">请通过「采集中心 → 日线同步」入库后绘制真实走势曲线</span>
+          <span className="text-xs mt-0.5">请通过「采集中心 → 日线同步」入库后绘制真实走势曲线</span>
         </div>
       </div>
     )
@@ -133,11 +133,11 @@ export const ContractionWaveform: React.FC<ContractionWaveformProps> = ({
         <div className="flex items-center gap-1.5 font-bold text-[var(--text-primary)]">
           <span className={`w-2 h-2 rounded-full ${isUp ? 'bg-rose-500' : 'bg-blue-500'}`} />
           <span className="font-mono">{vcpCode || `${cleanSeries.length}D`}</span>
-          <span className={`text-[10px] font-mono font-bold ${isUp ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-sky-400'}`}>
+          <span className={`text-xs font-mono font-bold ${changeToneClass(isUp)}`}>
             {formatPct(chartGeom.periodPct, { digits: 1, signed: true })}
           </span>
         </div>
-        <div className="flex items-center gap-1.5 font-mono text-[10px]">
+        <div className="flex items-center gap-1.5 font-mono text-xs">
           <span className={`px-1.5 py-0.2 rounded border font-bold ${badgeCls}`}>{badgeLabel}</span>
           {displayCur > 0 && (
             <span className="text-[var(--text-secondary)]">
@@ -196,7 +196,7 @@ export const ContractionWaveform: React.FC<ContractionWaveformProps> = ({
       </svg>
 
       {/* 底部真实区间与收敛描述 */}
-      <div className="flex items-center justify-between gap-2 text-[10px] text-[var(--text-muted)] pt-1 border-t border-[var(--border-color)]/50 font-mono">
+      <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-muted)] pt-1 border-t border-[var(--border-color)]/50 font-mono">
         <span className="truncate">
           {hasRealContractions
             ? `回撤波段: ${contractions!.map((c) => `${c.drop_pct}%`).join(' → ')}`

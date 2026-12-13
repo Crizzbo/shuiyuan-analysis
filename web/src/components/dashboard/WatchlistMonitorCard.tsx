@@ -3,7 +3,7 @@ import { api } from '../../services/api'
 import type { TradePositionItem, TraderWorkspaceSummary, WatchlistMonitorItem } from '../../types/api'
 import { getErrorMessage, showToast } from '../../utils/toast'
 import { ConfirmButton, FreshnessBadge, Sparkline, ValuationIndexPill } from '../common'
-import { currencySymbol, formatMoney, formatNumber, formatPct } from '../../utils/format'
+import { currencySymbol, formatMoney, formatNumber, formatPct, changeToneClass } from '../../utils/format'
 import { valuationIndexNote, valuationIndexState } from '../../utils/valuationIndex'
 import { mosBadge } from '../../utils/marketTone'
 
@@ -208,16 +208,16 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
             <span className="text-amber-500">★</span>
             <span>自选盯盘看盘台 ({watchlist.length})</span>
             {openPositions.length > 0 && (
-              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-mono">
+              <span className="text-xs px-1.5 py-0.2 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-mono">
                 持仓 {openPositions.length}
               </span>
             )}
             {closedPositions.length > 0 && (
-              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-slate-100 dark:bg-slate-800 text-[var(--text-secondary)] border border-[var(--border-color)] font-mono">
+              <span className="text-xs px-1.5 py-0.2 rounded-full bg-slate-100 dark:bg-slate-800 text-[var(--text-secondary)] border border-[var(--border-color)] font-mono">
                 复盘 {closedPositions.length} 笔
               </span>
             )}
-            <span className="text-[10px] font-mono text-[var(--text-muted)]">
+            <span className="text-xs font-mono text-[var(--text-muted)]">
               {expanded ? '收起 ▲' : '展开监控 ▼'}
             </span>
           </button>
@@ -228,14 +228,14 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                 key={`wl-pill-${tk}`}
                 type="button"
                 onClick={() => onSelectTicker?.(tk)}
-                className="px-2 py-0.5 rounded-md font-mono font-bold text-[11px] bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-700/60 hover:bg-amber-100 cursor-pointer"
+                className="px-2 py-0.5 rounded-md font-mono font-bold text-xs bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-700/60 hover:bg-amber-100 cursor-pointer"
               >
                 {tk}
               </button>
             ))}
 
           {recentTickers.filter((tk) => !watchlist.includes(tk)).slice(0, 4).length > 0 && (
-            <div className="hidden md:flex items-center gap-1.5 text-[11px]">
+            <div className="hidden md:flex items-center gap-1.5 text-xs">
               <span className="text-[var(--text-muted)]">| 最近:</span>
               {recentTickers
                 .filter((tk) => !watchlist.includes(tk))
@@ -260,13 +260,13 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
             value={quickInput}
             onChange={(e) => setQuickInput(e.target.value)}
             placeholder="输入代码 (NVDA / 8035)..."
-            className="w-36 sm:w-44 px-2.5 py-1 rounded-lg text-[11px] font-mono bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-sky-400"
+            className="w-36 sm:w-44 px-2.5 py-1 rounded-lg text-xs font-mono bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-sky-400"
           />
           {onToggleWatchlist && (
             <button
               type="button"
               onClick={(e) => handleAddOrJump(e, true)}
-              className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-700 hover:bg-amber-100 cursor-pointer transition-colors"
+              className="px-2 py-1 rounded-lg text-xs font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-700 hover:bg-amber-100 cursor-pointer transition-colors"
               title="加入自选盯盘列表"
             >
               + 自选
@@ -274,7 +274,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
           )}
           <button
             type="submit"
-            className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-600 hover:bg-sky-500 text-white cursor-pointer transition-colors"
+            className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white cursor-pointer transition-colors"
           >
             看盘 →
           </button>
@@ -285,11 +285,11 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
       {expanded && (
         <div className="pt-2 border-t border-[var(--border-color)]/50 space-y-2.5">
           {watchlist.length === 0 ? (
-            <div className="py-3 text-center text-[11px] text-[var(--text-muted)]">
+            <div className="py-3 text-center text-xs text-[var(--text-muted)]">
               自选盯盘列表为空：输入股票代码并点击「+ 自选」或在个股页点击 ☆ 标星即可加入盯盘。
             </div>
           ) : loading ? (
-            <div className="py-3 text-center text-[11px] text-[var(--text-muted)]">正在读取自选行情…</div>
+            <div className="py-3 text-center text-xs text-[var(--text-muted)]">正在读取自选行情…</div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
               {visibleItems.map((row) => {
@@ -320,18 +320,18 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                           <span className="font-mono font-black text-xs text-[var(--text-primary)] group-hover:text-sky-600 transition-colors">
                             {row.ticker}
                           </span>
-                          <span className="text-[9px] px-1 py-0.2 rounded bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)] font-mono">
+                          <span className="text-xs px-1 py-0.2 rounded bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)] font-mono">
                             {row.market}
                           </span>
                         </div>
-                        <div className="text-[10px] text-[var(--text-muted)] truncate max-w-[125px]">
+                        <div className="text-xs text-[var(--text-muted)] truncate max-w-[125px]">
                           {row.company_name}
                         </div>
                       </div>
                       <div className="text-right font-mono shrink-0">
                         <div className="text-xs font-bold text-[var(--text-primary)]">{pxStr}</div>
                         <div
-                          className={`text-[10px] font-bold ${
+                          className={`text-xs font-bold ${
                             row.change_percent == null
                               ? 'text-[var(--text-muted)]'
                               : isUp
@@ -356,7 +356,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                             : '没有日线'}
                         </span>
                       )}
-                      <div className="text-right font-mono text-[10px]">
+                      <div className="text-right font-mono text-xs">
                         <div className="text-[var(--text-muted)]">
                           {row.pivot_price == null ? '暂无参考价' : `${row.pivot_basis === 'screening' ? '枢轴' : '近60日最高'} ${pivStr}`}
                         </div>
@@ -384,7 +384,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                       <form
                         onSubmit={(e) => void handleSaveAlerts(e, row.ticker)}
                         onClick={(e) => e.stopPropagation()}
-                        className="p-1.5 rounded-lg bg-[var(--bg-card)] border border-sky-300 dark:border-sky-700 space-y-1 text-[10px] font-mono"
+                        className="p-1.5 rounded-lg bg-[var(--bg-card)] border border-sky-300 dark:border-sky-700 space-y-1 text-xs font-mono"
                       >
                         <div className="grid grid-cols-2 gap-1">
                           <input
@@ -424,14 +424,14 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
 
                     <div className="flex items-center justify-between gap-1 pt-1 border-t border-[var(--border-color)]/40">
                       <div className="flex items-center gap-1 flex-wrap min-w-0">
-                        <span className={`text-[9px] px-1.5 py-0.2 rounded border font-semibold ${ALERT_BADGE[row.alert_tag] || ALERT_BADGE.WATCH}`}>
+                        <span className={`text-xs px-1.5 py-0.2 rounded border font-semibold ${ALERT_BADGE[row.alert_tag] || ALERT_BADGE.WATCH}`}>
                           {row.alert_zh}
                         </span>
-                        <ValuationIndexPill item={row} className="text-[9px]" />
+                        <ValuationIndexPill item={row} className="text-xs" />
                         {row.margin_of_safety_pct != null && Number.isFinite(row.margin_of_safety_pct) && (
                           <span
                             title={`估值基准 ${formatMoney(row.fair_value, row.market)} · ROIC ${formatPct(row.roic_pct)} · ${valuationIndexNote(row)}`}
-                            className={`text-[9px] font-mono px-1 py-0.2 rounded border ${
+                            className={`text-xs font-mono px-1 py-0.2 rounded border ${
                               valuationIndexState(row) !== 'UNVERIFIED' && (row.margin_of_safety_pct >= 15 || row.margin_of_safety_pct < -15)
                                 ? mosBadge(row.margin_of_safety_pct)
                                   : 'bg-slate-50 dark:bg-slate-800/70 text-[var(--text-muted)] border-[var(--border-color)]'
@@ -455,7 +455,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                             }
                           }}
                           title="设定价格上下限预警"
-                          className={`text-[10px] px-1 cursor-pointer ${
+                          className={`text-xs px-1 cursor-pointer ${
                             row.alert_above || row.alert_below
                               ? 'text-amber-500 font-bold'
                               : 'text-[var(--text-muted)] hover:text-sky-600'
@@ -469,7 +469,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                             confirmLabel="确认移出"
                             title={`把 ${row.ticker} 移出自选盯盘`}
                             onConfirm={() => onToggleWatchlist(row.ticker)}
-                            className="text-[10px] text-[var(--text-muted)] hover:text-rose-600 px-1 cursor-pointer"
+                            className="text-xs text-[var(--text-muted)] hover:text-rose-600 px-1 cursor-pointer"
                           />
                         )}
                       </div>
@@ -483,7 +483,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
           {/* 实盘跟踪持仓台账与闭环复盘绩效面板 */}
           {(openPositions.length > 0 || closedPositions.length > 0) && (
             <div className="pt-2 border-t border-[var(--border-color)]/40 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-bold text-[var(--text-primary)]">
                     持仓记录 ({openPositions.length} 笔持有中)
@@ -492,7 +492,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowClosedJournal((v) => !v)}
-                      className="px-2 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)] hover:border-sky-400 text-[10px] font-mono text-[var(--text-secondary)] cursor-pointer"
+                      className="px-2 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)] hover:border-sky-400 text-xs font-mono text-[var(--text-secondary)] cursor-pointer"
                     >
                       {showClosedJournal ? '收起已平仓复盘 ▲' : `查看已平仓复盘 (${closedPositions.length}笔) ▼`}
                     </button>
@@ -500,14 +500,14 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                   <button
                     type="button"
                     onClick={() => void handleExportWorkspace()}
-                    className="px-2 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)] hover:border-sky-400 text-[10px] text-[var(--text-secondary)] cursor-pointer"
+                    className="px-2 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)] hover:border-sky-400 text-xs text-[var(--text-secondary)] cursor-pointer"
                   >
                     导出工作区备份
                   </button>
                 </div>
 
                 {wsSummary && (
-                  <div className="flex flex-wrap items-center gap-3 font-mono text-[10px] text-[var(--text-secondary)]">
+                  <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-[var(--text-secondary)]">
                     {wsSummary.win_rate_pct != null && (
                       <span className="text-emerald-700 dark:text-emerald-300 font-bold">
                         胜率 {formatPct(wsSummary.win_rate_pct)} · 均R {formatNumber(wsSummary.avg_r_multiple, { digits: 2 })}R
@@ -545,24 +545,24 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                         <div className="min-w-0 space-y-0.5">
                           <div className="flex items-center gap-1.5 font-mono">
                             <span className="font-bold text-[var(--text-primary)]">{pos.ticker}</span>
-                            <span className="text-[10px] text-[var(--text-secondary)]">
+                            <span className="text-xs text-[var(--text-secondary)]">
                               {formatNumber(pos.shares)}股
                             </span>
-                            <span className={`text-[9px] px-1.5 py-0.2 rounded border font-sans font-semibold ${POS_ALERT_BADGE[pos.alert_tag] || POS_ALERT_BADGE.HOLD}`}>
+                            <span className={`text-xs px-1.5 py-0.2 rounded border font-sans font-semibold ${POS_ALERT_BADGE[pos.alert_tag] || POS_ALERT_BADGE.HOLD}`}>
                               {pos.alert_zh}
                             </span>
                           </div>
-                          <div className="text-[10px] font-mono text-[var(--text-muted)]">
+                          <div className="text-xs font-mono text-[var(--text-muted)]">
                             成本 {formatMoney(pos.entry_price, pos.market)} → 现价 {formatMoney(pos.current_price, pos.market)} · 止损 {formatMoney(pos.stop_price, pos.market)}
                             {pos.chandelier_stop_price ? ` · 22D ${formatMoney(pos.chandelier_stop_price, pos.market)}` : ''}
                           </div>
                         </div>
                         <div className="text-right font-mono shrink-0 flex items-center gap-2">
                           <div>
-                            <div className={`text-xs font-bold ${isProfit ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-sky-400'}`}>
+                            <div className={`text-xs font-bold ${changeToneClass(isProfit)}`}>
                               {formatMoney(pos.unrealized_pnl, pos.market, { signed: true })}
                             </div>
-                            <div className="text-[10px] text-[var(--text-muted)]">
+                            <div className="text-xs text-[var(--text-muted)]">
                               {pos.r_multiple != null ? `${formatNumber(pos.r_multiple, { digits: 2, signed: true })}R` : '—'}
                             </div>
                           </div>
@@ -571,7 +571,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                             confirmLabel={`按 ${formatMoney(closePrice(pos), pos.market)} 平仓？`}
                             title={`${pos.ticker} 按当前市价平仓归档`}
                             onConfirm={() => void handleClosePosition(pos)}
-                            className="px-2 py-0.5 rounded text-[10px] font-sans bg-[var(--bg-card)] border border-[var(--border-color)] hover:border-rose-400 hover:text-rose-600 cursor-pointer"
+                            className="px-2 py-0.5 rounded text-xs font-sans bg-[var(--bg-card)] border border-[var(--border-color)] hover:border-rose-400 hover:text-rose-600 cursor-pointer"
                           />
                         </div>
                       </div>
@@ -587,7 +587,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                     return (
                       <div
                         key={pos.position_id}
-                        className="rounded-lg px-3 py-2 bg-[var(--bg-card)]/70 border border-[var(--border-color)] flex items-center justify-between gap-2 text-[10px] font-mono"
+                        className="rounded-lg px-3 py-2 bg-[var(--bg-card)]/70 border border-[var(--border-color)] flex items-center justify-between gap-2 text-xs font-mono"
                       >
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
@@ -601,7 +601,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
                           <div className="text-right">
-                            <div className={`font-bold ${isWin ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-sky-400'}`}>
+                            <div className={`font-bold ${changeToneClass(isWin)}`}>
                               {formatMoney(pos.unrealized_pnl, pos.market, { signed: true })}
                             </div>
                             <div className="text-[var(--text-muted)]">

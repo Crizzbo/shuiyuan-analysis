@@ -52,6 +52,10 @@
   --frost-fall-border: rgba(96, 165, 250, 0.55);
   --frost-fall-bg: rgba(239, 246, 255, 0.90);
 
+  /* 涨跌文字色：全站只在这里定义（红涨蓝跌），组件用 .text-rise / .text-fall */
+  --tone-rise-text: #e11d48;
+  --tone-fall-text: #2563eb;
+
   /* 5. 兼容性变量对齐 */
   --text-primary: #0b253a;
   --text-secondary: #1e4766;
@@ -72,6 +76,8 @@
 /* ========================================================================= */
 .dark, :root.dark {
   color-scheme: dark;
+  --tone-rise-text: #fb7185;
+  --tone-fall-text: #38bdf8;
   --bg-color: #06111a;
   --surface-color: rgba(10, 24, 38, 0.95);
   --bg-card: rgba(13, 31, 48, 0.97);
@@ -368,3 +374,7 @@ h1, h2, p { margin: 0; }
   0% { left: -100%; }
   100% { left: 100%; }
 }
+
+/* 涨跌文字色（红涨蓝跌）：颜色取自上方变量，深浅主题自动切换 */
+.text-rise { color: var(--tone-rise-text); }
+.text-fall { color: var(--tone-fall-text); }

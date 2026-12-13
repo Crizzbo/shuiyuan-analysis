@@ -181,7 +181,7 @@ export const TickerHoverCard: React.FC<TickerHoverCardProps> = ({
             <div className="flex items-center gap-1.5 min-w-0">
               <span className="font-mono font-black text-xs text-sky-950 dark:text-sky-200">{cleanTicker}</span>
               <span
-                className={`text-[9px] px-1.5 py-0.2 rounded font-bold font-mono ${
+                className={`text-xs px-1.5 py-0.2 rounded font-bold font-mono ${
                   market === 'US'
                     ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800'
                     : 'bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800'
@@ -192,7 +192,7 @@ export const TickerHoverCard: React.FC<TickerHoverCardProps> = ({
             </div>
           </div>
 
-          <div className="text-[11px] text-[var(--text-secondary)] font-medium truncate mt-1">
+          <div className="text-xs text-[var(--text-secondary)] font-medium truncate mt-1">
             {companyName}
           </div>
 
@@ -205,7 +205,7 @@ export const TickerHoverCard: React.FC<TickerHoverCardProps> = ({
                   : '待拉取报价'}
               </div>
               <div
-                className={`text-[10px] font-mono font-semibold ${
+                className={`text-xs font-mono font-semibold ${
                   displayChangePct === null
                     ? 'text-[var(--text-muted)]'
                     : isUp
@@ -230,13 +230,13 @@ export const TickerHoverCard: React.FC<TickerHoverCardProps> = ({
                   showAnchor={false}
                 />
                 {liveSpark?.sparkline_period && (
-                  <span className="text-[8px] font-mono text-[var(--text-muted)] mt-0.5">
+                  <span className="text-xs font-mono text-[var(--text-muted)] mt-0.5">
                     {liveSpark.sparkline_period}
                   </span>
                 )}
               </div>
             ) : (
-              <span className="text-[9px] font-mono text-[var(--text-muted)] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800/70">
+              <span className="text-xs font-mono text-[var(--text-muted)] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800/70">
                 暂无历史曲线
               </span>
             )}
@@ -244,7 +244,7 @@ export const TickerHoverCard: React.FC<TickerHoverCardProps> = ({
 
           {/* 底部直达按钮 */}
           {onSelectTicker && (
-            <div className="mt-2.5 pt-1.5 border-t border-sky-100 dark:border-slate-800 flex items-center justify-end text-[10px]">
+            <div className="mt-2.5 pt-1.5 border-t border-sky-100 dark:border-slate-800 flex items-center justify-end text-xs">
               <button
                 type="button"
                 onClick={() => {

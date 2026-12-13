@@ -443,7 +443,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               <XIcon className="w-3.5 h-3.5" />
             </button>
           )}
-          <kbd className="hidden sm:inline-flex items-center gap-0.5 text-[10px] font-mono px-2 py-0.5 rounded bg-sky-100 dark:bg-slate-800 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-700/60 shadow-2xs">
+          <kbd className="hidden sm:inline-flex items-center gap-0.5 text-xs font-mono px-2 py-0.5 rounded bg-sky-100 dark:bg-slate-800 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-700/60 shadow-2xs">
             ESC
           </kbd>
         </div>
@@ -470,7 +470,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               return (
                 <React.Fragment key={item.id}>
                   {isFirstOfGroup && (
-                    <div className="px-3 pt-2.5 pb-1 text-[10px] font-bold text-sky-800/80 dark:text-sky-300/80 uppercase tracking-wider flex items-center gap-1.5">
+                    <div className="px-3 pt-2.5 pb-1 text-xs font-bold text-sky-800/80 dark:text-sky-300/80 uppercase tracking-wider flex items-center gap-1.5">
                       <span className="w-1 h-3 rounded-full bg-sky-500" />
                       <span>{groupLabels[item.type]}</span>
                     </div>
@@ -495,14 +495,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                           <div className="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-2">
                             <span>{item.label}</span>
                           </div>
-                          <div className="text-[11px] text-[var(--text-muted)] truncate mt-0.5">
+                          <div className="text-xs text-[var(--text-muted)] truncate mt-0.5">
                             {item.subtext}
                           </div>
                         </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         {item.shortcut && (
-                          <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--bg-card)] border border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-300 shadow-2xs">
+                          <kbd className="text-xs font-mono px-1.5 py-0.5 rounded bg-[var(--bg-card)] border border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-300 shadow-2xs">
                             {item.shortcut}
                           </kbd>
                         )}
@@ -530,7 +530,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                           <div className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-2">
                             <span className="font-mono text-sky-950 dark:text-sky-200 font-black">{item.ticker}</span>
                             <span
-                              className={`text-[9px] px-1.5 py-0.2 rounded font-bold ${
+                              className={`text-xs px-1.5 py-0.2 rounded font-bold ${
                                 item.market === 'US'
                                   ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800'
                                   : 'bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800'
@@ -539,15 +539,15 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                               {item.market}
                             </span>
                             {item.vcp_code && (
-                              <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-mono font-semibold">
+                              <span className="text-xs px-1.5 py-0.2 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-mono font-semibold">
                                 VCP临界
                               </span>
                             )}
-                            <span className="text-[11px] font-normal text-[var(--text-secondary)] truncate">
+                            <span className="text-xs font-normal text-[var(--text-secondary)] truncate">
                               {item.name}
                             </span>
                           </div>
-                          <div className="text-[11px] text-[var(--text-muted)] truncate mt-0.5">
+                          <div className="text-xs text-[var(--text-muted)] truncate mt-0.5">
                             {item.readiness ? `数据就绪: ${item.readiness}` : '点击查看深度投研与 DCF 估值走廊'}
                           </div>
                         </div>
@@ -558,7 +558,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                             <span className="text-xs font-bold text-[var(--text-primary)]">
                               {formatMoney(item.price, item.market)}
                             </span>
-                            <span className="text-[10px] text-[var(--text-muted)] ml-1">
+                            <span className="text-xs text-[var(--text-muted)] ml-1">
                               {item.currency}
                             </span>
                           </div>
@@ -586,11 +586,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                         <div className="truncate">
                           <div className="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-2">
                             <span className="truncate">{item.title}</span>
-                            <span className="text-[9px] px-1.5 py-0.2 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-semibold shrink-0">
+                            <span className="text-xs px-1.5 py-0.2 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-semibold shrink-0">
                               {item.categoryZh}
                             </span>
                           </div>
-                          <div className="text-[11px] text-[var(--text-muted)] truncate mt-0.5">
+                          <div className="text-xs text-[var(--text-muted)] truncate mt-0.5">
                             {item.subtitle}
                           </div>
                         </div>
@@ -618,7 +618,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                           <div className="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-2">
                             <span className="truncate">{item.title}</span>
                             <span
-                              className={`text-[9px] px-1.5 py-0.2 rounded font-bold font-mono ${
+                              className={`text-xs px-1.5 py-0.2 rounded font-bold font-mono ${
                                 item.severity === 'P0'
                                   ? 'bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300 border border-red-300 dark:border-red-800'
                                   : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800'
@@ -627,7 +627,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                               {item.severity}
                             </span>
                           </div>
-                          <div className="text-[11px] text-[var(--text-muted)] truncate mt-0.5">
+                          <div className="text-xs text-[var(--text-muted)] truncate mt-0.5">
                             {item.publishedAt ? `发布: ${item.publishedAt}` : '点击查看事件影响与深度研判'}
                           </div>
                         </div>
@@ -642,7 +642,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         </div>
 
         {/* 底部键盘快捷键提示 */}
-        <div className="px-4 py-2.5 bg-sky-100/60 dark:bg-slate-900/90 border-t border-sky-200/70 dark:border-sky-800/60 flex items-center justify-between text-[11px] text-[var(--text-muted)] font-mono">
+        <div className="px-4 py-2.5 bg-sky-100/60 dark:bg-slate-900/90 border-t border-sky-200/70 dark:border-sky-800/60 flex items-center justify-between text-xs text-[var(--text-muted)] font-mono">
           <div className="flex items-center gap-4">
             <span className="flex items-center gap-1">
               <kbd className="px-1.5 py-0.5 rounded bg-[var(--bg-card)] text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-800">↑↓</kbd>
@@ -657,7 +657,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               <span>切屏</span>
             </span>
           </div>
-          <div className="text-[10px] text-sky-800 dark:text-sky-300 font-sans">
+          <div className="text-xs text-sky-800 dark:text-sky-300 font-sans">
             按 <kbd className="px-1 py-0.2 rounded bg-[var(--bg-card)] border border-sky-200 dark:border-sky-800">ESC</kbd> 退出
           </div>
         </div>

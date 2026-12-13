@@ -25,7 +25,7 @@ export const MicroImpactBox: React.FC<MicroImpactBoxProps> = ({
       <div className="flex items-center gap-1.5 text-amber-900 dark:text-amber-400 font-bold mb-1.5">
         <span>{title}</span>
         {catLabel && (
-          <span className="text-[10px] px-1.5 py-0.2 rounded font-semibold bg-amber-100 dark:bg-amber-900/60 text-amber-900 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+          <span className="text-xs px-1.5 py-0.2 rounded font-semibold bg-amber-100 dark:bg-amber-900/60 text-amber-900 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
             {catLabel}
           </span>
         )}

@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+from fnmatch import fnmatch
 import re
 import sys
 from typing import Dict, List, Tuple
@@ -58,12 +59,23 @@ def scan(root: Path, rules: Dict) -> Counts:
     return counts
 
 
-def compare(current: Counts, baseline: Counts, zero_required: List[str]) -> Tuple[List[str], List[str]]:
+def must_be_zero(rel: str, check: Dict, zero_required: List[str]) -> bool:
+    """该文件在这项检查上是否必须为零：检查项带自己的名单（可写通配）时用它，否则用全局名单。"""
+    own = check.get("zero_required")
+    if own is None:
+        return rel in zero_required
+    return any(fnmatch(rel, pattern) for pattern in own)
+
+
+def compare(current: Counts, baseline: Counts, zero_required: List[str],
+            checks: Dict[str, Dict] | None = None) -> Tuple[List[str], List[str]]:
     """返回（违规说明，可下调说明）。"""
     violations, improvable = [], []
-    for rel, checks in sorted(current.items()):
-        for name, hits in sorted(checks.items()):
-            allowed = 0 if rel in zero_required else baseline.get(rel, {}).get(name, 0)
+    checks = checks or {}
+    for rel, found in sorted(current.items()):
+        for name, hits in sorted(found.items()):
+            zero = must_be_zero(rel, checks.get(name, {}), zero_required)
+            allowed = 0 if zero else baseline.get(rel, {}).get(name, 0)
             if hits > allowed:
                 violations.append(f"{rel} · {name}：{hits} 处，允许 {allowed} 处")
     for rel, checks in sorted(baseline.items()):
@@ -109,7 +121,7 @@ def main(argv: List[str] | None = None) -> int:
         print(f"底数已更新：{sum(sum(c.values()) for c in counts.values())} 处，{len(counts)} 个文件")
         return 0
 
-    violations, improvable = compare(current, baseline, rules.get("zero_required", []))
+    violations, improvable = compare(current, baseline, rules.get("zero_required", []), rules["checks"])
     total = {name: sum(c.get(name, 0) for c in current.values()) for name in rules["checks"]}
     print("页面用语检查：" + "，".join(f"{k} {v} 处" for k, v in total.items()))
     for line in improvable:

@@ -33,7 +33,7 @@ export function Card({ v, note }: { v: number; note?: string }) {
 class TestCurrentTree(unittest.TestCase):
     def test_within_baseline(self):
         baseline = gate.load_json(gate.BASELINE_PATH)["counts"]
-        violations, _ = gate.compare(gate.scan(ROOT, RULES), baseline, RULES["zero_required"])
+        violations, _ = gate.compare(gate.scan(ROOT, RULES), baseline, RULES["zero_required"], RULES["checks"])
         self.assertEqual(violations, [])
 
     def test_migrated_files_are_clean(self):
@@ -41,7 +41,16 @@ class TestCurrentTree(unittest.TestCase):
         for rel in RULES["zero_required"]:
             with self.subTest(file=rel):
                 self.assertTrue((ROOT / rel).exists())
-                self.assertNotIn(rel, current)
+                # 带自己名单的检查项（如字号）不受全局名单约束，单独在下面的用例里核对
+                found = {name for name in current.get(rel, {}) if "zero_required" not in RULES["checks"][name]}
+                self.assertEqual(found, set())
+
+    def test_small_font_floor_holds_where_it_was_rolled_out(self):
+        check = RULES["checks"]["small_font"]
+        current = gate.scan(ROOT, RULES)
+        covered = [rel for rel in current if gate.must_be_zero(rel, check, [])]
+        self.assertEqual([rel for rel in covered if "small_font" in current[rel]], [])
+        self.assertTrue(gate.must_be_zero("web/src/components/dashboard/MacroCompassCard.tsx", check, []))
 
 
 class TestDetection(unittest.TestCase):
@@ -57,6 +66,22 @@ class TestDetection(unittest.TestCase):
         current = {"a.tsx": {"hype_terms": 1}}
         violations, _ = gate.compare(current, {"a.tsx": {"hype_terms": 5}}, ["a.tsx"])
         self.assertEqual(len(violations), 1)
+
+    def test_check_with_its_own_zero_list(self):
+        checks = {"small_font": {"zero_required": ["web/src/components/dashboard/*.tsx"]}}
+        current = {"web/src/components/dashboard/A.tsx": {"small_font": 1}, "web/src/components/other/B.tsx": {"small_font": 2}}
+        baseline = {"web/src/components/dashboard/A.tsx": {"small_font": 9}, "web/src/components/other/B.tsx": {"small_font": 2}}
+        # 全局名单里有 B 也不影响：这项检查只认自己的名单
+        violations, _ = gate.compare(current, baseline, ["web/src/components/other/B.tsx"], checks)
+        self.assertEqual(len(violations), 1)
+        self.assertIn("dashboard/A.tsx", violations[0])
+
+    def test_small_font_pattern(self):
+        tmp = project_temp(self, "honesty-font-")
+        (tmp / "web" / "src").mkdir(parents=True)
+        (tmp / "web" / "src" / "Card.tsx").write_text(
+            '<i className="text-[9px] text-[10px] text-[11px] text-[10.5px] text-[12px] text-[13px] text-xs text-[var(--x)]" />', encoding="utf-8")
+        self.assertEqual(gate.scan(tmp, RULES)["web/src/Card.tsx"], {"small_font": 4})
 
     def test_baseline_only_goes_down(self):
         baseline = {"a.tsx": {"raw_number_format": 3}, "b.tsx": {"hype_terms": 2}}

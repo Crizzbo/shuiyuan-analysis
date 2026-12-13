@@ -153,7 +153,7 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             else:
                 chg_str = "—"
                 chg_pct_str = "—"
-                is_up_val = True
+                is_up_val = None  # 没有涨跌读数就没有方向，页面不着涨跌色
 
             result.append({
                 "ticker": ticker,
@@ -265,7 +265,7 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
                 "above_ma50": above_ma50,
                 "daily_history_as_of": history_as_of,
                 "daily_history_current": history_current,
-                "is_up": bool((chg_pct or 0) >= 0),
+                "is_up": bool(chg_pct >= 0) if isinstance(chg_pct, (int, float)) else None,
                 "data_status": d_status,
                 "data_status_zh": freshness["label_zh"],
                 "freshness": freshness,

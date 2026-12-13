@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react'
 import type { OhlcvBarItem, TraderPositionContext, TradingExecutionPlanData } from '../../types/api'
-import { formatMoney, formatMultiple, formatPct, formatVolume, roundTo } from '../../utils/format'
+import { formatMoney, formatMultiple, formatPct, formatVolume, roundTo, changeToneClass } from '../../utils/format'
 
 interface TradingKlineChartCardProps {
   ticker: string
@@ -286,7 +286,7 @@ export const TradingKlineChartCard: React.FC<TradingKlineChartCardProps> = ({
             <span>低 <strong className="text-blue-600 dark:text-sky-400">{formatMoney(activeBar.low, market)}</strong></span>
             <span>收 <strong className="text-[var(--text-primary)]">{formatMoney(activeBar.close, market)}</strong></span>
             {activeChgPct !== null && (
-              <span className={activeChgPct >= 0 ? 'text-rose-600 dark:text-rose-400 font-bold' : 'text-blue-600 dark:text-sky-400 font-bold'}>
+              <span className={`${changeToneClass(activeChgPct)} font-bold`}>
                 {formatPct(activeChgPct, { digits: 2, signed: true })}
               </span>
             )}

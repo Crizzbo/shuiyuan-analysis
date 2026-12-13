@@ -33,7 +33,7 @@ export function Header({
               <h1 className="text-xl font-bold tracking-tight text-[var(--text-primary)]">
                 水源分析终端
               </h1>
-              <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-mono">
+              <span className="text-xs px-2 py-0.5 rounded-full font-semibold bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-mono">
                 量化投研
               </span>
               <span
@@ -77,7 +77,7 @@ export function Header({
           >
             <SearchIcon className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 group-hover:scale-110 transition-transform" />
             <span className="text-xs font-medium">全局搜索 / 命令...</span>
-            <kbd className="hidden sm:inline-flex items-center text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-100/80 dark:bg-slate-700 text-sky-700 dark:text-sky-300 border border-sky-200/90 dark:border-slate-600 shadow-2xs">
+            <kbd className="hidden sm:inline-flex items-center text-xs font-mono px-1.5 py-0.5 rounded bg-sky-100/80 dark:bg-slate-700 text-sky-700 dark:text-sky-300 border border-sky-200/90 dark:border-slate-600 shadow-2xs">
               ⌘K
             </kbd>
           </button>
@@ -107,7 +107,7 @@ export function Header({
             >
               <BookOpenIcon className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
               <span>知识库</span>
-              <kbd className="hidden sm:inline-block text-[10px] font-mono px-1 rounded bg-sky-100/80 dark:bg-slate-900/80 text-sky-700 dark:text-sky-300 border border-sky-200/60 dark:border-slate-600">
+              <kbd className="hidden sm:inline-block text-xs font-mono px-1 rounded bg-sky-100/80 dark:bg-slate-900/80 text-sky-700 dark:text-sky-300 border border-sky-200/60 dark:border-slate-600">
                 K
               </kbd>
             </button>

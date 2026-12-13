@@ -290,7 +290,7 @@ export default function App() {
               title={`按 ${index + 1} 快速切换`}
             >
               <span>{item.label}</span>
-              <span className="ml-1.5 text-[10px] font-mono opacity-50 font-normal">
+              <span className="ml-1.5 text-xs font-mono opacity-50 font-normal">
                 {index + 1}
               </span>
             </button>

@@ -189,7 +189,8 @@ export interface BenchmarkIndexItem {
   formatted_price: string
   change: string
   change_pct: string
-  is_up: boolean
+  /** 没有涨跌读数时为空，页面不着涨跌色 */
+  is_up: boolean | null
   data_status: string
   data_status_zh: string
   freshness?: QuoteFreshness | null
@@ -235,7 +236,8 @@ export interface MacroMultiAssetItem {
   change_pct_str: string
   momentum_20d_pct: number | null
   above_ma50?: boolean | null
-  is_up: boolean
+  /** 没有涨跌读数时为空，页面不着涨跌色 */
+  is_up: boolean | null
   data_status: string
   data_status_zh: string
   freshness?: QuoteFreshness | null
