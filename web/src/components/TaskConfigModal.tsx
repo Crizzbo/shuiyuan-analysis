@@ -1,3 +1,8 @@
+/**
+ * @deprecated 2026-12-13 起停用。本弹窗改写的任务参数（排程表达式、批量大小等）调度器从不读取，改了不生效；
+ * 后端对应的保存接口已改为只读并返回错误。任务清单只在 config/scheduler_tasks.json 维护，
+ * 定时开关在采集中心的任务看板里切换。保留仅供对照，不再被任何页面引用，确认后可删除。
+ */
 import { useCallback, useEffect, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import type { TaskConfigItem, TerminalTasksConfigData } from '../types/api'

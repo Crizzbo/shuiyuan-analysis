@@ -15,10 +15,19 @@ export interface TaskSchedulerTask {
   enabled: boolean
   automatic: boolean
   track: 'local' | 'collection'
+  /** 以下取自后端任务清单 config/scheduler_tasks.json */
+  group?: string
+  needs_ticker?: boolean
   dimension?: string
   dimension_name?: string
   description?: string
   serves_stock_analysis?: string
+}
+
+export interface TaskSchedulerGroup {
+  id: string
+  label: string
+  hint: string
 }
 
 export interface TaskSchedulerRun {
@@ -42,6 +51,9 @@ export interface TaskSchedulerInfo {
   scheduled: boolean
   automatic_enabled: boolean
   automatic_available: boolean
+  /** 谁在执行任务：self 本服务；external 别的进程（本服务让路）；none 调度线程未运行 */
+  executor?: 'self' | 'external' | 'none'
+  groups?: TaskSchedulerGroup[]
   tasks: TaskSchedulerTask[]
   active_runs?: TaskSchedulerRun[]
   recent_runs?: TaskSchedulerRun[]

@@ -23,6 +23,7 @@ from finance_tools.governance_and_pipeline.data_readiness_tracker import DataRea
 from finance_tools.governance_and_pipeline.service import calculate
 from finance_tools.logging import setup_terminal_logging
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
+from financial_reporting.task_registry import load_task_registry
 from financial_reporting.trader_workspace_store import TraderWorkspaceStore, normalize_trader_ticker
 from financial_reporting.terminal_mixins import (
     TerminalCompanyAnalysisMixin,
@@ -117,16 +118,6 @@ class WatersourceTerminalService(
                 "started_at": _utc_now_iso(),
                 "finished_at": _utc_now_iso(),
             },
-        }
-
-        # 采集中心 6 大管线子开关状态表（默认全部启用，支持独立启用/禁用与阻塞重跑）
-        self._pipeline_task_toggles: Dict[str, bool] = {
-            "GF_MARKET_READINESS": True,
-            "SEPA_UNIVERSE_SCREENER": True,
-            "SEC_10K_BALANCED_AUDIT": True,
-            "UNIVERSE_567_BATCH": True,
-            "AI_BROWSER_REPLENISHMENT": True,
-            "EVENT_RADAR_POLLING": True,
         }
 
         # 初始化基础日志与基线运行记录
@@ -597,28 +588,19 @@ class WatersourceTerminalService(
         return 200, self.get_trader_workspace()
 
     def get_terminal_tasks_config(self) -> Dict[str, Any]:
-        """获取全盘任务参数化 JSON 配置 (SSOT)."""
-        cfg_file = ROOT / "config" / "terminal_tasks.json"
-        if cfg_file.exists():
-            try:
-                return json.loads(cfg_file.read_text(encoding="utf-8"))
-            except Exception:
-                pass
-        return {"version": "1.0.0", "tasks": {}}
+        """后台任务清单（只读）：分组与每个任务的名称、排程说明、用途。唯一定义在 config/scheduler_tasks.json。"""
+        registry = load_task_registry()
+        return self._envelope(
+            {"version": registry.version,
+             "groups": [{"id": g.id, "label": g.label, "hint": g.hint} for g in registry.groups],
+             "tasks": {task.id: task.public() for task in registry.tasks}},
+            as_of="", source="config/scheduler_tasks.json", status="OK",
+        )
 
     def update_terminal_tasks_config(self, new_config: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
-        """原子更新全盘任务参数化 JSON 配置并落盘."""
-        if not isinstance(new_config, dict):
-            return self.error_envelope("INVALID_CONFIG", "配置内容必须为 JSON 对象", 400)
-        cfg_file = ROOT / "config" / "terminal_tasks.json"
-        new_config["updated_at"] = _utc_now_iso()
-        try:
-            tmp = cfg_file.with_suffix(".tmp")
-            tmp.write_text(json.dumps(new_config, ensure_ascii=False, indent=2), encoding="utf-8")
-            tmp.replace(cfg_file)
-            self._append_log("INFO", "task_config", "全盘任务参数化 JSON 配置已更新并持久化落盘")
-            return 200, self._envelope(new_config, as_of=_utc_now_iso(), source="config/terminal_tasks.json", status="UPDATED")
-        except Exception as e:
-            return self.error_envelope("WRITE_FAILED", f"保存任务配置失败: {e}", 500)
+        """deprecated：旧版页面可在此改写一份任务参数，但调度器从不读取它，改了不生效。
+        任务清单改为只在 config/scheduler_tasks.json 维护；定时开关走 /api/terminal/tasks/schedule。"""
+        return self.error_envelope(
+            "TASK_CONFIG_READ_ONLY", "任务清单在 config/scheduler_tasks.json 里维护，页面不提供修改；定时开关请在采集中心切换", 405)
 
 

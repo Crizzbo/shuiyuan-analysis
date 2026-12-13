@@ -11,6 +11,7 @@ from financial_core.engines.data_lifecycle_engine import LifecyclePolicyConfig
 from finance_tools.events_and_verification.event_distillation_engine import severity_for_audience
 from financial_core.engines.event_radar_engine import EVENT_CATEGORY_ZH
 from financial_core.engines.event_radar.source_registry import load_registry
+from ..task_registry import load_task_registry
 
 from ._common import ROOT, _parse_event_datetime, _parse_json_list, _safe_read_json, _utc_now_iso, universe_counts
 
@@ -313,33 +314,32 @@ class TerminalEventMixin:
                 "counts": (hot_files, warm_files, cold_files, sec_raw_files, quote_raw_files),
             }
 
-        cfg = _safe_read_json(ROOT / "config" / "terminal_tasks.json", {}).get("tasks", {})
         scheduler = getattr(self, "scheduler", None)
         snapshot = scheduler.snapshot() if scheduler else {}
         runs = {}
         for run in snapshot.get("runs", []):
             runs.setdefault(run["task"], run)
-        tasks = {task["id"]: task for task in snapshot.get("tasks", [])}
+        states = {task["id"]: task for task in snapshot.get("tasks", [])}
         pipelines = []
-        for task_id, config in cfg.items():
-            task = tasks.get(task_id, {})
+        for task_def in load_task_registry().tasks:  # 任务清单唯一定义：config/scheduler_tasks.json
+            task_id = task_def.id
             run = runs.get(task_id) or {}
             result = run.get("result") or {}
             items = result.get("items", [])
             status = run.get("status", "IDLE")
             pipelines.append({
                 "pipeline_id": task_id,
-                "name_zh": task.get("name") or config.get("name_zh") or task_id,
-                "category": config.get("category", "DATA_GOVERNANCE"),
-                "track": "DATA_COLLECTION" if task.get("track") == "collection" else "LOCAL_AUDIT_SYNC",
-                "enabled": task.get("enabled", self._pipeline_task_toggles.get(task_id, config.get("enabled", True))),
+                "name_zh": task_def.name,
+                "group": task_def.group,
+                "track": "DATA_COLLECTION" if task_def.track == "collection" else "LOCAL_AUDIT_SYNC",
+                "enabled": states.get(task_id, {}).get("enabled", True),
                 "completed": result.get("archived_symbols", sum(
                     item["status"] == "collected" and item.get("record_count", 0) > 0 for item in items)),
                 "total": result.get("universe_count", len(items)),
                 "failed": sum(item["status"] != "collected" for item in items),
                 "status_zh": result.get("message") or ("等待任务开始" if run else "暂无执行记录"),
                 "updated_at": run.get("finished_at") or run.get("created_at"),
-                "schedule_display": task.get("schedule"),
+                "schedule_display": task_def.schedule,
                 "data_status": status,
                 "is_running": status == "RUNNING",
             })
@@ -466,55 +466,12 @@ class TerminalEventMixin:
 
     def rerun_collection_task(self, pipeline_id: str) -> Tuple[int, Dict[str, Any]]:
         """保留原有按钮入口与新全盘任务入口，按实际能力返回核验结果或调度任务提交。"""
-        valid_ids = {
-            "QUOTE_COLLECT",
-            "FULL_UNIVERSE_COLLECT",
-            "US_CLOSE",
-            "JP_CLOSE",
-            "STOCK_SCREENING",
-            "OFFICIAL_NEWS",
-            "INDICATOR_UPDATE",
-            "FINANCE_CALC",
-            "US_DAILY",
-            "JP_DAILY",
-            "LOCAL_AUDIT",
-            "INCREMENTAL_COLLECT",
-            "STOCK_DOSSIER_COLLECT",
-            "GF_MARKET_READINESS",
-            "SEPA_UNIVERSE_SCREENER",
-            "SEC_10K_BALANCED_AUDIT",
-            "UNIVERSE_567_BATCH",
-            "AI_BROWSER_REPLENISHMENT",
-            "EVENT_RADAR_POLLING",
-        }
-        if pipeline_id not in valid_ids:
-            return self.error_envelope(
-                "TASK_NOT_FOUND",
-                f"未知的采集管线任务: {pipeline_id}，合法任务ID包括: {', '.join(sorted(valid_ids))}",
-                status_code=404,
-            )
+        target_task = load_task_registry().resolve(pipeline_id)
+        if target_task is None:
+            return self.error_envelope("TASK_NOT_FOUND", f"未知的采集任务: {pipeline_id}", status_code=404)
 
         scheduler = getattr(self, "scheduler", None)
-        task_mapping = {
-            "QUOTE_COLLECT": "QUOTE_COLLECT",
-            "STOCK_SCREENING": "STOCK_SCREENING",
-            "SEPA_UNIVERSE_SCREENER": "STOCK_SCREENING",
-            "OFFICIAL_NEWS": "OFFICIAL_NEWS",
-            "EVENT_RADAR_POLLING": "OFFICIAL_NEWS",
-            "INDICATOR_UPDATE": "INDICATOR_UPDATE",
-            "FINANCE_CALC": "FINANCE_CALC",
-            "US_DAILY": "US_DAILY",
-            "GF_MARKET_READINESS": "US_DAILY",
-            "JP_DAILY": "JP_DAILY",
-            "LOCAL_AUDIT": "LOCAL_AUDIT",
-            "SEC_10K_BALANCED_AUDIT": "LOCAL_AUDIT",
-            "INCREMENTAL_COLLECT": "INCREMENTAL_COLLECT",
-            "AI_BROWSER_REPLENISHMENT": "INCREMENTAL_COLLECT",
-            "UNIVERSE_567_BATCH": "STOCK_SCREENING",
-        }
-
-        target_task = task_mapping.get(pipeline_id)
-        if pipeline_id in ("EVENT_RADAR_POLLING", "QUOTE_COLLECT") and scheduler is None:
+        if target_task in ("OFFICIAL_NEWS", "QUOTE_COLLECT") and scheduler is None:
             return self.error_envelope("SCHEDULER_UNAVAILABLE", "调度器未启动，无法执行即时采集", status_code=503)
 
         if scheduler is not None and target_task:
@@ -541,69 +498,21 @@ class TerminalEventMixin:
 
     def toggle_collection_task(self, pipeline_id: str, enabled: Optional[bool] = None) -> Tuple[int, Dict[str, Any]]:
         """【采集中心子开关：切换指定采集任务的全局执行启用状态】"""
-        valid_ids = {
-            "STOCK_SCREENING",
-            "OFFICIAL_NEWS",
-            "INDICATOR_UPDATE",
-            "FINANCE_CALC",
-            "US_DAILY",
-            "JP_DAILY",
-            "LOCAL_AUDIT",
-            "INCREMENTAL_COLLECT",
-            "GF_MARKET_READINESS",
-            "SEPA_UNIVERSE_SCREENER",
-            "SEC_10K_BALANCED_AUDIT",
-            "UNIVERSE_567_BATCH",
-            "AI_BROWSER_REPLENISHMENT",
-            "EVENT_RADAR_POLLING",
-        }
-        if pipeline_id not in valid_ids and pipeline_id not in self._pipeline_task_toggles:
-            return self.error_envelope(
-                "TASK_NOT_FOUND",
-                f"未知的采集管线任务: {pipeline_id}",
-                status_code=404,
-            )
-        task_aliases = {
-            "SEPA_UNIVERSE_SCREENER": "STOCK_SCREENING",
-            "GF_MARKET_READINESS": "US_DAILY",
-            "EVENT_RADAR_POLLING": "OFFICIAL_NEWS",
-            "SEC_10K_BALANCED_AUDIT": "LOCAL_AUDIT",
-            "AI_BROWSER_REPLENISHMENT": "INCREMENTAL_COLLECT",
-            "UNIVERSE_567_BATCH": "STOCK_SCREENING",
-        }
-        canonical_id = task_aliases.get(pipeline_id, pipeline_id)
+        canonical_id = load_task_registry().resolve(pipeline_id)
+        if canonical_id is None:
+            return self.error_envelope("TASK_NOT_FOUND", f"未知的采集任务: {pipeline_id}", status_code=404)
         scheduler = getattr(self, "scheduler", None)
-        if scheduler is not None:
-            task = next((row for row in scheduler.snapshot()["tasks"] if row["id"] == canonical_id), None)
-            if task and task["automatic"]:
-                current_state = not task["enabled"] if enabled is None else bool(enabled)
-                scheduler.set_enabled(canonical_id, current_state)
-                return 200, self._envelope(
-                    {"pipeline_id": pipeline_id, "enabled": current_state,
-                     "state_zh": "已启用" if current_state else "已停用"},
-                    as_of=_utc_now_iso(), source="terminal_scheduler", status="OK",
-                )
-        with self._lock:
-            current = self._pipeline_task_toggles.get(canonical_id, True)
-            if enabled is None:
-                new_state = not current
-            else:
-                new_state = bool(enabled)
-            self._pipeline_task_toggles[canonical_id] = new_state
-            self._pipeline_task_toggles[pipeline_id] = new_state
-            current_state = new_state
-
-        state_zh = "已启用" if current_state else "已禁用"
-        self._append_log(
-            "INFO",
-            "collection_toggle",
-            f"管线子开关变更: [{pipeline_id}] -> {state_zh}",
-        )
+        if scheduler is None:
+            return self.error_envelope("SCHEDULER_UNAVAILABLE", "调度器未启动，无法切换定时开关", status_code=503)
+        task = next(row for row in scheduler.snapshot()["tasks"] if row["id"] == canonical_id)
+        if not task["automatic"]:
+            return self.error_envelope("TASK_NOT_SCHEDULED", f"{task['name']}只能手动执行，没有定时开关", status_code=400)
+        current_state = not task["enabled"] if enabled is None else bool(enabled)
+        scheduler.set_enabled(canonical_id, current_state)
         return 200, self._envelope(
-            {"pipeline_id": pipeline_id, "enabled": current_state, "state_zh": state_zh},
-            as_of=_utc_now_iso(),
-            source="in_memory_state",
-            status="OK",
+            {"pipeline_id": pipeline_id, "task": canonical_id, "enabled": current_state,
+             "state_zh": "已启用" if current_state else "已停用"},
+            as_of=_utc_now_iso(), source="terminal_scheduler", status="OK",
         )
 
     def distill_events(self) -> Tuple[int, Dict[str, Any]]:

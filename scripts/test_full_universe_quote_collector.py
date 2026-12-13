@@ -85,7 +85,7 @@ class TestFullUniverseQuoteCollector(unittest.TestCase):
         self.assertIn("FULL_UNIVERSE_COLLECT", TASKS)
         self.assertIn("FULL_UNIVERSE_COLLECT", COLLECTION_TASKS)
         title, schedule = TASKS["FULL_UNIVERSE_COLLECT"]
-        self.assertIn("万家", title)
+        self.assertIn("全市场", title)  # 任务名取自 config/scheduler_tasks.json，不写死家数
 
 
     def test_live_unmounted_shard_never_falls_back_to_fake_simulation(self):

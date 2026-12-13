@@ -1,3 +1,8 @@
+/**
+ * @deprecated 2026-12-13 起停用，采集中心改用 ./TaskBoard。
+ * 本文件自带两份任务名单（UNIFIED_PIPELINES、TASK_USER_FACING_MAP），与后端任务清单各写各的；
+ * 文案里的任务数与家数是写死的。保留仅供对照，不再被任何页面引用，确认后可删除。
+ */
 import { useState } from 'react'
 import type { TaskSchedulerRun, TaskSchedulerTask } from '../../types/api'
 import {

@@ -531,7 +531,7 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
                     className={`px-1.5 py-0.2 rounded text-[10px] font-semibold border shrink-0 cursor-pointer hover:opacity-80 transition-opacity ${modCls}`}
                     title={`点击仅查看 ${MODULE_ZH_MAP[log.module] || log.module} 模块专属日志`}
                   >
-                    {log.task ? toChinese(log.task) : (MODULE_ZH_MAP[log.module] || log.module)}
+                    {log.task ? (log.task_name || toChinese(log.task)) : (MODULE_ZH_MAP[log.module] || log.module)}
                   </button>
                   <span className="min-w-0 text-slate-200 break-words flex-1">
                     {log.status && <span className="text-slate-400 font-semibold">{toChinese(log.status)} · </span>}

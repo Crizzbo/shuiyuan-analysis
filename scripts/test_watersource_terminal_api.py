@@ -267,12 +267,17 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
 
         code_col, col = self._http_json("/api/collection/overview")
         self.assertEqual(code_col, 200)
-        self.assertEqual(len(col["data"]["pipelines"]), 8)
+        # 采集概览与任务清单接口都照 config/scheduler_tasks.json 列出全部任务
+        from financial_reporting.task_registry import load_task_registry
+        task_ids = [task.id for task in load_task_registry().tasks]
+        self.assertEqual([p["pipeline_id"] for p in col["data"]["pipelines"]], task_ids)
 
         code_cfg, cfg = self._http_json("/api/tasks/config")
         self.assertEqual(code_cfg, 200)
-        self.assertIn("STOCK_SCREENING", cfg["data"]["tasks"])
-        self.assertEqual(len(cfg["data"]["tasks"]), 8)
+        self.assertEqual(list(cfg["data"]["tasks"]), task_ids)
+        # 旧版“改任务参数”入口已停用：那份参数调度器从不读取
+        code_put, put = self._http_json("/api/tasks/config", method="POST", body={"tasks": {}})
+        self.assertEqual((code_put, put["error"]["code"]), (405, "TASK_CONFIG_READ_ONLY"))
 
         code_logs, logs = self._http_json("/api/logs?level=ALL&limit=50")
         self.assertEqual(code_logs, 200)
@@ -385,29 +390,34 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
         self.assertEqual(code_400, 400)
         self.assertFalse(err_400["ok"])
 
-        # 5. 子开关启用/禁用状态切换
+        # 5. 定时开关：没有调度器时如实报不可用，不在内存里记一个不起作用的开关
         code_tog, res_tog = self._http_json(
-            "/api/collection/tasks/toggle",
-            method="POST",
-            body={"pipeline_id": "STOCK_SCREENING", "enabled": False},
+            "/api/collection/tasks/toggle", method="POST", body={"pipeline_id": "STOCK_SCREENING", "enabled": False},
         )
-        self.assertEqual(code_tog, 200)
-        self.assertFalse(res_tog["data"]["enabled"])
+        self.assertEqual((code_tog, res_tog["error"]["code"]), (503, "SCHEDULER_UNAVAILABLE"))
 
-        # 校验 overview 中状态同步为 False
-        code_col, col = self._http_json("/api/collection/overview")
-        self.assertEqual(code_col, 200)
-        sepa_item = next(p for p in col["data"]["pipelines"] if p["pipeline_id"] == "STOCK_SCREENING")
-        self.assertFalse(sepa_item["enabled"])
+        import tempfile
+        from scripts.terminal_scheduler import TerminalScheduler
 
-        # 恢复启用状态
-        code_tog2, res_tog2 = self._http_json(
-            "/api/collection/tasks/toggle",
-            method="POST",
-            body={"pipeline_id": "STOCK_SCREENING", "enabled": True},
-        )
-        self.assertEqual(code_tog2, 200)
-        self.assertTrue(res_tog2["data"]["enabled"])
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
+            self.service.scheduler = TerminalScheduler(directory, None, scheduled=False)
+            try:
+                # 旧别名与正式任务名指向同一个开关，结果同步到采集概览
+                for pipeline_id, enabled in (("SEPA_UNIVERSE_SCREENER", False), ("STOCK_SCREENING", True)):
+                    code_tog, res_tog = self._http_json(
+                        "/api/collection/tasks/toggle", method="POST", body={"pipeline_id": pipeline_id, "enabled": enabled},
+                    )
+                    self.assertEqual((code_tog, res_tog["data"]["task"], res_tog["data"]["enabled"]), (200, "STOCK_SCREENING", enabled))
+                    _, col = self._http_json("/api/collection/overview")
+                    item = next(p for p in col["data"]["pipelines"] if p["pipeline_id"] == "STOCK_SCREENING")
+                    self.assertEqual(item["enabled"], enabled)
+                # 只能手动执行的任务没有定时开关
+                code_manual, res_manual = self._http_json(
+                    "/api/collection/tasks/toggle", method="POST", body={"pipeline_id": "LOCAL_AUDIT", "enabled": False},
+                )
+                self.assertEqual((code_manual, res_manual["error"]["code"]), (400, "TASK_NOT_SCHEDULED"))
+            finally:
+                self.service.scheduler = None
 
     def test_08_finance_calculator_dispatch_and_domain_validation(self):
         params = {

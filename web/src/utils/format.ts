@@ -98,23 +98,8 @@ export const CHINESE_LABELS: Record<string, string> = {
   UPLOADED: '已上传',
   UPLOAD_FAILED: '上传失败',
 
-  // 5. 核心任务名称
-  US_DAILY: '美股全市场盘前日线与宏观',
-  JP_DAILY: '日股全市场盘前日线',
-  OFFICIAL_NEWS: '官方财经资讯分时采集',
-  STOCK_SCREENING: '股票收集与形态初筛',
-  INDICATOR_UPDATE: '金融指标与市场宽度',
-  FINANCE_CALC: '金融计算与估值区间',
-  LOCAL_AUDIT: '本地数据与账本核验',
-  QUOTE_COLLECT: '授权行情归档核对',
-  INCREMENTAL_COLLECT: '权威财报核验清单',
+  // 5. 任务名称不在这里写：由后端按 config/scheduler_tasks.json 下发（任务看板的 name、日志的 task_name）
   MASTER: '总启动',
-  GF_MARKET_READINESS: '行情时效与交易时段',
-  SEPA_UNIVERSE_SCREENER: '全市场趋势形态初筛',
-  SEC_10K_BALANCED_AUDIT: '官方财报勾稽核对',
-  UNIVERSE_567_BATCH: '全景深度研报管线',
-  AI_BROWSER_REPLENISHMENT: '权威财报核查清单',
-  EVENT_RADAR_POLLING: '事件雷达脉冲轮询',
 
   // 6. 市场与交易时段
   ALL: '全部市场',

@@ -75,6 +75,40 @@ class TestSchedulerStability(unittest.TestCase):
                 service.close()
         self.assertEqual(summary["status"], "SKIPPED")
 
+    def test_service_yields_while_another_executor_runs_then_takes_over(self):
+        """系统定时任务正在跑一轮时启动网页服务：服务照常启动、不执行任务，只转告运行状态；对方结束后自动接手。"""
+        seen = []
+        other = _scheduler(self.dir)
+        other._acquire_leader()  # 模拟另一个进程握着执行权
+        service = ts.TerminalScheduler(self.dir, None, scheduled=True, handlers={"QUOTE_COLLECT": lambda run: ("SUCCESS", {"message": "ok"})},
+                                       on_status_change=lambda run_id, task, status, result: seen.append((task, status)))
+        with patch.object(ts, "due_slots", lambda _now: iter(())), \
+             patch.object(ts, "catchup_daily_slots", lambda _now: iter(())):
+            service.start()  # 不抛错
+            try:
+                self.assertEqual(service.executor_state(), "external")
+                self.assertEqual(service.snapshot()["executor"], "external")
+                run_id = service.submit("QUOTE_COLLECT")  # 页面手动提交：只入队
+                first = service._follow(None)
+                self.assertEqual(first[run_id], "QUEUED")
+                # 对方进程把任务跑完：让路的一方看到变化并转告页面，自己没有执行
+                with other._connect() as conn:
+                    conn.execute("UPDATE runs SET status='SUCCESS', result='{\"message\": \"对方完成\"}' WHERE run_id=?", (run_id,))
+                service._follow(first)
+                self.assertIn(("QUOTE_COLLECT", "SUCCESS"), seen)
+                self.assertNotIn(("QUOTE_COLLECT", "RUNNING"), seen)
+                # 对方释放执行权后，服务在下一轮自动接手
+                other._release_leader()
+                service.wake.set()
+                for _ in range(100):
+                    if service.executor_state() == "self":
+                        break
+                    time.sleep(0.05)
+                self.assertEqual(service.executor_state(), "self")
+            finally:
+                service.close()
+        self.assertEqual(service.executor_state(), "none")
+
     def test_heartbeat_marked_stale_after_ten_minutes(self):
         sched = _scheduler(self.dir)
         self.assertTrue(sched.heartbeat_status()["stale"])  # 从未运行

@@ -560,8 +560,7 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
                 ))
                 return
             if path in ("/api/tasks/config", "/api/terminal/tasks/config"):
-                cfg = svc.get_terminal_tasks_config()
-                self._send_json(200, svc._envelope(cfg, as_of="", source="config/terminal_tasks.json", status="OK"))
+                self._send_json(200, svc.get_terminal_tasks_config())
                 return
             if path == "/api/knowledge/catalog":
                 self._send_json(200, svc.get_knowledge_catalog(
@@ -716,13 +715,6 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
                 pipeline_id = str(body.get("pipeline_id") or body.get("task_id") or "").strip()
                 if not pipeline_id:
                     self._send_json(*svc.error_envelope("MISSING_TASK_ID", "请提供 pipeline_id 或 task_id 参数", status_code=400))
-                    return
-                task_map = {"EVENT_RADAR_POLLING": "OFFICIAL_NEWS", "SEPA_UNIVERSE_SCREENER": "STOCK_SCREENING", "UNIVERSE_567_BATCH": "FINANCE_CALC"}
-                scheduler = getattr(svc, "scheduler", None)
-                if scheduler is not None and pipeline_id in task_map:
-                    mapped_task = task_map[pipeline_id]
-                    run_id = scheduler.submit(mapped_task)
-                    self._send_json(202, svc._envelope({"run_id": run_id, "status": "QUEUED", "pipeline_id": pipeline_id, "task": mapped_task}, as_of="", source="terminal_scheduler", status="QUEUED", run_id=run_id))
                     return
                 self._send_json(*svc.rerun_collection_task(pipeline_id))
                 return

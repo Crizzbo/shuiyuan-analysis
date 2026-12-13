@@ -27,6 +27,7 @@ from financial_core.engines.universe_filter_engine import (
     classify_us_ticker,
     to_yahoo_symbol,
 )
+from financial_reporting.task_registry import load_task_registry
 from scripts.ingest_data import read, run_plan
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -34,107 +35,13 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 TOKYO = timezone(timedelta(hours=9))
 NEW_YORK = ZoneInfo("America/New_York")
 MARKET_SESSIONS = {"US": (NEW_YORK, 800, 930), "JP": (TOKYO, 730, 900)}
-TASKS = {
-    "QUOTE_COLLECT": ("实时行情与公开报价批量同步", "每小时自动与日线联动"),
-    "FULL_UNIVERSE_COLLECT": ("美日万家标的分批轮询全覆盖", "每小时活跃股 20x 批量轮询（断点续传）"),
-    "US_DAILY": ("美股全市场盘前日线与宏观", "工作日 08:00（纽约）"),
-    "JP_DAILY": ("日股全市场盘前日线", "工作日 07:30（东京）"),
-    "US_BRIEFING": ("美股收盘日报", "随收盘后流水线自动生成；此处手动补跑"),
-    "JP_BRIEFING": ("日股收盘日报", "随收盘后流水线自动生成；此处手动补跑"),
-    "US_CLOSE": ("美股全盘收盘价、估值校准与每日研报", "收盘 30 分钟后起每个整点，直到当日完成"),
-    "JP_CLOSE": ("日股全盘收盘价、估值校准与每日研报", "收盘 30 分钟后起每个整点，直到当日完成"),
-    "OFFICIAL_NEWS": ("官方财经资讯", "每小时"),
-    "STOCK_SCREENING": ("股票收集与形态初筛", "周二至周六 08:00 JST"),
-    "INDICATOR_UPDATE": ("金融指标与市场宽度计算", "每小时"),
-    "FINANCE_CALC": ("个股三表核对与财务指标", "手动"),
-    "LOCAL_AUDIT": ("本地数据与账本核验", "手动"),
-    "INCREMENTAL_COLLECT": ("官方监管补数与档案增量归档", "每小时扫描补数队列"),
-    "STOCK_DOSSIER_COLLECT": ("指定个股全维度数据拉取与平账核对", "支持单票精准补采"),
-}
-START_COLLECTION_TASKS = ("US_DAILY", "JP_DAILY", "OFFICIAL_NEWS")
-COLLECTION_TASKS = (*START_COLLECTION_TASKS, "QUOTE_COLLECT", "FULL_UNIVERSE_COLLECT", "INCREMENTAL_COLLECT", "STOCK_DOSSIER_COLLECT")
-AUTOMATIC_TASKS = {*START_COLLECTION_TASKS, "QUOTE_COLLECT", "FULL_UNIVERSE_COLLECT", "STOCK_SCREENING", "INDICATOR_UPDATE", "INCREMENTAL_COLLECT", "US_CLOSE", "JP_CLOSE"}
-
-TASK_METADATA = {
-    "QUOTE_COLLECT": {
-        "dimension": "PRICE",
-        "dimension_name": "最新行情与时效核验",
-        "description": "拉取最新行情报价与时效门禁核验",
-        "serves_stock_analysis": "为个股 DCF 估值走廊提供现价锚与安全边际基准",
-    },
-    "FULL_UNIVERSE_COLLECT": {
-        "dimension": "PRICE_FULL",
-        "dimension_name": "全盘万家企业流式行情",
-        "description": "流式分批并发采集全量 14,897 家美日上市主体最新行情并断点续传",
-        "serves_stock_analysis": "为全市场万家上市公司提供权威行情报价与时效门禁基准",
-    },
-    "US_CLOSE": {
-        "dimension": "PRICE_CLOSE",
-        "dimension_name": "美股全盘收盘价",
-        "description": "收盘价公布后采集美股全名录常规时段收盘价，写成当日汇总文件，再生成市场校准与核心个股估值快照",
-        "serves_stock_analysis": "为全市场估值提供当日收盘价，并反推市场整体要求的回报率",
-    },
-    "JP_CLOSE": {
-        "dimension": "PRICE_CLOSE",
-        "dimension_name": "日股全盘收盘价",
-        "description": "东证收盘价公布后采集全名录收盘价，写成当日汇总文件，再生成市场校准与核心个股估值快照",
-        "serves_stock_analysis": "为全市场估值提供当日收盘价，并反推市场整体要求的回报率",
-    },
-    "FINANCE_CALC": {
-        "dimension": "FINANCIALS",
-        "dimension_name": "官方三表底稿与平账",
-        "description": "从 SEC 10-K / 决算短信提取三表事实并执行刚性平账自检",
-        "serves_stock_analysis": "提供自由现金流 (FCF)、净负债、资产负债表刚性平衡底账",
-    },
-    "US_DAILY": {
-        "dimension": "OHLCV",
-        "dimension_name": "美股日线价量时序",
-        "description": "拉取美股标的过去 250 天历史日线与成交量",
-        "serves_stock_analysis": "计算 50/150/200 日均线、52 周高低点与成交量萎缩度",
-    },
-    "JP_DAILY": {
-        "dimension": "OHLCV",
-        "dimension_name": "日股日线价量时序",
-        "description": "拉取东证标的过去 250 天历史日线与成交额",
-        "serves_stock_analysis": "计算日股标的移动均线与主升浪趋势广度",
-    },
-    "STOCK_SCREENING": {
-        "dimension": "SEPA",
-        "dimension_name": "SEPA与VCP初筛",
-        "description": "纯本地 0-Token 物理扫描波幅收缩比例与买点枢轴",
-        "serves_stock_analysis": "识别处于第二阶段主升浪且 VCP 波动收缩至临界点的标的",
-    },
-    "INDICATOR_UPDATE": {
-        "dimension": "MACRO_RATE",
-        "dimension_name": "宏观无风险利率与WACC",
-        "description": "更新 10Y 美债收益率、JGB 利率、利差与汇率中枢",
-        "serves_stock_analysis": "测算标的专属 WACC 资本成本与多阶段折现率基准",
-    },
-    "OFFICIAL_NEWS": {
-        "dimension": "NEWS_EVENTS",
-        "dimension_name": "突发事件与因果推演",
-        "description": "分时抓取官方监管与突发事件并提炼入事件雷达",
-        "serves_stock_analysis": "测算监管与地缘突发事件对个股营运利润 ΔEBIT 与 ΔEPS 的因果冲击",
-    },
-    "INCREMENTAL_COLLECT": {
-        "dimension": "DOSSIER",
-        "dimension_name": "微观商业与供应链档案",
-        "description": "官方监管补数与供应链集中度、护城河深度档案归档",
-        "serves_stock_analysis": "补充标的上下游供应商集中度、库存周期 DIO 与商业模式",
-    },
-    "LOCAL_AUDIT": {
-        "dimension": "AUDIT",
-        "dimension_name": "底账审计与账本验签",
-        "description": "全盘数据平账断言与 SHA-256 密码学不可篡改预测账本验签",
-        "serves_stock_analysis": "确保所有研判底账具备买方机构级证据置信度",
-    },
-    "STOCK_DOSSIER_COLLECT": {
-        "dimension": "TARGET_COLLECT",
-        "dimension_name": "指定单票全维度采集",
-        "description": "输入股票代码，一键启动该标的专属的行情、三表、DCF、事件全量拉取",
-        "serves_stock_analysis": "为指定个股一站式补齐所有分析所需数据并完成自动估值",
-    },
-}
+# 任务清单只在 config/scheduler_tasks.json 定义一次；下面几个名字是它的几种查法，供调度器各处沿用
+TASK_REGISTRY = load_task_registry()
+TASKS = {task.id: (task.name, task.schedule) for task in TASK_REGISTRY.tasks}
+START_COLLECTION_TASKS = tuple(task.id for task in TASK_REGISTRY.tasks if task.in_start_batch)
+COLLECTION_TASKS = tuple(task.id for task in TASK_REGISTRY.tasks if task.track == "collection")
+AUTOMATIC_TASKS = {task.id for task in TASK_REGISTRY.tasks if task.automatic}
+TASK_METADATA = {task.id: task.public() for task in TASK_REGISTRY.tasks}
 REFRESH_DOMAINS_PATH = PROJECT_ROOT / "config" / "terminal_refresh_domains.json"
 
 

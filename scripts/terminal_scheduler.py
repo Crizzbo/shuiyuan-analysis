@@ -40,6 +40,7 @@ from scripts._scheduler_config import (
     PROJECT_ROOT,
     START_COLLECTION_TASKS,
     TASK_METADATA,
+    TASK_REGISTRY,
     TASKS,
     TOKYO,
     _UNIVERSE_CODES_CACHE,
@@ -147,7 +148,8 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
         return [{"log_id": f"task-{row['id']}", "timestamp": row["timestamp"],
                  "module": self._task_to_module(row["task"]),
                  "level": row["level"], "run_id": row["run_id"], "message": row["message"],
-                 "task": row["task"], "status": row["status"]} for row in rows]
+                 "task": row["task"], "task_name": TASKS.get(row["task"], ("自动调度总开关",))[0],
+                 "status": row["status"]} for row in rows]
 
     def _notify(self, run_id, task, status, result):
         if self.on_status_change:
@@ -171,7 +173,8 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
 
         取得执行权后，把上一个执行器遗留的“运行中”任务与锁冲突失败的补偿任务重新排队。
         """
-        lock = sqlite3.connect(self.path.with_name("executor.sqlite3"), timeout=0)
+        # 让路后由调度线程取得执行权、由主线程在关闭时释放，这个连接只用来占锁，允许跨线程关闭
+        lock = sqlite3.connect(self.path.with_name("executor.sqlite3"), timeout=0, check_same_thread=False)
         try:
             lock.execute("BEGIN EXCLUSIVE")
         except sqlite3.OperationalError:
@@ -199,20 +202,41 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
             self.leader = None
 
     def start(self):
-        """常驻模式（网页服务内）：后台线程每 5 秒检查一次到期任务。"""
+        """常驻模式（网页服务内）：后台线程每 5 秒检查一次到期任务。
+
+        执行权被别的进程占着（系统定时任务正在跑一轮）时不报错：本进程先只读队列、照常响应页面，
+        对方结束后自动接手调度。
+        """
         if self.thread is not None:
             return
-        self._acquire_leader()
         self._mode = "service"
+        self._try_lead()
         self.thread = threading.Thread(target=self._dispatch, name="terminal-dispatch")
         self.thread.start()
+
+    def _try_lead(self) -> bool:
+        """取得执行权；已被占用时返回 False。"""
+        if self.leader is not None:
+            return True
+        try:
+            self._acquire_leader()
+        except RuntimeError:
+            return False
+        self._invalidate_caches()
+        return True
+
+    def executor_state(self) -> str:
+        """谁在执行任务：self 本进程；external 别的进程（本进程让路）；none 没有常驻调度在跑。"""
+        if self.leader is not None:
+            return "self"
+        return "external" if self.thread is not None and self.thread.is_alive() else "none"
 
     def close(self):
         self.stopping.set()
         self.wake.set()
         if self.thread:
             self.thread.join()
-            self._release_leader()
+        self._release_leader()
 
     def set_enabled(self, task, enabled):
         if task == "__automatic__" and enabled:
@@ -362,18 +386,9 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
             "scheduled": self.scheduled and bool(settings["__automatic__"]) and self.thread is not None and self.thread.is_alive(),
             "automatic_enabled": self.scheduled and bool(settings["__automatic__"]),
             "automatic_available": self.scheduled,
-            "tasks": [{
-                "id": task,
-                "name": name,
-                "schedule": schedule,
-                "enabled": settings.get(task, True),
-                "automatic": task in AUTOMATIC_TASKS,
-                "track": "collection" if task in COLLECTION_TASKS else "local",
-                "dimension": TASK_METADATA.get(task, {}).get("dimension", "LOCAL"),
-                "dimension_name": TASK_METADATA.get(task, {}).get("dimension_name", "本地任务"),
-                "description": TASK_METADATA.get(task, {}).get("description", name),
-                "serves_stock_analysis": TASK_METADATA.get(task, {}).get("serves_stock_analysis", "为个股分析提供基础支撑"),
-            } for task, (name, schedule) in TASKS.items()],
+            "executor": self.executor_state(),
+            "groups": [{"id": g.id, "label": g.label, "hint": g.hint} for g in TASK_REGISTRY.groups],
+            "tasks": [dict(task.public(), enabled=settings.get(task.id, True)) for task in TASK_REGISTRY.tasks],
             "runs": runs,
         }
         self._snapshot_cache = (sig[0], now_m, snap)
@@ -484,12 +499,16 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
 
     def _dispatch(self):
         active = {}
+        watched = None  # 让路期间上次看到的队列状态，用来发现对方进程的进展
         try:
             with ThreadPoolExecutor(max_workers=3, thread_name_prefix="terminal-job") as pool:
                 while not self.stopping.is_set():
                     self.wake.clear()
                     try:
-                        self._tick(pool, active)
+                        if self._try_lead():
+                            self._tick(pool, active)
+                        else:
+                            watched = self._follow(watched)
                     except Exception:
                         logging.getLogger(__name__).exception("调度器轮询捕获异常，保留调度线程并等待下一周期")
                     self.wake.wait(5)
@@ -497,6 +516,20 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
             # 线程若因未捕获异常退出，定时任务会静默停止：必须落盘留痕
             logging.getLogger(__name__).critical("调度线程异常退出，定时任务停止，直至服务重启", exc_info=True)
             raise
+
+    def _follow(self, watched):
+        """让路期间：别的进程在执行任务，本进程只把运行状态的变化转告页面（供页面刷新），不启动任何任务。"""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT run_id, task, status, result FROM runs ORDER BY rowid DESC LIMIT 40"
+            ).fetchall()
+        current = {row["run_id"]: row["status"] for row in rows}
+        if watched is not None:
+            for row in rows:
+                if watched.get(row["run_id"]) != row["status"]:
+                    self._invalidate_caches(archive_changed=row["status"] not in ("QUEUED", "RUNNING"))
+                    self._notify(row["run_id"], row["task"], row["status"], json.loads(row["result"]) if row["result"] else {})
+        return current
 
     def run_cycle(self, max_seconds=CYCLE_MAX_SECONDS):
         """一次性模式（系统定时任务调用）：补登当前到期与补偿任务，执行到队列清空后返回摘要。

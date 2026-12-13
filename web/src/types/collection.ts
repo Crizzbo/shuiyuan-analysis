@@ -132,6 +132,8 @@ export interface PipelineRunItem {
 // 9. 系统日志
 export interface LogItem {
   task?: string
+  /** 任务中文名，取自后端任务清单 */
+  task_name?: string
   status?: string
   log_id: string
   timestamp: string

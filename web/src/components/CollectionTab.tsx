@@ -13,8 +13,7 @@ import type {
 } from '../types/api'
 import { api } from '../services/api'
 import { getErrorMessage, showToast } from '../utils/toast'
-import { TaskConfigModal } from './TaskConfigModal'
-import { ProductionTaskMatrix } from './collection/ProductionTaskMatrix'
+import { TaskBoard } from './collection/TaskBoard'
 import { DataInventoryOverview } from './collection/DataInventoryOverview'
 import { MacroMicroOrchestratorCard } from './collection/MacroMicroOrchestratorCard'
 import { BatchQuotesWorkbench, type BatchQuotesResultState } from './collection/BatchQuotesWorkbench'
@@ -62,9 +61,6 @@ export function CollectionTab({
 
   const [replenishmentItems, setReplenishmentItems] = useState<ReplenishmentTaskItem[]>([])
   const [updatingReplenishmentTicker, setUpdatingReplenishmentTicker] = useState<string | null>(null)
-  const [configModalOpen, setConfigModalOpen] = useState(false)
-  const [selectedConfigTaskId, setSelectedConfigTaskId] = useState<string | null>(null)
-  const [showRunsHistory, setShowRunsHistory] = useState(false)
 
   const usUniverseCount = reconciliation?.us?.universe_count ?? overview?.data_type_inventory?.universe?.us_count ?? 0
   const jpUniverseCount = reconciliation?.jp?.universe_count ?? overview?.data_type_inventory?.universe?.jp_count ?? 0
@@ -280,8 +276,8 @@ export function CollectionTab({
   const handleRunTask = async (task: TaskSchedulerTask, customTicker?: string) => {
     if (runningTaskId) return
     const cleanTicker = customTicker?.trim().toUpperCase() || undefined
-    if (task.id === 'STOCK_DOSSIER_COLLECT' && !cleanTicker) {
-      showToast({ type: 'warning', title: '请输入股票代码', message: '指定个股全维度采集需要填写目标代码（如 NVDA / 8035）' })
+    if (task.needs_ticker && !cleanTicker) {
+      showToast({ type: 'warning', title: '请输入股票代码', message: `${task.name}需要填写股票代码` })
       return
     }
     setRunningTaskId(task.id)
@@ -304,51 +300,14 @@ export function CollectionTab({
     }
   }
 
-  const handleRunPipeline = async (pipelineName: string, subTasks: TaskSchedulerTask[], customTicker?: string) => {
-    if (runningTaskId || subTasks.length === 0) return
-    const cleanTicker = customTicker?.trim().toUpperCase() || undefined
-    const tasksToSubmit = subTasks.filter((t) => !(t.id === 'STOCK_DOSSIER_COLLECT' && !cleanTicker))
-    if (tasksToSubmit.length === 0) {
-      showToast({ type: 'warning', title: '无可提交子任务', message: '请先输入目标股票代码再执行单票全维采集' })
-      return
-    }
-    setRunningTaskId(tasksToSubmit[0].id)
-    try {
-      const submittedIds: string[] = []
-      const failedNames: string[] = []
-      for (const st of tasksToSubmit) {
-        const res = await api.runTerminalTask(st.id, st.id === 'STOCK_DOSSIER_COLLECT' ? cleanTicker : undefined)
-        if (res.ok) {
-          submittedIds.push(`${st.id}(${res.data?.run_id?.slice(0, 6) || 'OK'})`)
-        } else {
-          failedNames.push(st.id)
-        }
-      }
-      if (submittedIds.length > 0) {
-        showToast({
-          type: failedNames.length === 0 ? 'success' : 'warning',
-          title: `流水线已全链路下发: ${pipelineName}`,
-          message: `已并发提交 ${submittedIds.length} 项子任务: ${submittedIds.join(' · ')}${failedNames.length > 0 ? `；失败: ${failedNames.join(', ')}` : ''}`,
-        })
-        window.setTimeout(() => void loadData(), 1500)
-      } else {
-        showToast({ type: 'error', title: '流水线下发失败', message: '全部子任务提交均未成功，请检查调度器日志' })
-      }
-    } catch (err) {
-      showToast({ type: 'error', title: '流水线请求异常', message: getErrorMessage(err) })
-    } finally {
-      setRunningTaskId(null)
-    }
-  }
-
   const handleToggleSchedule = async (taskId: string, currentEnabled: boolean) => {
     try {
       const res = await api.scheduleTerminalTask(taskId, !currentEnabled)
       if (res.ok) {
         showToast({
           type: 'success',
-          title: `定时配置已更新: ${taskId}`,
-          message: !currentEnabled ? '已启用定时自动调度' : '已切换为手动触发',
+          title: `${tasks.find((t) => t.id === taskId)?.name || '任务'}：定时已${!currentEnabled ? '开启' : '停用'}`,
+          message: !currentEnabled ? '按排程自动执行' : '不再定时执行，仍可手动执行',
         })
         await loadData()
       }
@@ -440,7 +399,6 @@ export function CollectionTab({
   )
 
   const tasks = schedulerInfo?.tasks || []
-  const allRuns = schedulerInfo?.runs || schedulerInfo?.recent_runs || []
 
   return (
     <div className="p-4 md:p-6 max-w-[1600px] mx-auto space-y-6">
@@ -617,27 +575,12 @@ export function CollectionTab({
         )}
       </div>
 
-      <ProductionTaskMatrix
-        tasks={tasks}
-        allRuns={allRuns}
+      <TaskBoard
+        info={schedulerInfo}
         runningTaskId={runningTaskId}
-        showRunsHistory={showRunsHistory}
-        onToggleRunsHistory={() => setShowRunsHistory((v) => !v)}
-        onConfigureTask={(taskId) => {
-          setSelectedConfigTaskId(taskId)
-          setConfigModalOpen(true)
-        }}
         onToggleSchedule={(taskId, enabled) => void handleToggleSchedule(taskId, enabled)}
-        onRunTask={(task, customTicker) => void handleRunTask(task, customTicker)}
-        onRunPipeline={(name, subTasks, customTicker) => void handleRunPipeline(name, subTasks, customTicker)}
+        onRunTask={(task, ticker) => void handleRunTask(task, ticker)}
         onNavigateToLogsRun={onNavigateToLogsRun}
-      />
-
-      <TaskConfigModal
-        isOpen={configModalOpen}
-        onClose={() => setConfigModalOpen(false)}
-        selectedTaskId={selectedConfigTaskId}
-        onConfigSaved={() => void loadData()}
       />
     </div>
   )
