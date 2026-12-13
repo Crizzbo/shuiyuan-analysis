@@ -14,6 +14,8 @@ from financial_core.engines.event_radar.source_registry import load_registry
 from ..task_registry import load_task_registry
 
 from ._common import ROOT, _parse_event_datetime, _parse_json_list, _safe_read_json, _utc_now_iso, universe_counts
+from financial_reporting.collection_presentation import business_target_filing
+from financial_reporting.event_presentation import present_event
 
 # 公司自家渠道（官方博客、新闻室）的核实状态标识。来源属实，但内容是公司自述，不算官方原文，也不算媒体报道。
 ISSUER_STATEMENT = "Issuer_Statement"
@@ -157,7 +159,7 @@ class TerminalEventMixin:
                 segments_list = view["affected_business_segments"]
                 clean_content = view["clean_content"]
                 raw_cat = view["category"]
-                parsed_events.append(
+                parsed_events.append(present_event(
                     {
                         "event_id": row_d.get("event_id"),
                         "title": row_d.get("title"),
@@ -199,7 +201,7 @@ class TerminalEventMixin:
                         "is_quarantined_rumor": vstat == "Unverified_Rumor",
                         "_dt_obj": dt_obj,
                     }
-                )
+                ))
 
             # 严格按真实时间戳从新到旧降序排序
             parsed_events.sort(key=lambda x: x["_dt_obj"], reverse=True)
@@ -358,7 +360,7 @@ class TerminalEventMixin:
                 "ticker": t.get("ticker"),
                 "market": t.get("market"),
                 "company_name": t.get("company_name"),
-                "target_filing": t.get("target_filing"),
+                "target_filing": business_target_filing(t.get("market")),
                 "official_search_url": t.get("official_search_url"),
                 "status": t.get("status", "PENDING"),
                 "updated_at": t.get("updated_at"),

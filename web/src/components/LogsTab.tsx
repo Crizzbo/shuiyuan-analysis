@@ -297,7 +297,6 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
                 title={f.path}
               >
                 <div className="text-xs font-bold text-[var(--text-primary)] truncate">{f.label ?? f.filename}</div>
-                <div className="text-xs font-mono text-sky-700 dark:text-sky-300 truncate">{f.filename}</div>
                 <div className="flex items-center justify-between mt-1.5 text-xs">
                   <span className="text-[var(--text-muted)] font-mono">{f.size_formatted}</span>
                   <span
@@ -321,7 +320,7 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
         <div className="bg-[#06111a] border border-sky-400/40 rounded-2xl p-4 font-mono text-xs shadow-md space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-sky-900/70">
             <div className="flex items-center gap-2 text-sky-300">
-              <span className="font-bold">{previewFile?.filename || '正在读取文件…'}</span>
+              <span className="font-bold" title={previewFile?.filename}>{previewFile ? (logFiles.find((f) => f.filename === previewFile.filename)?.label ?? previewFile.filename) : '正在读取文件…'}</span>
               {previewFile && (
                 <span className="text-xs text-slate-400">
                   显示末尾 {previewFile.lines.length} 行 · 文件总计 {previewFile.total_lines} 行 · {formatNumber(previewFile.size_bytes / 1024, { digits: 1 })} KB
@@ -530,7 +529,7 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
                           setAppliedQuery(log.run_id!)
                         }}
                       >
-                        运行 {log.run_id.slice(0, 8)}
+                        同一次运行
                       </button>
                     )}
                   </span>

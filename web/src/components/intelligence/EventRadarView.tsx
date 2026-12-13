@@ -392,7 +392,7 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
                         </span>
                         <div>
                           <h3 className="text-sm font-semibold text-[var(--text-primary)] hover:text-sky-700 dark:hover:text-sky-300 transition-colors">
-                            {ev.title}
+                            {ev.display_title || ev.title}
                           </h3>
                           <div className="flex flex-wrap items-center gap-2 mt-2 text-xs text-[var(--text-muted)]">
                             <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-sky-50/80 dark:bg-sky-950/60 border border-sky-200/70 dark:border-sky-800/60 text-xs font-mono">

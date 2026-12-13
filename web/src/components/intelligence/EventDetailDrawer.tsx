@@ -139,7 +139,7 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
         <>
           <div>
             <h2 className="text-base font-bold text-[var(--text-primary)] leading-snug">
-              {activeEvent.title}
+              {activeEvent.display_title || activeEvent.title}
             </h2>
             <div className="text-xs text-[var(--text-muted)] mt-2.5 flex flex-wrap items-center gap-2">
               <span className="px-2 py-0.5 rounded bg-sky-50/80 dark:bg-sky-950/60 border border-sky-200/70 dark:border-sky-800/60 font-mono text-sky-700 dark:text-sky-300 font-bold">

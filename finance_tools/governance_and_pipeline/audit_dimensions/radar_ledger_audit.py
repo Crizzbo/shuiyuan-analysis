@@ -52,7 +52,7 @@ class AuditRadarLedgerMixin:
             lag = f"距今 {cycle_age_hours:.1f} 小时"
 
         if unregistered:
-            publishers = sorted({str(e.get("source_publisher") or e.get("source_name") or "") for e in unregistered})
+            publishers = sorted({str(e.get("source_publisher") or e.get("source_name") or "").replace("_", " ") for e in unregistered})
             anom_id = "RADAR-UNREGISTERED"
             anomalies.append(DataAnomalyItem(
                 item_id=anom_id, dimension="RADAR", ticker=f"{len(unregistered)} 条消息", market="GLOBAL",
@@ -164,10 +164,10 @@ class AuditRadarLedgerMixin:
                     market="GLOBAL",
                     issue_type="CORRUPT",
                     severity="ERROR",
-                    title="事件雷达 SQLite 库读取异常",
-                    description=f"查询 radar_events 失败: {db_err}",
-                    current_value="SQL_ERROR",
-                    expected_standard="radar_events & collection_cycles 完整可读",
+                    title="消息库读取失败",
+                    description=f"读取本地消息库失败：{db_err}",
+                    current_value="读取失败",
+                    expected_standard="本地消息库可以正常读取",
                     detected_at=_utc_now_iso(),
                     remediation_action="RECOLLECT",
                     status=self._rem_status(rems, anom_id),

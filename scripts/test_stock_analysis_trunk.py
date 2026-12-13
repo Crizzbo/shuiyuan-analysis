@@ -426,7 +426,7 @@ class TestFactPackAdapters(unittest.TestCase):
         self.assertEqual((dict(partial.items), partial.debt_basis), ({"cash": 250.0, "diluted_shares": 98.0}, ""))
         full = _latest_balance({"quarter_end_items": ["cash", "total_debt", "shares"],
                                 "quarter_source": "SEC EDGAR 10-Q (accn: 0001-26-000075) 季度末资产负债表"}, lambda table: nf)
-        self.assertEqual(full.source, "SEC EDGAR 10-Q（文件编号 0001-26-000075） 季度末资产负债表")
+        self.assertEqual(full.source, "美国证监会 10-Q 季报（文件编号 0001-26-000075） 季度末资产负债表")
         self.assertEqual(set(full.items), {"cash", "diluted_shares", "total_debt", "short_term_debt", "long_term_debt"})
         self.assertEqual((full.period_end, full.debt_basis), ("2026-07-26", "CURRENT_PLUS_NONCURRENT"))
         self.assertIsNone(_latest_balance(None, lambda table: nf))

@@ -77,7 +77,7 @@
     "5.06": {"name": "空壳公司状态变更", "importance": "P2", "segment": "壳公司与资产注入", "stance": "neutral"},
     "5.07": {"name": "股东大会提案投票表决结果", "importance": "P2", "segment": "股东大会决议", "stance": "neutral"},
     "5.08": {"name": "股东提名董事事项公告", "importance": "P2", "segment": "董事会提名与治理", "stance": "neutral"},
-    "7.01": {"name": "公平披露规则 (Reg FD) 口径业务沟通交流", "importance": "P2", "segment": "投资者关系与Reg FD", "stance": "neutral"},
+    "7.01": {"name": "按公平披露规则对外沟通", "importance": "P2", "segment": "投资者关系与公平披露", "stance": "neutral"},
     "8.01": {"name": "董事会认定的其他重大临时事项", "importance": "P2", "segment": "其他重大临时公告", "stance": "neutral"},
     "9.01": {"name": "财务报表及相关展件补充披露", "importance": "P2", "segment": "财务报表展件", "stance": "neutral"}
   }

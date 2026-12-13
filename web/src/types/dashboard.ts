@@ -515,6 +515,10 @@ export interface IndicatorsData {
 export interface EventItem {
   event_id: string
   title: string
+  /** 页面显示用的标题：申报系统的机器标题已换成“公司 提交 表格 类别” */
+  display_title?: string
+  /** 入库时的原始标题 */
+  original_title?: string
   category: string
   category_zh?: string
   severity: 'P0' | 'P1' | 'P2' | 'P3' | string

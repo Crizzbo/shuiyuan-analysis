@@ -27,6 +27,7 @@ from financial_core.stock_analysis import (
 )
 from finance_tools.governance_and_pipeline.company_names import company_identity
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
+from financial_reporting.event_presentation import sec_display_title
 from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels
 from financial_reporting.terminal_mixins._common import _safe_read_json, resolve_verified_archive_quote_fallback
 from financial_reporting.valuation_anchor import corridor_anchor
@@ -95,6 +96,14 @@ def _bars(svc: Any, ticker: str, quote: QuoteFact, rules: RuleBook) -> BarsFact:
 
 
 _FILING_NUMBER = re.compile(r"\s*\(accn:\s*([^)]+)\)")  # 官方归档来源里的文件编号
+_SEC_FORM = re.compile(r"SEC EDGAR\s+(10-K|10-Q|20-F|40-F|6-K)")  # 官方归档来源里的表格名
+_SEC_FORM_ZH = {"10-K": "年报", "10-Q": "季报", "20-F": "年报", "40-F": "年报", "6-K": "临时报告"}
+
+
+def _filing_source(raw: str) -> str:
+    """官方归档来源的页面说法：美国证监会 + 表格名 + 中文类别，文件编号保留在括号里。"""
+    text = _SEC_FORM.sub(lambda m: f"美国证监会 {m.group(1)} {_SEC_FORM_ZH[m.group(1)]}", raw or "")
+    return _FILING_NUMBER.sub(r"（文件编号 \1）", text)
 _RATE_ORIGIN = re.compile(r"^[\d.]+%（(.+?)(?: · [\d-]+)?）$")  # 利率来源文字里只留出处
 
 
@@ -109,7 +118,7 @@ def _statements(nf: NormalizedCompanyFacts, official: bool) -> StatementsFact:
     prior = {key[:-6]: value for key, value in extra.items() if key.endswith("_prior")}
     return StatementsFact(
         state=FactState.AVAILABLE, grade=StatementGrade.OFFICIAL if official else StatementGrade.UNVERIFIED,
-        period_end=nf.period_end or None, source=_FILING_NUMBER.sub(r"（文件编号 \1）", nf.source_filing or ""),
+        period_end=nf.period_end or None, source=_filing_source(nf.source_filing or ""),
         balanced=nf.is_balanced, current=current, prior=prior,
         debt_basis=str(nf.normalized_table.get("total_debt_basis") or ""),
         note="" if official else "人工整理稿，未与官方原件核对",
@@ -128,7 +137,7 @@ def _latest_balance(ttm_table: Optional[Dict[str, Any]], normalize: Any) -> Opti
     if "total_debt" in taken:
         picked.update(total_debt=nf.total_debt, short_term_debt=nf.short_term_debt, long_term_debt=nf.long_term_debt)
     return BalanceSnapshot(
-        period_end=nf.period_end, source=_FILING_NUMBER.sub(r"（文件编号 \1）", str(ttm_table.get("quarter_source") or "")),
+        period_end=nf.period_end, source=_filing_source(str(ttm_table.get("quarter_source") or "")),
         items={key: float(value) for key, value in picked.items() if value is not None},
         debt_basis=str(nf.normalized_table.get("total_debt_basis") or "") if "total_debt" in taken else "",
     )
@@ -142,7 +151,7 @@ def _events(svc: Any, ticker: str, name: str, rules: RuleBook) -> EventsFact:
     for e in rows:
         counts[e["source_kind_zh"]] = counts.get(e["source_kind_zh"], 0) + 1
     items = tuple(EventItem(
-        event_id=str(e.get("event_id") or ""), title=str(e.get("title") or ""), published_date=str(e.get("published_date") or ""),
+        event_id=str(e.get("event_id") or ""), title=sec_display_title(str(e.get("title") or "")), published_date=str(e.get("published_date") or ""),
         source_name=str(e["source_publisher"]), source_kind=str(e["source_kind_zh"]),
         importance=str(e.get("severity_zh") or ""), verification=str(e.get("verification_status_zh") or ""),
         url=str(e.get("url") or "") if str(e.get("url") or "").startswith(("https://", "http://")) else "",
