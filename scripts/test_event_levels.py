@@ -45,5 +45,40 @@ class TestEventLevels(unittest.TestCase):
                 self.assertNotIn(phrase, text, f"{path.name} 里出现了 {phrase}")
 
 
+
+class TestEventSourceNames(unittest.TestCase):
+    """发布方名称只来自消息来源登记表：页面不再自带一份主机名到名称的对照表。"""
+
+    def test_page_has_no_source_name_table_of_its_own(self) -> None:
+        format_ts = (WEB_SRC / "utils" / "format.ts").read_text(encoding="utf-8")
+        for name in ("SEC 官方披露", "英伟达官方", "东证官方", "美联储发布", "彭博社", "路透社"):
+            self.assertNotIn(name, format_ts)
+
+    def test_event_views_show_the_registry_publisher_once(self) -> None:
+        for name in ("components/intelligence/EventRadarView.tsx", "components/intelligence/EventDetailDrawer.tsx",
+                     "components/common/EventCard.tsx", "components/intelligence/OfficialNewsStream.tsx"):
+            text = (WEB_SRC / name).read_text(encoding="utf-8")
+            self.assertIn("source_publisher", text, name)
+            self.assertNotIn("信源", text, name)
+        radar = (WEB_SRC / "components/intelligence/EventRadarView.tsx").read_text(encoding="utf-8")
+        self.assertEqual(radar.count("ev.source_publisher"), 2)  # 只出现在一个标签里（判断与显示各一次）
+
+    def test_news_stream_items_carry_the_registry_publisher(self) -> None:
+        scheduler = (PROJECT_ROOT / "scripts" / "terminal_scheduler.py").read_text(encoding="utf-8")
+        self.assertIn('"source_publisher": origin.publisher', scheduler)
+        self.assertIn("load_news_source_registry().resolve(source)", scheduler)
+
+    def test_registry_names_every_registered_source(self) -> None:
+        from financial_core.engines.event_radar.source_registry import load_registry
+
+        registry = load_registry()
+        ref = registry.resolve("https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&output=atom")
+        self.assertTrue(ref.registered)
+        self.assertTrue(ref.publisher)
+        unknown = registry.resolve("https://unknown.example.org/feed")
+        self.assertFalse(unknown.registered)
+        self.assertEqual(unknown.publisher, "unknown.example.org")
+
+
 if __name__ == "__main__":
     unittest.main()

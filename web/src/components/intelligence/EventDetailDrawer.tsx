@@ -63,7 +63,7 @@ function formatRawContent(raw?: string): React.ReactNode {
 
 /**
  * 权威事件深度详情抽屉 (Event Detail Drawer)
- * 穿透展示官方信源、时间戳、未核实隔离警示与微观因果传导分析
+ * 展示一条消息的来源、时间、核实状态与摘要
  */
 export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
   activeEvent,
@@ -150,9 +150,9 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
                   确切时间: {activeEvent.published_at_iso ? formatDeviceTime(activeEvent.published_at_iso) : `${activeEvent.published_time} UTC`}
                 </span>
               )}
-              {activeEvent.source_name && (
+              {(activeEvent.source_publisher || activeEvent.source_name) && (
                 <span className="px-2 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)]">
-                  信源: {formatSourceName(activeEvent.source_name)}
+                  来源：{activeEvent.source_publisher || formatSourceName(activeEvent.source_name)}
                 </span>
               )}
               {activeEvent.estimated_duration && (

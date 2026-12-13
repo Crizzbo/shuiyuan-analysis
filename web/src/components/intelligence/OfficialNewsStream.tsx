@@ -15,6 +15,10 @@ export interface OfficialNewsStreamProps {
  * 官方监管机构与交易所资讯流 (Official News Stream)
  * 覆盖 SEC、JPX、FED 及权威通讯社，支持分时检索、多维度主题分类与因果联动
  */
+/** 一条消息的来源显示名：发布方名称以后端按来源登记表给出的为准 */
+const sourceLabel = (n: { source?: string; source_publisher?: string }): string =>
+  n.source_publisher || formatSourceName(n.source)
+
 export const OfficialNewsStream: React.FC<OfficialNewsStreamProps> = ({
   newsItems,
   newsLoading,
@@ -27,12 +31,12 @@ export const OfficialNewsStream: React.FC<OfficialNewsStreamProps> = ({
   const [newsPage, setNewsPage] = useState(1)
   const newsPageSize = 12
 
-  // 提取可用信源 (按格式化后中文展示名去重聚合)
+  // 可选的来源（按发布方名称聚合）
   const availableSources = useMemo(() => {
     const labelCounts: Record<string, number> = {}
     newsItems.forEach((n) => {
       if (!n.source) return
-      const label = formatSourceName(n.source)
+      const label = sourceLabel(n)
       labelCounts[label] = (labelCounts[label] || 0) + 1
     })
     return Object.entries(labelCounts).map(([label, count]) => ({ label, count }))
@@ -50,7 +54,7 @@ export const OfficialNewsStream: React.FC<OfficialNewsStreamProps> = ({
   // 过滤后的资讯流
   const filteredNews = useMemo(() => {
     return newsItems.filter((n) => {
-      if (newsSourceFilter !== 'ALL' && formatSourceName(n.source || '') !== newsSourceFilter) return false
+      if (newsSourceFilter !== 'ALL' && sourceLabel(n) !== newsSourceFilter) return false
       if (newsCategoryFilter !== 'ALL' && n.category !== newsCategoryFilter) return false
       if (newsSearch.trim()) {
         const q = newsSearch.trim().toLowerCase()
@@ -91,7 +95,7 @@ export const OfficialNewsStream: React.FC<OfficialNewsStreamProps> = ({
       {/* 筛选与搜索工具栏 */}
       <div className="ice-block flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-xs text-[var(--text-muted)] font-medium mr-1">信源筛选:</span>
+          <span className="text-xs text-[var(--text-muted)] font-medium mr-1">来源：</span>
           <button
             type="button"
             onClick={() => {
@@ -104,7 +108,7 @@ export const OfficialNewsStream: React.FC<OfficialNewsStreamProps> = ({
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-sky-50/80 dark:hover:bg-slate-800 border border-transparent'
             }`}
           >
-            全部信源 ({newsItems.length})
+            全部来源（{newsItems.length}）
           </button>
           {availableSources.map(({ label, count }) => (
             <button
@@ -216,6 +220,7 @@ export const OfficialNewsStream: React.FC<OfficialNewsStreamProps> = ({
               severity={item.severity}
               published_at={item.published_at || undefined}
               source_name={item.source}
+              source_publisher={item.source_publisher}
               category={item.category_zh || item.category}
               micro_physical_impact={item.micro_physical_impact}
               involved_entities={item.involved_entities}

@@ -339,6 +339,7 @@ export function SepaFunnelAndSentimentCard({
                 is_quarantined_rumor={ev.is_quarantined_rumor}
                 published_at={ev.published_at}
                 source_name={ev.source_name}
+                source_publisher={ev.source_publisher}
                 category={ev.category_zh || ev.category}
                 micro_physical_impact={ev.micro_physical_impact}
                 involved_entities={ev.involved_entities}

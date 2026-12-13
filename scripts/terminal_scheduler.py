@@ -22,6 +22,7 @@ from zoneinfo import ZoneInfo
 from data_ingestion.core import Archive, encode, project_path
 from finance_tools.events_and_verification.event_radar_collector import EventRadarCollector, RadarDatabaseManager
 from financial_core.engines.event_radar_engine import EVENT_CATEGORY_ZH
+from financial_core.engines.event_radar.source_registry import load_registry as load_news_source_registry
 from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 from financial_core.engines.market_reconciliation_engine import MarketReconciliationEngine
 from financial_core.engines.universe_filter_engine import (
@@ -391,6 +392,7 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin, _Sch
 
         for item, records in self._archived_records("OFFICIAL_NEWS"):
             source = next(iter(item.get("artifacts", [])), {}).get("origin_url", "")
+            origin = load_news_source_registry().resolve(source)  # 发布方名称与来源类别以来源登记表为准
             for record in records:
                 t = record.get("title")
                 if t:
@@ -407,6 +409,8 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin, _Sch
                         "title": clean_t,
                         "published_at": record.get("pubDate") or record.get("published") or record.get("updated"),
                         "source": source,
+                        "source_publisher": origin.publisher,
+                        "source_kind_zh": origin.kind.label,
                         "verification_status": distilled.get("verification_status") or "Pending_Verification",
                         "severity": distilled.get("severity_level") or "P3",
                         "category": distilled.get("category"),

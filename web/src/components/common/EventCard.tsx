@@ -13,6 +13,8 @@ export interface EventCardProps {
   is_quarantined_rumor?: boolean;
   published_at?: string;
   source_name?: string;
+  /** 发布方名称（后端按消息来源登记表给出）；没有时退回显示来源地址的主机名 */
+  source_publisher?: string;
   category?: string;
   micro_physical_impact?: string;
   involved_entities?: string | string[];
@@ -32,6 +34,7 @@ export const EventCard: React.FC<EventCardProps> = ({
   is_quarantined_rumor,
   published_at,
   source_name,
+  source_publisher,
   category,
   micro_physical_impact,
   involved_entities,
@@ -115,9 +118,9 @@ export const EventCard: React.FC<EventCardProps> = ({
       {/* 关联主体与业务分部 */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
         <div className="flex flex-wrap items-center gap-2 text-[10px]">
-          {source_name && (
+          {(source_publisher || source_name) && (
             <span className="text-[var(--text-muted)]">
-              信源: <span className="text-[var(--text-secondary)]">{formatSourceName(source_name)}</span>
+              来源：<span className="text-[var(--text-secondary)]">{source_publisher || formatSourceName(source_name)}</span>
             </span>
           )}
           <EntityPills entities={involved_entities} onSelectTicker={onSelectTicker} />

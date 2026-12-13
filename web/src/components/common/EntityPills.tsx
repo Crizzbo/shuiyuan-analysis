@@ -29,7 +29,7 @@ export const EntityPills: React.FC<EntityPillsProps> = ({ entities, max = 3, onS
                 onSelectTicker(canonicalTicker);
               }
             }}
-            className={`text-[11px] font-semibold px-2 py-0.5 rounded border transition-all ${
+            className={`text-xs font-semibold px-2 py-0.5 rounded border transition-all ${
               canNavigate
                 ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 cursor-pointer shadow-2xs'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'

@@ -39,6 +39,9 @@ export interface TerminalNewsItem {
   title: string
   published_at: string | null
   source: string
+  /** 发布方与来源类别：按消息来源登记表判定 */
+  source_publisher?: string
+  source_kind_zh?: string
   category?: string
   category_zh?: string
   severity?: string

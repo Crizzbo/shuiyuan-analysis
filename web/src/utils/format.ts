@@ -369,31 +369,19 @@ export function formatCredibilityTier(tier?: string): { text: string; cls: strin
 }
 
 /**
- * 将原始长 URL 或技术源名转换为友好机构信源名称 (SSOT)
+ * 来源地址的主机名（兜底显示用）。
+ * 发布方的名称以后端按消息来源登记表给出的 source_publisher 为准；这里原先另有一份主机名到名称的对照表，
+ * 与登记表重复且说法不一致（例如把公司官网称作“官方”），已撤掉。
  */
 export function formatSourceName(source?: string): string {
   if (!source) return ''
   const s = String(source).trim()
-  if (s.startsWith('http://') || s.startsWith('https://')) {
-    try {
-      const url = new URL(s)
-      const host = url.hostname.toLowerCase()
-      if (host.includes('federalreserve.gov')) return '美联储发布'
-      if (host.includes('sec.gov')) return 'SEC 官方披露'
-      if (host.includes('nvidia.com')) return '英伟达官方'
-      if (host.includes('bloomberg.com')) return '彭博社'
-      if (host.includes('reuters.com')) return '路透社'
-      if (host.includes('cnbc.com')) return 'CNBC'
-      if (host.includes('wsj.com')) return '华尔街日报'
-      if (host.includes('ft.com')) return '金融时报'
-      if (host.includes('jpx.co.jp')) return '东证官方'
-      if (host.includes('yahoo.com')) return '雅虎财经'
-      return host.replace(/^www\./, '')
-    } catch {
-      return s
-    }
+  if (!/^https?:\/\//.test(s)) return s
+  try {
+    return new URL(s).hostname.toLowerCase().replace(/^www\./, '')
+  } catch {
+    return s
   }
-  return s
 }
 
 /**
