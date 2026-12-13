@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-14.9",
+  "version": "2026-12-14.10",
   "说明": "个股现金流折现估值的全部假设参数（单一来源）。由 financial_core/engines/valuation_params.py 读取；估值结果与每日分析快照都记录本版本号。修改任何数值都必须同时升版本号。",
   "calibration_status": "部分校准（2026-12-04.5）：美股增长路径与三种情景改按 SEC 官方年报历史规律表（config/valuation_base_rates.json，含留出检验与幸存者偏差说明）；三种情景只改变经营结果，折现率与永续增速统一（2026-12-04.5 起，此前四项假设同向叠加使区间过宽）；中性公允价的风险溢价每日由全市场价格反推（只计官方财报的公司）；贝塔收缩、成熟期折现为方法修正；日股增长路径、杠杆与折现率加减项仍为旧经验值，未经回测拟合。2026-12-05.1 起周期行业不外推商品价格带来的营收增长、保守情景按周期中位现金流（见 cyclical 节，主观规则，非统计结果）。",
   "forecast_years": 10,
@@ -8,6 +8,14 @@
     "capex_to_depreciation_trigger": 1.5,
     "skip_when_fcf_over_net_income": 3.5,
     "cap_conversion_at_start_after_add_back": true
+  },
+  "owner_fcf": {
+    "说明": "股东自由现金流校准的阈值（2026-12-14.10 起从代码移入参数文件，数值未变，主观规则，非统计结果）。依次：折旧摊销超过资本开支 intangible_trigger_depreciation_to_capex 倍时扣经常性无形资产投入；股权激励超过自由现金流 sbc_deduct_above_fcf_share 时全额扣减；扣完仍超过净利润 maintenance_capex.skip_when_fcf_over_net_income 倍、且折旧摊销低于自由现金流 converge_depreciation_below_fcf_share 时，按 max(净利润 × converge_net_income_multiple + 折旧超出资本开支部分, 净利润 × converge_net_income_floor_multiple) 收敛。",
+    "intangible_trigger_depreciation_to_capex": 3.5,
+    "sbc_deduct_above_fcf_share": 0.18,
+    "converge_depreciation_below_fcf_share": 0.25,
+    "converge_net_income_multiple": 1.25,
+    "converge_net_income_floor_multiple": 2.0
   },
   "terminal_reinvestment": {
     "说明": "2026-12-14.9 起：永续增长需要持续投入，终值所用现金流不高于末年税后营业利润 ×（1 − 永续增速 ÷ 新增投资回报率）（价值驱动公式，McKinsey《Valuation》）。新增投资回报率取永续期折现率与公司现有投入资本回报率中较高者：有竞争优势的公司按现有回报，回报低于资本成本的按资本成本（新增投资不毁损价值）。税后营业利润 = 营业利润 ×（1 − 有效税率），随营收增速增长（没有营收路径时随现金流增速）。用于企业自由现金流折现的三种情景、市场估值回落参考价与反推增速；银行保险的剩余收益模型、用户自填增速或现金流、营业利润不为正时不用。综合分析页的固定期限折现与蒙特卡洛按中性情景终值现金流被下调的比例同样下调。",

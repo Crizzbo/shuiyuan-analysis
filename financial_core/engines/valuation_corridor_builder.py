@@ -72,7 +72,11 @@ def calibrate_owner_fcf(
 
     先扣股权激励再判断是否收敛（2026-12-06 起）：股权激励是已知的非现金成本，扣掉后仍远超净利润的部分才算营运资金扰动；
     收敛锚用的净利润里已含股权激励费用，所以收敛后不会再扣一次。
+    阈值见参数 owner_fcf；收敛倍数与扩张期资本开支规则共用 maintenance_capex.skip_when_fcf_over_net_income。
     """
+    params = load_valuation_params()
+    rules = params["owner_fcf"]
+    converge_multiple = params["maintenance_capex"]["skip_when_fcf_over_net_income"]
     intangible_adjusted = False
     sbc_adjusted = False
     if adj_cash_flow is not None:
@@ -83,7 +87,7 @@ def calibrate_owner_fcf(
         intangible_capex is not None
         and intangible_capex > 0
         and depreciation is not None
-        and depreciation > abs(capex or 0.0) * 3.5
+        and depreciation > abs(capex or 0.0) * rules["intangible_trigger_depreciation_to_capex"]
         and out_fcf > intangible_capex
     ):
         out_fcf = round(out_fcf - intangible_capex, 2)
@@ -92,17 +96,19 @@ def calibrate_owner_fcf(
             f"经济自由现金流校准：D&A 远超 PP&E 资本开支，已扣减经常性无形/用户资产新增支出 ({currency_symbol}{intangible_capex / 1e6:.1f}M)"
         )
 
-    if sbc is not None and sbc > 0 and out_fcf > 0 and sbc > out_fcf * 0.18:
+    if sbc is not None and sbc > 0 and out_fcf > 0 and sbc > out_fcf * rules["sbc_deduct_above_fcf_share"]:
         out_fcf = round(out_fcf - sbc, 2)
         sbc_adjusted = True
         diagnostics.append(
             f"真实股东自由现金流 (Owner FCF) 校准：股权激励 (SBC {currency_symbol}{sbc / 1e6:.1f}M) 占报表 FCF 偏高，已全额扣减稀释成本"
         )
 
-    if net_inc > 0 and out_fcf > net_inc * 3.5 and (depreciation or 0.0) < out_fcf * 0.25:
+    if (net_inc > 0 and out_fcf > net_inc * converge_multiple
+            and (depreciation or 0.0) < out_fcf * rules["converge_depreciation_below_fcf_share"]):
         raw_orig = out_fcf
         out_fcf = round(
-            max(net_inc * 1.25 + max(0.0, (depreciation or 0.0) - abs(capex or 0.0)), net_inc * 2.0),
+            max(net_inc * rules["converge_net_income_multiple"] + max(0.0, (depreciation or 0.0) - abs(capex or 0.0)),
+                net_inc * rules["converge_net_income_floor_multiple"]),
             2,
         )
         diagnostics.append(
