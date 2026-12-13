@@ -484,13 +484,26 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
                 self.assertEqual(code_master, 200)
                 self.assertFalse(master["data"]["automatic_enabled"])
 
-                code_start, started = self._http_json("/api/terminal/tasks/start", "POST", {})
-                self.assertEqual(code_start, 202)
-                for child in started["data"]["runs"]:
+                # 任务链：开始、重复开始不另起一次、每一步都有日志、停止、未知任务链
+                chain_id = res_tasks["data"]["chains"][0]["id"]
+                code_start, started = self._http_json("/api/terminal/chains/start", "POST", {"chain": chain_id})
+                self.assertEqual((code_start, started["data"]["started"]), (202, True))
+                _, again = self._http_json("/api/terminal/chains/start", "POST", {"chain": chain_id})
+                self.assertEqual((again["data"]["started"], again["data"]["chain_run_id"]), (False, started["data"]["chain_run_id"]))
+                _, after = self._http_json("/api/terminal/tasks")
+                latest = after["data"]["chains"][0]["latest_run"]
+                self.assertEqual(latest["status"], "RUNNING")
+                for child in (step for step in latest["steps"] if step["run_id"]):
                     code_logs, logs = self._http_json(f"/api/logs?q={child['run_id']}")
                     self.assertEqual(code_logs, 200)
                     self.assertTrue(any(row["run_id"] == child["run_id"] and row["status"] == "QUEUED"
                                         for row in logs["data"]["logs"]))
+                code_stop, stopped = self._http_json("/api/terminal/chains/stop", "POST", {"chain_run_id": latest["chain_run_id"]})
+                self.assertEqual((code_stop, stopped["data"]["stopped"]), (200, True))
+                _, final = self._http_json("/api/terminal/tasks")
+                self.assertEqual(final["data"]["chains"][0]["latest_run"]["status"], "CANCELLED")
+                code_bad, bad = self._http_json("/api/terminal/chains/start", "POST", {"chain": "MADE_UP_CHAIN"})
+                self.assertEqual((code_bad, bad["error"]["code"]), (400, "UNKNOWN_CHAIN"))
 
                 # 4. 边界测试：未知任务提交 -> 400
                 code_err, res_err = self._http_json(

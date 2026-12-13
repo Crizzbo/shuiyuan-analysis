@@ -4,7 +4,6 @@ import type {
   CollectionOverviewData,
   MarketArchiveItem,
   MarketReconciliationMap,
-  PipelineStatusData,
   ReplenishmentTaskItem,
   StreamChunkStatusData,
   StreamFullUniverseData,
@@ -16,7 +15,7 @@ import { schedulerSummary } from '../services/schedulerState'
 import { getErrorMessage, showToast } from '../utils/toast'
 import { TaskBoard } from './collection/TaskBoard'
 import { DataInventoryOverview } from './collection/DataInventoryOverview'
-import { MacroMicroOrchestratorCard } from './collection/MacroMicroOrchestratorCard'
+import { TaskChainCard } from './collection/TaskChainCard'
 import { BatchQuotesWorkbench, type BatchQuotesResultState } from './collection/BatchQuotesWorkbench'
 import { KlineCalibrationPanel } from './collection/KlineCalibrationPanel'
 import { FilingsReplenishmentPanel } from './collection/FilingsReplenishmentPanel'
@@ -24,7 +23,6 @@ import { DatabaseIcon, LayersIcon, ZapIcon } from './common'
 import { formatNumber } from '../utils/format'
 
 interface CollectionTabProps {
-  pipelineStatus?: PipelineStatusData | null
   refreshKey?: number
   onAudit?: () => void
   onNavigateToAnalytics?: (ticker: string) => void
@@ -33,7 +31,6 @@ interface CollectionTabProps {
 }
 
 export function CollectionTab({
-  pipelineStatus,
   refreshKey,
   onAudit,
   onNavigateToAnalytics,
@@ -132,6 +129,18 @@ export function CollectionTab({
       })
     return () => controller.abort()
   }, [applyCollectionBundle, refreshKey])
+
+  // 有任务链正在执行时每 3 秒读一次调度状态：任务“开始执行”不触发整页刷新，靠这里让每一步的状态跟上
+  const chainRunning = (schedulerInfo?.chains || []).some((chain) => chain.latest_run && !chain.latest_run.finished_at)
+  useEffect(() => {
+    if (!chainRunning) return
+    const timer = window.setInterval(() => {
+      void api.getTerminalTasks().then((res) => {
+        if (res.ok && res.data) setSchedulerInfo(res.data)
+      }).catch(() => undefined)
+    }, 3000)
+    return () => window.clearInterval(timer)
+  }, [chainRunning])
 
   const parsedTickerList = useMemo(() => {
     const raw = batchTickersInput.trim()
@@ -433,11 +442,7 @@ export function CollectionTab({
         </div>
       </div>
 
-      <MacroMicroOrchestratorCard
-        pipelineStatus={pipelineStatus}
-        onSyncComplete={onCollectionComplete}
-        universeTotal={overview?.data_type_inventory?.universe?.total}
-      />
+      <TaskChainCard info={schedulerInfo} onChanged={() => void loadData()} onNavigateToLogsRun={onNavigateToLogsRun} />
 
       <DataInventoryOverview
         overview={overview}

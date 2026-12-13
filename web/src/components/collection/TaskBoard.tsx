@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { schedulerNotes } from '../../services/schedulerState'
 import type { TaskSchedulerInfo, TaskSchedulerRun, TaskSchedulerTask } from '../../types/api'
 import { formatDeviceTime, toChinese } from '../../utils/format'
+import { MUTED, RUN_TONE, button, chip } from './runTone'
 
 /**
  * 后台任务看板。分组、任务名称、排程说明、用途全部取自后端的任务清单
@@ -15,17 +16,6 @@ interface TaskBoardProps {
   onRunTask: (task: TaskSchedulerTask, ticker?: string) => void
   onNavigateToLogsRun?: (runId: string) => void
 }
-
-const chip = 'inline-flex items-center px-2 py-0.5 rounded-md border text-xs font-semibold whitespace-nowrap'
-const RUN_TONE: Record<string, string> = {
-  SUCCESS: 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800',
-  PARTIAL_SUCCESS: 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800',
-  FAILED: 'bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800',
-  RUNNING: 'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800',
-  QUEUED: 'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800',
-}
-const MUTED = 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800/70 dark:text-slate-300 dark:border-slate-700'
-const button = 'px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
 
 function runMessage(run: TaskSchedulerRun): string {
   return String(run.error || run.result?.error || run.result?.message || '')

@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from scripts.terminal_scheduler import (
     NEW_YORK,
+    TASK_REGISTRY,
     TOKYO,
     TerminalScheduler,
     catchup_daily_slots,
@@ -164,16 +165,19 @@ class TerminalSchedulerTest(unittest.TestCase):
             scheduled_run = scheduler.submit("US_DAILY", "2026-11-13")
             scheduler.set_enabled("__automatic__", False)
             self.assertIsNone(scheduler.submit("JP_DAILY", "2026-11-13"))
-            batch = scheduler.start_batch()
+            started = scheduler.start_chain(TASK_REGISTRY.chains[0].id)
             reopened = TerminalScheduler(directory, None)
             snapshot = reopened.snapshot()
             runs = {row["run_id"]: row["status"] for row in snapshot["runs"]}
             self.assertFalse(snapshot["automatic_enabled"])
             self.assertEqual(runs[scheduled_run], "CANCELLED")
-            self.assertEqual({row["task"] for row in batch["runs"]},
-                             {"LOCAL_AUDIT", "US_DAILY", "JP_DAILY", "OFFICIAL_NEWS"})
-            self.assertTrue(all(runs[row["run_id"]] == "QUEUED" for row in batch["runs"]))
-            self.assertTrue(all(reopened.logs("ALL", row["run_id"], 10) for row in batch["runs"]))
+            # 关闭自动调度不影响手动开始的任务链：第一阶段的任务照常排队并留下日志
+            steps = snapshot["chains"][0]["latest_run"]["steps"]
+            first_stage = [step for step in steps if step["stage"] == 0]
+            self.assertEqual(snapshot["chains"][0]["latest_run"]["chain_run_id"], started["chain_run_id"])
+            self.assertEqual({step["task"] for step in first_stage}, set(TASK_REGISTRY.chains[0].stages[0].tasks))
+            self.assertTrue(all(runs[step["run_id"]] == "QUEUED" for step in first_stage))
+            self.assertTrue(all(reopened.logs("ALL", step["run_id"], 10) for step in first_stage))
 
     def test_hourly_quote_collect_enqueued_once_per_hour(self):
         """每小时行情只能有一个槽位：整点槽与补偿槽不得同时生成 QUOTE_COLLECT（曾导致每小时双触发）。"""

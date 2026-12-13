@@ -1,6 +1,6 @@
 {
-  "version": "2026-12-13.1",
-  "说明": "后台任务清单的唯一定义：调度器、采集中心页面、任务日志、旧接口别名都查这一份。新增或改名任务只改这里；到期时刻的判定规则在 scripts/_scheduler_config.py 的 due_slots，schedule 是它的中文说明。automatic 为 true 的任务在网页服务运行时按节奏自动执行；网页服务未开时，由系统定时任务每天东京 07:00、16:00 各补跑一轮。改动请升级 version。",
+  "version": "2026-12-13.2",
+  "说明": "后台任务清单的唯一定义：调度器、采集中心页面、任务日志、旧接口别名都查这一份。新增或改名任务只改这里；chains 是任务链：把清单里的几项任务按阶段先后执行，同一阶段的任务一起排队，前一阶段全部结束后才开始下一阶段，页面上的“全流程更新”与进度都照它显示；到期时刻的判定规则在 scripts/_scheduler_config.py 的 due_slots，schedule 是它的中文说明。automatic 为 true 的任务在网页服务运行时按节奏自动执行；网页服务未开时，由系统定时任务每天东京 07:00、16:00 各补跑一轮。改动请升级 version。",
   "groups": [
     {"id": "quotes", "label": "行情与日线", "hint": "报价、日线与成交量"},
     {"id": "close", "label": "收盘后流水线", "hint": "收盘价、市场校准、重点个股估值与当日日报"},
@@ -10,35 +10,44 @@
     {"id": "audit", "label": "本地核对", "hint": "不联网，只核对本地资料与账本"}
   ],
   "tasks": [
-    {"id": "QUOTE_COLLECT", "group": "quotes", "name": "重点标的最新报价", "schedule": "每小时", "automatic": true, "track": "collection", "in_start_batch": false, "needs_ticker": false,
+    {"id": "QUOTE_COLLECT", "group": "quotes", "name": "重点标的最新报价", "schedule": "每小时", "automatic": true, "track": "collection", "needs_ticker": false,
      "dimension": "PRICE", "dimension_name": "最新报价", "description": "更新重点标的与自选的最新报价，并核对报价时间", "serves_stock_analysis": "个股页的现价、涨跌与报价是否为当日", "aliases": []},
-    {"id": "FULL_UNIVERSE_COLLECT", "group": "quotes", "name": "全市场报价分批轮询", "schedule": "每小时一批，接着上次的位置往下采", "automatic": true, "track": "collection", "in_start_batch": false, "needs_ticker": false,
+    {"id": "FULL_UNIVERSE_COLLECT", "group": "quotes", "name": "全市场报价分批轮询", "schedule": "每小时一批，接着上次的位置往下采", "automatic": true, "track": "collection", "needs_ticker": false,
      "dimension": "PRICE_FULL", "dimension_name": "全市场报价", "description": "按名录分批采集美股与日股全部上市公司的最新报价，中断后从断点继续", "serves_stock_analysis": "非重点标的的现价", "aliases": []},
-    {"id": "US_DAILY", "group": "quotes", "name": "美股日线", "schedule": "美股交易日 08:00–09:30（纽约时间），漏采自动补", "automatic": true, "track": "collection", "in_start_batch": true, "needs_ticker": false,
+    {"id": "US_DAILY", "group": "quotes", "name": "美股日线", "schedule": "美股交易日 08:00–09:30（纽约时间），漏采自动补", "automatic": true, "track": "collection", "needs_ticker": false,
      "dimension": "OHLCV", "dimension_name": "美股日线与成交量", "description": "采集美股标的约一年的日线与成交量，以及美国利率等宏观序列", "serves_stock_analysis": "趋势结构、波动率与价格所处位置", "aliases": ["GF_MARKET_READINESS"]},
-    {"id": "JP_DAILY", "group": "quotes", "name": "日股日线", "schedule": "日股交易日 07:30–09:00（东京时间），漏采自动补", "automatic": true, "track": "collection", "in_start_batch": true, "needs_ticker": false,
+    {"id": "JP_DAILY", "group": "quotes", "name": "日股日线", "schedule": "日股交易日 07:30–09:00（东京时间），漏采自动补", "automatic": true, "track": "collection", "needs_ticker": false,
      "dimension": "OHLCV", "dimension_name": "日股日线与成交量", "description": "采集东证标的约一年的日线与成交量", "serves_stock_analysis": "趋势结构、波动率与价格所处位置", "aliases": []},
-    {"id": "US_CLOSE", "group": "close", "name": "美股收盘后流水线", "schedule": "收盘 30 分钟后起每个整点一次，当日完成即止", "automatic": true, "track": "local", "in_start_batch": false, "needs_ticker": false,
+    {"id": "US_CLOSE", "group": "close", "name": "美股收盘后流水线", "schedule": "收盘 30 分钟后起每个整点一次，当日完成即止", "automatic": true, "track": "local", "needs_ticker": false,
      "dimension": "PRICE_CLOSE", "dimension_name": "美股收盘价", "description": "收盘价公布后采集美股全名录收盘价，写成当日汇总，再更新市场校准、重点个股估值与当日日报", "serves_stock_analysis": "估值所用的当日收盘价与市场要求的回报率", "aliases": []},
-    {"id": "JP_CLOSE", "group": "close", "name": "日股收盘后流水线", "schedule": "收盘 30 分钟后起每个整点一次，当日完成即止", "automatic": true, "track": "local", "in_start_batch": false, "needs_ticker": false,
+    {"id": "JP_CLOSE", "group": "close", "name": "日股收盘后流水线", "schedule": "收盘 30 分钟后起每个整点一次，当日完成即止", "automatic": true, "track": "local", "needs_ticker": false,
      "dimension": "PRICE_CLOSE", "dimension_name": "日股收盘价", "description": "东证收盘价公布后采集全名录收盘价，写成当日汇总，再更新市场校准、重点个股估值与当日日报", "serves_stock_analysis": "估值所用的当日收盘价与市场要求的回报率", "aliases": []},
-    {"id": "US_BRIEFING", "group": "close", "name": "美股收盘日报（补跑）", "schedule": "随收盘后流水线生成，此处只用于手动补跑", "automatic": false, "track": "local", "in_start_batch": false, "needs_ticker": false,
+    {"id": "US_BRIEFING", "group": "close", "name": "美股收盘日报（补跑）", "schedule": "随收盘后流水线生成，此处只用于手动补跑", "automatic": false, "track": "local", "needs_ticker": false,
      "dimension": "BRIEFING", "dimension_name": "美股日报", "description": "重新生成最近一个美股交易日的日报", "serves_stock_analysis": "不直接用于个股页", "aliases": []},
-    {"id": "JP_BRIEFING", "group": "close", "name": "日股收盘日报（补跑）", "schedule": "随收盘后流水线生成，此处只用于手动补跑", "automatic": false, "track": "local", "in_start_batch": false, "needs_ticker": false,
+    {"id": "JP_BRIEFING", "group": "close", "name": "日股收盘日报（补跑）", "schedule": "随收盘后流水线生成，此处只用于手动补跑", "automatic": false, "track": "local", "needs_ticker": false,
      "dimension": "BRIEFING", "dimension_name": "日股日报", "description": "重新生成最近一个日股交易日的日报", "serves_stock_analysis": "不直接用于个股页", "aliases": []},
-    {"id": "OFFICIAL_NEWS", "group": "news", "name": "消息采集", "schedule": "每小时", "automatic": true, "track": "collection", "in_start_batch": true, "needs_ticker": false,
+    {"id": "OFFICIAL_NEWS", "group": "news", "name": "消息采集", "schedule": "每小时", "automatic": true, "track": "collection", "needs_ticker": false,
      "dimension": "NEWS_EVENTS", "dimension_name": "消息与公告", "description": "读取已登记来源的订阅（监管申报、官方机构、公司官网、媒体），去重后写入事件库", "serves_stock_analysis": "个股页的近期申报事项与相关消息", "aliases": ["EVENT_RADAR_POLLING"]},
-    {"id": "STOCK_SCREENING", "group": "screening", "name": "趋势与形态初筛", "schedule": "周二至周六 08:00 后（东京时间），每日一次", "automatic": true, "track": "local", "in_start_batch": false, "needs_ticker": false,
+    {"id": "STOCK_SCREENING", "group": "screening", "name": "趋势与形态初筛", "schedule": "周二至周六 08:00 后（东京时间），每日一次", "automatic": true, "track": "local", "needs_ticker": false,
      "dimension": "SEPA", "dimension_name": "趋势初筛", "description": "只用本地日线检查均线排列、一年高低点位置与波动收敛，不调用大模型", "serves_stock_analysis": "候选列表；个股页的趋势结构另行计算", "aliases": ["SEPA_UNIVERSE_SCREENER"]},
-    {"id": "INDICATOR_UPDATE", "group": "screening", "name": "利率与市场宽度", "schedule": "每小时", "automatic": true, "track": "local", "in_start_batch": false, "needs_ticker": false,
+    {"id": "INDICATOR_UPDATE", "group": "screening", "name": "利率与市场宽度", "schedule": "每小时", "automatic": true, "track": "local", "needs_ticker": false,
      "dimension": "MACRO_RATE", "dimension_name": "利率与市场宽度", "description": "用已归档的利率、波动率指数与日线重算市场宽度和利率基准", "serves_stock_analysis": "估值折现用的无风险利率", "aliases": []},
-    {"id": "FINANCE_CALC", "group": "statements", "name": "三表核对与财务指标", "schedule": "手动", "automatic": false, "track": "local", "in_start_batch": false, "needs_ticker": false,
+    {"id": "FINANCE_CALC", "group": "statements", "name": "三表核对与财务指标", "schedule": "手动", "automatic": false, "track": "local", "needs_ticker": false,
      "dimension": "FINANCIALS", "dimension_name": "财报核对", "description": "对已归档的官方财报做资产负债平衡核对，并计算财务指标", "serves_stock_analysis": "经营质量、偿债与估值所用的财报数字", "aliases": ["UNIVERSE_567_BATCH"]},
-    {"id": "INCREMENTAL_COLLECT", "group": "statements", "name": "财报缺口补数", "schedule": "每小时", "automatic": true, "track": "collection", "in_start_batch": false, "needs_ticker": false,
+    {"id": "INCREMENTAL_COLLECT", "group": "statements", "name": "财报缺口补数", "schedule": "每小时", "automatic": true, "track": "collection", "needs_ticker": false,
      "dimension": "DOSSIER", "dimension_name": "财报补数", "description": "扫描缺少官方财报的标的，生成待补清单并归档已取得的原件", "serves_stock_analysis": "个股页待补清单里的官方财报原件", "aliases": ["AI_BROWSER_REPLENISHMENT"]},
-    {"id": "STOCK_DOSSIER_COLLECT", "group": "statements", "name": "单只股票补数", "schedule": "手动，需填写股票代码", "automatic": false, "track": "collection", "in_start_batch": false, "needs_ticker": true,
+    {"id": "STOCK_DOSSIER_COLLECT", "group": "statements", "name": "单只股票补数", "schedule": "手动，需填写股票代码", "automatic": false, "track": "collection", "needs_ticker": true,
      "dimension": "TARGET_COLLECT", "dimension_name": "单只股票补数", "description": "对指定股票一次补齐报价、日线、官方财报并做三表核对", "serves_stock_analysis": "补齐个股页列出的缺口", "aliases": []},
-    {"id": "LOCAL_AUDIT", "group": "audit", "name": "本地资料与账本核对", "schedule": "手动", "automatic": false, "track": "local", "in_start_batch": false, "needs_ticker": false,
+    {"id": "LOCAL_AUDIT", "group": "audit", "name": "本地资料与账本核对", "schedule": "手动", "automatic": false, "track": "local", "needs_ticker": false,
      "dimension": "AUDIT", "dimension_name": "账本核对", "description": "核对本地资料的完整性，并校验预测账本没有被改动", "serves_stock_analysis": "个股页所用资料的可信度", "aliases": ["SEC_10K_BALANCED_AUDIT"]}
+  ],
+  "chains": [
+    {"id": "FULL_REFRESH", "name": "全流程更新",
+     "description": "分三个阶段执行任务清单里的任务：先联网采集报价、日线与消息，再用本地数据计算，最后核对本地资料与账本。每一步的结果取自该任务自己的执行记录；某一步没有成功，后面的步骤照常执行。",
+     "stages": [
+       {"label": "采集报价、日线与消息", "tasks": ["QUOTE_COLLECT", "US_DAILY", "JP_DAILY", "OFFICIAL_NEWS"]},
+       {"label": "用本地数据计算", "tasks": ["INDICATOR_UPDATE", "STOCK_SCREENING", "FINANCE_CALC"]},
+       {"label": "核对本地资料与账本", "tasks": ["LOCAL_AUDIT"]}
+     ]}
   ]
 }

@@ -38,7 +38,6 @@ MARKET_SESSIONS = {"US": (NEW_YORK, 800, 930), "JP": (TOKYO, 730, 900)}
 # 任务清单只在 config/scheduler_tasks.json 定义一次；下面几个名字是它的几种查法，供调度器各处沿用
 TASK_REGISTRY = load_task_registry()
 TASKS = {task.id: (task.name, task.schedule) for task in TASK_REGISTRY.tasks}
-START_COLLECTION_TASKS = tuple(task.id for task in TASK_REGISTRY.tasks if task.in_start_batch)
 COLLECTION_TASKS = tuple(task.id for task in TASK_REGISTRY.tasks if task.track == "collection")
 AUTOMATIC_TASKS = {task.id for task in TASK_REGISTRY.tasks if task.automatic}
 TASK_METADATA = {task.id: task.public() for task in TASK_REGISTRY.tasks}

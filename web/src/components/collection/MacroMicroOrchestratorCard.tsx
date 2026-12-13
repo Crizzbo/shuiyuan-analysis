@@ -1,3 +1,7 @@
+/**
+ * @deprecated 2026-12-13：已由 TaskChainCard 取代，没有任何页面引用，保留待确认后清理。
+ * 停用原因：六个步骤写死在本文件、按进度百分比推断当前步骤；后台对应的旧流水线每一步无论成败都记为成功。
+ */
 import { useState, useEffect, useRef } from 'react'
 import type { PipelineStatusData } from '../../types/api'
 import { api } from '../../services/api'

@@ -2,7 +2,8 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import './App.css'
 
 import { api } from './services/api'
-import type { HealthData, LogItem, PipelineStatusData } from './types/api'
+import { startFirstChain } from './services/taskChain'
+import type { HealthData, LogItem } from './types/api'
 import { useSSE } from './hooks/useSSE'
 import { useWatchlist } from './utils/watchlist'
 import { showToast } from './utils/toast'
@@ -87,7 +88,6 @@ export default function App() {
     return 'light'
   })
   const [health, setHealth] = useState<HealthData | null>(null)
-  const [pipelineStatus, setPipelineStatus] = useState<PipelineStatusData | null>(null)
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null)
   const [selectedTicker, setSelectedTicker] = useState<string | null>(() => {
     if (typeof window !== 'undefined') {
@@ -146,44 +146,18 @@ export default function App() {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
   }, [])
 
-  const applyHealthSnapshot = useCallback(
-    (status: Awaited<ReturnType<typeof api.getPipelineStatus>>, healthResponse: Awaited<ReturnType<typeof api.getHealth>>) => {
-      if (status.ok) setPipelineStatus(status.data)
-      if (healthResponse.ok) setHealth(healthResponse.data)
-    },
-    []
-  )
-
-  const refreshHealth = useCallback(
-    async (signal?: AbortSignal) => {
-      try {
-        const [status, healthResponse] = await Promise.all([
-          api.getPipelineStatus(signal),
-          api.getHealth(signal),
-        ])
-        if (signal?.aborted) return
-        applyHealthSnapshot(status, healthResponse)
-      } catch {
-        // 网络暂不可用或请求取消时静默跳过
-      }
-    },
-    [applyHealthSnapshot]
-  )
+  const refreshHealth = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const healthResponse = await api.getHealth(signal)
+      if (!signal?.aborted && healthResponse.ok) setHealth(healthResponse.data)
+    } catch {
+      // 网络暂不可用或请求取消时静默跳过
+    }
+  }, [])
 
   useEffect(() => {
     const controller = new AbortController()
-    void Promise.all([
-      api.getPipelineStatus(controller.signal),
-      api.getHealth(controller.signal),
-    ])
-      .then(([status, healthResponse]) => {
-        if (!controller.signal.aborted) {
-          applyHealthSnapshot(status, healthResponse)
-        }
-      })
-      .catch(() => {
-        // 网络暂不可用或请求取消时静默跳过
-      })
+    void refreshHealth(controller.signal)
 
     // 终端首屏加载只核验当日闭市全市场分析是否就绪，不派发任何采集任务；未覆盖最新交易日时只提示，由用户手动重扫或开启自动调度
     void api
@@ -202,7 +176,7 @@ export default function App() {
       })
 
     return () => controller.abort()
-  }, [applyHealthSnapshot])
+  }, [refreshHealth])
 
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
@@ -273,7 +247,6 @@ export default function App() {
 
   // 总览快照推送总是紧跟在任务完成推送之后，刷新由后者（带数据类别）触发，快照本身不再触发全页刷新
   const { connected } = useSSE({
-    onPipelineStatus: setPipelineStatus,
     onLogEntry: (log) => setRealtimeLogs((previous) => [log, ...previous].slice(0, 100)),
     onCollectionUpdate: (update) => {
       const { status, domains } = (update && typeof update === 'object' ? update : {}) as { status?: unknown; domains?: unknown }
@@ -360,7 +333,6 @@ export default function App() {
 
           {tab === 'collection' && (
             <CollectionTab
-              pipelineStatus={pipelineStatus}
               refreshKey={pageRefreshKey('collection', refreshCounters)}
               onAudit={() => setTab('settings')}
               onNavigateToAnalytics={handleSelectTicker}
@@ -438,7 +410,7 @@ export default function App() {
             }}
             onTriggerPipeline={() => {
               setTab('collection')
-              void api.startPipeline('local_audit_sync', 'ALL')
+              void startFirstChain()
             }}
             onRefreshData={() => {
               refreshAll()

@@ -38,7 +38,6 @@ from scripts._scheduler_config import (
     MARKET_SESSIONS,
     NEW_YORK,
     PROJECT_ROOT,
-    START_COLLECTION_TASKS,
     TASK_METADATA,
     TASK_REGISTRY,
     TASKS,
@@ -56,11 +55,12 @@ HEARTBEAT_STALE_MINUTES = 10  # 超过此时长无心跳即视为调度停止
 CYCLE_MAX_SECONDS = 3 * 3600  # 一次性运行的启动新任务时限
 
 
+from scripts._scheduler_chain_mixin import CHAIN_NAMES, CHAIN_SCHEMA, _SchedulerChainMixin
 from scripts._scheduler_execution_mixin import _SchedulerExecutionMixin
 from scripts._scheduler_screening_mixin import _SchedulerScreeningMixin
 
 
-class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
+class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin, _SchedulerChainMixin):
     def __init__(self, state_dir, audit, scheduled=True, handlers=None, on_status_change=None):
         self.path = Path(state_dir) / "queue.sqlite3"
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -110,7 +110,7 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
                     market TEXT NOT NULL, symbol TEXT NOT NULL, result TEXT NOT NULL,
                     PRIMARY KEY(market, symbol)
                 );
-            """)
+            """ + CHAIN_SCHEMA)
             conn.executemany("INSERT OR IGNORE INTO settings VALUES (?, 1)", [(task,) for task in TASKS])
             conn.execute("INSERT OR IGNORE INTO settings VALUES ('__automatic__', 1)")
         self._backfill_archive_vol_ratio()
@@ -148,7 +148,7 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
         return [{"log_id": f"task-{row['id']}", "timestamp": row["timestamp"],
                  "module": self._task_to_module(row["task"]),
                  "level": row["level"], "run_id": row["run_id"], "message": row["message"],
-                 "task": row["task"], "task_name": TASKS.get(row["task"], ("自动调度总开关",))[0],
+                 "task": row["task"], "task_name": TASKS.get(row["task"], (CHAIN_NAMES.get(row["task"], "自动调度总开关"),))[0],
                  "status": row["status"]} for row in rows]
 
     def _notify(self, run_id, task, status, result):
@@ -255,6 +255,7 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
                     conn.execute("UPDATE runs SET status='CANCELLED',finished_at=?,result=? WHERE run_id=?",
                                  (utc_now(), json.dumps({"message": "定时任务已停用"}, ensure_ascii=False), row["run_id"]))
                     self._log(conn, row["task"], "CANCELLED", f"{TASKS[row['task']][0]}：定时任务已停用", row["run_id"])
+                self._advance_chains(conn)  # 被取消的排队任务可能正是某条任务链在等的那一步
         self.wake.set()
 
     def submit(self, task, slot=None):
@@ -270,7 +271,7 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
             self.wake.set()
         return run_id, status
 
-    def _enqueue(self, conn, task, slot=None, batch_id=None, *, target_ticker=None):
+    def _enqueue(self, conn, task, slot=None, note="", *, target_ticker=None):
         if target_ticker:
             prefix = f"manual:{target_ticker}:"
             active = conn.execute(
@@ -297,22 +298,8 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
         conn.execute("INSERT INTO runs VALUES (?,?,?,?,?,?,NULL,NULL,NULL)", (
             run_id, task, slot, trigger, "QUEUED", utc_now(),
         ))
-        suffix = f" · 总启动 {batch_id}" if batch_id else ""
-        self._log(conn, task, "QUEUED", f"{TASKS[task][0]}：{'定时' if trigger == 'scheduled' else '手动'}排队{suffix}", run_id)
+        self._log(conn, task, "QUEUED", f"{TASKS[task][0]}：{'定时' if trigger == 'scheduled' else '手动'}排队{note}", run_id)
         return run_id, "QUEUED"
-
-    def start_batch(self):
-        batch_id = uuid.uuid4().hex
-        runs = []
-        with self._connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
-            for task in ("LOCAL_AUDIT", *START_COLLECTION_TASKS):
-                run_id, status = self._enqueue(conn, task, batch_id=batch_id)
-                runs.append({"run_id": run_id, "task": task, "status": status})
-            self._log(conn, "MASTER", "SUBMITTED", "总启动：本地核对同步和数据采集 · "
-                      + "、".join(row["run_id"] for row in runs), batch_id)
-        self.wake.set()
-        return {"run_id": batch_id, "runs": runs}
 
     def _db_state_sig(self) -> Tuple[int, int]:
         try:
@@ -381,6 +368,7 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
                 "SELECT * FROM runs ORDER BY (status IN ('QUEUED','RUNNING')) DESC, "
                 "created_at DESC, rowid DESC LIMIT 40"
             ).fetchall()
+            chains = self._chain_views(conn)
         runs = [dict(row, result=json.loads(row["result"]) if row["result"] else None) for row in rows]
         snap = {
             "scheduled": self.scheduled and bool(settings["__automatic__"]) and self.thread is not None and self.thread.is_alive(),
@@ -389,6 +377,7 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
             "executor": self.executor_state(),
             "groups": [{"id": g.id, "label": g.label, "hint": g.hint} for g in TASK_REGISTRY.groups],
             "tasks": [dict(task.public(), enabled=settings.get(task.id, True)) for task in TASK_REGISTRY.tasks],
+            "chains": chains,
             "runs": runs,
         }
         self._snapshot_cache = (sig[0], now_m, snap)
@@ -622,6 +611,7 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin):
             conn.execute("UPDATE runs SET status=?, finished_at=?, result=? WHERE run_id=?",
                          (status, utc_now(), json.dumps(stored_result, ensure_ascii=False), run["run_id"]))
             self._log(conn, run["task"], status, f"{TASKS[run['task']][0]}：{result.get('message', status)}", run["run_id"])
+            self._advance_chains(conn)  # 这项任务若是某条任务链当前阶段的最后一步，下一阶段随即排队
             self._invalidate_caches()
         self._notify(run["run_id"], run["task"], status, stored_result)
         self.wake.set()

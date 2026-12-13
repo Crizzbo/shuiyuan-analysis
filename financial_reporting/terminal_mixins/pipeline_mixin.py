@@ -176,7 +176,12 @@ class TerminalPipelineMixin(_PipelineAuditMixin):
         )
 
     def start_pipeline(self, mode: str = "local_audit_sync", market: str = "ALL") -> Tuple[bool, Dict[str, Any]]:
-        if mode not in {"local_audit_sync", "full_market_screener", "incremental_replenish", "macro_micro_sync"}:
+        if mode == "macro_micro_sync":
+            # 2026-12-13 停用：这条流水线绕开任务清单直接调用采集器，且每一步无论成败都记为成功。
+            # 现由任务清单里的任务链“全流程更新”经调度器执行（POST /api/terminal/chains/start）。
+            _, error = self.error_envelope("MODE_RETIRED", "这条流水线已停用，请改用任务清单里的“全流程更新”", 410)
+            return False, error
+        if mode not in {"local_audit_sync", "full_market_screener", "incremental_replenish"}:
             _, error = self.error_envelope("INVALID_MODE", "未知运行模式")
             return False, error
         with self._lock:
@@ -377,10 +382,6 @@ class TerminalPipelineMixin(_PipelineAuditMixin):
         )
 
     def _run_pipeline_worker(self, run_id: str, mode: str, market: str) -> None:
-        if mode in ("macro_micro_sync", "macro_micro_orchestrator"):
-            self._run_macro_micro_pipeline(run_id, market)
-            return
-
         t0 = time.perf_counter()
         with self._lock:
             self._pipeline_state = "RUNNING"
@@ -474,7 +475,12 @@ class TerminalPipelineMixin(_PipelineAuditMixin):
         self._broadcast_sse("pipeline_status", self.get_pipeline_status()["data"])
 
     def _run_macro_micro_pipeline(self, run_id: str, market: str) -> None:
-        """全盘宏微观流水线全自动总调度：串联宏观、全盘行情、事件雷达、K线对账、财报平账、DCF与SEPA."""
+        """已停用（deprecated，2026-12-13），没有任何入口调用，保留待确认后清理。
+
+        原为“全盘宏微观流水线”：绕开任务清单直接调用采集器，每一步无论成败都记为成功，
+        中途停止后状态停在“停止中”无法再次启动。替代实现是任务清单里的任务链“全流程更新”
+        （config/scheduler_tasks.json 的 chains，scripts/_scheduler_chain_mixin.py）。
+        """
         t0 = time.perf_counter()
         with self._lock:
             self._pipeline_state = "RUNNING"

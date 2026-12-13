@@ -2,11 +2,12 @@ import { useState } from 'react'
 import { api } from '../../services/api'
 import { schedulerNotes, schedulerSummary } from '../../services/schedulerState'
 import { collectStockData } from '../../services/stockCollection'
+import { startChain } from '../../services/taskChain'
 import type { TaskSchedulerInfo } from '../../types/api'
 import { getErrorMessage, showToast } from '../../utils/toast'
 
 /**
- * 首页的后台任务条：只放三件随手要做的事——更新一只股票的数据、提交一轮全量核对、开关自动调度。
+ * 首页的后台任务条：只放三件随手要做的事——更新一只股票的数据、开始任务链（如全流程更新）、开关自动调度。
  * 现状文字取自调度接口的真实状态。各项任务的清单、排程与执行记录只在采集中心的任务看板里，不在这里再列一份。
  */
 interface QuickTaskStripProps {
@@ -26,6 +27,8 @@ export function QuickTaskStrip({ schedulerInfo, onTaskCompleted, onManage, onSel
   const [busy, setBusy] = useState(false)
   const automatic = schedulerInfo?.automatic_enabled ?? false
   const notes = schedulerNotes(schedulerInfo)
+  const chain = schedulerInfo?.chains?.[0]
+  const chainRunning = !!chain?.latest_run && !chain.latest_run.finished_at
 
   const collect = async () => {
     const symbol = ticker.trim().toUpperCase()
@@ -40,20 +43,26 @@ export function QuickTaskStrip({ schedulerInfo, onTaskCompleted, onManage, onSel
     }
   }
 
-  // 提交一轮全量核对，或开关自动调度
-  const submit = async (action: 'batch' | 'automatic') => {
+  // 开始任务链（与采集中心的任务链卡片同一入口）
+  const runChain = async () => {
+    if (!chain) return
     setBusy(true)
     try {
-      const result = action === 'batch' ? await api.startTerminalBatch() : await api.setTerminalAutomatic(!automatic)
+      if (await startChain(chain)) await onTaskCompleted()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const toggleAutomatic = async () => {
+    setBusy(true)
+    try {
+      const result = await api.setTerminalAutomatic(!automatic)
       if (!result.ok) {
         showToast({ type: 'error', title: '操作没有成功', message: result.error?.message || '任务调度服务不可用' })
         return
       }
-      showToast({
-        type: 'success',
-        title: action === 'batch' ? '已提交一轮全量核对与采集' : `自动调度已${automatic ? '关闭' : '打开'}`,
-        message: action === 'batch' ? '进度与结果见采集中心的任务看板。' : '',
-      })
+      showToast({ type: 'success', title: `自动调度已${automatic ? '关闭' : '打开'}`, message: '' })
       await onTaskCompleted()
     } catch (err) {
       showToast({ type: 'error', title: '操作没有成功', message: getErrorMessage(err, '无法连接任务调度服务') })
@@ -92,12 +101,13 @@ export function QuickTaskStrip({ schedulerInfo, onTaskCompleted, onManage, onSel
         </form>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" disabled={busy || !schedulerInfo} onClick={() => void submit('batch')} className={plain}
-            title="按任务清单提交一轮本地资料核对与数据采集">
-            提交全量核对
-          </button>
+          {chain && (
+            <button type="button" disabled={busy || chainRunning} onClick={() => void runChain()} className={plain} title={chain.description}>
+              {chainRunning ? `${chain.name}执行中` : `开始${chain.name}`}
+            </button>
+          )}
           <button type="button" role="switch" aria-checked={automatic}
-            disabled={busy || !schedulerInfo?.automatic_available} onClick={() => void submit('automatic')}
+            disabled={busy || !schedulerInfo?.automatic_available} onClick={() => void toggleAutomatic()}
             title={schedulerInfo && !schedulerInfo.automatic_available ? '本服务以只手动执行的方式启动，不能打开自动调度' : undefined}
             className={automatic ? `${button} bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-300 dark:border-sky-700` : plain}>
             自动调度：{automatic ? '已开' : '已关'}

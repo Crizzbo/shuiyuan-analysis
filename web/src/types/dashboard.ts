@@ -47,6 +47,35 @@ export interface TaskSchedulerRun {
   } | null
 }
 
+/** 任务链里的一步。状态、时间与说明取自该任务自己的执行记录；WAITING 还没轮到，SKIPPED 链已结束而这一步没有执行 */
+export interface TaskChainStep {
+  stage: number
+  task: string
+  run_id: string | null
+  status: string
+  started_at: string | null
+  finished_at: string | null
+  message: string
+}
+
+export interface TaskChainRun {
+  chain_run_id: string
+  status: 'RUNNING' | 'SUCCESS' | 'PARTIAL_SUCCESS' | 'CANCELLED' | string
+  /** 当前（或结束时所在的）阶段，从 0 起 */
+  stage: number
+  created_at: string
+  finished_at: string | null
+  steps: TaskChainStep[]
+}
+
+export interface TaskChainView {
+  id: string
+  name: string
+  description: string
+  stages: { label: string; tasks: string[] }[]
+  latest_run: TaskChainRun | null
+}
+
 export interface TaskSchedulerInfo {
   scheduled: boolean
   automatic_enabled: boolean
@@ -55,6 +84,8 @@ export interface TaskSchedulerInfo {
   executor?: 'self' | 'external' | 'none'
   groups?: TaskSchedulerGroup[]
   tasks: TaskSchedulerTask[]
+  /** 任务链：任务清单里按阶段先后执行的一组任务，及其最近一次执行 */
+  chains?: TaskChainView[]
   active_runs?: TaskSchedulerRun[]
   recent_runs?: TaskSchedulerRun[]
   runs?: TaskSchedulerRun[]

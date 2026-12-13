@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """后台任务清单：config/scheduler_tasks.json 的唯一读取入口。
 
-调度器（scripts 层）从这里得到任务名称、排程说明、是否自动、所属分组；
+调度器（scripts 层）从这里得到任务名称、排程说明、是否自动、所属分组，以及任务链（几项任务按阶段先后执行）；
 终端服务（本层）从这里把旧接口用过的别名换成正式任务。任务只在配置里定义一次，
 代码里不再另写任务名单或别名对照表。
 """
@@ -17,7 +17,7 @@ from typing import Any, Dict, Optional, Tuple
 REGISTRY_PATH = Path(__file__).resolve().parents[1] / "config" / "scheduler_tasks.json"
 TRACKS = ("collection", "local")  # 联网采集 / 只用本地资料
 _TEXT_FIELDS = ("id", "group", "name", "schedule", "track", "dimension", "dimension_name", "description", "serves_stock_analysis")
-_FLAG_FIELDS = ("automatic", "in_start_batch", "needs_ticker")
+_FLAG_FIELDS = ("automatic", "needs_ticker")
 
 
 @dataclass(frozen=True)
@@ -35,7 +35,6 @@ class TaskDef:
     schedule: str          # 排程的中文说明；到期判定在调度器里
     automatic: bool        # 是否参与自动调度（可在页面上单独停用）
     track: str             # collection 联网采集 / local 只用本地资料
-    in_start_batch: bool   # 是否属于“一键开始采集”这一批
     needs_ticker: bool     # 手动执行时是否必须指定股票代码
     dimension: str         # 完成后刷新哪类数据（config/terminal_refresh_domains.json 的键）
     dimension_name: str
@@ -54,11 +53,33 @@ class TaskDef:
 
 
 @dataclass(frozen=True)
+class ChainStage:
+    label: str
+    tasks: Tuple[str, ...]  # 同一阶段的任务一起排队
+
+
+@dataclass(frozen=True)
+class TaskChain:
+    """任务链：清单里的几项任务按阶段先后执行；前一阶段全部结束后才开始下一阶段。"""
+
+    id: str
+    name: str
+    description: str
+    stages: Tuple[ChainStage, ...]
+
+    def public(self) -> Dict[str, Any]:
+        """给页面的任务链说明（不含运行状态）。"""
+        return {"id": self.id, "name": self.name, "description": self.description,
+                "stages": [{"label": stage.label, "tasks": list(stage.tasks)} for stage in self.stages]}
+
+
+@dataclass(frozen=True)
 class TaskRegistry:
     version: str
     groups: Tuple[TaskGroup, ...]
     tasks: Tuple[TaskDef, ...]
     by_name: Dict[str, str]  # 正式任务名与全部别名 → 正式任务名
+    chains: Tuple[TaskChain, ...] = ()
 
     def resolve(self, name: str) -> Optional[str]:
         """把正式任务名或旧别名换成正式任务名；不认识的返回 None。"""
@@ -66,6 +87,27 @@ class TaskRegistry:
 
     def get(self, task_id: str) -> TaskDef:
         return next(task for task in self.tasks if task.id == task_id)
+
+    def chain(self, chain_id: str) -> Optional[TaskChain]:
+        return next((chain for chain in self.chains if chain.id == chain_id), None)
+
+
+def _parse_chains(raw: Any, tasks: Tuple[TaskDef, ...], taken: Dict[str, str]) -> Tuple[TaskChain, ...]:
+    """任务链只能引用清单里不需要股票代码的任务，同一条链里一项任务只出现一次。"""
+    runnable = {task.id for task in tasks if not task.needs_ticker}
+    chains = []
+    for item in raw or []:
+        chain_id, name = str(item.get("id") or ""), str(item.get("name") or "")
+        if not chain_id or not name or chain_id in taken or chain_id in {c.id for c in chains}:
+            raise ValueError(f"任务链的 id 为空、与任务重名或重复，或缺少 name：{chain_id!r}")
+        stages = tuple(ChainStage(str(stage.get("label") or ""), tuple(stage.get("tasks") or ())) for stage in item.get("stages") or [])
+        used = [task for stage in stages for task in stage.tasks]
+        if not stages or any(not stage.label or not stage.tasks for stage in stages):
+            raise ValueError(f"任务链 {chain_id} 的每个阶段都要有 label 和至少一项任务")
+        if len(set(used)) != len(used) or not set(used) <= runnable:
+            raise ValueError(f"任务链 {chain_id} 引用了未登记、需要股票代码或重复的任务")
+        chains.append(TaskChain(chain_id, name, str(item.get("description") or ""), stages))
+    return tuple(chains)
 
 
 def parse_registry(raw: Dict[str, Any]) -> TaskRegistry:
@@ -94,7 +136,8 @@ def parse_registry(raw: Dict[str, Any]) -> TaskRegistry:
         tasks.append(TaskDef(aliases=aliases, **{key: item[key] for key in (*_TEXT_FIELDS, *_FLAG_FIELDS)}))
     if not tasks:
         raise ValueError("任务清单为空")
-    return TaskRegistry(version=version, groups=groups, tasks=tuple(tasks), by_name=by_name)
+    return TaskRegistry(version=version, groups=groups, tasks=tuple(tasks), by_name=by_name,
+                        chains=_parse_chains(raw.get("chains"), tuple(tasks), by_name))
 
 
 @lru_cache(maxsize=1)

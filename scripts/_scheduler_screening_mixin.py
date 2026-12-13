@@ -40,7 +40,6 @@ from scripts._scheduler_config import (
     MARKET_SESSIONS,
     NEW_YORK,
     PROJECT_ROOT,
-    START_COLLECTION_TASKS,
     TASK_METADATA,
     TASKS,
     TOKYO,

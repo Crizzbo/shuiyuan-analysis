@@ -32,7 +32,6 @@ class TestTaskRegistry(unittest.TestCase):
         self.assertEqual(cfg.TASKS["OFFICIAL_NEWS"], (self.registry.get("OFFICIAL_NEWS").name, self.registry.get("OFFICIAL_NEWS").schedule))
         self.assertEqual(cfg.AUTOMATIC_TASKS, {t.id for t in tasks if t.automatic})
         self.assertEqual(set(cfg.COLLECTION_TASKS), {t.id for t in tasks if t.track == "collection"})
-        self.assertEqual(cfg.START_COLLECTION_TASKS, ("US_DAILY", "JP_DAILY", "OFFICIAL_NEWS"))
         # 自动任务必须有到期规则；手动任务不得被自动排队
         from datetime import datetime, timezone
         due = {task for hour in range(24 * 7) for task, _slot in (
@@ -95,6 +94,27 @@ class TestTaskRegistry(unittest.TestCase):
         broken(lambda d: d["tasks"][0].update(automatic="yes"))
         broken(lambda d: d["tasks"][0].pop("description"))
         broken(lambda d: d["groups"].append(dict(d["groups"][0])))
+        # 任务链：只能引用清单里不需要股票代码的任务，阶段不能为空，一项任务只出现一次
+        broken(lambda d: d["chains"][0]["stages"][0]["tasks"].append("MADE_UP_TASK"))
+        broken(lambda d: d["chains"][0]["stages"][0]["tasks"].append("STOCK_DOSSIER_COLLECT"))
+        broken(lambda d: d["chains"][0]["stages"][1]["tasks"].append(d["chains"][0]["stages"][0]["tasks"][0]))
+        broken(lambda d: d["chains"][0]["stages"].append({"label": "空阶段", "tasks": []}))
+        broken(lambda d: d["chains"][0].update(id=d["tasks"][0]["id"]))            # 与任务重名
+        broken(lambda d: d["chains"].append(dict(d["chains"][0])))                # 任务链重名
+
+    def test_chain_is_defined_once_and_only_lists_registered_tasks(self):
+        chain, = self.registry.chains
+        self.assertEqual(self.registry.chain(chain.id), chain)
+        self.assertIsNone(self.registry.chain("MADE_UP_CHAIN"))
+        tracks = [{self.registry.get(task).track for task in stage.tasks} for stage in chain.stages]
+        self.assertEqual(tracks[0], {"collection"})                               # 先联网采集
+        self.assertTrue(all(track == {"local"} for track in tracks[1:]))          # 之后只用本地资料
+        # 页面与调度器都不另写任务链的名字或步骤名单
+        names = (chain.id, *(task for stage in chain.stages for task in stage.tasks))
+        for rel in ("web/src/components/collection/TaskChainCard.tsx", "web/src/services/taskChain.ts",
+                    "web/src/components/dashboard/QuickTaskStrip.tsx", "scripts/_scheduler_chain_mixin.py"):
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertEqual([name for name in names if name in text], [], rel)
 
 
 if __name__ == "__main__":

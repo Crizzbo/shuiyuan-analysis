@@ -260,7 +260,7 @@ export const api = {
   getCompanyAnalysis: (ticker: string, signal?: AbortSignal) =>
     request<CompanyAnalysisData>(`/api/analytics/company?ticker=${encodeURIComponent(ticker)}`, { signal }),
 
-  // 8. 流水线状态与启停
+  // 8. 旧流水线的状态与启停（@deprecated 2026-12-13：页面已不再调用，全流程更新改走任务链 startTerminalChain；保留待确认后清理）
   getPipelineStatus: (signal?: AbortSignal) =>
     request<PipelineStatusData>('/api/pipeline/status', { signal }),
 
@@ -330,8 +330,17 @@ export const api = {
     throw new Error('任务尚未结束，可在任务调度中继续查看')
   },
 
-  startTerminalBatch: () =>
-    request<{ run_id: string }>('/api/terminal/tasks/start', { method: 'POST', body: '{}' }),
+  startTerminalChain: (chain: string) =>
+    request<{ chain_run_id: string; chain: string; started: boolean }>('/api/terminal/chains/start', {
+      method: 'POST',
+      body: JSON.stringify({ chain }),
+    }),
+
+  stopTerminalChain: (chainRunId: string) =>
+    request<{ stopped: boolean }>('/api/terminal/chains/stop', {
+      method: 'POST',
+      body: JSON.stringify({ chain_run_id: chainRunId }),
+    }),
 
   setTerminalAutomatic: (enabled: boolean) =>
     request<TaskSchedulerInfo>('/api/terminal/tasks/automatic', {

@@ -198,8 +198,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       {
         id: 'action-trigger-pipeline',
         type: 'action',
-        label: '立即执行数据同步任务',
-        subtext: '调度盘前/盘中自动化数据核验与行情校准任务',
+        label: '开始全流程更新',
+        subtext: '按任务清单分阶段采集、计算、核对；每一步的状态见采集中心',
         shortcut: '↵ Run',
         icon: <DatabaseIcon className="w-4 h-4 text-rose-600" />,
         perform: () => {

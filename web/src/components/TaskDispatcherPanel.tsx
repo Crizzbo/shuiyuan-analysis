@@ -33,7 +33,7 @@ export function TaskDispatcherPanel({ schedulerInfo, onTaskCompleted, onManage, 
   async function submitMaster(action: 'start' | 'automatic') {
     setBusy(true)
     try {
-      const result = action === 'start' ? await api.startTerminalBatch() : await api.setTerminalAutomatic(!automatic)
+      const result = action === 'start' ? await api.startTerminalChain(schedulerInfo?.chains?.[0]?.id || '') : await api.setTerminalAutomatic(!automatic)
       if (!result.ok) {
         showToast({ type: 'error', title: '操作失败', message: result.error?.message || '调度服务不可用' })
         return
@@ -41,7 +41,7 @@ export function TaskDispatcherPanel({ schedulerInfo, onTaskCompleted, onManage, 
       showToast({
         type: 'success',
         title: action === 'start' ? '已提交本地全量核对与数据采集' : '已更新自动调度',
-        message: action === 'start' && 'run_id' in result.data ? `运行编号 ${result.data.run_id.slice(0, 8)}` : '',
+        message: '',
       })
       await onTaskCompleted()
     } catch (error) {

@@ -57,6 +57,8 @@ export const CHINESE_LABELS: Record<string, string> = {
   BLOCKED: '待核查',
   CANCELLED: '已取消',
   WAITING_DEPENDENCY: '等待前置任务',
+  WAITING: '等待前一阶段',
+  SKIPPED: '没有执行',
   CONFIGURED: '配置已更新',
   SUBMITTED: '已提交',
   scheduled: '定时触发',

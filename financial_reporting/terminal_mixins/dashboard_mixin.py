@@ -791,6 +791,7 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
                     "automatic_enabled": snap["automatic_enabled"],
                     "automatic_available": snap["automatic_available"],
                     "tasks": snap.get("tasks", []),
+                    "chains": snap.get("chains", []),
                     "active_runs": [r for r in snap.get("runs", []) if r.get("status") in ("QUEUED", "RUNNING")],
                     "recent_runs": snap.get("runs", [])[:8],
                 }

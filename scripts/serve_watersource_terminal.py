@@ -588,8 +588,17 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
             self._send_json(*svc.error_envelope("SCHEDULER_UNAVAILABLE", "调度器未启动", 503))
             return
 
-        if path == "/api/terminal/tasks/start":
-            self._send_json(202, svc._envelope(scheduler.start_batch(), as_of="", source="terminal_scheduler", status="QUEUED"))
+        if path == "/api/terminal/chains/start":
+            try:
+                started = scheduler.start_chain(str(body.get("chain") or ""))
+            except ValueError as error:
+                self._send_json(*svc.error_envelope("UNKNOWN_CHAIN", str(error), 400))
+                return
+            self._send_json(202, svc._envelope(started, as_of="", source="terminal_scheduler", status="QUEUED"))
+            return
+        if path == "/api/terminal/chains/stop":
+            stopped = scheduler.cancel_chain(str(body.get("chain_run_id") or ""))
+            self._send_json(200, svc._envelope({"stopped": stopped}, as_of="", source="terminal_scheduler", status="FRESH"))
             return
         if path == "/api/terminal/tasks/automatic":
             if not isinstance(body.get("enabled"), bool):
@@ -674,7 +683,7 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
                 adjustments = body.get("adjustments") if isinstance(body.get("adjustments"), dict) else None
                 self._send_json(*svc.auto_calculate_company_valuation(ticker, adjustments=adjustments))
                 return
-            if path in ("/api/terminal/tasks/start", "/api/terminal/tasks/automatic", "/api/terminal/tasks/run", "/api/terminal/tasks/schedule"):
+            if path in ("/api/terminal/chains/start", "/api/terminal/chains/stop", "/api/terminal/tasks/automatic", "/api/terminal/tasks/run", "/api/terminal/tasks/schedule"):
                 self._handle_scheduler_post(path, body)
                 return
             if path in ("/api/terminal/quotes/batch-collect", "/api/quotes/batch-collect"):
