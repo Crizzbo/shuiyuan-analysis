@@ -148,7 +148,7 @@ class InformationPipelineBoardEngine:
         return {
             "is_running": self._is_running,
             "status_code": "RUNNING" if self._is_running else "PAUSED",
-            "status_label": "运行中 (Active)" if self._is_running else "已暂停 (Paused)",
+            "status_label": "运行中" if self._is_running else "已暂停",
             "stop_reason": self._stop_reason,
             "last_state_change_utc": self._last_state_change_utc,
             "active_tasks_count": active_count,

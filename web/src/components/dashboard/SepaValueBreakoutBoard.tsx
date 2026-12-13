@@ -85,7 +85,7 @@ export function SepaValueBreakoutBoard({
   const rows = data?.candidates || []
 
   return (
-    <section className="glass-panel rounded-xl p-4 sm:p-5 space-y-3" aria-label="SEPA突破与价值估值共振优选榜">
+    <section className="glass-panel rounded-xl p-4 sm:p-5 space-y-3" aria-label="趋势突破与估值共振候选榜">
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div>
           <div className="flex flex-wrap items-center gap-2">
@@ -113,7 +113,7 @@ export function SepaValueBreakoutBoard({
                   : 'bg-[var(--surface-color)] text-[var(--text-secondary)] border-[var(--border-color)] hover:text-sky-600'
               }`}
             >
-              {mkt === 'ALL' ? '美日全市场' : mkt === 'US' ? '美股 US' : '日股 JP'}
+              {mkt === 'ALL' ? '美日全市场' : mkt === 'US' ? '美股' : '日股'}
             </button>
           ))}
 
@@ -199,15 +199,15 @@ export function SepaValueBreakoutBoard({
           <table className="w-full text-xs border-collapse">
             <thead>
               <tr className="border-b border-[var(--border-color)] text-xs text-[var(--text-muted)] text-left">
-                <th className="py-2 pr-3 font-semibold">代码 / 公司 / 官方行业 (SIC)</th>
+                <th className="py-2 pr-3 font-semibold">代码 / 公司 / 官方行业</th>
                 <th className="py-2 px-2 font-semibold text-right">最新报价</th>
-                <th className="py-2 px-2 font-semibold text-right">中性 DCF</th>
+                <th className="py-2 px-2 font-semibold text-right">中性情景估值</th>
                 <th className="py-2 px-2 font-semibold text-right">安全边际</th>
-                <th className="py-2 px-2 font-semibold text-right">EV / EBIT</th>
-                <th className="py-2 px-2 font-semibold text-right">FCF 收益率</th>
-                <th className="py-2 px-2 font-semibold text-right">⚡ 单季 YoY%</th>
-                <th className="py-2 px-2 font-semibold text-right">ROIC (超额)</th>
-                <th className="py-2 px-2 font-semibold text-right">RS / 距枢轴</th>
+                <th className="py-2 px-2 font-semibold text-right">企业价值 / 营业利润</th>
+                <th className="py-2 px-2 font-semibold text-right">自由现金流收益率</th>
+                <th className="py-2 px-2 font-semibold text-right">单季营收同比</th>
+                <th className="py-2 px-2 font-semibold text-right">投入资本回报率（超额）</th>
+                <th className="py-2 px-2 font-semibold text-right">相对强度 / 距突破位</th>
                 <th className="py-2 pl-2 font-semibold text-right">基本面评级</th>
               </tr>
             </thead>
@@ -268,7 +268,7 @@ export function SepaValueBreakoutBoard({
                     <td className="py-2 px-2 text-right font-mono">
                       {item.latest_quarter_yoy_pct != null ? (
                         <span
-                          title={item.latest_quarter_frame ? `10-Q ${item.latest_quarter_frame}` : undefined}
+                          title={item.latest_quarter_frame ? `季报 ${item.latest_quarter_frame}` : undefined}
                           className={
                             item.latest_quarter_yoy_pct >= 10
                               ? `${trendText(item.latest_quarter_yoy_pct)} font-bold`

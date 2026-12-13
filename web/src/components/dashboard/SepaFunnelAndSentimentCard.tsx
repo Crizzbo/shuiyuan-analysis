@@ -72,14 +72,14 @@ export function SepaFunnelAndSentimentCard({
               preset: { sepaStage: 'WATCHLIST' as const },
             },
             {
-              stage: '高相对强度 (RS ≥ 80)',
+              stage: '相对强度 80 分以上',
               count: funnel.stage_3_near_high,
               pct: share(funnel.stage_3_near_high),
               barW: `${Math.min(100, Math.max(4, (funnel.stage_3_near_high / tot) * 100 * 8))}%`,
               preset: { sepaStage: 'STAGE2' as const },
             },
             {
-              stage: 'VCP 临界突破候选',
+              stage: '波动收缩、临近突破',
               count: funnel.stage_4_vcp_candidates,
               pct: share(funnel.stage_4_vcp_candidates, 2),
               barW: `${Math.min(100, Math.max(3, (funnel.stage_4_vcp_candidates / tot) * 100 * 40))}%`,
@@ -230,12 +230,12 @@ export function SepaFunnelAndSentimentCard({
                   },
                   {
                     id: 'pcr',
-                    title: '期权看跌/看涨比 (PCR)',
+                    title: '期权看跌/看涨比',
                     value: formatNumber(pcrVal, { digits: 2 }),
                     sub: sentiment?.put_call_signal || '未接入数据源',
                     valColor: typeof pcrVal === 'number' ? 'text-blue-600' : 'text-slate-500',
-                    detail: '需独立 CBOE/交易所期权看跌看涨汇总数据源，拒绝以线性近似填充。',
-                    param_reflection: typeof pcrVal === 'number' ? `当前 PCR=${formatNumber(pcrVal, { digits: 2 })}` : '未接入期权 PCR 数据源，已保持空值。',
+                    detail: '需要交易所的期权看跌/看涨成交汇总数据，系统未接入，不用近似值代替。',
+                    param_reflection: typeof pcrVal === 'number' ? `当前看跌/看涨比 ${formatNumber(pcrVal, { digits: 2 })}` : '未接入期权数据，暂不显示。',
                   },
                   {
                     id: 'inflow',
@@ -243,16 +243,16 @@ export function SepaFunnelAndSentimentCard({
                     value: sentiment?.institutional_net_inflow_str || '—',
                     sub: '未接入大单资金流源',
                     valColor: 'text-slate-500',
-                    detail: '机构大单/暗池席位资金净流向需独立 Level-2 席位流数据源支持。',
-                    param_reflection: '未接入真实席位资金流源，已拒绝线性拟合伪造数值。',
+                    detail: '机构大单与场外资金的净流向需要逐笔成交的席位数据，系统未接入。',
+                    param_reflection: '未接入席位资金数据，暂不显示。',
                   },
                   {
                     id: 'volume',
                     title: '全盘真实量能倍率',
                     value: formatMultiple(volVal, { digits: 2 }),
-                    sub: sentiment?.volume_verdict || '待归档 OHLCV',
+                    sub: sentiment?.volume_verdict || '待补齐日线',
                     valColor: typeof volVal === 'number' ? 'text-[var(--text-primary)]' : 'text-slate-500',
-                    detail: '基于本地已归档全 OHLCV 日线标的的最新成交量相对前 50 日均量真实均值计算。',
+                    detail: '用已归档日线的全部股票计算：最新成交量与前 50 个交易日平均成交量之比的平均值。',
                     param_reflection: typeof volVal === 'number' ? `实算均量倍率 ${formatMultiple(volVal, { digits: 2 })}（样本 ${sentiment?.volume_sample_count ?? '—'} 只）` : '待补齐日线成交量归档。',
                   },
                 ]
@@ -333,7 +333,7 @@ export function SepaFunnelAndSentimentCard({
               <EventCard
                 key={ev.event_id}
                 id={ev.event_id}
-                title={ev.title}
+                title={ev.display_title || ev.title}
                 severity={ev.severity}
                 verification_status={ev.verification_status}
                 is_quarantined_rumor={ev.is_quarantined_rumor}

@@ -104,7 +104,7 @@ export function MacroCompassCard({
       <div className="space-y-3 pt-1">
         <div className="flex items-center justify-between text-xs font-semibold text-[var(--text-secondary)]">
           <div className="flex items-center gap-1.5">
-            <span>双市场核心基准指数 (Benchmark Indices)</span>
+            <span>美日核心基准指数</span>
             <span className="text-xs text-[var(--text-muted)] font-normal hidden sm:inline">
               · 点击右上角感叹号图标聚焦查看详细图表说明
             </span>
@@ -228,7 +228,7 @@ export function MacroCompassCard({
       <div className="space-y-2.5 pt-2 border-t border-[var(--border-color)]/50">
         <div className="flex items-center justify-between text-xs font-semibold text-[var(--text-secondary)]">
           <div className="flex items-center gap-1.5">
-            <span>宏观流动性、无风险利率与恐慌情绪指标 (Macro Liquidity & Volatility)</span>
+            <span>宏观流动性、无风险利率与恐慌情绪指标</span>
             <span className="text-xs text-[var(--text-muted)] font-normal hidden sm:inline">
               · 点击右上角感叹号图标展开宏观影响解析
             </span>

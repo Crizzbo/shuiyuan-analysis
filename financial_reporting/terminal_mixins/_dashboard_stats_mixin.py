@@ -459,7 +459,7 @@ class _DashboardStatsMixin:
                 "chg_pct": ("—" if c_ret is None else (f"+{c_ret:.2f}%" if c_ret >= 0 else f"{c_ret:.2f}%")),
                 "vcp_contraction_stages": vcp_stages,
                 "pivot_price": piv_str,
-                "catalyst_driver": f"{vcp_raw or 'VCP收敛'} · 距高 -{pull_pct:.1f}% · 地量 {dry_pct:.0f}%",
+                "catalyst_driver": f"{f'波动收窄 {vcp_stages} 次' if vcp_stages else '波动收窄'} · 距一年高点 -{pull_pct:.1f}% · 成交量缩至均量的 {dry_pct:.0f}%",
             })
 
         # 动态情绪四联卡 (仅使用真实可观测数据：真实 OHLCV 量能倍率；未接入源如实披露)
@@ -488,16 +488,16 @@ class _DashboardStatsMixin:
 
         vol_exp_ratio = round(sum(real_vol_ratios) / len(real_vol_ratios), 2) if len(real_vol_ratios) >= 5 else None
         if vol_exp_ratio is None:
-            vol_verdict = "待补全OHLCV成交量"
+            vol_verdict = "待补齐日线成交量"
             vol_status = "PENDING_VOLUME"
         elif vol_exp_ratio >= 1.15:
-            vol_verdict = "温和放量进攻 (基于真实OHLCV)"
+            vol_verdict = "温和放量（按已归档日线计算）"
             vol_status = "EXPANSION_HEALTHY"
         elif vol_exp_ratio <= 0.85:
-            vol_verdict = "缩量整固蓄势 (基于真实OHLCV)"
+            vol_verdict = "缩量整理（按已归档日线计算）"
             vol_status = "CONTRACTION_BASE"
         else:
-            vol_verdict = "量能均衡平稳 (基于真实OHLCV)"
+            vol_verdict = "量能平稳（按已归档日线计算）"
             vol_status = "BALANCED_VOLUME"
 
         macro = load_macro_snapshot(self.root / ARCHIVE_DB_REL)
@@ -513,24 +513,24 @@ class _DashboardStatsMixin:
                 if pcr_val >= 1.0
                 else ("看涨期权主导交易 (偏积极)" if pcr_val < 0.70 else "多空对冲均衡运行")
             )
-            pcr_status_zh = "Cboe 日度实测"
+            pcr_status_zh = "交易所每日公布"
             eq_txt = f"个股 {float(pcr_eq):.2f}" if isinstance(pcr_eq, (int, float)) else ""
             idx_txt = f"指数 {float(pcr_idx):.2f}" if isinstance(pcr_idx, (int, float)) else ""
             sep_txt = " / ".join(x for x in (eq_txt, idx_txt) if x)
             pcr_sub = f"{sep_txt} ({pcr_dt})" if sep_txt else f"交易日 {pcr_dt}"
             pcr_color = "text-amber-500" if pcr_val >= 1.0 else ("text-emerald-500" if pcr_val < 0.70 else "text-[#3987e5]")
             pcr_detail = (
-                f"直接抓取 Cboe Global Markets 每日市场统计真实期权成交量 (交易日 {pcr_dt}，Total PCR {pcr_val:.2f}"
+                f"取自芝加哥期权交易所每日公布的期权成交统计（交易日 {pcr_dt}，全市场 {pcr_val:.2f}"
                 + (f"，{sep_txt}" if sep_txt else "")
-                + ")，绝不以 VIX 线性近似拟合。"
+                + "），不用恐慌指数推算的近似值。"
             )
         else:
             pcr_status = "PENDING_SOURCE"
-            pcr_signal = "待接入期权链/CBOE PCR 源"
+            pcr_signal = "未接入期权数据"
             pcr_status_zh = "待接入源"
-            pcr_sub = "未接入 CBOE/期权链源"
+            pcr_sub = "未接入期权数据"
             pcr_color = "text-slate-500"
-            pcr_detail = "本终端严格拒绝使用 VIX 线性近似充当期权成交看跌/看涨比，需接入真实 CBOE 或交易所期权汇总源后展示。"
+            pcr_detail = "需要交易所的期权看跌/看涨成交汇总数据，系统未接入，不用近似值代替。"
         inflow_str = "—"
 
         return {
@@ -586,7 +586,7 @@ class _DashboardStatsMixin:
                     },
                     {
                         "id": "pcr",
-                        "title": "期权看跌/看涨比 (PCR)",
+                        "title": "期权看跌/看涨比",
                         "value": f"{pcr_val:.2f}" if pcr_val is not None else "—",
                         "status": pcr_status,
                         "status_zh": pcr_status_zh,
@@ -600,20 +600,20 @@ class _DashboardStatsMixin:
                         "value": "—",
                         "status": "PENDING_SOURCE",
                         "status_zh": "待接入源",
-                        "sub": "未接入大单资金流源",
+                        "sub": "未接入席位资金数据",
                         "val_color": "text-slate-500",
-                        "detail": "交易所主力逐笔/大宗资金流向需独立 Level-2 席位数据源支持，目前不展示线性近似数字。",
+                        "detail": "机构大单与场外资金的净流向需要逐笔成交的席位数据，系统未接入，不用近似值代替。",
                     },
                     {
                         "id": "volume",
                         "title": "全盘真实量能倍率",
                         "value": f"{vol_exp_ratio:.2f}x" if vol_exp_ratio is not None else "—",
                         "status": vol_status,
-                        "status_zh": "真实 OHLCV" if vol_exp_ratio is not None else "待归档",
+                        "status_zh": "已归档日线" if vol_exp_ratio is not None else "待归档",
                         "sub": vol_verdict,
                         "val_color": "text-[var(--text-primary)]" if vol_exp_ratio is not None else "text-slate-500",
                         "detail": (
-                            f"基于本地已归档 {len(real_vol_ratios)} 只全 OHLCV 日线标的的最新成交量相对前 50 日均量真实均值。"
+                            f"用已归档日线的 {len(real_vol_ratios)} 只股票计算：最新成交量与前 50 个交易日平均成交量之比的平均值。"
                             if vol_exp_ratio is not None else "本地完整日线成交量归档样本不足 5 只，暂不推算全盘量能倍率。"
                         ),
                     },

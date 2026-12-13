@@ -73,7 +73,7 @@ const DEFAULT_MARKET_STATS: MarketStatisticsData = {
     fear_greed_score: null,
     fear_greed_gauge: '暂无可靠来源',
     put_call_ratio: null,
-    put_call_signal: '待接入期权/PCR数据源',
+    put_call_signal: '未接入期权数据',
     institutional_net_inflow_str: '—',
     volume_expansion_ratio: null,
     volume_verdict: '待计算日线量能',

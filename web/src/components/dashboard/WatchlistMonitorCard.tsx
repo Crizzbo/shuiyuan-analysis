@@ -189,7 +189,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
       a.download = 'watersource_trader_workspace_backup.json'
       a.click()
       URL.revokeObjectURL(url)
-      showToast({ type: 'success', title: '交易工作区备份已导出', message: '已保存自选股、预警阈值与持仓台账 JSON 备份' })
+      showToast({ type: 'success', title: '交易工作区备份已导出', message: '已保存自选股、预警阈值与持仓记录的备份文件' })
     } catch (err) {
       showToast({ type: 'error', title: '导出工作区失败', message: getErrorMessage(err) })
     }
@@ -371,9 +371,9 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                         >
                           {row.dist_to_pivot_pct == null
                             ? row.above_ma50 === true
-                              ? '站上MA50'
+                              ? '站上50日均线'
                               : row.above_ma50 === false
-                                ? '破MA50'
+                                ? '跌破50日均线'
                                 : '—'
                             : `距 ${formatPct(row.dist_to_pivot_pct, { signed: true })}`}
                         </div>
@@ -430,7 +430,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                         <ValuationIndexPill item={row} className="text-xs" />
                         {row.margin_of_safety_pct != null && Number.isFinite(row.margin_of_safety_pct) && (
                           <span
-                            title={`估值基准 ${formatMoney(row.fair_value, row.market)} · ROIC ${formatPct(row.roic_pct)} · ${valuationIndexNote(row)}`}
+                            title={`估值基准 ${formatMoney(row.fair_value, row.market)} · 投入资本回报率 ${formatPct(row.roic_pct)} · ${valuationIndexNote(row)}`}
                             className={`text-xs font-mono px-1 py-0.2 rounded border ${
                               valuationIndexState(row) !== 'UNVERIFIED' && (row.margin_of_safety_pct >= 15 || row.margin_of_safety_pct < -15)
                                 ? mosBadge(row.margin_of_safety_pct)
