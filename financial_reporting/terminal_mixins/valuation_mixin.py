@@ -480,15 +480,19 @@ class TerminalValuationMixin:
         raw_depreciation = nf.depreciation
         raw_capex_val = nf.capex
         reported_fcf = fcf
-        # 扩张期资本开支只按折旧扣维持性开支；现金转化率随之按调整后现金流计算，避免“起点低 → 逐年回升”再算一遍
+        # 扩张期资本开支只按折旧扣维持性开支；加回后现金转化率路径不高于当年值（见 maintenance_capex.cap_conversion_at_start_after_add_back）
         growth_capex = None
         if adj_cash_flow is None:
             fcf, growth_capex = add_back_growth_capex(
                 fcf=fcf, capex=raw_capex_val, depreciation=raw_depreciation, operating_income=op_inc, net_income=net_inc,
                 industry_id=resolved_ind.industry_id, currency_symbol=currency_symbol, diagnostics=valuation_diagnostics,
             )
-        # 当年现金转化率按（调整后的）自由现金流计算，再作用于下方校准后的股东自由现金流
+        # 当年现金转化率按自由现金流计算，再作用于下方校准后的股东自由现金流。
+        # 历史规律表按未调整的报表现金流统计，转化率回升里本来就含资本开支回落；已按折旧加回扩张开支时再回升一次会重复计入
         start_conversion = None if adj_cash_flow is not None else nopat_conversion(fcf, op_inc, rev)
+        cap_conversion_at_start = bool(
+            growth_capex is not None and load_valuation_params()["maintenance_capex"]["cap_conversion_at_start_after_add_back"]
+        )
         fcf, intangible_capex_adjusted, sbc_adjusted = calibrate_owner_fcf(
             fcf=fcf,
             net_inc=net_inc,
@@ -563,6 +567,7 @@ class TerminalValuationMixin:
                 diagnostics=valuation_diagnostics,
                 start_conversion=start_conversion,
                 mid_cycle_cash_flow=mid_cycle_cash_flow,
+                cap_conversion_at_start=cap_conversion_at_start,
             )
         except (TypeError, ValueError) as exc:
             return self.error_envelope("INVALID_VALUATION_ADJUSTMENT", f"调整参数 growth_rates 非法: {exc}", 400)
