@@ -20,6 +20,7 @@ from financial_core.engines.reit_and_relative_valuation import (
     compute_reit_ffo_valuation,
 )
 from financial_core.engines.base_rate_paths import nopat_conversion
+from financial_core.engines.cost_of_debt import resolve_cost_of_debt
 from financial_core.engines.valuation_params import is_official_filing, load_valuation_params
 from financial_core.engines.valuation_corridor_builder import (
     add_back_growth_capex,
@@ -500,18 +501,18 @@ class TerminalValuationMixin:
             tax_basis = "STATUTORY_FALLBACK"
 
         raw_int_exp = nf.interest_expense
-        if adj_cost_of_debt is not None:
-            cost_of_debt = adj_cost_of_debt
-            kd_basis = "USER_CUSTOM"
-        elif raw_int_exp is not None and raw_int_exp >= 0 and debt is not None and debt > 0:
-            kd = coc["cost_of_debt"]
-            cost_of_debt = round(max(risk_free_rate + kd["min_spread_over_risk_free"],
-                                     min(risk_free_rate + kd["max_spread_over_risk_free"], raw_int_exp / debt)), 5)
-            kd_basis = "XBRL_INTEREST_IMPLIED"
-        else:
-            kd = coc["cost_of_debt"]
-            cost_of_debt = round(max(risk_free_rate + kd["fallback_spread_over_risk_free"], kd["fallback_floor"][market]), 5)
-            kd_basis = "HEURISTIC_SPREAD"
+        # 债务成本随杠杆抬高：报表利息率与“按利息覆盖倍数查得的信用利差”取较高者（financial_core/engines/cost_of_debt.py）
+        kd_res = resolve_cost_of_debt(
+            risk_free_rate=risk_free_rate, market=market, industry_id=resolved_ind.industry_id,
+            interest_expense=raw_int_exp, debt=debt, operating_income=op_inc, user_rate=adj_cost_of_debt,
+        )
+        cost_of_debt = kd_res.rate
+        kd_basis = kd_res.basis
+        if kd_basis == "COVERAGE_SYNTHETIC":
+            valuation_diagnostics.append(
+                f"债务成本按偿债能力：营业利润是利息的 {kd_res.interest_coverage:.1f} 倍，同等偿债能力的公司借钱约需比国债利率高 "
+                f"{kd_res.coverage_spread * 100:.2f} 个百分点，税前债务成本按 {cost_of_debt * 100:.2f}% 计（高于报表利息率 {raw_int_exp / debt * 100:.2f}%）"
+            )
 
         def _wacc(beta_value: float, premium: float) -> Dict[str, Any]:
             return calculate("wacc", {
@@ -662,6 +663,7 @@ class TerminalValuationMixin:
             "tax_basis": tax_basis,
             "pretax_cost_of_debt_pct": round(cost_of_debt * 100.0, 2),
             "kd_basis": kd_basis,
+            "interest_coverage": kd_res.interest_coverage,
             "growth_basis": growth_basis,
             "base_rates_version": scenario_params["base_rates_version"],
             "discount_rate_used_pct": round(base_discount_rate * 100.0, 2),

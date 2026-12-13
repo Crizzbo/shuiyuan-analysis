@@ -23,6 +23,7 @@ import sys
 import time
 from typing import Any, Dict, List, Optional
 
+from financial_core.engines.cost_of_debt import resolve_cost_of_debt
 from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -330,12 +331,13 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
     elif has_real_filings and has_real_price and rf_rate is not None and market_cap_m > 0:
         try:
             mr = round(rf_rate + macro_erp, 5)
-            if interest_exp_m is not None and interest_exp_m >= 0 and debt_m > 0:
-                implied_kd = interest_exp_m / debt_m
-                kd = round(max(rf_rate + 0.005, min(rf_rate + 0.08, implied_kd)), 5)
-                cost_of_debt_basis = "XBRL_INTEREST_IMPLIED"
-            else:
-                kd = round(max(rf_rate + 0.010, 0.025 if is_jp else 0.050), 5)
+            # 与估值页同一口径：报表利息率与按利息覆盖倍数查得的信用利差取较高者（financial_core/engines/cost_of_debt.py）
+            kd_res = resolve_cost_of_debt(
+                risk_free_rate=rf_rate, market="JP" if is_jp else "US", industry_id=industry_id,
+                interest_expense=interest_exp_m, debt=debt_m, operating_income=op_inc_m if op_inc is not None else None,
+            )
+            kd = kd_res.rate
+            cost_of_debt_basis = kd_res.basis
             w_res = calculate("wacc", {
                 "market_equity": market_cap_m,
                 "market_debt": max(0.0, debt_m),

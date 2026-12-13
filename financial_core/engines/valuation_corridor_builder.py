@@ -281,21 +281,30 @@ def build_growth_and_discount_scenarios(
             base_term_g,
         )
 
-    is_extreme_lev = net_debt is not None and (
+    lev_exempt = industry_id in lev["exempt_industries"]
+    is_extreme_lev = not lev_exempt and net_debt is not None and (
         net_debt > market_equity * lev["extreme_net_debt_to_market_cap"]
         or (op_inc and op_inc > 0 and net_debt / op_inc > lev["extreme_net_debt_to_operating_income"])
     )
-    is_mod_lev = net_debt is not None and net_debt > market_equity * lev["moderate_net_debt_to_market_cap"] and (
+    is_mod_lev = not lev_exempt and net_debt is not None and net_debt > market_equity * lev["moderate_net_debt_to_market_cap"] and (
         raw_rev_cagr is None or raw_rev_cagr < lev["moderate_max_revenue_cagr"]
     )
     if adj_discount_rate is None and (is_extreme_lev or is_mod_lev):
-        lev_spread = lev["extreme_spread"] if is_extreme_lev else lev["moderate_spread"]
-        base_r = round(max(base_r, risk_free_rate + lev_spread), 4)
-        base_terminal_r = round(max(base_terminal_r, risk_free_rate + lev_spread), 4)
+        lev_ratio_pct = (float(net_debt or 0.0) / max(market_equity, 1.0)) * 100
+        if lev["discount_floor_enabled"]:
+            lev_spread = lev["extreme_spread"] if is_extreme_lev else lev["moderate_spread"]
+            base_r = round(max(base_r, risk_free_rate + lev_spread), 4)
+            base_terminal_r = round(max(base_terminal_r, risk_free_rate + lev_spread), 4)
         base_term_g = min(base_term_g, lev["terminal_growth_cap"])
-        diagnostics.append(
-            f"高杠杆保守校准：净负债/市值比 {(float(net_debt or 0.0) / max(market_equity, 1.0)) * 100:.0f}% 偏高，下调永续增速并设定风险折现率 {base_r * 100:.1f}%"
-        )
+        if lev["discount_floor_enabled"]:
+            diagnostics.append(
+                f"高杠杆保守校准：净负债/市值比 {lev_ratio_pct:.0f}% 偏高，下调永续增速并设定风险折现率 {base_r * 100:.1f}%"
+            )
+        else:
+            diagnostics.append(
+                f"高杠杆保守校准：净负债/市值比 {lev_ratio_pct:.0f}% 偏高，永续增速下调到 {base_term_g * 100:.1f}%；"
+                "杠杆风险已按偿债能力计入债务成本"
+            )
 
     # 永续增速与折现率至少差 min_gap_over_terminal_growth：用户手填的两项太接近时终值会被放大到不合理
     if base_term_g > min(base_r, base_terminal_r) - gap + 1e-9:
