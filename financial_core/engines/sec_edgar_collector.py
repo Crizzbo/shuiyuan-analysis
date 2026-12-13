@@ -24,6 +24,7 @@ from .filing_mapper import (
     IncompleteFilingFactError,
 )
 from . import sec_xbrl_tags as _tags
+from .valuation_params import load_valuation_params
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CACHE_DIR = ROOT / "data" / "official_filings" / "sec"
@@ -60,10 +61,10 @@ class SecExtractedFinancialFacts:
     operating_income: float
     net_income: float
     operating_cash_flow: float
-    capex: float
-    free_cash_flow: float
-    cash_and_equivalents: float
-    total_debt: float
+    capex: Optional[float]  # 年报没有资本开支科目时为 None（未披露），不当成 0
+    free_cash_flow: Optional[float]  # 经营现金流或资本开支缺一项即为 None
+    cash_and_equivalents: Optional[float]
+    total_debt: Optional[float]  # 有利息费用却没有有息负债科目时为 None（有债务但没列出来）
     diluted_shares: float
     inventory: float
     balance_sheet_diff: float
@@ -105,6 +106,8 @@ class SecExtractedFinancialFacts:
     intangible_capex: Optional[float] = None
     total_debt_basis: str = _tags.DEBT_BASIS_NOT_REPORTED  # 有息负债合计的得出方式，取值见 sec_xbrl_tags.DEBT_BASIS_*
     operating_income_basis: str = "REPORTED"  # REPORTED：年报单列；PRETAX_PLUS_INTEREST：未单列，按税前利润 + 利息费用推算
+    capex_basis: Optional[str] = None  # None 为主科目；否则为补充科目名
+    short_term_investments: Optional[float] = None  # 可随时变现的短期投资（现金科目已含时为 None）
 
 
 def effective_tax_rate(tax_expense: Optional[float], pretax_income: Optional[float]) -> Optional[float]:
@@ -466,12 +469,32 @@ class OfficialSecEdgarCollector:
             if op_exp_val > 0.0:
                 rev_val = op_exp_val + op_inc_val
         cfo_val = _series_val_for_date(cfo_series, best_end, strict=False) or 0.0
-        capex_val = abs(_series_val_for_date(capex_series, best_end, strict=False) or 0.0)
+        # 没有资本开支科目时记为未披露，不当成 0（当成 0 会把整笔经营现金流都算成自由现金流）
+        # 顺序：主科目当期 → 补充科目当期 → 主科目相邻一年（改了科目名的公司不会拿到上一年的旧数）
+        raw_capex = _series_val_for_date(capex_series, best_end, strict=True)
+        capex_basis: Optional[str] = None
+        if raw_capex is None:
+            raw_capex, capex_basis = _tags.fallback_capex(
+                lambda group: _series_val_for_date(get_all_series(group, prefer_ccy=primary_ccy), best_end, strict=True))
+        if raw_capex is None:
+            raw_capex = _series_val_for_date(capex_series, best_end, strict=False)
+        capex_val = abs(raw_capex) if raw_capex is not None else None
         cash_series = {d: v for d, v in get_all_series(cls.CASH_TAGS).items() if tot_a <= 0 or 0.0 <= v[0] <= tot_a * 1.05}
-        cash_val = _series_val_for_date(cash_series, best_end, strict=False) or 0.0
+        raw_cash = _series_val_for_date(cash_series, best_end, strict=False)
+        cash_val = float(raw_cash) if raw_cash is not None else None
+        # 短期投资（同一报表日、按科目顺序取第一个有数的）；现金科目取到的就是“现金及短期投资”合计时不再另加
+        sti_val: Optional[float] = None
+        cash_incl_sti = get_optional_for_date(_tags.CASH_INCLUDING_SHORT_TERM_TAGS, best_end)
+        if not (cash_incl_sti is not None and cash_val is not None and abs(cash_incl_sti - cash_val) < 1.0):
+            for sti_tag in _tags.SHORT_TERM_INVESTMENT_TAGS:
+                sti_raw = get_optional_for_date((sti_tag,), best_end)
+                if sti_raw is not None and sti_raw > 0 and (tot_a <= 0 or sti_raw <= tot_a):
+                    sti_val = float(sti_raw)
+                    break
         # 有息负债：同一报表日的各组科目按含义相加（口径见 sec_xbrl_tags.compose_debt），不跨日期借数
         debt = _tags.compose_debt(lambda tag_group: get_optional_for_date(tag_group, best_end))
-        debt_val = float(debt.total or 0.0)
+        debt_val: Optional[float] = float(debt.total) if debt.total is not None else None
+        debt_basis = debt.basis
         inv_val = get_best_flow_for_date(cls.INVENTORY_TAGS, best_end)
 
         # 稀释股数：合并 ifrs-full、dei 与 us-gaap，严限 <=400 天内匹配；若维度拆分缺档则通过同区间分红/EPS精确反推，末位兜底最近期 10-Q/6-K 股本
@@ -502,7 +525,7 @@ class OfficialSecEdgarCollector:
         gross_profit = (rev_val - cogs_val) if cogs_val > 0 else 0.0
 
         # 没有经营现金流就没有自由现金流：不拿营业利润折算代替，输出时标为未披露
-        fcf_val = cfo_val - capex_val if cfo_val != 0.0 else 0.0
+        fcf_val = cfo_val - capex_val if (cfo_val != 0.0 and capex_val is not None) else None
 
         # 4. 扩展提取当前年份真实税率、利息费用、债务期限拆分、营运资本与 SBC 等明细
         tax_exp = get_optional_for_date(cls.TAX_EXPENSE_TAGS, best_end)
@@ -512,6 +535,12 @@ class OfficialSecEdgarCollector:
         interest_exp = get_optional_for_date(cls.INTEREST_EXPENSE_TAGS, best_end)
         if interest_exp is not None:
             interest_exp = abs(interest_exp)
+
+        # 没有任何有息负债科目时：利息费用很少（阈值见 config/valuation_params.json financial_basis），按没有有息负债计；
+        # 利息更多说明有债务只是没列出来，记为未披露，不当成 0
+        no_debt_cap = load_valuation_params()["financial_basis"]["no_debt_max_interest_to_assets"] * max(tot_a, 0.0)
+        if debt_val is None and debt_basis == _tags.DEBT_BASIS_NOT_REPORTED and float(interest_exp or 0.0) <= no_debt_cap:
+            debt_val, debt_basis = 0.0, _tags.DEBT_BASIS_NONE_EVIDENT
 
         # 部分公司（如金矿）年报不单列营业利润：不当作 0，按税前利润 + 利息费用推算并注明口径
         op_inc_basis = "REPORTED"
@@ -586,7 +615,7 @@ class OfficialSecEdgarCollector:
                     cap_anc = _series_val_for_date(capex_series, anc_end, strict=True)
                     if cfo_anc is not None and cap_anc is not None:
                         fcf_anc = cfo_anc - abs(cap_anc)
-                        if fcf_val > 0 and fcf_anc > 0:
+                        if fcf_val is not None and fcf_val > 0 and fcf_anc > 0:
                             fcf_cagr_3y = round((fcf_val / fcf_anc) ** (1.0 / yrs) - 1.0, 4)
                     break
         except ValueError:
@@ -618,7 +647,9 @@ class OfficialSecEdgarCollector:
             free_cash_flow=fcf_val,
             cash_and_equivalents=cash_val,
             total_debt=debt_val,
-            total_debt_basis=debt.basis,
+            total_debt_basis=debt_basis,
+            capex_basis=capex_basis,
+            short_term_investments=sti_val,
             diluted_shares=shares_val,
             inventory=inv_val,
             balance_sheet_diff=best_diff,
@@ -697,7 +728,7 @@ class OfficialSecEdgarCollector:
             "net_income": facts.net_income,
             "operating_cash_flow": facts.operating_cash_flow,
             "capex": facts.capex,
-            "free_cash_flow": facts.free_cash_flow if facts.operating_cash_flow != 0.0 else None,
+            "free_cash_flow": facts.free_cash_flow,
             "cash": facts.cash_and_equivalents,
             "total_debt": facts.total_debt,
             "total_debt_basis": facts.total_debt_basis,
@@ -738,6 +769,8 @@ class OfficialSecEdgarCollector:
             ("revenue_cagr_3y", facts.revenue_cagr_3y),
             ("fcf_cagr_3y", facts.fcf_cagr_3y),
             ("intangible_capex", facts.intangible_capex),
+            ("capex_basis", facts.capex_basis),
+            ("short_term_investments", facts.short_term_investments),
         )
         for k, v in optional_fields:
             if v is not None:
@@ -759,7 +792,7 @@ class OfficialSecEdgarCollector:
                 "reported_operating_cash_flow": facts.operating_cash_flow,
                 "capex_2026": facts.capex,
                 "reported_capex": facts.capex,
-                "annual_fcf_million": facts.free_cash_flow / 1_000_000.0,
+                "annual_fcf_million": facts.free_cash_flow / 1_000_000.0 if facts.free_cash_flow is not None else None,
                 "total_assets_2026": facts.total_assets,
                 "total_assets": facts.total_assets,
                 "total_liabilities_2026": facts.total_liabilities,

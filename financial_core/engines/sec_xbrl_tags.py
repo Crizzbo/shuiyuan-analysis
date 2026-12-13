@@ -77,6 +77,37 @@ CAPEX_TAGS: Tuple[str, ...] = (
     "PurchaseOfPropertyPlantAndEquipmentAndIntangibleAssets",
 )
 
+# 资本开支的补充科目：上面的主科目在当期都没有数时才用，输出里注明用的是哪些科目。
+# 先看分项科目：同一份年报里这些是现金流量表上不同的行（如油气资产 + 其他固定资产），同一天有数的相加；
+# 分项都没有，再用“购建减处置”的净额科目。
+CAPEX_COMPONENT_TAGS: Tuple[str, ...] = (
+    "PaymentsToAcquireOilAndGasPropertyAndEquipment",
+    "PaymentsToAcquireOtherPropertyPlantAndEquipment",
+    "PaymentsForCapitalImprovements",
+    "PaymentsToAcquireOtherProductiveAssets",
+    "PaymentsForSoftware",
+)
+# 分项都没有时，按顺序取第一个有数的单项科目（油气开发投入、国际准则下含无形资产的购建），最后才用净额科目
+CAPEX_SINGLE_TAGS: Tuple[str, ...] = (
+    "PaymentsToAcquireOilAndGasProperty",
+    "PaymentsToExploreAndDevelopOilAndGasProperties",
+    "PurchaseOfPropertyPlantAndEquipmentIntangibleAssetsOtherThanGoodwillInvestmentPropertyAndOtherNoncurrentAssets",
+    "PaymentsForProceedsFromProductiveAssets",
+)
+
+
+def fallback_capex(value_of: Callable[[Tuple[str, ...]], Optional[float]]) -> Tuple[Optional[float], Optional[str]]:
+    """主科目没有数时的资本开支：value_of(科目组) 返回同一报表日的数或 None。返回（金额，所用科目）。"""
+    parts = [(tag, value_of((tag,))) for tag in CAPEX_COMPONENT_TAGS]
+    parts = [(tag, abs(v)) for tag, v in parts if v is not None]
+    if parts:
+        return sum(v for _, v in parts), "+".join(tag for tag, _ in parts)
+    for tag in CAPEX_SINGLE_TAGS:
+        v = value_of((tag,))
+        if v is not None:
+            return abs(v), tag
+    return None, None
+
 INTANGIBLE_CAPEX_TAGS: Tuple[str, ...] = (
     "PaymentsToAcquireIntangibleAssets",
     "PaymentsToAcquireIntangibleAssetsClassifiedAsInvestingActivities",
@@ -91,6 +122,15 @@ CASH_TAGS: Tuple[str, ...] = (
     "CashAndCashEquivalents",
     "Cash",
 )
+
+# 可随时变现的短期投资：与现金一起抵减有息负债。按顺序取第一个当期有数的科目，不跨科目相加（后两项常是第一项的细分）
+SHORT_TERM_INVESTMENT_TAGS: Tuple[str, ...] = (
+    "ShortTermInvestments",
+    "MarketableSecuritiesCurrent",
+    "AvailableForSaleSecuritiesDebtSecuritiesCurrent",
+)
+# 现金科目本身已含短期投资时（取到的就是这个科目的数），不再另加短期投资
+CASH_INCLUDING_SHORT_TERM_TAGS: Tuple[str, ...] = ("CashAndShortTermInvestments",)
 
 SHARES_TAGS: Tuple[str, ...] = (
     "WeightedAverageNumberOfDilutedSharesOutstanding",
@@ -123,6 +163,7 @@ PRETAX_INCOME_TAGS: Tuple[str, ...] = (
 
 INTEREST_EXPENSE_TAGS: Tuple[str, ...] = (
     "InterestExpense",
+    "InterestExpenseNonoperating",  # 2023 年后不少公司（AT&T、英伟达）改用这个科目列示利息费用
     "InterestExpenseDebt",
     "InterestAndDebtExpense",
 )
@@ -190,6 +231,7 @@ DEBT_BASIS_NONCURRENT_ONLY = "NONCURRENT_ONLY"                  # 只列示一�
 DEBT_BASIS_CURRENT_ONLY = "CURRENT_ONLY"                        # 只列示一年内到期部分
 DEBT_BASIS_SINGLE_INSTRUMENT = "SINGLE_INSTRUMENT"              # 只按单项债务工具列示，合计可能偏低
 DEBT_BASIS_NOT_REPORTED = "NOT_REPORTED"                        # 财报没有任何有息负债科目
+DEBT_BASIS_NONE_EVIDENT = "NONE_EVIDENT"                        # 没有有息负债科目，也没有利息费用：按没有有息负债计
 # 合计覆盖了全部有息负债的得出方式；其余方式的合计可能偏低，页面按规则表登记的说明提示
 DEBT_COMPLETE_BASES = (DEBT_BASIS_REPORTED_TOTAL, DEBT_BASIS_CURRENT_PLUS_NONCURRENT, DEBT_BASIS_LONG_PLUS_SHORT)
 DEBT_SPLIT_TOLERANCE = 0.02  # 期限拆分两项相加与合计的差在此比例以内才给出拆分（差额多为未摊销的发行费用与折价）

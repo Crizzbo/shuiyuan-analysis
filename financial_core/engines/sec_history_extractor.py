@@ -101,6 +101,7 @@ def extract_multi_year_history(
     ni_s = _ann(collector_cls.NET_INCOME_TAGS)
     cfo_s = _ann(collector_cls.CFO_TAGS)
     cap_s = _ann(collector_cls.CAPEX_TAGS)
+    cap_fallback_s = {tag: _ann((tag,)) for tag in _tags.CAPEX_COMPONENT_TAGS + _tags.CAPEX_SINGLE_TAGS}
     intang_s = _ann(collector_cls.INTANGIBLE_CAPEX_TAGS)
     cash_s = _ann(collector_cls.CASH_TAGS)
     debt_series: Dict[Tuple[str, ...], Any] = {}  # 有息负债各组科目的年度序列，按组缓存
@@ -136,9 +137,13 @@ def extract_multi_year_history(
         ebit = collector_cls._match_series_val(op_s, end_dt, strict=True)
         ni = collector_cls._match_series_val(ni_s, end_dt, strict=True)
         cfo = collector_cls._match_series_val(cfo_s, end_dt, strict=True)
-        cap = abs(collector_cls._match_series_val(cap_s, end_dt, strict=True) or 0.0)
+        cap = collector_cls._match_series_val(cap_s, end_dt, strict=True)
+        if cap is None:
+            cap, _ = _tags.fallback_capex(
+                lambda group, d=end_dt: collector_cls._match_series_val(cap_fallback_s[group[0]], d, strict=True))
         icx = abs(collector_cls._match_series_val(intang_s, end_dt, strict=True) or 0.0)
-        fcf = (cfo - cap) if cfo is not None else None
+        # 资本开支未披露时自由现金流也记未披露，不把整笔经营现金流当成自由现金流
+        fcf = (cfo - abs(cap)) if (cfo is not None and cap is not None) else None
         cash = collector_cls._match_series_val(cash_s, end_dt, strict=True)
         debt = _debt_at(end_dt)
         eq = collector_cls._match_series_val(eq_s, end_dt, strict=True)

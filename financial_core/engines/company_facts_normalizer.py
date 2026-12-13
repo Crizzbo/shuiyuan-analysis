@@ -116,7 +116,7 @@ class NormalizedCompanyFacts:
     stockholders_equity: Optional[float]
     cash: Optional[float]
     total_debt: Optional[float]
-    net_debt: Optional[float]
+    net_debt: Optional[float]  # 有息负债 − 现金 − 短期投资（金融业不减短期投资）
     diluted_shares: Optional[float]
     short_term_debt: Optional[float] = None
     long_term_debt: Optional[float] = None
@@ -138,6 +138,7 @@ class NormalizedCompanyFacts:
     debt_unverified_equity_only: bool = False
     adr_fx_diag: Optional[str] = None
     jp_enrich_diag: Optional[str] = None
+    short_term_investments: Optional[float] = None  # 可随时变现的短期投资；金融业为 None
     jp_split_diag: Optional[str] = None
     normalized_table: Dict[str, Any] = field(default_factory=dict)
     diagnostics: List[str] = field(default_factory=list)
@@ -293,7 +294,10 @@ def build_normalized_company_facts(
     liab = _parse_field(tbl, "total_liabilities")
     eq = _parse_field(tbl, "stockholders_equity", "equity", "total_equity")
     debt = _parse_field(tbl, "total_debt")
-    net_debt = (debt - cash) if (debt is not None and cash is not None) else None
+    # 可随时变现的短期投资与现金一起抵减有息负债；银行、保险的投资是经营资产，不抵减
+    sti = None if is_financial_industry else _parse_field(tbl, "short_term_investments")
+    liquid = (cash + (sti or 0.0)) if cash is not None else None
+    net_debt = (debt - liquid) if (debt is not None and liquid is not None) else None
 
     is_bal: Optional[bool] = None
     b_diff: Optional[float] = None
@@ -362,6 +366,7 @@ def build_normalized_company_facts(
         cash=cash,
         total_debt=debt,
         net_debt=net_debt,
+        short_term_investments=sti,
         diluted_shares=shares,
         short_term_debt=_parse_field(tbl, "short_term_debt"),
         long_term_debt=_parse_field(tbl, "long_term_debt"),
@@ -447,7 +452,8 @@ def build_statement_metrics_dict(norm: NormalizedCompanyFacts) -> Dict[str, Any]
         "total_debt": debt,
         "cash": cash,
         "shares": norm.diluted_shares,
-        "net_cash": (cash - debt) if (cash is not None and debt is not None) else None,
+        "short_term_investments": norm.short_term_investments,
+        "net_cash": -norm.net_debt if norm.net_debt is not None else None,
         "gross_margin_pct": round((gp / rev) * 100.0, 2) if (gp is not None and rev and rev > 0) else None,
         "operating_margin_pct": round((ebit / rev) * 100.0, 2) if (ebit is not None and rev and rev > 0) else None,
         "fcf_conversion_pct": round((fcf / ni) * 100.0, 2) if (fcf is not None and ni and ni != 0) else None,

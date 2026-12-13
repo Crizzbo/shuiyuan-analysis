@@ -234,6 +234,10 @@ def build_trailing_twelve_months(companyfacts: Dict[str, Any], annual_table: Dic
 
     pairs = {key: _flow_ttm(namespaces, tags, unit, annual_end, q_end, tol) for key, tags, _abs in _FLOWS}
     ttm = {key: pair[0] for key, pair in pairs.items()}
+    # 年报资本开支取自补充科目时，季报按同样的科目逐个合计（任一科目对不上就当没取到）
+    if annual_table.get("capex_basis"):
+        parts = [_flow_ttm(namespaces, (tag,), unit, annual_end, q_end, tol)[0] for tag in str(annual_table["capex_basis"]).split("+")]
+        ttm["capex"] = sum(abs(p) for p in parts) if parts and all(p is not None for p in parts) else None
     for key, _, take_abs in _FLOWS:
         if take_abs and ttm[key] is not None:
             ttm[key] = abs(ttm[key])
@@ -274,7 +278,9 @@ def build_trailing_twelve_months(companyfacts: Dict[str, Any], annual_table: Dic
         table.update(income_tax_expense=ttm["income_tax_expense"], pretax_income=ttm["pretax_income"], effective_tax_rate=rate)
     cogs = table.get("cost_of_revenue")
     table["gross_profit"] = (table["revenue"] - cogs) if cogs else float(annual_table.get("gross_profit") or 0.0) * ratio
-    table["free_cash_flow"] = table["operating_cash_flow"] - float(table.get("capex") or 0.0)
+    # 资本开支未披露时自由现金流同样未披露，不把整笔经营现金流当成自由现金流
+    capex_now = table.get("capex")
+    table["free_cash_flow"] = table["operating_cash_flow"] - float(capex_now) if capex_now is not None else None
 
     table.update(sheet, balance_sheet_balanced=True)
     cash = _same_tag_instant(namespaces, _tags.CASH_TAGS, unit, annual_end, annual_table.get("cash"), q_end)
@@ -284,6 +290,14 @@ def build_trailing_twelve_months(companyfacts: Dict[str, Any], annual_table: Dic
         at_quarter_end.append("cash")
     else:
         notes.append("季报现金无同口径科目，沿用年报")
+    if annual_table.get("short_term_investments") is not None:
+        sti = _same_tag_instant(namespaces, _tags.SHORT_TERM_INVESTMENT_TAGS, unit, annual_end,
+                                annual_table.get("short_term_investments"), q_end)
+        if sti is not None and 0.0 <= sti <= sheet["total_assets"]:
+            table["short_term_investments"] = sti
+            at_quarter_end.append("short_term_investments")
+        else:
+            notes.append("季报短期投资无同口径科目，沿用年报")
     # 有息负债：季末各组科目按与年报相同的方式得出合计。季末合计完整、或得出方式与年报相同时采用；
     # 季报列示得比年报少（合计可能偏低）时沿用年报，不混口径
     debt = _tags.compose_debt(lambda tag_group: _instant(namespaces, tag_group, unit, q_end, QUARTERLY_FORMS)[0])

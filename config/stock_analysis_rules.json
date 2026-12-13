@@ -52,6 +52,7 @@
     "total_assets": "总资产",
     "stockholders_equity": "股东权益",
     "cash": "现金",
+    "short_term_investments": "短期投资",
     "total_debt": "有息负债",
     "short_term_debt": "短期有息负债",
     "long_term_debt": "长期有息负债",
@@ -91,7 +92,8 @@
     "disclosure_stances": {"alert": "要立即核对", "watch": "需关注", "neutral": "例行事项"},
     "financial_not_applicable": "银行与保险公司的资产、负债和现金流以存贷款与保险准备金为主，这项按一般企业的口径计算没有意义",
     "debt_basis_notes": {
-      "NOT_REPORTED": "财报没有列示任何有息负债科目，这里按没有有息负债计算",
+      "NOT_REPORTED": "财报没有列示有息负债科目，却有利息费用，有息负债未知",
+      "NONE_EVIDENT": "财报没有列示有息负债科目，利息费用也很少，按没有有息负债计算",
       "SINGLE_INSTRUMENT": "财报只按单项债务工具列示，有息负债取其中最大的一组，合计可能偏低",
       "NONCURRENT_ONLY": "财报只列示了一年以上的有息负债，一年内到期的部分按没有计算",
       "CURRENT_ONLY": "财报只列示了一年内到期的有息负债，一年以上的部分按没有计算"

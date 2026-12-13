@@ -26,6 +26,7 @@ _MONETARY_KEYS = (
     "free_cash_flow",
     "cash",
     "cash_and_equivalents",
+    "short_term_investments",
     "total_assets",
     "total_liabilities",
     "stockholders_equity",

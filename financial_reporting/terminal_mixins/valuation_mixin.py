@@ -344,6 +344,11 @@ class TerminalValuationMixin:
                 "cash_and_equivalents", "total_debt", "free_cash_flow"))
             if fcf is None and filing["operating_cash_flow"] is not None and filing["capex"] is not None:
                 fcf = filing["operating_cash_flow"] - abs(filing["capex"])
+            # 银行、保险按剩余收益估值，不用自由现金流；年报多不单列资本开支，按经营现金流列示，仅作参考
+            financial_cash_flow_note = None
+            if fcf is None and is_financial_ind and filing["operating_cash_flow"] is not None:
+                fcf = filing["operating_cash_flow"]
+                financial_cash_flow_note = "年报未单列资本开支，现金流一栏按经营现金流列示；银行与保险按剩余收益估值，不用这个数"
             shares = nf.diluted_shares
             if any(value is None for value in (op_inc, net_inc, cash, fcf, shares)) or shares <= 0:
                 raise ValueError("等待补全现金流、资本结构或股本")
@@ -388,7 +393,8 @@ class TerminalValuationMixin:
 
         is_balanced = True  # 不平的三表已在上面 ingest_company_financials 的刚性平账自检处被拦截
         balance_diff = round(assets - liabilities - equity, 2)
-        net_debt: Optional[float] = (debt - cash) if debt is not None else None
+        sti = nf.short_term_investments  # 可随时变现的短期投资，与现金一起抵减有息负债（金融业为 None）
+        net_debt: Optional[float] = (debt - cash - (sti or 0.0)) if debt is not None else None
 
         custom_rf = adj_rf
         risk_free_rate: Optional[float] = None
@@ -421,6 +427,8 @@ class TerminalValuationMixin:
         currency_symbol = "$" if currency == "USD" else "¥"
         small_cap_add = 0.0
         valuation_diagnostics = []
+        if financial_cash_flow_note:
+            valuation_diagnostics.append(financial_cash_flow_note)
         if basis["financial_basis_note"]:
             valuation_diagnostics.append(basis["financial_basis_note"])
         if adr_fx_diag:
@@ -620,6 +628,7 @@ class TerminalValuationMixin:
             "shares_formatted": f"{shares / 1e9:.2f} B 股" if shares >= 1e9 else f"{shares / 1e6:.2f} M 股",
             "cash": cash,
             "cash_formatted": f"{currency_symbol}{cash / 1e9:.2f} B" if cash >= 1e9 else f"{currency_symbol}{cash / 1e6:.2f} M",
+            "short_term_investments": sti,
             "total_debt": debt,
             "debt_formatted": debt_fmt,
             "net_debt": net_debt,
@@ -773,6 +782,17 @@ class TerminalValuationMixin:
             else "多阶段企业自由现金流折现模型 (Multistage FCFF DCF)"
         )
 
+        # 企业自由现金流口径：年报的“经营现金流 − 资本开支”已经扣过利息，折现后再减净负债会把债务算两遍。
+        # 加回税后利息，还原成付息前的现金流；用户自填现金流时按所填数字，不再调整
+        after_tax_interest = 0.0
+        if (not use_residual_income and adj_cash_flow is None and raw_int_exp is not None and raw_int_exp > 0
+                and debt is not None and debt > 0):
+            after_tax_interest = round(raw_int_exp * (1.0 - tax_rate), 2)
+            valuation_diagnostics.append(
+                f"现金流加回税后利息 {currency_symbol}{after_tax_interest / 1e9:.2f}B（利息费用按税率 {tax_rate * 100:.0f}% 扣税后），"
+                "因为后面会整体扣掉净负债，避免利息和债务各扣一次"
+            )
+
         try:
             corridor_res = execute_corridor_valuation(
                 calculate,
@@ -784,6 +804,7 @@ class TerminalValuationMixin:
                 net_inc=net_inc,
                 fcf=fcf,
                 net_debt=net_debt,
+                after_tax_interest=after_tax_interest,
                 ke_val_dec=ke_val_dec,
                 long_run_ke_dec=float(long_run_calc["result"]["cost_of_equity"]),
                 adj_discount_rate=adj_discount_rate,

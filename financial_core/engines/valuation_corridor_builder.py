@@ -505,11 +505,15 @@ def execute_corridor_valuation(
     long_run_ke_dec: float,
     adj_discount_rate: Optional[float],
     scenarios: Dict[str, Any],
+    after_tax_interest: float = 0.0,
 ) -> Dict[str, Any]:
     """执行三态剩余收益 (银行/保险) 或多阶段 FCFF DCF 测算，组装估值走廊与安全边际评级.
 
     三态只改变经营结果（增长或 ROE 路径），折现率统一；另算一档“市场估值回落参考价”：
     经营按中性情景，折现改用长期常规回报下的资本成本（long_run_ke_dec / normalized_*），单独列示。
+
+    after_tax_interest：企业自由现金流口径下加回的税后利息。年报自由现金流（经营现金流 − 资本开支）
+    已扣利息，企业价值随后又整体扣净负债，不加回就会把债务算两遍。三个情景与反推增速同样加回。
     """
     base_r = scenarios["base_discount_rate"]
     cons_r = scenarios["cons_discount_rate"]
@@ -574,9 +578,11 @@ def execute_corridor_valuation(
     else:
         fcff_net_debt = float(net_debt or 0.0)
         # 周期行业：保守用周期中位现金流，中性用当前与周期中位的加权，乐观用当前；非周期三者都是当前现金流
-        cons_cash_flow = scenarios.get("cons_cash_flow") or fcf
+        ati = float(after_tax_interest or 0.0)
+        cons_cash_flow = round((scenarios.get("cons_cash_flow") or fcf) + ati, 2)
+        opt_cash_flow = round(fcf + ati, 2)
         w = scenarios.get("cyclical_current_weight_in_base", 1.0)
-        base_cash_flow = round(w * fcf + (1.0 - w) * cons_cash_flow, 2)
+        base_cash_flow = round(w * opt_cash_flow + (1.0 - w) * cons_cash_flow, 2)
         dcf_base = calc_fn("multistage_dcf", {
             "cash_flow": base_cash_flow, "growth_rates": base_g, "discount_rate": base_r,
             "terminal_discount_rate": scenarios["base_terminal_discount_rate"],
@@ -588,7 +594,7 @@ def execute_corridor_valuation(
             "terminal_growth": cons_tg, "shares": shares, "net_debt": fcff_net_debt, "scope": "FCFF",
         })
         dcf_opt = calc_fn("multistage_dcf", {
-            "cash_flow": fcf, "growth_rates": opt_g, "discount_rate": opt_r,
+            "cash_flow": opt_cash_flow, "growth_rates": opt_g, "discount_rate": opt_r,
             "terminal_discount_rate": scenarios["opt_terminal_discount_rate"],
             "terminal_growth": opt_tg, "shares": shares, "net_debt": fcff_net_debt, "scope": "FCFF",
         })

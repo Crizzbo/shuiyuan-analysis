@@ -41,6 +41,7 @@ STATEMENT_FIELDS = {
     "free_cash_flow": "free_cash_flow", "total_assets": "total_assets", "stockholders_equity": "stockholders_equity",
     "cash": "cash", "total_debt": "total_debt", "short_term_debt": "short_term_debt", "long_term_debt": "long_term_debt",
     "inventory": "inventory", "diluted_shares": "diluted_shares", "depreciation": "depreciation",
+    "short_term_investments": "short_term_investments",
 }
 
 
@@ -133,7 +134,8 @@ def _latest_balance(ttm_table: Optional[Dict[str, Any]], normalize: Any) -> Opti
     nf = normalize(ttm_table)
     if nf.adr_currency_blocked or not nf.period_end:
         return None
-    picked = {"cash": nf.cash if "cash" in taken else None, "diluted_shares": nf.diluted_shares if "shares" in taken else None}
+    picked = {"cash": nf.cash if "cash" in taken else None, "diluted_shares": nf.diluted_shares if "shares" in taken else None,
+              "short_term_investments": nf.short_term_investments if "short_term_investments" in taken else None}
     if "total_debt" in taken:
         picked.update(total_debt=nf.total_debt, short_term_debt=nf.short_term_debt, long_term_debt=nf.long_term_debt)
     return BalanceSnapshot(
