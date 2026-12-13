@@ -150,3 +150,38 @@ def solve_implied_return(streams: Sequence[CashFlowStream], *, lower: float, upp
         if hi - lo < tolerance:
             break
     return (lo + hi) / 2.0
+
+
+@dataclass(frozen=True)
+class CapitalLeg:
+    """一家公司估值时资本成本用的权重口径：市值、有息负债（毛额）与税后债务成本。"""
+
+    market_equity: float
+    market_debt: float
+    after_tax_cost_of_debt: float
+
+
+def equity_return_from_enterprise_return(enterprise_return: float, legs: Sequence[CapitalLeg]) -> Optional[float]:
+    """把反推出的“整家公司”回报换成股东要求的回报。
+
+    反推解的是让预测自由现金流（属于股东和债权人）的现值等于企业价值的折现率，相当于市场整体的
+    加权资本成本。个股估值的加权资本成本 = 市值权重 × 股东回报 + 负债权重 × 税后债务成本，
+    所以按同一口径反过来求：股东回报 = (回报 × (市值 + 负债) − 负债 × 税后债务成本) ÷ 市值。
+    市场整体贝塔按 1 计，股东回报减无风险利率即风险溢价。
+    """
+    equity = sum(leg.market_equity for leg in legs)
+    if not legs or equity <= 0:
+        return None
+    capital = sum(leg.market_equity + leg.market_debt for leg in legs)
+    debt_cost = sum(leg.market_debt * leg.after_tax_cost_of_debt for leg in legs)
+    return (enterprise_return * capital - debt_cost) / equity
+
+
+def enterprise_return_from_equity_return(equity_return: float, legs: Sequence[CapitalLeg]) -> Optional[float]:
+    """反方向：给定股东回报，按同一组权重求整家公司的回报（用于按长期常规溢价折现全市场）。"""
+    capital = sum(leg.market_equity + leg.market_debt for leg in legs)
+    if not legs or capital <= 0:
+        return None
+    equity = sum(leg.market_equity for leg in legs)
+    debt_cost = sum(leg.market_debt * leg.after_tax_cost_of_debt for leg in legs)
+    return (equity_return * equity + debt_cost) / capital

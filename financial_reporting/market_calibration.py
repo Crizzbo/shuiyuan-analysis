@@ -20,16 +20,21 @@ from statistics import median
 from financial_core.engines.market_calibration_math import (
     BetaEstimate,
     BetaPrior,
+    CapitalLeg,
     CashFlowStream,
     aggregate_value,
     build_beta_priors,
+    enterprise_return_from_equity_return,
+    equity_return_from_enterprise_return,
     solve_implied_return,
 )
 from financial_core.engines.valuation_params import load_valuation_params, valuation_params_version
 from finance_tools.governance_and_pipeline.append_only_store import write_append_only
 from financial_reporting.analysis_snapshot import quote_trading_date
 
-SCHEMA = "market_calibration.v1"
+# v2：反推出的整家公司回报先按市值与负债权重换成股东回报，再减无风险利率得到风险溢价。
+# v1 直接拿整家公司回报减无风险利率，把债务的低成本摊进了股东溢价，溢价偏低、估值偏高；v1 文件不再提供溢价。
+SCHEMA = "market_calibration.v2"
 
 
 def calibration_root(data_dir: Path) -> Path:
@@ -52,6 +57,7 @@ def build_market_calibration(svc: Any, market: str) -> Dict[str, Any]:
         members.pop(t)
 
     streams: List[CashFlowStream] = []
+    legs: List[CapitalLeg] = []
     betas: Dict[str, List[BetaEstimate]] = defaultdict(list)
     rates: List[float] = []
     trading_date = calibration_trading_date(members.values(), market)
@@ -72,7 +78,11 @@ def build_market_calibration(svc: Any, market: str) -> Dict[str, Any]:
             if reason == "UNOFFICIAL_FILING":
                 unofficial += 1
             continue
+        leg = constituent_leg(data)
+        if leg is None:
+            continue
         streams.append(stream)
+        legs.append(leg)
         rates.append(float(data["underlying_facts"]["risk_free_rate"]))
 
     priors, market_prior = build_beta_priors(
@@ -81,6 +91,7 @@ def build_market_calibration(svc: Any, market: str) -> Dict[str, Any]:
     )
     risk_free = median(rates) if rates else None
     implied = None
+    implied_equity = None
     status = "INSUFFICIENT_CONSTITUENTS"
     if len(streams) >= mi["min_constituents"] and risk_free is not None:
         lo, hi = mi["solve_bounds"]
@@ -88,14 +99,21 @@ def build_market_calibration(svc: Any, market: str) -> Dict[str, Any]:
         lo = max(lo, max(s.terminal_growth for s in streams) + 0.001)
         implied = solve_implied_return(streams, lower=lo, upper=hi)
         status = "SOLVED" if implied is not None else "NO_SOLUTION"
-    implied_erp = (implied - risk_free) if implied is not None else None
+    if implied is not None:
+        # 反推的是整家公司（股东 + 债权人）的回报，换成股东回报后才是风险溢价的口径
+        implied_equity = equity_return_from_enterprise_return(implied, legs)
+        if implied_equity is None:
+            status = "NO_SOLUTION"
+    implied_erp = (implied_equity - risk_free) if implied_equity is not None else None
     if implied_erp is not None and not (mi["erp_bounds"][0] <= implied_erp <= mi["erp_bounds"][1]):
         status = "OUT_OF_BOUNDS"
 
     long_run_erp = params["cost_of_capital"]["equity_risk_premium"]["normal"]
     market_gap = None
     if streams and risk_free is not None:
-        value_long_run = aggregate_value(streams, risk_free + long_run_erp)
+        # 长期常规溢价是股东口径，折现整家公司的现金流前先换成同一组权重下的整体回报
+        long_run_rate = enterprise_return_from_equity_return(risk_free + long_run_erp, legs) or (risk_free + long_run_erp)
+        value_long_run = aggregate_value(streams, long_run_rate)
         market_gap = sum(s.enterprise_value for s in streams) / value_long_run - 1.0
 
     payload = {
@@ -112,8 +130,13 @@ def build_market_calibration(svc: Any, market: str) -> Dict[str, Any]:
         # 同一家公司的非主交易代码（优先股、票据、其他股份类别、场外重复挂牌），未计入反推
         "excluded_secondary_listings": len(secondary),
         "risk_free_rate": risk_free,
+        # implied_return：整家公司回报；implied_equity_return：换算后的股东回报；implied_erp 由后者减无风险利率
         "implied_return": implied,
+        "implied_equity_return": implied_equity,
         "implied_erp": implied_erp,
+        "aggregate_debt_weight": (
+            round(sum(l.market_debt for l in legs) / sum(l.market_equity + l.market_debt for l in legs), 4) if legs else None
+        ),
         "long_run_erp": long_run_erp,
         "market_premium_over_long_run_pct": round(market_gap * 100.0, 1) if market_gap is not None else None,
         "beta_priors": {
@@ -154,6 +177,16 @@ def constituent_stream(data: Dict[str, Any], admitted: frozenset) -> Tuple[Optio
         terminal_growth=float(base["terminal_growth_pct"]) / 100.0,
         enterprise_value=float(facts["market_equity"]) + float(facts["net_debt"]),
     ), None
+
+
+def constituent_leg(data: Dict[str, Any]) -> Optional[CapitalLeg]:
+    """一家公司估值时资本成本用的市值、有息负债与税后债务成本；缺任何一项返回 None。"""
+    facts = data.get("underlying_facts") or {}
+    wacc = data.get("capital_cost_wacc") or {}
+    equity, debt, kd_pct = facts.get("market_equity"), facts.get("market_debt"), wacc.get("after_tax_cost_of_debt_pct")
+    if equity is None or debt is None or kd_pct is None or float(equity) <= 0:
+        return None
+    return CapitalLeg(market_equity=float(equity), market_debt=max(0.0, float(debt)), after_tax_cost_of_debt=float(kd_pct) / 100.0)
 
 
 def _prior_dict(prior: BetaPrior) -> Dict[str, Any]:
@@ -200,7 +233,8 @@ def beta_prior_for(calibration: Optional[Dict[str, Any]], industry_id: str) -> B
 
 def usable_implied_erp(calibration: Optional[Dict[str, Any]]) -> Optional[float]:
     """校准状态为 SOLVED 时返回市场隐含风险溢价，否则 None（调用方改用长期常规值并明示）。"""
-    if calibration and calibration.get("status") == "SOLVED" and calibration.get("implied_erp") is not None:
+    if (calibration and calibration.get("schema") == SCHEMA and calibration.get("status") == "SOLVED"
+            and calibration.get("implied_erp") is not None):
         return float(calibration["implied_erp"])
     return None
 
@@ -280,6 +314,11 @@ def resolve_cost_of_capital_choice(
     implied = usable_implied_erp(calibration)
     if implied is not None:
         erp_basis_zh = f"市场隐含回报反推 {implied * 100:.2f}%（{calibration['trading_date']}，{calibration['constituents']} 家官方财报成分股）"
+    elif calibration and calibration.get("schema") != SCHEMA:
+        erp_basis_zh = (
+            f"长期常规 {long_run * 100:.1f}%（{calibration.get('trading_date')} 的市场反推按旧算法生成，"
+            f"把债务成本也算进了股东溢价，需重新生成一次市场校准后才采用）"
+        )
     elif calibration and calibration.get("status") == "INSUFFICIENT_CONSTITUENTS":
         erp_basis_zh = (
             f"长期常规 {long_run * 100:.1f}%（{calibration['trading_date']} 市场反推样本不足："
