@@ -22,6 +22,14 @@ import { FilingsReplenishmentPanel } from './collection/FilingsReplenishmentPane
 import { DatabaseIcon, LayersIcon, ZapIcon } from './common'
 import { formatNumber } from '../utils/format'
 
+const REPLENISHMENT_STATUS_ZH: Record<string, string> = {
+  PENDING: '待补充',
+  PRIORITIZED: '高优先补数',
+  VERIFIED: '已核验',
+  COMPLETED: '已补齐',
+  IGNORED: '已忽略',
+}
+
 interface CollectionTabProps {
   refreshKey?: number
   onAudit?: () => void
@@ -227,7 +235,7 @@ export function CollectionTab({
     showToast({
       type: 'info',
       title: `启动指定行情报价同步 (${parsedTickerList.length} 只标的)`,
-      message: '正在通过 Google Sheets 并发调度引擎拉取最新报价并执行时效验真...',
+      message: '正在从 Google Sheets 拉取最新报价，并核对报价是否过期…',
     })
     const timer = window.setInterval(() => {
       setBatchProgress((prev) => (prev === null || prev >= 85 ? prev : prev + 25))
@@ -297,7 +305,7 @@ export function CollectionTab({
         showToast({
           type: 'success',
           title: `任务已提交: ${task.name || task.id}${cleanTicker ? ` (${cleanTicker})` : ''}`,
-          message: `正在后台队列执行 (Run ID: ${res.data?.run_id?.slice(0, 8) || 'QUEUED'})`,
+          message: '已排入后台，完成后这里会自动刷新。',
         })
         window.setTimeout(() => void loadData(), 1500)
       } else {
@@ -331,7 +339,7 @@ export function CollectionTab({
     try {
       const res = await api.updateCollectionStatus({ target: 'replenishment', ticker, status: newStatus, market })
       if (res.ok) {
-        showToast({ type: 'success', title: `状态更新成功: ${ticker}`, message: `财报补数状态已更新为: ${newStatus}` })
+        showToast({ type: 'success', title: `状态更新成功: ${ticker}`, message: `财报补数状态已更新为：${REPLENISHMENT_STATUS_ZH[newStatus] ?? '已更新'}` })
         setReplenishmentItems((prev) =>
           prev.map((item) => (item.ticker === ticker ? { ...item, status: newStatus as ReplenishmentTaskItem['status'] } : item))
         )
@@ -511,9 +519,9 @@ export function CollectionTab({
           </div>
 
           <div className="text-xs text-[var(--text-muted)] font-mono">
-            {operationTab === 'quotes' && '数据分类: 实时行情与收盘报价'}
-            {operationTab === 'reconciliation' && '数据分类: 核心投研池自动保鲜 + 全盘背景 250 日 OHLCV 归档'}
-            {operationTab === 'filings_queue' && '数据分类: SEC EDGAR / TDnet 官方权威财报原档'}
+            {operationTab === 'quotes' && '数据分类：实时行情与收盘报价'}
+            {operationTab === 'reconciliation' && '数据分类：重点研究股票自动更新，全市场近 250 个交易日日线归档'}
+            {operationTab === 'filings_queue' && '数据分类：美国证监会与东京证券交易所的官方财报原文'}
           </div>
         </div>
 

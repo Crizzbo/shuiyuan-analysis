@@ -21,7 +21,7 @@ const STAGES = [
   { id: 'radar', label: '3. 突发事件雷达', sub: '因果提炼与P0/P1' },
   { id: 'kline', label: '4. 日线时序对账', sub: '250日时序平账' },
   { id: 'audit', label: '5. 官方三表平账', sub: 'SEC 平账与账本验签' },
-  { id: 'valuation', label: '6. SEPA与DCF估值', sub: '动态利率估值走廊' },
+  { id: 'valuation', label: '6. 趋势筛选与估值', sub: '动态利率估值走廊' },
 ]
 
 export function MacroMicroOrchestratorCard({ pipelineStatus, onSyncComplete, universeTotal }: MacroMicroOrchestratorCardProps) {
@@ -51,7 +51,7 @@ export function MacroMicroOrchestratorCard({ pipelineStatus, onSyncComplete, uni
     showToast({
       type: 'info',
       title: '启动宏微观全流程流水线调度',
-      message: '正在按序串联：宏观基准 ➔ 全盘现价 ➔ 事件雷达 ➔ 日线对账 ➔ 财报三表 ➔ DCF估值...',
+      message: '正在依次运行：宏观基准 ➔ 全盘现价 ➔ 消息采集 ➔ 日线对账 ➔ 财报三表 ➔ 估值…',
     })
 
     try {

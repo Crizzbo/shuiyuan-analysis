@@ -208,7 +208,7 @@ export function DataInventoryOverview({
             </div>
             <div className="flex justify-between items-center text-xs font-mono text-[var(--text-muted)]">
               <span className="text-teal-700 dark:text-teal-300 font-bold">{hasInv ? `${inventory?.macro?.total_series ?? 0} 序列` : '--'} 就绪</span>
-              <span>TIPS/利差</span>
+              <span>通胀保值债与利差</span>
             </div>
           </div>
         </div>

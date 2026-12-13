@@ -82,7 +82,7 @@ export function KlineCalibrationPanel({
           className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-sky-600 hover:bg-sky-500 text-white shadow-2xs cursor-pointer transition-all inline-flex items-center gap-1 shrink-0"
         >
           <ZapIcon className="w-3 h-3" />
-          <span>立即后台增量补偿 (US+JP)</span>
+          <span>立即在后台补齐美股与日股</span>
         </button>
       </div>
 
@@ -207,7 +207,7 @@ export function KlineCalibrationPanel({
                 {gt === 'GAPS' && '存在缺口 (<200日)'}
                 {gt === 'MISSING' && '零K线缺失'}
                 {gt === 'UNDER_200' && '不足200日'}
-                {gt === 'READY' && 'SEPA已就绪 (>=200日)'}
+                {gt === 'READY' && '已满 200 日'}
                 {gt === 'ALL' && '全市场'}
               </button>
             ))}
@@ -290,7 +290,7 @@ export function KlineCalibrationPanel({
                         : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/35'
                     }`}
                   >
-                    {item.gap_status === 'READY' ? 'SEPA就绪' : item.gap_status === 'UNDER_200' ? '不足200日' : '完全缺失'}
+                    {item.gap_status === 'READY' ? '已满 200 日' : item.gap_status === 'UNDER_200' ? '不足200日' : '完全缺失'}
                   </span>
                 </div>
               </div>

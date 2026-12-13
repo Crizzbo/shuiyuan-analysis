@@ -31,11 +31,11 @@ function renderPresetIcon(key: PresetIconKey) {
 }
 
 const PRESET_POOLS: readonly { id: string; label: string; iconKey: PresetIconKey; tickers: string }[] = [
-  { id: 'mag7', label: '科技七巨头 (Mag 7)', iconKey: 'layers', tickers: 'AAPL, MSFT, GOOGL, AMZN, NVDA, META, TSLA' },
-  { id: 'semis', label: '全球半导体算力 (Semis)', iconKey: 'zap', tickers: 'NVDA, TSM, ASML, AVGO, AMD, QCOM, AMAT, LRCX, MU, ARM' },
-  { id: 'jpx_prime', label: '东证核心龙头 (JPX Prime)', iconKey: 'chart', tickers: '8035, 6857, 9984, 7203, 6501, 7974' },
-  { id: 'macro', label: '大盘与避险 (Macro & ETF)', iconKey: 'shield', tickers: 'SPY, QQQ, DIA, IWM, TLT, GLD, 1306, ^N225VI' },
-  { id: 'defensive', label: '高分红防御资产 (Dividend)', iconKey: 'coins', tickers: 'SCHD, VIG, KO, PG, JNJ, XOM, CVX' },
+  { id: 'mag7', label: '科技七巨头', iconKey: 'layers', tickers: 'AAPL, MSFT, GOOGL, AMZN, NVDA, META, TSLA' },
+  { id: 'semis', label: '全球半导体', iconKey: 'zap', tickers: 'NVDA, TSM, ASML, AVGO, AMD, QCOM, AMAT, LRCX, MU, ARM' },
+  { id: 'jpx_prime', label: '东证核心龙头', iconKey: 'chart', tickers: '8035, 6857, 9984, 7203, 6501, 7974' },
+  { id: 'macro', label: '大盘与避险资产', iconKey: 'shield', tickers: 'SPY, QQQ, DIA, IWM, TLT, GLD, 1306, ^N225VI' },
+  { id: 'defensive', label: '高分红防御资产', iconKey: 'coins', tickers: 'SCHD, VIG, KO, PG, JNJ, XOM, CVX' },
 ]
 
 export interface BatchQuotesResultState {
@@ -180,7 +180,7 @@ export function BatchQuotesWorkbench({
             rows={2}
             value={batchTickersInput}
             onChange={(e) => onChangeInput(e.target.value)}
-            placeholder={`留空直接点击右侧按钮一键跑完全盘（${formatNumber(totalUniverse)} 家上市公司）；亦可输入任意指定代码进行精准补数 (如: NVDA, AAPL, 7203, TSLA)...`}
+            placeholder={`留空直接点击右侧按钮一键跑完全盘（${formatNumber(totalUniverse)} 家上市公司）；也可以输入指定代码单独补数，如 NVDA, AAPL, 7203, TSLA`}
             className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] px-3 py-2 text-xs font-mono text-[var(--text-primary)] placeholder-[var(--text-muted)] shadow-2xs focus:border-sky-500 focus:outline-hidden"
           />
         </div>
@@ -349,8 +349,8 @@ export function BatchQuotesWorkbench({
                   }`}
                 >
                   {mode === 'ALL' && `全部 (${batchResult.items?.length ?? 0})`}
-                  {mode === 'US' && `美股 US (${batchResult.items?.filter((i) => i.market === 'US').length ?? 0})`}
-                  {mode === 'JP' && `日股 JP (${batchResult.items?.filter((i) => i.market === 'JP').length ?? 0})`}
+                  {mode === 'US' && `美股 (${batchResult.items?.filter((i) => i.market === 'US').length ?? 0})`}
+                  {mode === 'JP' && `日股 (${batchResult.items?.filter((i) => i.market === 'JP').length ?? 0})`}
                   {mode === 'UP_ONLY' && (
                     <>
                       <TrendUpIcon className="w-3 h-3" />
@@ -361,7 +361,7 @@ export function BatchQuotesWorkbench({
               ))}
             </div>
 
-            <span className="text-xs text-[var(--text-muted)] font-mono">已归档至 data/google-finance/raw/</span>
+            <span className="text-xs text-[var(--text-muted)] font-mono">报价已存入本地行情归档</span>
           </div>
 
           <div className="overflow-x-auto rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] shadow-2xs">

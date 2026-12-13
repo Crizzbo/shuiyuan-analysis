@@ -21,6 +21,7 @@ from financial_core.engines.prediction_contract import RATING_LABELS_ZH, build_r
 from financial_core.engines.prediction_ledger import PredictionLedger
 
 from ._common import ROOT, _safe_read_json, _utc_now_iso, universe_counts
+from financial_reporting.collection_presentation import present_replenishment_item
 
 
 
@@ -580,7 +581,7 @@ class _PipelineAuditMixin:
         start = (pg - 1) * ps
         return self._envelope(
             {
-                "items": filtered[start : start + ps],
+                "items": [present_replenishment_item(t) for t in filtered[start : start + ps]],
                 "total": total,
                 "page": pg,
                 "page_size": ps,
@@ -713,7 +714,7 @@ class _PipelineAuditMixin:
                     facts_in = raw_json.get("raw_financials_table") if isinstance(raw_json, dict) and isinstance(raw_json.get("raw_financials_table"), dict) else raw_json
                     ingested = UnifiedDataCollectionGateway.ingest_company_financials(ticker, market, facts_in)
                 except Exception as exc:
-                    return self.error_envelope("FILING_IDENTITY_FAILED", f"JSON 财报三表平账核验未通过: {exc}", status_code=422)
+                    return self.error_envelope("FILING_IDENTITY_FAILED", f"财报文件读取或三张报表核对未通过：{exc}", status_code=422)
                 self.update_collection_item_status({"target": "replenishment", "ticker": ticker, "market": market, "status": "VERIFIED"})
                 return 200, self._envelope({"ticker": ticker, "status": "VERIFIED", "balance_sheet_status": ingested.get("balance_sheet_status")}, as_of=_utc_now_iso(), source=rel_path_raw, status="VERIFIED")
             return self.error_envelope("UNSUPPORTED_FORMAT", "仅支持导入 .pdf / .zip / .json 官方财报档案", status_code=400)

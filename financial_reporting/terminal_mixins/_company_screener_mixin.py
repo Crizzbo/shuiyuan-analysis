@@ -128,7 +128,7 @@ class _CompanyScreenerMixin:
                 else ("行情已就绪" if has_q else (
                     "初筛就绪 · 财报已归档" if (meta and has_f)
                     else ("财报已归档 · 日线归档" if (archived_fallback and has_f)
-                    else ("OHLCV 初筛就绪" if meta else ("财报已归档" if has_f else "待补数据")))
+                    else ("日线初筛就绪" if meta else ("财报已归档" if has_f else "待补数据")))
                 ))
             )
             raw_chg = (q_obj.get("change_percent") if q_obj else meta.get("change_pct"))
