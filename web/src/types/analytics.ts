@@ -226,6 +226,7 @@ export interface CompanyAnalysisData {
       gross_margin_status?: 'ABOVE' | 'WITHIN' | 'BELOW' | 'CYCLICAL' | 'UNDISCLOSED' | 'NOT_APPLICABLE' | null
       industry_gross_margin_range_pct?: [number, number] | null
       cost_of_revenue_basis?: string | null
+      revenue_basis?: string | null
       actual_dio_days?: number | null
       dio_verdict?: string | null
       dio_status?: 'HEALTHY' | 'SLOW' | 'WARNING' | 'PROCESS_INVENTORY' | null

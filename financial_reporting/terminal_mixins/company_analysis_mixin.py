@@ -429,6 +429,7 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
             float(actual_dio_val) if isinstance(actual_dio_val, (int, float)) else None,
             limit=8,
             cost_basis=(nf.normalized_table or {}).get("cost_of_revenue_basis"),
+            revenue_basis=(nf.normalized_table or {}).get("revenue_basis"),
         )
         # 存货快慢与行业对标同一句结论（按本行业健康线与警戒线），公司页各处不再各说各的
         if isinstance(inventory_probe, dict) and isinstance(company_vs_industry, dict) and company_vs_industry.get("dio_verdict"):

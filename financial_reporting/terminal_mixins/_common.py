@@ -558,6 +558,7 @@ def build_industry_peers_and_benchmark(
     dio_days: Optional[float],
     limit: int = 8,
     cost_basis: Optional[str] = None,
+    revenue_basis: Optional[str] = None,
 ) -> Tuple[List[Dict[str, Any]], Optional[Dict[str, Any]]]:
     """抽取同细分行业可比竞对公司快照，并将标的实际毛利/DIO与行业经济基线对标.
 
@@ -566,7 +567,7 @@ def build_industry_peers_and_benchmark(
     周期行业名单与说明取估值参数 cyclical 节（与周期估值规则同一份名单）。
     """
     from financial_core.engines.industry_taxonomy_bridge import IndustryTaxonomyBridge
-    from financial_core.engines.sec_xbrl_tags import COGS_BASIS_EXCL_DA
+    from financial_core.engines.sec_xbrl_tags import COGS_BASIS_EXCL_DA, REVENUE_BASIS_CONTRACT_PLUS_LEASE
     from financial_core.engines.valuation_params import load_valuation_params
 
     exclusions = _safe_read_json(ROOT / "config" / "industry_peer_exclusions.json", {})
@@ -672,6 +673,8 @@ def build_industry_peers_and_benchmark(
             gm_verdict = f"低于行业常态区间下沿 ({actual_gm_pct:.1f}% vs {gm_rng[0]:.0f}%~{gm_rng[1]:.0f}%，区间仅供参考)"
         if cost_basis == COGS_BASIS_EXCL_DA:
             gm_verdict += "（营业成本不含折旧摊销，毛利率比常规口径偏高）"
+        if revenue_basis == REVENUE_BASIS_CONTRACT_PLUS_LEASE:
+            gm_verdict += "（年报没有总营收，营业收入按客户合同收入加租金收入合计）"
 
     dio_verdict: Optional[str] = None
     dio_status: Optional[str] = None
@@ -701,6 +704,7 @@ def build_industry_peers_and_benchmark(
         "gross_margin_status": gm_status,
         "industry_gross_margin_range_pct": None if gm_status == "NOT_APPLICABLE" else [gm_rng[0], gm_rng[1]],
         "cost_of_revenue_basis": cost_basis,
+        "revenue_basis": revenue_basis,
         "actual_dio_days": round(dio_days, 1) if dio_days is not None else None,
         "dio_verdict": dio_verdict,
         "dio_status": dio_status,
