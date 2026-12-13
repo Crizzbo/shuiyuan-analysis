@@ -53,36 +53,41 @@ export function SepaFunnelAndSentimentCard({
         {funnel.screened && (() => {
           const tot = funnel.total_screened || 1
           // 占全盘比例；全盘扫描数为 0 时不给比例
-          const share = (n: number, digits = 1) =>
-            funnel.total_screened > 0 ? formatPct((n / funnel.total_screened) * 100, { digits }) : MISSING_VALUE
+          const share = (n: number | null, digits = 1) =>
+            n != null && funnel.total_screened > 0 ? formatPct((n / funnel.total_screened) * 100, { digits }) : MISSING_VALUE
+          const bar = (n: number | null, scale: number, floor: number) =>
+            n == null ? '0%' : `${Math.min(100, Math.max(floor, (n / tot) * 100 * scale))}%`
+          const rsStage = funnel.rs_threshold != null
+            ? `相对强度 ${formatNumber(funnel.rs_threshold, { digits: 0 })} 分以上`
+            : '相对强度达标'
           const stages = [
             { stage: '参与筛选的股票', count: funnel.total_screened, pct: '100%', barW: '100%', preset: { sepaStage: 'ALL' as const } },
             {
               stage: '站上 200 日牛熊线',
               count: funnel.stage_1_base_building,
               pct: share(funnel.stage_1_base_building),
-              barW: `${Math.min(100, Math.max(5, (funnel.stage_1_base_building / tot) * 100 * 3))}%`,
+              barW: bar(funnel.stage_1_base_building, 3, 5),
               preset: { sepaStage: 'STAGE2' as const },
             },
             {
               stage: '第二阶段主升浪结构',
               count: funnel.stage_2_trend_aligned,
               pct: share(funnel.stage_2_trend_aligned),
-              barW: `${Math.min(100, Math.max(5, (funnel.stage_2_trend_aligned / tot) * 100 * 5))}%`,
+              barW: bar(funnel.stage_2_trend_aligned, 5, 5),
               preset: { sepaStage: 'WATCHLIST' as const },
             },
             {
-              stage: '相对强度 80 分以上',
+              stage: rsStage,
               count: funnel.stage_3_near_high,
               pct: share(funnel.stage_3_near_high),
-              barW: `${Math.min(100, Math.max(4, (funnel.stage_3_near_high / tot) * 100 * 8))}%`,
+              barW: bar(funnel.stage_3_near_high, 8, 4),
               preset: { sepaStage: 'STAGE2' as const },
             },
             {
               stage: '波动收缩、临近突破',
               count: funnel.stage_4_vcp_candidates,
               pct: share(funnel.stage_4_vcp_candidates, 2),
-              barW: `${Math.min(100, Math.max(3, (funnel.stage_4_vcp_candidates / tot) * 100 * 40))}%`,
+              barW: bar(funnel.stage_4_vcp_candidates, 40, 3),
               preset: { sepaStage: 'PIVOT_READY' as const },
             },
           ]
@@ -116,7 +121,7 @@ export function SepaFunnelAndSentimentCard({
                       </span>
                     </div>
                     <span className="font-mono font-bold text-[var(--text-primary)]">
-                      {formatNumber(f.count)} 家 <span className="text-[var(--text-muted)] text-xs">({f.pct})</span> <span className="text-sky-600 dark:text-sky-400 opacity-0 group-hover:opacity-100">&rarr;</span>
+                      {f.count == null ? MISSING_VALUE : formatNumber(f.count)} 家 <span className="text-[var(--text-muted)] text-xs">({f.pct})</span> <span className="text-sky-600 dark:text-sky-400 opacity-0 group-hover:opacity-100">&rarr;</span>
                     </span>
                   </div>
                   <div className="w-full bg-slate-200/80 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">

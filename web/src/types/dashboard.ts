@@ -390,13 +390,16 @@ export interface MarketStatisticsData {
   }>
   sepa_funnel: {
     total_screened: number
-    stage_1_base_building: number
+    /** 旧版筛选结果没有这一层的同批计数时为 null */
+    stage_1_base_building: number | null
     stage_2_trend_aligned: number
     stage_3_near_high: number
     // 有没有全市场筛选结果；没有时各阶段的 0 不代表“筛过、没有”
     screened?: boolean
     screened_at?: string | null
     stage_4_vcp_candidates: number
+    /** 相对强度门槛（与个股页趋势模板同一份） */
+    rs_threshold?: number
     top_candidates: Array<{
       ticker: string
       name_zh: string

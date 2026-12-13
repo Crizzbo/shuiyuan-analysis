@@ -15,7 +15,14 @@ from financial_core.engines.prediction_ledger import PredictionLedger
 from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from finance_tools.governance_and_pipeline.company_names import display_name
 from finance_tools.governance_and_pipeline.macro_snapshot import ARCHIVE_DB_REL, load_macro_snapshot
-from financial_reporting.market_breadth_reading import high_low_reading, load_breadth_params, ma_tier_readings
+from financial_reporting.market_breadth_reading import (
+    high_low_reading,
+    is_breadth_equity,
+    is_current_bar,
+    latest_session_dates,
+    load_breadth_params,
+    ma_tier_readings,
+)
 
 from ._common import (
     ROOT,
@@ -189,8 +196,22 @@ class _DashboardStatsMixin:
         all_returns: List[float] = []
         seen_tickers: set[str] = set()
 
+        # 只统计股票与基金；用日线归档里多数股票停在的那一天当“今天”，更早停更的不算
+        mkt_of = QuoteFreshnessGateway.market_of_ticker
+        last_bar_dates = {
+            tk: (bars[-1].get("date") or "")[:10]
+            for tk, (tier, bars) in ohlcv_index.items()
+            if tier == "daily_archive" and bars and is_breadth_equity(tk)
+        }
+        session_ref = latest_session_dates(last_bar_dates, mkt_of)
+
+        def _current(tk: str) -> bool:
+            clean = tk.removesuffix(".T")
+            day = last_bar_dates.get(tk) or last_bar_dates.get(clean)
+            return is_current_bar(clean, day, session_ref, mkt_of)
+
         for tk, q in quotes_map.items():
-            if not q.get("is_valid"):
+            if not q.get("is_valid") or not is_breadth_equity(tk):
                 continue
             p = q.get("price")
             prev_c = q.get("previous_close")
@@ -201,7 +222,7 @@ class _DashboardStatsMixin:
                 ret = round(((p - prev_c) / prev_c) * 100.0, 2)
             else:
                 entry = ohlcv_index.get(tk) or ohlcv_index.get(tk.removesuffix(".T"))
-                if entry and len(entry[1]) >= 2 and entry[1][-2]["close"] > 0:
+                if entry and len(entry[1]) >= 2 and entry[1][-2]["close"] > 0 and _current(tk):
                     ret = round(((entry[1][-1]["close"] - entry[1][-2]["close"]) / entry[1][-2]["close"]) * 100.0, 2)
                 else:
                     continue
@@ -218,7 +239,7 @@ class _DashboardStatsMixin:
         for tk, (tier, bars) in ohlcv_index.items():
             if tk in seen_tickers or tier != "daily_archive" or len(bars) < 2:
                 continue
-            if tk.startswith("^") or tk.endswith(".T") or tk in ("DGS10", "EFFR", "USDJPY"):
+            if tk.endswith(".T") or not is_breadth_equity(tk) or not _current(tk):
                 continue
             c_prev, c_last = bars[-2]["close"], bars[-1]["close"]
             if c_prev <= 0 or not (0.4 <= (c_last / c_prev) <= 2.5):
@@ -234,7 +255,8 @@ class _DashboardStatsMixin:
         def _calc_breadth(rets: List[float], base_total: int = 10450) -> Dict[str, Any]:
             if not rets:
                 return {
-                    "advancers": 0, "decliners": 0, "unchanged": 0, "total": base_total,
+                    # 没有样本：统计家数为 0，全市场家数另放 universe_total，不把它写成“统计了 N 家”
+                    "advancers": 0, "decliners": 0, "unchanged": 0, "total": 0, "universe_total": base_total,
                     # 没有样本就如实标“暂无样本”，不再默认成“涨跌各半、多空均衡”
                     "ad_ratio": None, "advancers_pct": 0.0, "decliners_pct": 0.0,
                     "regime": "暂无样本 · 等待行情", "median_return_pct": "暂无",
@@ -286,7 +308,7 @@ class _DashboardStatsMixin:
         new_highs_52w = 0
         new_lows_52w = 0
         for tk, (tier, bars) in ohlcv_index.items():
-            if tier != "daily_archive" or tk.startswith("^") or tk.endswith(".T") or tk in ("DGS10", "EFFR", "USDJPY"):
+            if tier != "daily_archive" or tk.endswith(".T") or not is_breadth_equity(tk) or not _current(tk):
                 continue
             s_flag = summary_flags.get(tk)
             if s_flag and isinstance(s_flag.get("ma_flags"), dict):
@@ -401,13 +423,24 @@ class _DashboardStatsMixin:
         })
         all_items = getattr(self, "_universe_cache", None) or []
         scanned_meta = int(qualified_meta.get("scanned_universe_count") or 0)
-        tot_screened = max(scanned_meta, len(all_items) if all_items else archived_equity_total)
-        stage2_total = len(watchlists) + len(pivots)
-        stage1_count = max(int(ma_above.get(200, 0)), stage2_total)
-        stage2_count = stage2_total
-        rs80_count = sum(1 for row in (watchlists + pivots) if (row.get("rs_rank") or 0) >= 80)
-        stage3_count = min(stage2_count, max(len(pivots), rs80_count))
-        stage4_count = len(pivots)
+        # 漏斗各层只取同一次筛选的结果（筛选结果里的 funnel），不再拿全市场均线统计、名单长度拼凑
+        funnel_meta = qualified_meta.get("funnel") if isinstance(qualified_meta.get("funnel"), dict) else None
+        from financial_core.engines.market_adaptive_params import SepaAdaptiveParams
+        rs_threshold = float((funnel_meta or {}).get("rs_threshold") or SepaAdaptiveParams().num_min_rs_rank)
+        qualified_rows = watchlists + pivots
+        if funnel_meta:
+            tot_screened = int(funnel_meta.get("scanned") or 0)
+            stage1_count: Optional[int] = int(funnel_meta.get("above_ma200") or 0)
+            stage2_count = int(funnel_meta.get("trend_template") or 0)
+            stage3_count = int(funnel_meta.get("rs_pass") or 0)
+            stage4_count = int(funnel_meta.get("pivot_ready") or 0)
+        else:
+            # 旧版筛选结果没有分层计数：能从名单算的照算，站上 200 日线这一层没有同批数据就不给数
+            tot_screened = scanned_meta or (len(all_items) if all_items else archived_equity_total)
+            stage1_count = None
+            stage2_count = len(qualified_rows)
+            stage3_count = sum(1 for row in qualified_rows if (row.get("rs_rank") or 0) >= rs_threshold)
+            stage4_count = sum(1 for row in pivots if (row.get("rs_rank") or 0) >= rs_threshold)
 
         top_candidates = []
         ordered_pivots = [c for c in pivots if c.get("asset_category", "Growth_Equity") == "Growth_Equity"] + [
@@ -479,7 +512,7 @@ class _DashboardStatsMixin:
         real_vol_ratios: List[float] = []
         for sym_k, sf in summary_flags.items():
             clean_s = sym_k[:-2] if sym_k.endswith(".T") else sym_k
-            if clean_s in seen_vol_syms or clean_s.startswith("^") or clean_s in ("DGS10", "EFFR", "USDJPY"):
+            if clean_s in seen_vol_syms or not is_breadth_equity(clean_s) or not _current(clean_s):
                 continue
             vr = sf.get("vol_ratio")
             if isinstance(vr, (int, float)) and math.isfinite(vr) and vr > 0:
@@ -554,6 +587,7 @@ class _DashboardStatsMixin:
                 "stage_2_trend_aligned": stage2_count,
                 "stage_3_near_high": stage3_count,
                 "stage_4_vcp_candidates": stage4_count,
+                "rs_threshold": rs_threshold,
                 "top_candidates": top_candidates,
             },
             "capital_and_sentiment": {
