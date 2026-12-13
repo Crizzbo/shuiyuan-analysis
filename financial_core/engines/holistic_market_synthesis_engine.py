@@ -28,7 +28,11 @@ def _to_float(val: Any) -> Optional[float]:
         return None
     if isinstance(val, (int, float)):
         return float(val) if math.isfinite(float(val)) else None
-    s = str(val).strip().replace("%", "").replace(",", "").replace("+", "").replace("bps", "").strip()
+    # 利差卡片显示为“+52 基点”，研判按数字读，单位字样一并去掉
+    s = str(val).strip()
+    for unit in ("%", ",", "+", "bps", "个基点", "基点"):
+        s = s.replace(unit, "")
+    s = s.strip()
     if not s or s in ("—", "-", "N/A", "待同步"):
         return None
     try:
