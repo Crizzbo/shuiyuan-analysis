@@ -43,7 +43,11 @@ class TestBatchUniverseReplenisher(unittest.TestCase):
             self.assertIn("market", meta)
             self.assertIn(meta["market"], ("US", "JP"))
             self.assertIn("currency", meta)
-            self.assertIn(meta["currency"], ("USD", "JPY"))
+            if meta["category"] == "macro_sentiment" and len(ticker) == 6 and ticker.isalpha():
+                # 汇率对按报价货币登记（USDCAD 为加元、EURUSD 为美元），只用于外币财报换算
+                self.assertEqual(meta["currency"], ticker[3:], ticker)
+            else:
+                self.assertIn(meta["currency"], ("USD", "JPY"))
             # 名单不登记价格：写死参考价曾被演练写进正式行情目录（2026-11-21/22），已删除
             self.assertNotIn("price", meta)
             self.assertNotIn("prev_close", meta)
