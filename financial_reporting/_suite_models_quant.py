@@ -139,7 +139,9 @@ def compute_quant_and_timing_models(
                 "amihud_ratio": round(m16.amihud_illiquidity_ratio, 6),
                 "impact_penalty_bps": round(m16.market_impact_penalty_bps, 2),
                 "recommended_max_order_size": m16.recommended_max_order_size,
-                "impact_order_value": AMIHUD_IMPACT_ORDER_VALUE,
+                # 成交额、订单金额与比率都用本币（日股为日元），解读时按 usd_to_local 换回美元口径比较
+                "impact_order_value": round(AMIHUD_IMPACT_ORDER_VALUE * amihud_engine.usd_to_local("JP" if facts["is_jp"] else "US"), 2),
+                "usd_to_local": amihud_engine.usd_to_local("JP" if facts["is_jp"] else "US"),
             },
         }, []))
     else:

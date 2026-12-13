@@ -267,15 +267,18 @@ def _interpret_amihud_liquidity(d: Dict[str, Any], ticker: str) -> Dict[str, Any
     order_size = num(d, "recommended_max_order_size")
     order_value = num(d, "impact_order_value")
     ratio = num(d, "amihud_ratio")
+    # 日股比率按每百万日元计，乘以换算系数回到美元口径再和门槛比较
+    fx = num(d, "usd_to_local") or 1.0
+    ratio_usd_basis = None if ratio is None else ratio * fx
 
     ta = t["amihud_ratio"]
     if ratio is None:
         ratio_status, ratio_note = INFO, NO_VALUE_NOTE
-    elif ratio < ta["very_liquid_below"]:
+    elif ratio_usd_basis < ta["very_liquid_below"]:
         ratio_status, ratio_note = SAFE, "单位成交额引起的价格变动很小。"
-    elif ratio < ta["liquid_below"]:
+    elif ratio_usd_basis < ta["liquid_below"]:
         ratio_status, ratio_note = SAFE, "单位成交额引起的价格变动较小。"
-    elif ratio < ta["moderate_below"]:
+    elif ratio_usd_basis < ta["moderate_below"]:
         ratio_status, ratio_note = INFO, "价格对成交额较敏感，大额交易宜分批。"
     else:
         ratio_status, ratio_note = WARNING, "价格对成交额很敏感，大额交易冲击成本高。"
@@ -313,8 +316,8 @@ def _interpret_amihud_liquidity(d: Dict[str, Any], ticker: str) -> Dict[str, Any
                 f"< {tp['low_below']:g} bps 很低，> {tp['high_above']:g} bps 偏高", pen_status,
                 f"{order_txt}按平方根冲击法则估算的价格冲击（1 bps = 0.01%）。", pen_note),
             row("Amihud 不流动性比率", "amihud_ratio", fmt_num(ratio, 4),
-                f"< {ta['very_liquid_below']:g} 很高，< {ta['liquid_below']:g} 较高，< {ta['moderate_below']:g} 中等",
-                ratio_status, "每百万成交额对应的日收益率绝对值均值，越小流动性越好。", ratio_note),
+                f"< {ta['very_liquid_below'] / fx:.3g} 很高，< {ta['liquid_below'] / fx:.3g} 较高，< {ta['moderate_below'] / fx:.3g} 中等",
+                ratio_status, f"每百万{'日元' if fx != 1.0 else '美元'}成交额对应的日收益率绝对值均值，越小流动性越好。", ratio_note),
             row("单笔建议上限", "recommended_max_order_size", fmt_price(sym, order_size, 0), "近期日均成交额的 2%",
                 INFO, "单笔订单不超过日均成交额 2% 的经验上限。",
                 "超过此规模宜分批成交。" if order_size is not None else NO_VALUE_NOTE),
