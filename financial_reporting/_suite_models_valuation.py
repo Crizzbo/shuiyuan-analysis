@@ -4,7 +4,10 @@ import math
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from financial_core.engines.valuation_corridor_builder import IMPLIED_GROWTH_BOUNDS
 from financial_reporting.valuation_anchor import implied_growth
+
+_RANGE_TXT = f"[{IMPLIED_GROWTH_BOUNDS[0]*100:+.0f}%, {IMPLIED_GROWTH_BOUNDS[1]*100:+.0f}%]"
 
 def compute_valuation_and_credit_models(
     facts: Dict[str, Any],
@@ -66,10 +69,16 @@ def compute_valuation_and_credit_models(
         try:
             res2 = implied_growth(float(facts["price"]), anchor, facts["shares_m"], facts["net_debt_m"])
             raw_ig = res2.get("implied_growth")
-            if raw_ig is None or res2.get("status") == "outside_bounds":
+            if res2.get("status") == "unavailable":
+                models_results.append(_pending_model_entry(
+                    "reverse_dcf", "反向 DCF 市场隐含预期差推演", "估值走廊模型群",
+                    "Mauboussin & Rappaport (2001) 预期反解与预期差检验",
+                    "估值区间没有算出市场隐含增速，这里不另算一套", facts["missing_reasons"],
+                ))
+            elif raw_ig is None or res2.get("status") == "outside_bounds":
                 lo_px = res2.get("lower_price")
                 hi_px = res2.get("upper_price")
-                bound_hint = f" ([-30%, +60%] 对应估值区间 {sym}{lo_px:.2f}~{sym}{hi_px:.2f})" if isinstance(lo_px, (int, float)) and isinstance(hi_px, (int, float)) else ""
+                bound_hint = f" ({_RANGE_TXT} 对应估值区间 {sym}{lo_px:.2f}~{sym}{hi_px:.2f})" if isinstance(lo_px, (int, float)) and isinstance(hi_px, (int, float)) else ""
                 models_results.append({
                     "model_id": "reverse_dcf",
                     "name_zh": "反向 DCF 市场隐含预期差推演",
@@ -77,9 +86,9 @@ def compute_valuation_and_credit_models(
                     "status": "OUTSIDE_BOUNDS",
                     "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
                     "theory_origin": "Mauboussin & Rappaport (2001) 预期反解与预期差检验",
-                    "output_summary": f"现价隐含年化自由现金流增速超出 [-30%, +60%] 收敛范围{bound_hint}",
+                    "output_summary": f"现价隐含年化自由现金流增速超出 {_RANGE_TXT} 收敛范围{bound_hint}",
                     "details": res2,
-                    "executive_takeaway": f"当前现价较传统 5 年 [-30%, +60%] FCF 增速区间存在高溢价或深度折价偏离{bound_hint}，市场定价包含显著非线性成长或远期期权预期。",
+                    "executive_takeaway": f"当前现价较传统 5 年 {_RANGE_TXT} FCF 增速区间存在高溢价或深度折价偏离{bound_hint}，市场定价包含显著非线性成长或远期期权预期。",
                 })
             else:
                 growth_pct = float(raw_ig) * 100.0
@@ -97,7 +106,7 @@ def compute_valuation_and_credit_models(
             models_results.append(_pending_model_entry(
                 "reverse_dcf", "反向 DCF 市场隐含预期差推演", "估值走廊模型群",
                 "Mauboussin & Rappaport (2001) 预期反解与预期差检验",
-                f"反向增速超出 [-30%, +60%] 收敛区间 ({exc})", facts["missing_reasons"] or [str(exc)],
+                f"反向增速超出 {_RANGE_TXT} 收敛区间 ({exc})", facts["missing_reasons"] or [str(exc)],
             ))
     else:
         models_results.append(_pending_model_entry(

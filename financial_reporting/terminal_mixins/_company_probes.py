@@ -384,25 +384,30 @@ def build_reverse_dcf_and_dio_probes(
         try:
             net_d = float(nf.total_debt or 0.0) - float(nf.cash or 0.0)
             rev_res = implied_growth(eval_price, anchor, float(num_shares), net_d)
-            if rev_res.get("status") == "converged":
+            if rev_res.get("status") == "unavailable":
+                reverse_dcf_probe = {
+                    "status": "REQUIRES_VALUATION",
+                    "note": "估值区间没有算出市场隐含增速，这里不另算一套。",
+                }
+            elif rev_res.get("status") == "converged":
                 implied_g = round(float(rev_res["implied_growth"]) * 100.0, 2)
                 reverse_dcf_probe = {
                     "status": "CONVERGED",
-                    "target_price": eval_price,
+                    "target_price": rev_res.get("target_price") or eval_price,
                     "currency": "JPY" if market == "JP" else "USD",
                     "implied_fcf_growth_5y_pct": implied_g,
                     "discount_rate_pct": round(anchor["discount_rate"] * 100.0, 2),
                     "terminal_growth_pct": round(anchor["terminal_growth"] * 100.0, 2),
                     "iterations": rev_res.get("iterations", 0),
-                    "summary_zh": (
-                        f"当前市价 {sym_pref}{eval_price:,.2f} 隐含未来 5 年自由现金流需维持年化 {implied_g}% 复合增速"
-                        f"（与估值区间同一折现率 {anchor['discount_rate']*100:.1f}%）"
+                    "summary_zh": rev_res.get("text") or (
+                        f"现价要求未来 5 年现金流每年增长 {implied_g}%"
+                        f"（与估值区间同一次计算，折现率 {anchor['discount_rate']*100:.1f}%）"
                     ),
                 }
             else:
                 reverse_dcf_probe = {
                     "status": "OUT_OF_BOUNDS",
-                    "note": f"当前股价超出 5 年自由现金流增速 {lo*100:+.0f}%~{hi*100:+.0f}% 的推算区间",
+                    "note": rev_res.get("text") or f"当前股价超出 5 年自由现金流增速 {lo*100:+.0f}%~{hi*100:+.0f}% 的推算区间",
                 }
         except ValueError as exc:
             reverse_dcf_probe = {"status": "INSUFFICIENT_INPUTS", "note": str(exc)}

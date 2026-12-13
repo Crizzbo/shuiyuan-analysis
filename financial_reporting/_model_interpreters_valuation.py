@@ -99,16 +99,24 @@ def _interpret_reverse_dcf(d: Dict[str, Any], ticker: str) -> Dict[str, Any]:
     t_growth = f.get("terminal_growth", 0.025)
     wacc_txt = f"{wacc_val*100:.2f}%" if wacc_val is not None else "—"
 
+    from financial_core.engines.valuation_corridor_builder import IMPLIED_GROWTH_BOUNDS
+    lo_b, hi_b = IMPLIED_GROWTH_BOUNDS
+    range_txt = f"[{lo_b*100:+.0f}%, {hi_b*100:+.0f}%]"
+    if d.get("status") == "unavailable":
+        return {
+            "executive_takeaway": f"{ticker} 的估值区间没有算出市场隐含增速，这里不另算一套。",
+            "parameter_interpretations": [],
+        }
     if g is None or d.get("status") == "outside_bounds":
         lo_px = d.get("lower_price")
         hi_px = d.get("upper_price")
-        above_upper = isinstance(hi_px, (int, float)) and target_p > hi_px
-        direction_txt = "> +60.0%" if above_upper else "< -30.0%"
-        bound_desc = f"（[-30%, +60%] 增速对应估值走廊 {sym}{lo_px:.2f} ~ {sym}{hi_px:.2f}）" if isinstance(lo_px, (int, float)) and isinstance(hi_px, (int, float)) else ""
+        above_upper = d.get("direction") == "above" or (isinstance(hi_px, (int, float)) and target_p > hi_px)
+        direction_txt = f"> {hi_b*100:+.1f}%" if above_upper else f"< {lo_b*100:+.1f}%"
+        bound_desc = f"（{range_txt} 增速对应估值走廊 {sym}{lo_px:.2f} ~ {sym}{hi_px:.2f}）" if isinstance(lo_px, (int, float)) and isinstance(hi_px, (int, float)) else ""
         return {
             "executive_takeaway": (
                 f"反向推演 {ticker} 当前市场价格 ({sym}{target_p:.2f}) 隐含的业绩预期差："
-                f"当前股价已超出 5 年自由现金流年化增速 [-30%, +60%] 合理收敛区间（需隐含增速 {direction_txt}）{bound_desc}。"
+                f"当前股价已超出 5 年自由现金流年化增速 {range_txt} 合理收敛区间（需隐含增速 {direction_txt}）{bound_desc}。"
             ),
             "parameter_interpretations": [
                 {
@@ -117,7 +125,7 @@ def _interpret_reverse_dcf(d: Dict[str, Any], ticker: str) -> Dict[str, Any]:
                     "param_value": f"{direction_txt} (超收敛区间)",
                     "benchmark_range": "5.0% ~ 22.0% (合理预期区间)",
                     "status_level": "warning",
-                    "economic_intuition": "在常规 5 年 [-30%, +60%] 自由现金流增速寻根区间内无法匹配当前现价。",
+                    "economic_intuition": f"在常规 5 年 {range_txt} 自由现金流增速寻根区间内无法匹配当前现价。",
                     "decision_implication": "说明当前定价包含显著高成长溢价或远期非自由现金流资产/期权价值，或处于极端折价状态。",
                 },
                 {
@@ -132,7 +140,7 @@ def _interpret_reverse_dcf(d: Dict[str, Any], ticker: str) -> Dict[str, Any]:
                 {
                     "param_name": "数值方程求解边界状态",
                     "param_key": "iterations",
-                    "param_value": f"超出 [-30%, +60%] 求解域",
+                    "param_value": f"超出 {range_txt} 求解域",
                     "benchmark_range": "1 ~ 80 次 (区间内稳定收敛)",
                     "status_level": "warning",
                     "economic_intuition": "二分寻根前置边界检验已诚实截断越界求解，拒绝返回失真假解。",
