@@ -11,6 +11,27 @@ import type {
 } from '../types/api'
 import { getErrorMessage, showToast } from '../utils/toast'
 
+/** 估值试算输入框载入时的数值，用来判断哪些参数被用户改过 */
+interface ValuationInputBaseline {
+  discountRatePct: number
+  terminalGrowthPct: number
+  growthRates: string
+  beta: number
+  riskFreePct: number
+}
+
+const changed = (value: number, baseline: number) => Math.abs(value - baseline) > 0.001
+
+function parseGrowthPcts(text: string): number[] {
+  return text
+    .split(/[,，\s]+/)
+    .filter((x) => x.trim() !== '')
+    .map((x) => Number(x.trim()))
+    .filter((x) => Number.isFinite(x))
+}
+
+const samePctList = (a: number[], b: number[]) => a.length === b.length && a.every((x, i) => !changed(x, b[i]))
+
 interface UseCompanyAnalyticsOptions {
   refreshKey?: number
   initialTicker?: string | null
@@ -60,12 +81,18 @@ export function useCompanyAnalytics({
 
   const [showSensitivity, setShowSensitivity] = useState(false)
   const [customDiscountRate, setCustomDiscountRate] = useState<number>(9.5)
-  const [baseLoadedDiscountRate, setBaseLoadedDiscountRate] = useState<number>(9.5)
   const [customTerminalGrowth, setCustomTerminalGrowth] = useState<number>(2.5)
   const [customGrowthRates, setCustomGrowthRates] = useState<string>('18, 14, 10, 8, 6')
   const [customBeta, setCustomBeta] = useState<number>(1.45)
   const [customRiskFreeRate, setCustomRiskFreeRate] = useState<number>(4.42)
-  const [baseLoadedRfPct, setBaseLoadedRfPct] = useState<number>(4.42)
+  // 输入框载入时的数值（来自后端估值结果）。试算只回传与之不同、即用户真正改过的参数，其余交给后端按默认口径计算
+  const [valuationBaseline, setValuationBaseline] = useState<ValuationInputBaseline>({
+    discountRatePct: 9.5,
+    terminalGrowthPct: 2.5,
+    growthRates: '18, 14, 10, 8, 6',
+    beta: 1.45,
+    riskFreePct: 4.42,
+  })
   const [tuning, setTuning] = useState(false)
   const [overrideValuation, setOverrideValuation] = useState<AutomatedValuationData | null>(null)
   // 正在调估值（打开了敏感性面板或已有自定义估值）时，后台推送引起的刷新只更新数据，不动输入与自定义结果
@@ -82,23 +109,35 @@ export function useCompanyAnalytics({
     const baseFair = autoVal?.valuation_corridor?.base_fair_value
     if (autoVal && baseFair) {
       const rfPct = Number(((autoVal.underlying_facts?.risk_free_rate ?? 0.0442) * 100).toFixed(2))
+      const growthRates = baseFair.growth_rates_pct.join(', ')
       setCustomDiscountRate(baseFair.discount_rate_pct)
-      setBaseLoadedDiscountRate(baseFair.discount_rate_pct)
       setCustomTerminalGrowth(baseFair.terminal_growth_pct)
-      setCustomGrowthRates(baseFair.growth_rates_pct.join(', '))
+      setCustomGrowthRates(growthRates)
       setCustomBeta(autoVal.capital_cost_wacc.beta)
       setCustomRiskFreeRate(rfPct)
-      setBaseLoadedRfPct(rfPct)
+      setValuationBaseline({
+        discountRatePct: baseFair.discount_rate_pct,
+        terminalGrowthPct: baseFair.terminal_growth_pct,
+        growthRates,
+        beta: autoVal.capital_cost_wacc.beta,
+        riskFreePct: rfPct,
+      })
       return
     }
     if (data) {
       const isJp = data.market === 'JP'
-      const defRf = isJp ? 1.1 : 4.42
-      setCustomRiskFreeRate(defRf)
-      setBaseLoadedRfPct(defRf)
-      setCustomTerminalGrowth(isJp ? 1.5 : 2.5)
-      setCustomBeta(isJp ? 1.2 : 1.1)
-      setCustomGrowthRates('10, 8, 6, 5, 4')
+      const baseline: ValuationInputBaseline = {
+        discountRatePct: 9.5,
+        terminalGrowthPct: isJp ? 1.5 : 2.5,
+        growthRates: '10, 8, 6, 5, 4',
+        beta: isJp ? 1.2 : 1.1,
+        riskFreePct: isJp ? 1.1 : 4.42,
+      }
+      setCustomRiskFreeRate(baseline.riskFreePct)
+      setCustomTerminalGrowth(baseline.terminalGrowthPct)
+      setCustomBeta(baseline.beta)
+      setCustomGrowthRates(baseline.growthRates)
+      setValuationBaseline((prev) => ({ ...baseline, discountRatePct: prev.discountRatePct }))
     }
   }, [])
 
@@ -289,18 +328,16 @@ export function useCompanyAnalytics({
     if (!selectedTicker) return
     setTuning(true)
     try {
-      const parsedGrowths = customGrowthRates
-        .split(/[,，\s]+/)
-        .map((x) => Number(x.trim()) / 100)
-        .filter((x) => Number.isFinite(x))
-
-      const rfToSend = overrideRfPct ?? (Math.abs(customRiskFreeRate - baseLoadedRfPct) > 0.001 ? customRiskFreeRate : undefined)
-      const waccChanged = Math.abs(customDiscountRate - baseLoadedDiscountRate) > 0.001
+      const base = valuationBaseline
+      const parsedGrowths = parseGrowthPcts(customGrowthRates)
+      const growthChanged = !samePctList(parsedGrowths, parseGrowthPcts(base.growthRates))
+      const rfToSend = overrideRfPct ?? (changed(customRiskFreeRate, base.riskFreePct) ? customRiskFreeRate : undefined)
+      // 只回传用户改过的参数；没改的不传，后端按默认口径计算，避免把四舍五入后的默认值当成用户输入
       const res = await api.calculateAutoValuation(selectedTicker, {
-        discount_rate: waccChanged ? customDiscountRate / 100 : undefined,
-        terminal_growth: customTerminalGrowth / 100,
-        growth_rates: parsedGrowths.length ? parsedGrowths : undefined,
-        beta: customBeta,
+        discount_rate: changed(customDiscountRate, base.discountRatePct) ? customDiscountRate / 100 : undefined,
+        terminal_growth: changed(customTerminalGrowth, base.terminalGrowthPct) ? customTerminalGrowth / 100 : undefined,
+        growth_rates: growthChanged && parsedGrowths.length ? parsedGrowths.map((x) => x / 100) : undefined,
+        beta: changed(customBeta, base.beta) ? customBeta : undefined,
         risk_free_rate: rfToSend !== undefined ? rfToSend / 100 : undefined,
       })
       if (res.ok) {
@@ -308,7 +345,7 @@ export function useCompanyAnalytics({
         const baseFair = res.data.valuation_corridor?.base_fair_value
         if (baseFair) {
           setCustomDiscountRate(baseFair.discount_rate_pct)
-          setBaseLoadedDiscountRate(baseFair.discount_rate_pct)
+          setValuationBaseline((prev) => ({ ...prev, discountRatePct: baseFair.discount_rate_pct }))
         }
       } else {
         showToast({ type: 'error', title: '估值参数试算未通过', message: res.error?.message || '请检查参数有效性' })
