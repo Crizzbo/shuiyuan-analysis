@@ -145,6 +145,8 @@ export interface LogItem {
 
 export interface LogFileInfo {
   filename: string
+  /** 这个文件记的是什么 */
+  label?: string
   path: string
   size_bytes: number
   size_formatted: string

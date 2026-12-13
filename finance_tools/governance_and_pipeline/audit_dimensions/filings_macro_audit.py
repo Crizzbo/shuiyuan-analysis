@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 import json
 import sqlite3
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from ..macro_snapshot import ARCHIVE_DB_REL, load_macro_snapshot
 from .common import (
@@ -16,6 +16,7 @@ from .common import (
     DimensionAuditSummary,
     _parse_ts_utc,
     _utc_now_iso,
+    summarize_dimension,
 )
 
 
@@ -211,10 +212,10 @@ class AuditFilingsMacroMixin:
                     market=str(t.get("market") or "US"),
                     issue_type="INCOMPLETE",
                     severity="WARNING",
-                    title=f"待补充官方权威财报: {t.get('company_name', ticker)}",
-                    description="尚未获取官方原版披露 (SEC 10-K / TDnet 决算短信)，实行估值隔离，严禁伪造",
-                    current_value=str(t.get("status") or "PENDING"),
-                    expected_standard="官方披露原文已归档至 data/official_filings/",
+                    title=f"缺官方财报：{t.get('company_name', ticker)}",
+                    description="还没有取得这家公司的官方财报原文，估值类读数不计算",
+                    current_value="优先补" if str(t.get("status") or "").upper() == "PRIORITIZED" else "待补",
+                    expected_standard="已归档官方财报原文",
                     detected_at=_utc_now_iso(),
                     remediation_action="ENQUEUE_REPLENISH",
                     status=rem_st,
@@ -223,10 +224,10 @@ class AuditFilingsMacroMixin:
 
         r1 = AuditRuleResult(
             rule_id="R-F01",
-            name_zh="资产负债表刚性平账恒等式勾稽",
+            name_zh="资产等于负债加股东权益",
             dimension="FILINGS",
             description="核查 sec_collection_progress.json 中所有已提取年报：Assets == Liabilities + Equity (容差 < 0.1%)",
-            standard="Assets == Liabilities + Equity",
+            standard="资产 = 负债 + 股东权益",
             status="PASS" if unbalanced_count == 0 and prog_checked > 0 else ("FAIL" if unbalanced_count > 0 else "WARNING"),
             checked_count=prog_checked,
             passed_count=balanced_count,
@@ -236,10 +237,10 @@ class AuditFilingsMacroMixin:
         )
         r2 = AuditRuleResult(
             rule_id="R-F02",
-            name_zh="SEC CompanyFacts 核心会计标签完整度抽检",
+            name_zh="财报原文件的核心科目齐全（抽检）",
             dimension="FILINGS",
             description="抽检 SEC EDGAR CompanyFacts JSON 原文件是否包含资产、营收与净利润标准 GAAP/IFRS 标签",
-            standard="Valid XBRL GAAP/IFRS Core Tags",
+            standard="核心会计科目齐全",
             status="PASS" if corrupt_json_count == 0 and missing_gaap_count <= 5 else "WARNING",
             checked_count=len(sample_files),
             passed_count=max(0, len(sample_files) - corrupt_json_count - missing_gaap_count),
@@ -249,10 +250,10 @@ class AuditFilingsMacroMixin:
         )
         r3 = AuditRuleResult(
             rule_id="R-F03",
-            name_zh="官方权威披露信源存证与真实性追溯",
+            name_zh="财报附有官方申报编号",
             dimension="FILINGS",
             description="所有入库财报均记录 SEC EDGAR Accession Number / TDnet 官方原文索引",
-            standard="Official Filing Accn/URL != Null",
+            standard="有申报编号或原文地址",
             status="PASS" if prog_checked > 0 else "WARNING",
             checked_count=total_filings,
             passed_count=total_filings,
@@ -262,10 +263,10 @@ class AuditFilingsMacroMixin:
         )
         r4 = AuditRuleResult(
             rule_id="R-F04",
-            name_zh="待补充权威财报清单监控与风控隔离",
+            name_zh="没有待补的财报",
             dimension="FILINGS",
             description="对尚未取得原版财报的公司实施估值隔离，并联动前台人工处置状态",
-            standard="Pending Replenishment <= 100",
+            standard="待补清单为空",
             status="PASS" if pending_repl_count == 0 else "WARNING",
             checked_count=len(repl_tasks),
             passed_count=max(0, len(repl_tasks) - pending_repl_count),
@@ -275,27 +276,15 @@ class AuditFilingsMacroMixin:
         )
         rules.extend([r1, r2, r3, r4])
 
-        passed_rules = sum(r.status == "PASS" for r in rules)
         corrupt_cnt = unbalanced_count + corrupt_json_count
         incomplete_cnt = missing_gaap_count + pending_repl_count
-        health = max(0.0, min(100.0, (passed_rules / len(rules)) * 90.0 + (10.0 if pending_repl_count == 0 else 4.0) - corrupt_cnt * 5.0))
-
-        summary = DimensionAuditSummary(
-            dimension="FILINGS",
-            name_zh="官方权威财报底稿",
-            health_score=round(health, 1),
-            status="HEALTHY" if health >= 85 and corrupt_cnt == 0 else "WARNING" if corrupt_cnt == 0 else "ANOMALOUS",
-            total_records=max(total_filings, prog_checked),
-            rule_count=len(rules),
-            passed_rules=passed_rules,
-            corrupt_count=corrupt_cnt,
-            incomplete_count=incomplete_cnt,
-            warning_count=0,
-            rules=rules,
+        summary = summarize_dimension(
+            "FILINGS", "财报底稿", rules, total_records=max(total_filings, prog_checked),
+            corrupt_count=corrupt_cnt, incomplete_count=incomplete_cnt,
         )
         return summary, anomalies
 
-    def audit_macro(self) -> Tuple[DimensionAuditSummary, List[DataAnomalyItem]]:
+    def audit_macro(self, quotes: Mapping[str, Mapping[str, Any]]) -> Tuple[DimensionAuditSummary, List[DataAnomalyItem]]:
         rules: List[AuditRuleResult] = []
         anomalies: List[DataAnomalyItem] = []
         rems = self._get_remediations()
@@ -375,6 +364,10 @@ class AuditFilingsMacroMixin:
         for item in sched_inds:
             if isinstance(item, dict):
                 raw_items.append((str(item.get("id") or ""), item.get("value")))
+
+        served_vix = quotes.get("^VIX") or {}
+        if served_vix.get("is_valid") and isinstance(served_vix.get("price"), (int, float)):
+            raw_items.append(("^VIX", float(served_vix["price"])))
 
         vix_ok = True
         vix_val: Optional[float] = None
@@ -470,71 +463,57 @@ class AuditFilingsMacroMixin:
         rate_ok = rate_ok and pcr_ok and (jgb10_val is None or (-1.0 <= jgb10_val <= 10.0))
         r1 = AuditRuleResult(
             rule_id="R-M01",
-            name_zh="10Y 美债/日债利率与长端无风险基准合理性走廊",
+            name_zh="十年期国债收益率在合理范围内",
             dimension="MACRO",
             description="长端 10 年期主权国债收益率 (US ^TNX/DGS10 与 JP MOF JGB10Y) 处于安全宏观数值走廊",
-            standard="0% <= US10Y <= 15% & -1% <= JGB10Y <= 10%",
+            standard="美债 0% 到 15%，日债 -1% 到 10%",
             status="PASS" if rate_ok else "FAIL",
             checked_count=checked_series,
             passed_count=checked_series if rate_ok else checked_series - 1,
             issue_count=0 if rate_ok else 1,
             pass_rate_pct=100.0 if rate_ok else 0.0,
             details=(
-                f"当前观测 US 10Y={dgs10_val:.2f}%{f' | JP JGB 10Y={jgb10_val:.3f}% ({jgb_date})' if jgb10_val is not None else ''}"
+                f"美国十年期 {dgs10_val:.2f}%{f'，日本十年期 {jgb10_val:.3f}%（{jgb_date}）' if jgb10_val is not None else ''}"
                 if dgs10_val is not None
-                else "按归档宏观系列校验"
+                else "没有美国十年期国债收益率读数"
             ),
         )
         r2 = AuditRuleResult(
             rule_id="R-M02",
-            name_zh="标普500波动率指数 VIX 极值合理性",
+            name_zh="波动率指数读数在合理范围内",
             dimension="MACRO",
-            description="恐慌指数必须在 [5.0, 150.0] 范围内，超出必须熔断排查数据源",
-            standard="5.0 <= VIX <= 150.0",
+            description="波动率指数应在 5 到 150 之间，超出说明数据源有问题",
+            standard="读数在 5 到 150 之间",
             status="PASS" if vix_ok else "FAIL",
             checked_count=1 if vix_val is not None else 0,
             passed_count=1 if (vix_val is not None and vix_ok) else 0,
             issue_count=0 if vix_ok else 1,
             pass_rate_pct=100.0 if vix_ok else 0.0,
-            details=f"当前归档 VIX={vix_val:.2f}" if vix_val is not None else "待同步最新 VIX",
+            details=f"当前读数 {vix_val:.2f}" if vix_val is not None else "页面当前没有波动率指数读数，这条规则没有查验",
         )
         r3 = AuditRuleResult(
             rule_id="R-M03",
-            name_zh="宏观基准序列更新频率与观察日时效合规",
+            name_zh="利率数据是近五天内的",
             dimension="MACRO",
             description="主要宏观利率基准观察期应保持在近 5 个日历日内，不以旧期数据冒充当日",
-            standard="Obs Lag <= 5 days",
+            standard="观察日距今不超过 5 天",
             status="PASS" if macro_fresh_ok else "WARNING",
             checked_count=checked_series,
             passed_count=checked_series if macro_fresh_ok else 0,
             issue_count=0 if macro_fresh_ok else 1,
             pass_rate_pct=100.0 if macro_fresh_ok else 50.0,
             details=(
-                f"主权利率最新期 {latest_primary_asof[:10] or '未知'} (滞后 {primary_lag_days} 天)"
-                + (f" · US Treasury={ust_date}" if ust_date else "")
-                + (f" · MOF JGB10Y={jgb_date}" if jgb_date else "")
-                + (f" · Cboe PCR={cboe_pcr_val:.2f} ({cboe_date})" if cboe_pcr_val is not None else "")
-                + (f" · 官方利率归档={latest_ind_asof[:10]} (滞后 {ind_lag_days} 天)" if latest_ind_asof else "")
+                f"最新一期利率数据在 {latest_primary_asof[:10] or '未知'}（距今 {primary_lag_days} 天）"
+                + (f"；美国财政部 {ust_date}" if ust_date else "")
+                + (f"；日本财务省 {jgb_date}" if jgb_date else "")
+                + (f"；期权多空比 {cboe_pcr_val:.2f}（{cboe_date}）" if cboe_pcr_val is not None else "")
+                + (f"；利率归档 {latest_ind_asof[:10]}（距今 {ind_lag_days} 天）" if latest_ind_asof else "")
             ),
         )
         rules.extend([r1, r2, r3])
 
-        passed_rules = sum(r.status == "PASS" for r in rules)
-        corrupt_cnt = (0 if vix_ok else 1) + (0 if rate_ok else 1)
-        warning_cnt = 0 if macro_fresh_ok else 1
-        health = max(0.0, min(100.0, (passed_rules / len(rules)) * 100.0 - corrupt_cnt * 10.0))
-
-        summary = DimensionAuditSummary(
-            dimension="MACRO",
-            name_zh="宏观与基准利率走廊",
-            health_score=round(health, 1),
-            status="HEALTHY" if health >= 90 and corrupt_cnt == 0 else "WARNING",
-            total_records=checked_series,
-            rule_count=len(rules),
-            passed_rules=passed_rules,
-            corrupt_count=corrupt_cnt,
-            incomplete_count=0,
-            warning_count=warning_cnt,
-            rules=rules,
+        summary = summarize_dimension(
+            "MACRO", "宏观利率与波动率", rules, total_records=checked_series + (1 if vix_val is not None else 0),
+            corrupt_count=(0 if vix_ok else 1) + (0 if rate_ok else 1), warning_count=0 if macro_fresh_ok else 1,
         )
         return summary, anomalies

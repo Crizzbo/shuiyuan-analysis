@@ -264,7 +264,10 @@ class _PipelineAuditMixin:
         """获取 6 大数据维度全量合规质检报告与详细异常明细 (带并发锁归并与短期 TTL 缓存)."""
         import threading
         import time as _time
-        from finance_tools.governance_and_pipeline.data_compliance_audit_engine import DataComplianceAuditEngine
+        from finance_tools.governance_and_pipeline.data_compliance_audit_engine import (
+            DataComplianceAuditEngine,
+            ServedSnapshot,
+        )
 
         lock = getattr(self, "_audit_integrity_lock", None)
         if lock is None:
@@ -276,8 +279,12 @@ class _PipelineAuditMixin:
             cached = getattr(self, "_audit_integrity_cache", None)
             if not force_refresh and cached is not None and (now_mono - cached[0]) < 120.0:
                 return cached[1]
-            engine = DataComplianceAuditEngine(getattr(self, "project_root", ROOT))
-            report = engine.to_dict()
+            engine = DataComplianceAuditEngine(self.root)
+            # 审计的对象就是各页面使用的那份行情与消息，结论因此与页面一致
+            quotes, _ = self._read_latest_raw_quotes()
+            radar = self._read_radar_events_and_cycles(limit=1_000_000)
+            latest_cycle = (radar.get("cycles") or [{}])[0].get("cycle_timestamp")
+            report = engine.to_dict(ServedSnapshot(quotes=quotes, events=radar["events"], latest_event_cycle_at=latest_cycle))
             envelope = self._envelope(
                 report,
                 as_of=_utc_now_iso(),
@@ -323,7 +330,7 @@ class _PipelineAuditMixin:
                     status_code=400,
                 )
 
-        engine = DataComplianceAuditEngine(getattr(self, "project_root", ROOT))
+        engine = DataComplianceAuditEngine(self.root)
         engine.record_remediation(item_id, action, note=note)
         self._audit_integrity_cache = None
 
@@ -340,6 +347,8 @@ class _PipelineAuditMixin:
                     tasks_to_run.append("US_DAILY")
                 else:
                     tasks_to_run.extend(["US_DAILY", "JP_DAILY"])
+            elif dimension == "RADAR" or item_id.startswith("RADAR"):
+                tasks_to_run.append("OFFICIAL_NEWS")  # 消息分类重采的是消息，原先落到了行情采集
             elif is_single_ticker:
                 tasks_to_run.append("STOCK_DOSSIER_COLLECT")
             else:

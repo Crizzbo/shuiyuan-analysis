@@ -9,7 +9,7 @@ import math
 import os
 from pathlib import Path
 import time
-from typing import Any, Dict, List, Set, Tuple
+from typing import Any, Dict, List, Mapping, Set, Tuple
 
 from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from finance_tools.governance_and_pipeline.data_readiness_tracker import excluded_quote_stamps, is_excluded_quote
@@ -21,13 +21,108 @@ from .common import (
     _QUOTE_NAME_RE,
     _parse_ts_utc,
     _utc_now_iso,
+    summarize_dimension,
 )
 
 
 class AuditQuotesMixin:
     """市场行情与收盘快照合规检查."""
 
-    def audit_quotes(self) -> Tuple[DimensionAuditSummary, List[DataAnomalyItem]]:
+    def audit_quotes(self, quotes: Mapping[str, Mapping[str, Any]]) -> Tuple[DimensionAuditSummary, List[DataAnomalyItem]]:
+        """检查页面实际使用的最新报价：数值是否有效、时间是否超前、是否通过时效核验、重点标的是否齐全。
+
+        时效以报价自带的判定为准（行情时效门禁按各市场交易日历给出），这里不另设小时数分界，
+        周末与节假日因此不会把上一个交易日的收盘价判成过期。
+        """
+        anomalies: List[DataAnomalyItem] = []
+        rems = self._get_remediations()
+        now_ts = time.time()
+        total = len(quotes)
+
+        bad_price: List[str] = []
+        future: List[str] = []
+        blocked: List[str] = []
+        baseline = 0
+        for ticker, row in quotes.items():
+            price = row.get("raw_price") if row.get("raw_price") is not None else row.get("price")
+            if isinstance(price, bool) or not isinstance(price, (int, float)) or not math.isfinite(price) or price <= 0:
+                bad_price.append(ticker)
+            stamp, _ = _parse_ts_utc(row.get("timestamp_iso"))
+            if stamp is not None and stamp.timestamp() > now_ts + 300:
+                future.append(ticker)
+            if not row.get("is_valid") or row.get("data_status") == "STALE_BLOCKED":
+                blocked.append(ticker)
+            elif row.get("data_status") == "PREVIOUS_CLOSE":
+                baseline += 1
+
+        def batch(anom_id: str, tickers: List[str], issue_type: str, severity: str, title: str, description: str,
+                  expected: str) -> None:
+            anomalies.append(DataAnomalyItem(
+                item_id=anom_id, dimension="QUOTES", ticker=f"{len(tickers)} 只标的", market="ALL",
+                issue_type=issue_type, severity=severity, title=title,
+                description=f"{description}（如 {'、'.join(tickers[:8])}）",
+                current_value=f"{len(tickers)} / {total}", expected_standard=expected, detected_at=_utc_now_iso(),
+                remediation_action="RECOLLECT", status=self._rem_status(rems, anom_id), affected_tickers=tickers[:30],
+            ))
+
+        if bad_price:
+            batch("QUOTE-PRICE-BATCH", bad_price, "CORRUPT", "ERROR", f"{len(bad_price)} 条报价的价格无效",
+                  "价格不是大于零的有限数", "价格为大于零的有限数")
+        if future:
+            batch("QUOTE-FUTURE-BATCH", future, "CORRUPT", "ERROR", f"{len(future)} 条报价的时间晚于当前时间",
+                  "报价时间超前于当前时间五分钟以上", "报价时间不晚于当前时间")
+        if blocked:
+            batch("QUOTE-STALE-BATCH", blocked, "STALE", "WARNING", f"{len(blocked)} 条报价没有通过时效核验",
+                  "按所在市场的交易日历，这些报价不属于最近一个交易时段", "属于最近一个交易时段")
+
+        usable = {t for t, row in quotes.items() if row.get("is_valid")}
+        missing_core = [t for t in self.TIER0_CORE if t not in usable]
+        for ticker in missing_core:
+            anom_id = f"QUOTE-MISSING-{ticker}"
+            anomalies.append(DataAnomalyItem(
+                item_id=anom_id, dimension="QUOTES", ticker=ticker, market=QuoteFreshnessGateway.market_of_ticker(ticker),
+                issue_type="INCOMPLETE", severity="WARNING", title=f"重点标的 {ticker} 没有可用报价",
+                description=f"页面当前拿不到 {ticker} 的有效报价", current_value="没有报价",
+                expected_standard="有通过时效核验的报价", detected_at=_utc_now_iso(),
+                remediation_action="RECOLLECT", status=self._rem_status(rems, anom_id), affected_tickers=[ticker],
+            ))
+
+        def rule(rule_id: str, name: str, description: str, standard: str, issues: int, fail_status: str,
+                 details: str, checked: int = total) -> AuditRuleResult:
+            return AuditRuleResult(
+                rule_id=rule_id, name_zh=name, dimension="QUOTES", description=description, standard=standard,
+                status="PASS" if issues == 0 else fail_status, checked_count=checked,
+                passed_count=max(0, checked - issues), issue_count=issues,
+                pass_rate_pct=round(max(0, checked - issues) / max(checked, 1) * 100, 2), details=details,
+            )
+
+        core_total = len(self.TIER0_CORE)
+        rules = [
+            rule("R-Q01", "报价数值有效", "页面使用的每一条最新报价，价格都应是大于零的有限数",
+                 "价格为大于零的有限数", len(bad_price), "FAIL",
+                 f"检查页面使用的 {total:,} 条最新报价，{len(bad_price)} 条价格无效"),
+            rule("R-Q02", "报价时间不超前", "报价时间不应晚于当前时间", "不晚于当前时间五分钟", len(future), "FAIL",
+                 f"{total:,} 条报价里 {len(future)} 条时间超前"),
+            rule("R-Q03", "报价通过时效核验", "按各市场交易日历，报价应属于最近一个交易时段",
+                 "行情时效门禁判定为有效", len(blocked), "WARNING",
+                 f"{total:,} 条报价里 {len(blocked)} 条没有通过时效核验；通过的报价中 {baseline:,} 条为前收盘基准"),
+            rule("R-Q04", "重点标的有可用报价", "重点标的都应有通过时效核验的报价", "重点标的全部有报价",
+                 len(missing_core), "WARNING",
+                 f"{core_total} 只重点标的里 {core_total - len(missing_core)} 只有可用报价"
+                 + (f"，缺 {'、'.join(missing_core)}" if missing_core else ""), checked=core_total),
+        ]
+        summary = summarize_dimension(
+            "QUOTES", "最新行情", rules, total_records=total,
+            corrupt_count=len(bad_price) + len(future), incomplete_count=len(missing_core), warning_count=len(blocked),
+        )
+        return summary, anomalies
+
+    def _audit_quotes_from_raw_files(self) -> Tuple[DimensionAuditSummary, List[DataAnomalyItem]]:
+        """已停用（2026-12-13）：旧实现自己扫描逐票行情文件并按小时数判断是否过期。
+
+        它检查的不是页面使用的那份行情（页面的报价主要来自全市场收盘汇总），判定口径也与时效门禁不同，
+        周末会把上一个交易日的收盘价报成过期。现由 audit_quotes 检查页面实际使用的报价；本函数不再被调用。
+        """
         rules: List[AuditRuleResult] = []
         anomalies: List[DataAnomalyItem] = []
         rems = self._get_remediations()

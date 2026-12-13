@@ -28,6 +28,8 @@ from .audit_dimensions import (
     DataAnomalyItem,
     DimensionAuditSummary,
     FullComplianceAuditReport,
+    NOT_CHECKED,
+    ServedSnapshot,
     _QUOTE_NAME_RE,
     _parse_ts_utc,
     _utc_now_iso,
@@ -42,6 +44,7 @@ __all__ = [
     "DimensionAuditSummary",
     "FullComplianceAuditReport",
     "PROJECT_ROOT",
+    "ServedSnapshot",
     "_QUOTE_NAME_RE",
     "_parse_ts_utc",
     "_utc_now_iso",
@@ -105,13 +108,13 @@ class DataComplianceAuditEngine(
         self._save_remediations(rems)
         return True
 
-    def run_full_audit(self) -> FullComplianceAuditReport:
-        """执行 6 大数据维度的全盘深度合规与质检审计."""
-        q_sum, q_anom = self.audit_quotes()
+    def run_full_audit(self, served: ServedSnapshot) -> FullComplianceAuditReport:
+        """对六类数据做一次审计。行情、宏观读数与消息检查的是 served 里页面实际使用的那一份。"""
+        q_sum, q_anom = self.audit_quotes(served.quotes)
         o_sum, o_anom = self.audit_ohlcv()
         f_sum, f_anom = self.audit_filings()
-        m_sum, m_anom = self.audit_macro()
-        r_sum, r_anom = self.audit_radar()
+        m_sum, m_anom = self.audit_macro(served.quotes)
+        r_sum, r_anom = self.audit_radar(served.events, served.latest_event_cycle_at)
         l_sum, l_anom = self.audit_ledger()
 
         dims = {
@@ -131,19 +134,19 @@ class DataComplianceAuditEngine(
         total_corrupt = sum(d.corrupt_count for d in dims.values())
         total_incomplete = sum(d.incomplete_count for d in dims.values())
 
-        health_scores = [d.health_score for d in dims.values()]
-        avg_health = sum(health_scores) / len(health_scores) if health_scores else 100.0
-
+        # 总分只在有得分的分类之间平均；总体状态取各分类里最差的一档
+        health_scores = [d.health_score for d in dims.values() if d.health_score is not None]
+        avg_health = round(sum(health_scores) / len(health_scores), 1) if health_scores else None
+        dim_statuses = {d.status for d in dims.values()}
         overall_status = (
-            "PERFECT" if total_corrupt == 0 and total_incomplete == 0 and avg_health >= 98
-            else "HEALTHY" if total_corrupt == 0 and avg_health >= 85
-            else "WARNING" if total_corrupt <= 2 and avg_health >= 65
-            else "ANOMALOUS"
+            "ANOMALOUS" if "ANOMALOUS" in dim_statuses
+            else "WARNING" if dim_statuses & {"WARNING", NOT_CHECKED}
+            else "HEALTHY"
         )
 
         return FullComplianceAuditReport(
             audited_at=_utc_now_iso(),
-            overall_health_score=round(avg_health, 1),
+            overall_health_score=avg_health,
             overall_status=overall_status,
             total_records_checked=total_records,
             total_anomalies_count=len(all_anomalies),
@@ -153,5 +156,5 @@ class DataComplianceAuditEngine(
             anomalies=all_anomalies[:100],
         )
 
-    def to_dict(self) -> Dict[str, Any]:
-        return asdict(self.run_full_audit())
+    def to_dict(self, served: ServedSnapshot) -> Dict[str, Any]:
+        return asdict(self.run_full_audit(served))

@@ -138,14 +138,14 @@ class TerminalPipelineMixin(_PipelineAuditMixin):
 
         # 默认双轨子流水线状态回落
         default_audit = {
-            "run_id": f"{run_id}-AUDIT" if run_id else "AUDIT-SYNC",
+            "run_id": f"{run_id}-AUDIT" if run_id else None,
             "name": "本地核对同步",
             "status": "SUCCESS" if state == "SUCCESS" else ("RUNNING" if state in ("QUEUED", "RUNNING") else "IDLE"),
             "progress_pct": pct,
             "message": "三表平账、行情时效、密码学账本核验" if state != "RUNNING" else "正在核对本地财报三表与账本...",
         }
         default_ingest = {
-            "run_id": f"{run_id}-INGEST" if run_id else "INGEST-FLOW",
+            "run_id": f"{run_id}-INGEST" if run_id else None,
             "name": "数据采集",
             "status": "SUCCESS" if state == "SUCCESS" else ("RUNNING" if state in ("QUEUED", "RUNNING") else "IDLE"),
             "progress_pct": pct,

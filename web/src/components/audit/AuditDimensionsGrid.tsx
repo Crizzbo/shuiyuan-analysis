@@ -1,4 +1,5 @@
 import type { DimensionAuditSummary } from '../../types/api'
+import { formatNumber } from '../../utils/format'
 import {
   DatabaseIcon,
   GlobeIcon,
@@ -7,7 +8,14 @@ import {
   TrendUpIcon,
   ZapIcon,
 } from '../common'
-import { AUDIT_DIM_KEYS, AUDIT_DIM_META, type AuditDimIconKey } from './auditMeta'
+import {
+  AUDIT_DIM_KEYS,
+  AUDIT_DIM_META,
+  formatAuditScore,
+  issueTypeMeta,
+  overallStatusMeta,
+  type AuditDimIconKey,
+} from './auditMeta'
 
 function renderDimIcon(key: AuditDimIconKey) {
   switch (key) {
@@ -32,41 +40,56 @@ interface AuditDimensionsGridProps {
   onSelectDimension: (dim: string) => void
 }
 
+/** 各数据分类的审计结果：分类名、检查了什么、得分与计数都取自审计结果本身 */
 export function AuditDimensionsGrid({
   dimensions,
   selectedDimension,
   onSelectDimension,
 }: AuditDimensionsGridProps) {
+  const keys = AUDIT_DIM_KEYS.filter((k) => dimensions[k])
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" data-testid="audit-dimensions">
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <h2 className="text-sm font-bold text-[var(--text-primary)] flex flex-wrap items-center gap-1.5">
-            <span>六大数据维度质检矩阵</span>
-            <span className="text-xs text-[var(--text-muted)] font-normal">（点击任意卡片下钻过滤对应规则与错漏清单）</span>
-          </h2>
-        </div>
+        <h2 className="text-sm font-bold text-[var(--text-primary)] flex flex-wrap items-center gap-1.5">
+          <span>各类数据的审计结果</span>
+          <span className="text-xs text-[var(--text-muted)] font-normal">（点击卡片只看这一类的规则与问题）</span>
+        </h2>
         {selectedDimension !== 'ALL' && (
           <button
             type="button"
             onClick={() => onSelectDimension('ALL')}
             className="text-xs text-sky-600 dark:text-sky-400 hover:text-sky-800 dark:hover:text-sky-200 font-semibold hover:underline cursor-pointer"
           >
-            重置显示全部维度
+            显示全部分类
           </button>
         )}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-        {AUDIT_DIM_KEYS.map((k) => {
+        {keys.map((k) => {
           const d = dimensions[k]
           const meta = AUDIT_DIM_META[k]
           const isSelected = selectedDimension === k
+          const status = overallStatusMeta(d.status)
+          const counts = [
+            { label: '查验记录', value: formatNumber(d.total_records), cls: 'text-[var(--text-primary)]' },
+            {
+              label: issueTypeMeta('CORRUPT').label,
+              value: `${formatNumber(d.corrupt_count)} 项`,
+              cls: d.corrupt_count > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-[var(--text-secondary)]',
+            },
+            {
+              label: issueTypeMeta('INCOMPLETE').label,
+              value: `${formatNumber(d.incomplete_count)} 项`,
+              cls: d.incomplete_count > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-[var(--text-secondary)]',
+            },
+          ]
 
           return (
             <button
               key={k}
               type="button"
+              data-testid="audit-dimension"
               onClick={() => onSelectDimension(isSelected ? 'ALL' : k)}
               className={`ice-block text-left rounded-2xl p-4 transition-all cursor-pointer ${
                 isSelected
@@ -74,60 +97,37 @@ export function AuditDimensionsGrid({
                   : 'hover:border-sky-400/60 dark:hover:border-sky-500/50'
               }`}
             >
-              <div className="flex items-center justify-between pb-2.5 border-b border-[var(--border-color)]/70">
-                <div className="flex items-center gap-2.5">
-                  <span className={`p-2 rounded-xl border ${meta.badgeCls}`}>
-                    {renderDimIcon(meta.iconKey)}
-                  </span>
-                  <div>
-                    <div className="text-xs font-bold text-[var(--text-primary)]">{meta.label}</div>
-                    <div className="text-[10px] text-[var(--text-muted)] font-mono">ID: {k}</div>
+              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-color)]/70">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className={`p-2 rounded-xl border ${meta.badgeCls}`}>{renderDimIcon(meta.iconKey)}</span>
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-[var(--text-primary)] truncate">{d.name_zh}</div>
+                    <div className="text-xs text-[var(--text-muted)]">{status.label}</div>
                   </div>
                 </div>
-                <div className="text-right">
-                  <span
-                    className={`text-[10px] px-2 py-0.5 rounded-full font-bold font-mono border ${
-                      d?.health_score == null
-                        ? 'bg-slate-100 dark:bg-slate-900/50 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                        : d.health_score >= 90
-                        ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/35'
-                        : 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/35'
-                    }`}
-                  >
-                    {d?.health_score != null ? `${d.health_score} 分` : '—'}
-                  </span>
-                </div>
+                <span className={`shrink-0 text-xs px-2 py-0.5 rounded-full font-bold tabular-nums border ${status.cls}`}>
+                  {formatAuditScore(d.health_score)}
+                </span>
               </div>
 
-              <p className="text-[11px] text-[var(--text-secondary)] mt-2 line-clamp-1">{meta.desc}</p>
+              <p className="text-xs text-[var(--text-secondary)] mt-2 line-clamp-2">
+                检查：{d.rules.map((rule) => rule.name_zh).join('、')}
+              </p>
+              <p className="text-xs text-[var(--text-muted)] mt-1">
+                {d.rule_count} 条规则，通过 {d.passed_rules} 条
+                {d.unchecked_rules > 0 && `，${d.unchecked_rules} 条没有数据可查`}
+              </p>
 
-              <div className="grid grid-cols-3 gap-2 mt-3 pt-2 border-t border-[var(--border-color)]/60 text-center font-mono">
-                <div className="bg-[var(--surface-color)]/80 border border-[var(--border-color)]/60 rounded-lg p-1.5">
-                  <div className="text-[9px] text-[var(--text-muted)]">核验记录</div>
-                  <div className="text-xs font-bold text-[var(--text-primary)] mt-0.5">
-                    {d?.total_records ?? 0}
-                  </div>
-                </div>
-                <div className="bg-[var(--surface-color)]/80 border border-[var(--border-color)]/60 rounded-lg p-1.5">
-                  <div className="text-[9px] text-[var(--text-muted)]">错乱/异常</div>
+              <div className="grid grid-cols-3 gap-2 mt-3 pt-2 border-t border-[var(--border-color)]/60 text-center">
+                {counts.map((item) => (
                   <div
-                    className={`text-xs font-bold mt-0.5 ${
-                      (d?.corrupt_count ?? 0) > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'
-                    }`}
+                    key={item.label}
+                    className="bg-[var(--surface-color)]/80 border border-[var(--border-color)]/60 rounded-lg p-1.5"
                   >
-                    {d?.corrupt_count ?? 0} 项
+                    <div className="text-xs text-[var(--text-muted)]">{item.label}</div>
+                    <div className={`text-xs font-bold tabular-nums mt-0.5 ${item.cls}`}>{item.value}</div>
                   </div>
-                </div>
-                <div className="bg-[var(--surface-color)]/80 border border-[var(--border-color)]/60 rounded-lg p-1.5">
-                  <div className="text-[9px] text-[var(--text-muted)]">不全/待补</div>
-                  <div
-                    className={`text-xs font-bold mt-0.5 ${
-                      (d?.incomplete_count ?? 0) > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    {d?.incomplete_count ?? 0} 项
-                  </div>
-                </div>
+                ))}
               </div>
             </button>
           )

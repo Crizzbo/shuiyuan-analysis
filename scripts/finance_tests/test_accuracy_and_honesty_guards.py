@@ -274,14 +274,16 @@ class TestAccuracyAndHonestyGuards(unittest.TestCase):
         self.assertEqual(custom_val["data"]["capital_cost_wacc"]["beta_basis"], "USER_CUSTOM_BETA")
 
     def test_pipeline_status_hydrates_live_macro_and_readiness_metrics(self) -> None:
-        quotes_map, _ = self.svc._read_latest_raw_quotes()
-        pipe = self.svc.get_pipeline_status()["data"]
+        # 看板的演示条目自 2026-12-13 起只在显式要求时装入；这里要验证的是条目里的数字被实时结果替换
+        svc = WatersourceTerminalService(PROJECT_ROOT, auto_seed_board=True)
+        quotes_map, _ = svc._read_latest_raw_quotes()
+        pipe = svc.get_pipeline_status()["data"]
         lanes = pipe["kanban_lanes"]
         sample_item = next(iter(lanes["completed"]["items"]))
         payload = sample_item["payload"]
         eq_sum = payload["equities_summary"]
         # 看板数字须与数据完备度追踪器实时结果一致，而非静态默认值（具体数量随采集进度变化，不写死）
-        readiness = self.svc._read_readiness_snapshot()
+        readiness = svc._read_readiness_snapshot()
         self.assertEqual(eq_sum["total_tracked_count"], readiness["total_completed_count"])
         self.assertEqual(eq_sum["latest_date_str"], readiness["latest_date_str"])
         self.assertLessEqual(set(eq_sum["status_distribution"]), set(readiness["equities_completed"]))

@@ -14,6 +14,7 @@ from .common import (
     DataAnomalyItem,
     DimensionAuditSummary,
     _utc_now_iso,
+    summarize_dimension,
 )
 
 
@@ -276,14 +277,14 @@ class AuditOhlcvMixin:
                 DataAnomalyItem(
                     item_id=anom_id,
                     dimension="OHLCV",
-                    ticker="US_JP_UNIVERSE",
+                    ticker="全市场",
                     market="ALL",
                     issue_type="INCOMPLETE",
                     severity="WARNING",
-                    title=f"全市场历史日线覆盖度不足 ({total_checked}/{tot_uni} 只)",
-                    description=f"当前日线归档库已纳入美股 {us_arch}/{us_uni}、日股 {jp_arch}/{jp_uni}（覆盖率 {coverage_pct}%），其余标的正按每日免费额度队列轮询补采",
-                    current_value=f"{total_checked}/{tot_uni} ({coverage_pct}%)",
-                    expected_standard="持续按日额度推进全市场覆盖",
+                    title=f"全市场只有 {total_checked} / {tot_uni} 只归档了日线",
+                    description=f"已归档日线：美股 {us_arch} / {us_uni}，日股 {jp_arch} / {jp_uni}（{coverage_pct}%）；其余标的没有日线，走势类读数算不出来",
+                    current_value=f"{total_checked} / {tot_uni}（{coverage_pct}%）",
+                    expected_standard="全市场标的都有日线",
                     detected_at=_utc_now_iso(),
                     remediation_action="RECOLLECT",
                     status=self._rem_status(rems, anom_id),
@@ -292,23 +293,23 @@ class AuditOhlcvMixin:
 
         r1 = AuditRuleResult(
             rule_id="R-K01",
-            name_zh="K线极值几何逻辑有效性 (High >= Low)",
+            name_zh="日线最高价不低于最低价",
             dimension="OHLCV",
             description="单日 K 线几何约束：最高价必须大于等于最低价",
-            standard="High >= Low",
+            standard="最高价不低于最低价",
             status="PASS" if geometry_violation_count == 0 and total_checked > 0 else ("WARNING" if total_checked == 0 else "FAIL"),
             checked_count=total_checked,
             passed_count=max(0, total_checked - geometry_violation_count),
             issue_count=geometry_violation_count,
             pass_rate_pct=round((max(0, total_checked - geometry_violation_count) / max(total_checked, 1)) * 100, 2) if total_checked else 0.0,
-            details=f"实际扫描 {total_checked} 只日线归档标的，发现 {geometry_violation_count} 笔几何逻辑违例",
+            details=f"检查 {total_checked} 只已归档日线的标的，{geometry_violation_count} 根日线最高价低于最低价",
         )
         r2 = AuditRuleResult(
             rule_id="R-K02",
-            name_zh="时序成交量合法性检测 (Volume >= 0)",
+            name_zh="成交量不为负",
             dimension="OHLCV",
             description="成交量必须为非负数值，严禁负数污染量价模型",
-            standard="Volume >= 0",
+            standard="成交量不小于零",
             status="PASS" if neg_volume_count == 0 and total_checked > 0 else ("WARNING" if total_checked == 0 else "FAIL"),
             checked_count=total_checked,
             passed_count=max(0, total_checked - neg_volume_count),
@@ -318,10 +319,10 @@ class AuditOhlcvMixin:
         )
         r3 = AuditRuleResult(
             rule_id="R-K03",
-            name_zh="200日以上年线连续性与 SEPA 准入检测",
+            name_zh="日线历史满 200 个交易日",
             dimension="OHLCV",
             description="SEPA 选股引擎要求标的具备完整 200 交易日以上日线以计算 50/150/200 日移动均线",
-            standard="Valid Bars >= 200",
+            standard="不少于 200 根日线",
             status="PASS" if insufficient_bars_count == 0 and total_checked > 0 else "WARNING",
             checked_count=total_checked,
             passed_count=max(0, total_checked - insufficient_bars_count),
@@ -331,35 +332,23 @@ class AuditOhlcvMixin:
         )
         r4 = AuditRuleResult(
             rule_id="R-K04",
-            name_zh="全市场万家企业日线覆盖与目标日平账",
+            name_zh="全市场日线覆盖",
             dimension="OHLCV",
-            description="对比美股 10,450 与东证 4,447 全量企业底账，如实披露实际归档进度与缺口",
-            standard="全盘实时平账监测 (Diff == 0)",
+            description="对比全市场公司名单，统计已归档日线的家数与缺口",
+            standard="已归档家数等于全市场家数",
             status="PASS" if cal_override.get("status") == "ALIGNED" or total_checked >= tot_uni else "WARNING",
             checked_count=tot_uni,
             passed_count=total_checked,
             issue_count=max(0, tot_uni - total_checked),
             pass_rate_pct=coverage_pct,
-            details=f"实际已归档美股 {us_arch}/{us_uni}、日股 {jp_arch}/{jp_uni}（合计 {total_checked}/{tot_uni}，校准状态={cal_override.get('status', 'PENDING')}）",
+            details=f"实际已归档美股 {us_arch}/{us_uni}、日股 {jp_arch}/{jp_uni}（合计 {total_checked}/{tot_uni}）",
         )
         rules.extend([r1, r2, r3, r4])
 
-        passed_rules = sum(r.status == "PASS" for r in rules)
         corrupt_cnt = geometry_violation_count + neg_volume_count
         incomplete_cnt = insufficient_bars_count + (1 if total_checked < tot_uni and cal_override.get("status") != "ALIGNED" else 0)
-        health = max(0.0, min(100.0, (passed_rules / len(rules)) * 85.0 + min(15.0, coverage_pct * 0.5) - corrupt_cnt * 5.0))
-
-        summary = DimensionAuditSummary(
-            dimension="OHLCV",
-            name_zh="历史日线与K线时序",
-            health_score=round(health, 1),
-            status="HEALTHY" if health >= 85 and corrupt_cnt == 0 else "WARNING" if corrupt_cnt == 0 else "ANOMALOUS",
-            total_records=total_checked,
-            rule_count=len(rules),
-            passed_rules=passed_rules,
-            corrupt_count=corrupt_cnt,
-            incomplete_count=incomplete_cnt,
-            warning_count=0,
-            rules=rules,
+        summary = summarize_dimension(
+            "OHLCV", "历史日线", rules, total_records=total_checked,
+            corrupt_count=corrupt_cnt, incomplete_count=incomplete_cnt,
         )
         return summary, anomalies

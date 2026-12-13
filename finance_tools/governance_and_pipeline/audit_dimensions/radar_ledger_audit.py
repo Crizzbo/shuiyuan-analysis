@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import sqlite3
 import time
-from typing import List, Optional, Tuple
+from typing import Any, List, Mapping, Optional, Sequence, Tuple
 
 from .common import (
     AuditRuleResult,
@@ -13,13 +13,97 @@ from .common import (
     DimensionAuditSummary,
     _parse_ts_utc,
     _utc_now_iso,
+    summarize_dimension,
 )
 
 
 class AuditRadarLedgerMixin:
     """事件雷达熔断质量与密码学决策存证验签检查."""
 
-    def audit_radar(self) -> Tuple[DimensionAuditSummary, List[DataAnomalyItem]]:
+    def audit_radar(
+        self,
+        events: Sequence[Mapping[str, Any]],
+        latest_cycle_at: Optional[str],
+    ) -> Tuple[DimensionAuditSummary, List[DataAnomalyItem]]:
+        """检查消息库对外提供的消息：来源是否已登记、当作事实使用的是否附有原文出处、整理是否及时。
+
+        每条消息的来源类别与核实状态由消息来源登记表判定（与事件页同一份结果），这里只统计，不另行判定。
+        """
+        anomalies: List[DataAnomalyItem] = []
+        rems = self._get_remediations()
+        total = len(events)
+
+        unregistered = [e for e in events if e.get("verification_status") == "Unregistered_Source"]
+        rumors = sum(1 for e in events if e.get("verification_status") == "Unverified_Rumor")
+        facts = [e for e in events if e.get("counts_as_fact")]
+        facts_without_origin = [e for e in facts if not e.get("url")]
+        without_subject = [e for e in events if not e.get("involved_entities")]
+
+        cycle_age_hours: Optional[float] = None
+        stamp, _ = _parse_ts_utc(latest_cycle_at)
+        if stamp is not None:
+            cycle_age_hours = max(0.0, (time.time() - stamp.timestamp()) / 3600.0)
+        cycle_stale = cycle_age_hours is None or cycle_age_hours > 24.0
+        if cycle_age_hours is None:
+            lag = "没有整理记录"
+        elif cycle_age_hours >= 48.0:
+            lag = f"距今 {cycle_age_hours / 24.0:.0f} 天"
+        else:
+            lag = f"距今 {cycle_age_hours:.1f} 小时"
+
+        if unregistered:
+            publishers = sorted({str(e.get("source_publisher") or e.get("source_name") or "") for e in unregistered})
+            anom_id = "RADAR-UNREGISTERED"
+            anomalies.append(DataAnomalyItem(
+                item_id=anom_id, dimension="RADAR", ticker=f"{len(unregistered)} 条消息", market="GLOBAL",
+                issue_type="INCOMPLETE", severity="INFO", title=f"{len(unregistered)} 条消息的来源未登记",
+                description=f"这些消息不当作事实使用。涉及的发布方：{'、'.join(publishers[:8])}；要采用请先在消息来源登记表登记",
+                current_value=f"{len(unregistered)} / {total}", expected_standard="来源在登记表内",
+                detected_at=_utc_now_iso(), remediation_action="MARK_VERIFIED", status=self._rem_status(rems, anom_id),
+            ))
+        if total and cycle_stale:
+            anom_id = "RADAR-CYCLE-STALE"
+            anomalies.append(DataAnomalyItem(
+                item_id=anom_id, dimension="RADAR", ticker="消息库", market="GLOBAL", issue_type="STALE",
+                severity="WARNING", title="消息超过一天没有采集与整理",
+                description=f"最近一次整理在 {str(latest_cycle_at or '')[:19] or '未知时间'}（{lag}），请在采集中心执行消息采集",
+                current_value=lag, expected_standard="最近一次整理在一天以内", detected_at=_utc_now_iso(),
+                remediation_action="RECOLLECT", status=self._rem_status(rems, anom_id),
+            ))
+
+        def rule(rule_id: str, name: str, description: str, standard: str, checked: int, issues: int, details: str) -> AuditRuleResult:
+            return AuditRuleResult(
+                rule_id=rule_id, name_zh=name, dimension="RADAR", description=description, standard=standard,
+                status="PASS" if issues == 0 else "WARNING", checked_count=checked,
+                passed_count=max(0, checked - issues), issue_count=issues,
+                pass_rate_pct=round(max(0, checked - issues) / max(checked, 1) * 100, 2), details=details,
+            )
+
+        cycle_text = lag if cycle_age_hours is None else f"最近一次整理{lag}"
+        rules = [
+            rule("R-E01", "消息来源已登记", "消息的来源应在消息来源登记表内；未登记来源的消息只展示，不当作事实使用",
+                 "来源在登记表内", total, len(unregistered),
+                 f"{total} 条消息里 {len(unregistered)} 条来源未登记；另有 {rumors} 条待核实传闻，同样不当作事实使用"),
+            rule("R-E02", "当作事实使用的消息附有原文出处", "官方原文一类的消息应带有原文地址", "有原文地址",
+                 len(facts), len(facts_without_origin),
+                 f"{len(facts)} 条当作事实使用的消息里 {len(facts_without_origin)} 条缺原文地址"),
+            rule("R-E03", "消息整理及时且识别了涉及的主体", "消息应在一天内整理过，并识别出涉及的公司或机构",
+                 "一天内整理过，且都有涉及的主体", total, len(without_subject) + (1 if total and cycle_stale else 0),
+                 f"{cycle_text}；{len(without_subject)} 条消息没有识别出涉及的主体"),
+        ]
+        summary = summarize_dimension(
+            "RADAR", "消息与公告", rules, total_records=total,
+            incomplete_count=len(facts_without_origin) + len(without_subject),
+            warning_count=len(unregistered) + (1 if total and cycle_stale else 0),
+        )
+        return summary, anomalies
+
+    def _audit_radar_from_store(self) -> Tuple[DimensionAuditSummary, List[DataAnomalyItem]]:
+        """已停用（2026-12-13）：旧实现直接读消息库里入库时写下的状态。
+
+        它把一切不是传闻的消息都算作“已证实”，并在没有做任何核对的情况下报告“传闻已全部隔离”，
+        与按消息来源登记表判定的结果对不上。现由 audit_radar 检查对外提供的消息；本函数不再被调用。
+        """
         rules: List[AuditRuleResult] = []
         anomalies: List[DataAnomalyItem] = []
         rems = self._get_remediations()
@@ -211,61 +295,22 @@ class AuditRadarLedgerMixin:
                 )
             )
 
-        r1 = AuditRuleResult(
+        # 账本只做一种核对：逐笔重算哈希并核对前后相连。原先另有两条规则（时间顺序、价格未被改动）
+        # 用的是同一个结果，其中时间顺序并没有被检查过，现合并为一条。
+        rules.append(AuditRuleResult(
             rule_id="R-L01",
-            name_zh="SHA-256 密码学时间链条全量递归验签",
+            name_zh="决策账本逐笔验签",
             dimension="LEDGER",
-            description="遍历全盘历史投研决策存证记录，验证 Current Hash == SHA256(Prev_Hash + Payload)",
-            standard="SHA-256 Chain 100% Intact",
+            description="逐笔重算每条记录的哈希并核对与前一条相连；任何一条记录的内容（含目标价与底价）被改动都会验签失败",
+            standard="全部记录验签通过",
             status="PASS" if valid else "FAIL",
             checked_count=total_predictions,
             passed_count=total_predictions if valid else 0,
             issue_count=0 if valid else 1,
             pass_rate_pct=100.0 if valid else 0.0,
-            details=f"{total_predictions:,} 笔决策存证逐笔验签通过：零断链、零篡改" if valid else f"验签失败: {err}",
-        )
-        r2 = AuditRuleResult(
-            rule_id="R-L02",
-            name_zh="决策存证单调时钟防回退核验",
-            dimension="LEDGER",
-            description="每一笔买卖决策存证的时间戳与 ID 顺序保持单调一致，严禁事后倒填",
-            standard="Timestamp Monotonically Ordered",
-            status="PASS" if valid else "FAIL",
-            checked_count=total_predictions,
-            passed_count=total_predictions if valid else 0,
-            issue_count=0 if valid else 1,
-            pass_rate_pct=100.0 if valid else 0.0,
-            details=f"全量 {total_predictions:,} 条存证时间戳与前驱链验证通过" if valid else "单调性校验中断",
-        )
-        r3 = AuditRuleResult(
-            rule_id="R-L03",
-            name_zh="靶心目标价与悲观底价防事后篡改",
-            dimension="LEDGER",
-            description="DCF 估值中枢与情景价格入账固化后受哈希签名保护，任何单条修改均可被立即识别",
-            standard="Immutable Target & Floor Prices",
-            status="PASS" if valid else "FAIL",
-            checked_count=total_predictions,
-            passed_count=total_predictions if valid else 0,
-            issue_count=0 if valid else 1,
-            pass_rate_pct=100.0 if valid else 0.0,
-            details=f"不可篡改存证有效，共 {total_predictions:,} 条已永久锚定时间戳" if valid else "存证完整性异常",
-        )
-        rules.extend([r1, r2, r3])
-
-        passed_rules = sum(r.status == "PASS" for r in rules)
-        health = 100.0 if valid else 0.0
-
-        summary = DimensionAuditSummary(
-            dimension="LEDGER",
-            name_zh="历史投研决策存证",
-            health_score=health,
-            status="HEALTHY" if valid else "ANOMALOUS",
-            total_records=total_predictions,
-            rule_count=len(rules),
-            passed_rules=passed_rules,
-            corrupt_count=0 if valid else 1,
-            incomplete_count=0,
-            warning_count=0,
-            rules=rules,
+            details=f"{total_predictions:,} 笔记录逐笔验签通过" if valid else f"验签失败: {err}",
+        ))
+        summary = summarize_dimension(
+            "LEDGER", "研判决策账本", rules, total_records=total_predictions, corrupt_count=0 if valid else 1,
         )
         return summary, anomalies

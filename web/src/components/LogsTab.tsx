@@ -13,30 +13,20 @@ interface LogsTabProps {
   onClearPresetRunId?: () => void
 }
 
-const MODULE_PRESETS: Array<{ id: string; label: string }> = [
-  { id: 'ALL', label: '全部模块' },
-  { id: 'event_radar', label: '事件雷达' },
-  { id: 'evidence_verification', label: '公报核验' },
-  { id: 'terminal_scheduler', label: '任务调度' },
-  { id: 'terminal_service', label: '终端服务' },
-  { id: 'alert_dispatcher', label: '告警分发' },
-  { id: 'market_quotes', label: '行情归档' },
-  { id: 'pipeline_orchestrator', label: '信息流水线' },
-]
-
+/** 日志来源的名称：筛选项与每条日志的来源标签共用这一份 */
 const MODULE_ZH_MAP: Record<string, string> = {
-  event_radar: '事件雷达',
-  evidence_verification: '公报核验',
+  event_radar: '消息采集',
+  evidence_verification: '原文核验',
   terminal_scheduler: '任务调度',
   terminal_service: '终端服务',
-  alert_dispatcher: '告警分发',
+  alert_dispatcher: '提醒分发',
   market_quotes: '行情归档',
-  pipeline_orchestrator: '信息流水线',
+  pipeline_orchestrator: '旧流水线',
   screening_engine: '选股初筛',
-  audit_ledger: '预测账本审计',
+  audit_ledger: '决策账本',
   filing_audit: '三表核对',
-  quant_valuation: '量化估值',
-  system_core: '系统核心',
+  quant_valuation: '估值计算',
+  system_core: '系统',
 }
 
 const MODULE_COLOR_MAP: Record<string, string> = {
@@ -177,17 +167,15 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
   }, [combinedLogs, currentPage, pageSize])
 
   // 计算模块合集：预置模块 + 后端动态发现模块
-  const allModuleOptions = useMemo(() => {
-    const seen = new Set(MODULE_PRESETS.map((m) => m.id))
-    const extra = availableModules
-      .filter((m) => !seen.has(m))
-      .map((m) => ({ id: m, label: MODULE_ZH_MAP[m] || m }))
-    return [...MODULE_PRESETS, ...extra]
-  }, [availableModules])
+  // 筛选项只列当前确实有日志的来源
+  const allModuleOptions = useMemo(
+    () => [{ id: 'ALL', label: '全部来源' }, ...availableModules.map((m) => ({ id: m, label: MODULE_ZH_MAP[m] || m }))],
+    [availableModules],
+  )
 
   const handleOpenDiskFile = async (file: LogFileInfo) => {
     if (!file.exists) {
-      showToast({ type: 'info', title: '文件尚未生成', message: `${file.filename} 尚无落盘记录` })
+      showToast({ type: 'info', title: '文件还没有内容', message: `${file.label ?? file.filename} 还没有写入过日志` })
       return
     }
     setPreviewLoading(true)
@@ -196,10 +184,10 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
       if (res.ok && res.data) {
         setPreviewFile(res.data)
       } else {
-        showToast({ type: 'error', title: '读取日志文件失败', message: res.error?.message || '无法读取磁盘日志' })
+        showToast({ type: 'error', title: '读取日志文件失败', message: res.error?.message || '读不到这个日志文件' })
       }
     } catch (err) {
-      showToast({ type: 'error', title: '读取日志文件异常', message: getErrorMessage(err) })
+      showToast({ type: 'error', title: '读取日志文件失败', message: getErrorMessage(err) })
     } finally {
       setPreviewLoading(false)
     }
@@ -220,7 +208,7 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
       (l) => `[${l.timestamp}] [${l.level}] [${l.module}]${l.run_id ? ` [run:${l.run_id}]` : ''} ${l.message}`
     )
     handleDownloadText(`watersource-logs-${new Date().toISOString().slice(0, 10)}.txt`, lines.join('\n'))
-    showToast({ type: 'success', title: '已导出日志文本', message: `共导出 ${combinedLogs.length} 条筛选后记录` })
+    showToast({ type: 'success', title: '已导出日志文本', message: `导出了当前筛选出的 ${combinedLogs.length} 条` })
   }
 
   return (
@@ -234,14 +222,11 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
           <div className="space-y-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-black text-[var(--text-primary)] tracking-tight">
-                系统日志与实时运维审计台
+                系统日志
               </h1>
-              <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-bold font-mono">
-                data/logs/ · 10MB 轮转
-              </span>
             </div>
             <p className="text-xs text-[var(--text-muted)]">
-              集中查看终端服务、调度任务、事件雷达、公报核验与预警分发的物理落盘日志及 SSE 实时推流（支持点击磁盘日志卡片直接检视源码原档）。
+              服务运行中产生的日志：上面是日志文件，下面是最近的日志（出错的请求、任务执行、消息采集等）。
             </p>
           </div>
         </div>
@@ -257,29 +242,29 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
                 setPauseLive(false)
               }
             }}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-semibold cursor-pointer transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${
               pauseLive
                 ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-700/60'
                 : 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800'
             }`}
           >
             <span className={`w-2 h-2 rounded-full ${pauseLive ? 'bg-amber-500' : 'bg-sky-500 animate-pulse'}`} />
-            {pauseLive ? '推流已暂停 (点击恢复)' : 'SSE 实时推流就绪 (点击暂停)'}
+            {pauseLive ? '已暂停显示新日志（点击恢复）' : '新日志自动显示（点击暂停）'}
           </button>
           <button
             type="button"
             onClick={() => void loadLogs()}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)] hover:border-sky-400 text-[11px] font-semibold text-[var(--text-primary)] cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)] hover:border-sky-400 text-xs font-semibold text-[var(--text-primary)] cursor-pointer"
           >
             <RefreshIcon className="w-3.5 h-3.5 text-sky-500" />
-            <span>手动刷新</span>
+            <span>刷新</span>
           </button>
           <button
             type="button"
             onClick={handleExportCurrentLogs}
-            className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)] hover:border-sky-400 text-[11px] font-semibold text-[var(--text-primary)] cursor-pointer"
+            className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)] hover:border-sky-400 text-xs font-semibold text-[var(--text-primary)] cursor-pointer"
           >
-            导出文本 (.txt)
+            导出为文本
           </button>
         </div>
       </div>
@@ -291,11 +276,11 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-sky-500" />
               <h3 className="text-xs font-bold text-[var(--text-primary)]">
-                物理专属日志文件落盘体系 (点击卡片查看磁盘末尾 400 行原文 / 下载)
+                日志文件（点击查看文件末尾 400 行）
               </h3>
             </div>
-            <span className="text-[11px] text-[var(--text-muted)] font-mono">
-              共挂载 {logFiles.length} 个专属分流通道
+            <span className="text-xs text-[var(--text-muted)] font-mono">
+              {logFiles.length} 个文件
             </span>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5">
@@ -309,12 +294,11 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
                     ? 'ring-2 ring-sky-500 border-sky-400'
                     : 'hover:border-sky-400/70'
                 }`}
-                title={`点击预览磁盘日志文件: ${f.path}`}
+                title={f.path}
               >
-                <div className="text-[11px] font-bold font-mono text-sky-700 dark:text-sky-300 truncate">
-                  {f.filename}
-                </div>
-                <div className="flex items-center justify-between mt-1.5 text-[10px]">
+                <div className="text-xs font-bold text-[var(--text-primary)] truncate">{f.label ?? f.filename}</div>
+                <div className="text-xs font-mono text-sky-700 dark:text-sky-300 truncate">{f.filename}</div>
+                <div className="flex items-center justify-between mt-1.5 text-xs">
                   <span className="text-[var(--text-muted)] font-mono">{f.size_formatted}</span>
                   <span
                     className={`px-1.5 py-0.2 rounded font-medium ${
@@ -323,7 +307,7 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
                         : 'bg-[var(--bg-card)] text-[var(--text-muted)] border border-[var(--border-color)]'
                     }`}
                   >
-                    {f.exists ? '查看原档' : '待初始化'}
+                    {f.exists ? '查看' : '还没有内容'}
                   </span>
                 </div>
               </button>
@@ -337,9 +321,9 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
         <div className="bg-[#06111a] border border-sky-400/40 rounded-2xl p-4 font-mono text-xs shadow-md space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-sky-900/70">
             <div className="flex items-center gap-2 text-sky-300">
-              <span className="font-bold">{previewFile?.filename || '正在读取磁盘原档...'}</span>
+              <span className="font-bold">{previewFile?.filename || '正在读取文件…'}</span>
               {previewFile && (
-                <span className="text-[11px] text-slate-400">
+                <span className="text-xs text-slate-400">
                   显示末尾 {previewFile.lines.length} 行 · 文件总计 {previewFile.total_lines} 行 · {formatNumber(previewFile.size_bytes / 1024, { digits: 1 })} KB
                 </span>
               )}
@@ -349,26 +333,26 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
                 <button
                   type="button"
                   onClick={() => handleDownloadText(previewFile.filename, previewFile.lines.join('\n'))}
-                  className="px-2.5 py-1 rounded bg-sky-700 hover:bg-sky-600 text-white text-[11px] font-sans font-bold cursor-pointer"
+                  className="px-2.5 py-1 rounded bg-sky-700 hover:bg-sky-600 text-white text-xs font-sans font-bold cursor-pointer"
                 >
-                  下载当前片段 (.log)
+                  下载这一段
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => setPreviewFile(null)}
-                className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs inline-flex items-center gap-1 cursor-pointer"
               >
                 <XIcon className="w-3 h-3" />
-                <span>关闭原档预览</span>
+                <span>关闭</span>
               </button>
             </div>
           </div>
           {previewLoading ? (
-            <div className="py-6 text-center text-slate-400">正在加载物理磁盘文件...</div>
+            <div className="py-6 text-center text-slate-400">正在读取文件…</div>
           ) : (
-            <pre className="max-h-72 overflow-y-auto text-[11px] leading-relaxed text-slate-200 whitespace-pre-wrap break-all">
-              {previewFile?.lines.join('\n') || '(空文件)'}
+            <pre className="max-h-72 overflow-y-auto text-xs leading-relaxed text-slate-200 whitespace-pre-wrap break-all">
+              {previewFile?.lines.join('\n') || '（文件是空的）'}
             </pre>
           )}
         </div>
@@ -379,7 +363,7 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
         <div className="flex flex-wrap items-center justify-between gap-3">
           {/* 日志级别筛选 */}
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="text-[var(--text-muted)] font-medium">日志级别:</span>
+            <span className="text-[var(--text-muted)] font-medium">级别：</span>
             {[
               { id: 'ALL', label: '全部级别' },
               { id: 'INFO', label: '信息' },
@@ -409,7 +393,7 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
                 setLimit(Number(e.target.value))
                 setCurrentPage(1)
               }}
-              title="每次从磁盘拉取的最新日志条数上限"
+              title="最多显示多少条"
               className="ml-2 bg-[var(--bg-card)] text-[var(--text-secondary)] border border-[var(--border-color)] rounded-lg px-2 py-1 text-xs font-mono"
             >
               <option value={500}>近 500 条</option>
@@ -422,7 +406,7 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
           <div className="flex items-center gap-2">
             <input
               type="text"
-              placeholder="搜索日志消息、模块、线程或运行编号..."
+              placeholder="搜索日志内容、来源或运行编号…"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onKeyDown={(e) => {
@@ -461,7 +445,7 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
 
         {/* 专属模块 (Module) 快捷切档药丸 */}
         <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-sky-200/60 dark:border-sky-800/50 text-xs">
-          <span className="text-[11px] text-[var(--text-muted)] mr-1">专属模块:</span>
+          <span className="text-xs text-[var(--text-muted)] mr-1">来源：</span>
           {allModuleOptions.map((mod) => (
             <button
               type="button"
@@ -484,22 +468,22 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
 
       {/* 3. 极夜玄冰风格控制台日志流水 */}
       <div className="bg-[#06111a] border border-sky-500/25 rounded-2xl p-4 font-mono text-xs shadow-inner min-h-[500px] max-h-[70vh] overflow-y-auto">
-        <div className="flex items-center justify-between pb-3 border-b border-sky-900/60 text-[11px] text-slate-400 mb-2">
-          <span>系统运行日志（共收录 {combinedLogs.length} 条记录）</span>
+        <div className="flex items-center justify-between pb-3 border-b border-sky-900/60 text-xs text-slate-400 mb-2">
+          <span>最近的日志（{combinedLogs.length} 条）· 成功的访问记录只写入“终端服务与访问记录”文件</span>
           <span className={`flex items-center gap-1.5 ${pauseLive ? 'text-amber-400' : 'text-sky-400'}`}>
             <span className={`w-2 h-2 rounded-full ${pauseLive ? 'bg-amber-400' : 'bg-sky-400 animate-pulse'}`} />
-            {pauseLive ? 'SSE 实时追流已暂停' : 'SSE 实时推流已就绪'}
+            {pauseLive ? '已暂停显示新日志' : '新日志自动显示'}
           </span>
         </div>
 
         {loading && logs.length === 0 ? (
           <div className="text-slate-400 py-12 text-center flex items-center justify-center gap-2">
             <span className="w-3.5 h-3.5 border-2 border-sky-500 border-t-transparent rounded-full animate-spin" />
-            正在调取各专属模块日志审计流...
+            正在读取日志…
           </div>
         ) : pagedLogs.length === 0 ? (
           <div className="text-slate-400 py-12 text-center">
-            暂无匹配条件的日志记录
+            没有符合条件的日志
           </div>
         ) : (
           <div className="space-y-1.5">
@@ -510,11 +494,11 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
                   key={log.log_id}
                   className="flex items-start gap-2.5 py-1 border-b border-sky-950/60 hover:bg-sky-950/40 px-2 rounded leading-relaxed transition-colors"
                 >
-                  <span className="text-slate-500 shrink-0 text-[11px] font-mono">
+                  <span className="text-slate-500 shrink-0 text-xs font-mono">
                     {formatDeviceTime(log.timestamp)}
                   </span>
                   <span
-                    className={`px-1.5 py-0.2 rounded text-[10px] font-bold shrink-0 ${
+                    className={`px-1.5 py-0.2 rounded text-xs font-bold shrink-0 ${
                       log.level === 'ERROR'
                         ? 'bg-rose-950/70 text-rose-300 border border-rose-800/60'
                         : log.level === 'WARN'
@@ -528,8 +512,8 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
                   <button
                     type="button"
                     onClick={() => setModuleFilter(log.module)}
-                    className={`px-1.5 py-0.2 rounded text-[10px] font-semibold border shrink-0 cursor-pointer hover:opacity-80 transition-opacity ${modCls}`}
-                    title={`点击仅查看 ${MODULE_ZH_MAP[log.module] || log.module} 模块专属日志`}
+                    className={`px-1.5 py-0.2 rounded text-xs font-semibold border shrink-0 cursor-pointer hover:opacity-80 transition-opacity ${modCls}`}
+                    title={`只看“${MODULE_ZH_MAP[log.module] || log.module}”的日志`}
                   >
                     {log.task ? (log.task_name || toChinese(log.task)) : (MODULE_ZH_MAP[log.module] || log.module)}
                   </button>
@@ -539,8 +523,8 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
                     {log.run_id && (
                       <button
                         type="button"
-                        className="ml-2 text-sky-400 hover:text-sky-300 underline font-mono text-[10px] cursor-pointer"
-                        title={`点击筛选该运行批次: ${log.run_id}`}
+                        className="ml-2 text-sky-400 hover:text-sky-300 underline font-mono text-xs cursor-pointer"
+                        title={`只看这次运行的日志：${log.run_id}`}
                         onClick={() => {
                           setSearchQuery(log.run_id!)
                           setAppliedQuery(log.run_id!)

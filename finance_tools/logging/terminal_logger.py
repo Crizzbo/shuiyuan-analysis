@@ -55,6 +55,17 @@ DEDICATED_LOG_ROUTING: Dict[str, Set[str]] = {
 }
 
 
+# 各日志文件记的是什么（页面显示用）；system.log 收全部模块
+LOG_FILE_LABELS: Dict[str, str] = {
+    "system.log": "全部日志",
+    "event_radar.log": "消息采集与分析",
+    "verification.log": "原文核验",
+    "scheduler.log": "任务调度",
+    "terminal_service.log": "终端服务与访问记录",
+    "alert.log": "提醒分发",
+}
+
+
 def normalize_module_name(raw_name: str) -> str:
     """将 Python 内部 logger 名称归一化为业务语义模块名。"""
     cleaned = (raw_name or "system").strip().lower()
@@ -103,8 +114,8 @@ class TerminalLogBridgeHandler(logging.Handler):
         self.setFormatter(logging.Formatter("%(message)s"))
 
     def emit(self, record: logging.LogRecord) -> None:
-        # 防递归保护
-        if getattr(self._tls, "in_emit", False):
+        # 防递归保护；标了“只写文件”的记录（如成功的访问记录）不进页面缓冲
+        if getattr(self._tls, "in_emit", False) or getattr(record, "file_only", False):
             return
 
         try:
@@ -214,6 +225,7 @@ class TerminalLoggingManager:
                 rel_path = str(path).replace("\\", "/")
             items.append({
                 "filename": name,
+                "label": LOG_FILE_LABELS.get(name, name),
                 "path": rel_path,
                 "size_bytes": size_bytes,
                 "size_formatted": f"{size_bytes / 1024:.1f} KB" if size_bytes < 1024 * 1024 else f"{size_bytes / (1024*1024):.2f} MB",

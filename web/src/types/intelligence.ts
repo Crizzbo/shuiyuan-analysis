@@ -91,11 +91,11 @@ export interface AuditRuleResult {
   dimension: string
   description: string
   standard: string
-  status: 'PASS' | 'WARNING' | 'FAIL' | 'INCOMPLETE'
+  status: 'PASS' | 'WARNING' | 'FAIL' | 'NOT_CHECKED'
   checked_count: number
   passed_count: number
   issue_count: number
-  pass_rate_pct: number
+  pass_rate_pct: number | null // 未查验时为空
   details: string
 }
 
@@ -210,11 +210,12 @@ export interface LogFileContentData {
 export interface DimensionAuditSummary {
   dimension: string
   name_zh: string
-  health_score: number
-  status: 'HEALTHY' | 'WARNING' | 'ANOMALOUS'
+  health_score: number | null // 没有规则查验过时为空
+  status: 'HEALTHY' | 'WARNING' | 'ANOMALOUS' | 'NOT_CHECKED'
   total_records: number
   rule_count: number
   passed_rules: number
+  unchecked_rules: number
   corrupt_count: number
   incomplete_count: number
   warning_count: number
@@ -223,8 +224,8 @@ export interface DimensionAuditSummary {
 
 export interface FullComplianceAuditReport {
   audited_at: string
-  overall_health_score: number
-  overall_status: 'PERFECT' | 'HEALTHY' | 'WARNING' | 'ANOMALOUS'
+  overall_health_score: number | null
+  overall_status: 'HEALTHY' | 'WARNING' | 'ANOMALOUS'
   total_records_checked: number
   total_anomalies_count: number
   total_corrupt_count: number

@@ -57,7 +57,7 @@ class WatersourceTerminalService(
     def __init__(
         self,
         project_root: Optional[Path] = None,
-        auto_seed_board: bool = True,
+        auto_seed_board: bool = False,  # 看板引擎自带的演示条目只在显式要求时装入（演示与测试用），正式服务不装
         env_inspector: Optional[Callable[[], Dict[str, Any]]] = None,
     ):
         self.root = Path(project_root).resolve() if project_root else ROOT
@@ -73,14 +73,16 @@ class WatersourceTerminalService(
         self.board_engine = InformationPipelineBoardEngine()
         if not auto_seed_board:
             self.board_engine._store.clear()
+            self.board_engine.stop_pipeline(reason="本次启动后尚未执行")
 
         # 流水线外层运行态与历史状态机
         self._pipeline_state: str = "IDLE"
         self._active_run_id: Optional[str] = None
-        self._last_run_id: str = "RUN-INIT-BASELINE"
-        self._current_stage: str = "待命就绪（等待触发本地核验或看板同步）"
+        # 启动时没有执行过任何流水线：不设运行编号，状态如实为“尚未执行”
+        self._last_run_id: Optional[str] = None
+        self._current_stage: str = "本次启动后尚未执行"
         self._progress_pct: int = 0
-        self._last_run_summary: str = "系统已挂载本地只读底账与信息流水线看板"
+        self._last_run_summary: str = "本次启动后尚未执行"
         self._active_pipeline_task: Optional[str] = None
         self._current_processing_stock: Optional[str] = None
         self._completed_pipeline_tasks: set = set()
@@ -99,25 +101,11 @@ class WatersourceTerminalService(
             log_dir=self.data_dir / "logs",
             attach_files=False,
         )
+        # 两条子流水线的初始状态：没有执行过，就不写成“已通过”
         self._sub_runs: Dict[str, Dict[str, Any]] = {
-            "local_audit_sync": {
-                "run_id": f"{self._last_run_id}-AUDIT",
-                "name": "本地底账全量核对与同步",
-                "status": "SUCCESS",
-                "progress_pct": 100,
-                "message": "本地底账、平账断言与密码学账本验签通过",
-                "started_at": _utc_now_iso(),
-                "finished_at": _utc_now_iso(),
-            },
-            "data_ingestion": {
-                "run_id": f"{self._last_run_id}-INGEST",
-                "name": "全盘数据采集与归档",
-                "status": "SUCCESS",
-                "progress_pct": 100,
-                "message": "已完成核心美日股日线与官方资讯归档核验",
-                "started_at": _utc_now_iso(),
-                "finished_at": _utc_now_iso(),
-            },
+            key: {"run_id": None, "name": name, "status": "IDLE", "progress_pct": 0,
+                  "message": "本次启动后尚未执行", "started_at": None, "finished_at": None}
+            for key, name in (("local_audit_sync", "本地底账全量核对与同步"), ("data_ingestion", "全盘数据采集与归档"))
         }
 
         # 初始化基础日志与基线运行记录
@@ -241,7 +229,7 @@ class WatersourceTerminalService(
         self._append_log(
             "INFO",
             "terminal_service",
-            "水源分析终端聚合服务就绪：已挂载行情新鲜度门禁、事件雷达库与 SEPA 初筛底账",
+            "终端服务已启动",
             broadcast=False,
         )
 

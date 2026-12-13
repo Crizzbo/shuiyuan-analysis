@@ -1362,13 +1362,11 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
         elif rdcf_8035:
             self.assertEqual(rdcf_8035.get("status"), "REQUIRES_JP_RF_BASELINE")
 
-        # 6. 合规审计二次与增量摘要缓存等价且显著加速
-        from finance_tools.governance_and_pipeline.data_compliance_audit_engine import DataComplianceAuditEngine
-        eng_audit = DataComplianceAuditEngine(self.service.root)
-        r_first = eng_audit.run_full_audit()
-        r_second = eng_audit.run_full_audit()
-        self.assertEqual(r_first.total_records_checked, r_second.total_records_checked)
-        self.assertEqual(r_first.overall_health_score, r_second.overall_health_score)
+        # 6. 合规审计重复执行结果一致（2026-12-13 起审计的对象是页面实际使用的行情与消息）
+        r_first = self.service.get_data_integrity_audit(force_refresh=True)["data"]
+        r_second = self.service.get_data_integrity_audit(force_refresh=True)["data"]
+        self.assertEqual(r_first["total_records_checked"], r_second["total_records_checked"])
+        self.assertEqual(r_first["overall_health_score"], r_second["overall_health_score"])
 
         # 7. spark_batch 仅收盘横扫绝不降级覆盖 core_set 或已有完整 OHLCV 的标的历史档案
         import tempfile

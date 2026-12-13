@@ -134,11 +134,18 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
             self.close_connection = True
 
     def log_message(self, format: str, *args: Any) -> None:
-        # 静音默认 stderr 逐条请求刷屏，但写入 terminal_service 专属日志
+        # 访问记录写入服务日志文件。成功的请求只写文件：页面上的日志缓冲只有 500 条，
+        # 页面自身的轮询请求会把业务日志全部挤掉；出错的请求照常显示在页面上。
         try:
             msg = format % args
             if "/api/stream" not in msg and "/assets/" not in msg:
-                logging.getLogger("WatersourceHTTPServer").info(f"{getattr(self, 'command', 'HTTP')} {getattr(self, 'path', '')} - {msg}")
+                status = str(args[1]) if len(args) > 1 else ""
+                succeeded = status[:1] in ("2", "3")
+                logging.getLogger("WatersourceHTTPServer").log(
+                    logging.INFO if succeeded else logging.WARNING,
+                    f"{getattr(self, 'command', 'HTTP')} {getattr(self, 'path', '')} - {msg}",
+                    extra={"file_only": succeeded},
+                )
         except Exception:
             pass
 
