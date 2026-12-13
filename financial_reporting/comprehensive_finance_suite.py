@@ -270,15 +270,10 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
         g3 = round(max(terminal_growth + 0.005, g1 * 0.58 + terminal_growth * 0.42), 4)
         growth_rates = [g1, g2, g3]
         growth_basis = "XBRL_HISTORICAL_CAGR"
-    elif clean_ticker in ("NVDA", "AMD", "PLTR", "TSLA"):
-        growth_rates = [0.18, 0.14, 0.10]
-        growth_basis = "CURATED_TIER_FALLBACK"
-    elif clean_ticker in ("AAPL", "MSFT", "GOOGL", "META", "AVGO", "TSM", "8035", "6857"):
-        growth_rates = [0.12, 0.09, 0.06]
-        growth_basis = "CURATED_TIER_FALLBACK"
     else:
-        growth_rates = [0.08, 0.06, 0.04]
-        growth_basis = "CURATED_TIER_FALLBACK"
+        # 没有历史增速时不按代码分档给默认增速；个股页有现金流折现估值时下面会改用它的增长路径
+        growth_rates = []
+        growth_basis = "NO_HISTORICAL_GROWTH"
 
     scale = 1e6 if (has_real_filings and shares > 1e6 and abs(rev) > 1e6) else 1.0
     rev_m = (rev / scale) if rev is not None else 0.0
@@ -368,6 +363,12 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
             base_wacc = None
 
     corridor_dcf_anchor = corridor_anchor(display_valuation, scale)
+    # 个股页有现金流折现估值时，增长路径、永续增速与折现率全部取自它：25 项指标里的各个现金流模型与估值区间同一套
+    if corridor_dcf_anchor:
+        growth_rates = list(corridor_dcf_anchor["growth_rates"])
+        growth_basis = (wacc_detail.get("growth_basis") if page_capital else None) or "VALUATION_CORRIDOR"
+        terminal_growth = corridor_dcf_anchor["terminal_growth"]
+        base_wacc = corridor_dcf_anchor["discount_rate"]
 
     return {
         "ticker": clean_ticker,

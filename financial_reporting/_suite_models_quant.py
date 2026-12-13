@@ -6,6 +6,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from financial_reporting.terminal_mixins._company_probes import build_sepa_trade_plan
 from financial_reporting._suite_models_valuation import STATUS_VERIFIED, growth_estimates, with_input_basis
+from financial_reporting.valuation_anchor import anchor_flat_growth, anchor_net_debt_m
 
 # 流动性模型估算价格冲击所用的单笔订单金额（交易币种）；与引擎缺省值一致，写明以便页面说明
 AMIHUD_IMPACT_ORDER_VALUE = 50_000.0
@@ -369,20 +370,29 @@ def compute_quant_and_timing_models(
         ))
 
     # [模型 22] 蒙特卡洛 5,000 次内在价值模拟
-    if can_calc_capm and facts["fcf_m"] > 0:
+    # 均值与估值区间同一套：起点现金流、前 5 年增长路径（取复合平均）、永续增速与净负债都取自个股页估值；
+    # 这里只有一个折现率，用估值区间的永续期折现率（长期资本成本）
+    anchor = facts.get("corridor_dcf_anchor")
+    if can_calc_capm and anchor and anchor["owner_fcf_m"] > 0:
         t0 = time.perf_counter()
         mc_engine = MonteCarloValuationEngine()
+        mc_years = 5
+        mc_rate = anchor["terminal_discount_rate"]
         m22 = mc_engine.run_monte_carlo_dcf(
             ticker=clean_ticker,
             params=MonteCarloDCFInput(
-                base_cash_flow=facts["fcf_m"],
+                base_cash_flow=anchor["owner_fcf_m"],
                 current_price=p_base,
                 shares_outstanding=facts["shares_m"],
-                net_debt=facts["net_debt_m"],
-                growth_mean=growth_rates[1],
+                net_debt=anchor_net_debt_m(anchor),
+                forecast_years=mc_years,
+                growth_mean=anchor_flat_growth(anchor, mc_years),
                 growth_std=0.03,
-                wacc_mean=base_wacc,
+                wacc_mean=mc_rate,
                 wacc_std=0.015,
+                # 抽样上下限放宽到包住均值，避免折现率均值本身被截断
+                wacc_min=min(MonteCarloDCFInput.wacc_min, mc_rate),
+                wacc_max=max(MonteCarloDCFInput.wacc_max, mc_rate),
                 terminal_g_mean=t_growth,
                 terminal_g_std=0.005,
             ),
@@ -405,6 +415,12 @@ def compute_quant_and_timing_models(
                 "prob_undervalued_pct": round(m22.prob_undervalued_pct, 1),
             },
         }, ["增长率、折现率与永续增长的波动幅度为设定值（3%/1.5%/0.5%）"] + growth_estimates(facts.get("growth_basis"))))
+    elif can_calc_capm:
+        models_results.append(_pending_model_entry(
+            "monte_carlo_var", "蒙特卡洛 5,000 次内在价值概率分布与低估概率", "资产配置与衍生品群",
+            "Hertz (1964) 投资风险分析与连续概率分布随机贴现",
+            "个股页暂无现金流折现估值（或该行业不适用），不另算一套公允价值", facts["missing_reasons"],
+        ))
     else:
         models_results.append(_pending_model_entry(
             "monte_carlo_var", "蒙特卡洛 5,000 次内在价值概率分布与低估概率", "资产配置与衍生品群",

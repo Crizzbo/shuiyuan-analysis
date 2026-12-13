@@ -5,7 +5,7 @@ import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from financial_core.engines.valuation_corridor_builder import IMPLIED_GROWTH_BOUNDS
-from financial_reporting.valuation_anchor import implied_growth
+from financial_reporting.valuation_anchor import anchor_flat_growth, anchor_net_debt_m, implied_growth
 from financial_core.engines.valuation_params import load_valuation_params
 from financial_core.engines.industry_catalog_data import INDUSTRY_RECORDS
 
@@ -17,13 +17,15 @@ STATUS_VERIFIED = "CALCULATED_VERIFIED"
 STATUS_ESTIMATED = "CALCULATED_ESTIMATED"
 
 
-def industry_ev_ebitda_multiple(industry_id: str, first_year_growth: float) -> float:
-    """行业 EV/EBITDA 锚（config/valuation_params.json relative_multiple）：行业代号 → 所属板块 → 缺省，再按第一年增长加减."""
+def industry_ev_ebitda_multiple(industry_id: str, first_year_growth: Optional[float]) -> float:
+    """行业 EV/EBITDA 锚（config/valuation_params.json relative_multiple）：行业代号 → 所属板块 → 缺省，再按第一年增长加减；没有增速时不加减."""
     rm = load_valuation_params()["relative_multiple"]
     record = INDUSTRY_RECORDS.get(industry_id)
     sector_id = record.sector_id if record else ""
     base = rm["by_industry"].get(industry_id, rm["by_sector"].get(sector_id, rm["default"]))
-    if first_year_growth >= rm["high_growth_at"]:
+    if first_year_growth is None:
+        pass
+    elif first_year_growth >= rm["high_growth_at"]:
         base += rm["high_growth_adjust"]
     elif first_year_growth <= rm["low_growth_at"]:
         base += rm["low_growth_adjust"]
@@ -219,17 +221,21 @@ def compute_valuation_and_credit_models(
         ))
 
     # [模型 5] 固定期限 DCF 贴现 (Fixed Term DCF)
-    if can_calc_capm and facts["fcf_m"] > 0:
+    # 与估值区间同一套：起点现金流、前 5 年增长路径（取复合平均）、永续增速与净负债都取自个股页估值；
+    # 这里只有一个折现率，用估值区间的永续期折现率（长期资本成本，终值占价值大头）
+    if can_calc_capm and anchor and anchor["owner_fcf_m"] > 0:
         t0 = time.perf_counter()
+        fixed_years = 5
+        anchor_nd = anchor_net_debt_m(anchor)
         m5 = calculate("fixed_dcf", {
-            "cash_flow": facts["fcf_m"],
-            "growth_rate": growth_rates[1],
-            "discount_rate": base_wacc,
+            "cash_flow": anchor["owner_fcf_m"],
+            "growth_rate": anchor_flat_growth(anchor, fixed_years),
+            "discount_rate": anchor["terminal_discount_rate"],
             "terminal_growth": t_growth,
-            "cash": facts["cash_m"],
-            "debt": facts["debt_m"],
+            "cash": max(0.0, -anchor_nd),
+            "debt": max(0.0, anchor_nd),
             "shares": facts["shares_m"],
-            "years": 5,
+            "years": fixed_years,
         })
         models_results.append(with_input_basis({
             "model_id": "fixed_dcf",
@@ -241,6 +247,12 @@ def compute_valuation_and_credit_models(
             "output_summary": f"固定5年期每股公允价值: {sym}{m5['result']['value_per_share']:.2f} · 企业价值: {sym}{m5['result']['enterprise_value']/1e3:.1f}B",
             "details": m5["result"],
         }, growth_estimates(facts.get("growth_basis"))))
+    elif can_calc_capm:
+        models_results.append(_pending_model_entry(
+            "fixed_dcf", "固定离散期限现金流折现", "估值走廊模型群",
+            "Fisher (1930) 离散跨期现值理论",
+            "个股页暂无现金流折现估值（或该行业不适用），不另算一套公允价值", facts["missing_reasons"],
+        ))
     else:
         models_results.append(_pending_model_entry(
             "fixed_dcf", "固定离散期限现金流折现", "估值走廊模型群",
@@ -297,7 +309,8 @@ def compute_valuation_and_credit_models(
         t0 = time.perf_counter()
         has_real_dep = facts["dep_m"] > 0
         ebitda_val = max(1.0, facts["op_inc_m"] + facts["dep_m"]) if has_real_dep else max(1.0, facts["op_inc_m"] * 1.15)
-        g_anchor = growth_rates[0] if growth_rates else 0.08
+        # 有个股页估值时取它前 5 年增长路径的复合平均（与估值区间同一套，且不被单年起伏带偏）
+        g_anchor = anchor_flat_growth(anchor, 5) if anchor else (growth_rates[0] if growth_rates else None)
         target_mult = industry_ev_ebitda_multiple(facts.get("industry_id") or "", g_anchor)
         m7 = calculate("multiple_valuation", {
             "metric_value": ebitda_val,

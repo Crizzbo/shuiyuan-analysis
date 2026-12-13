@@ -25,6 +25,9 @@ def corridor_anchor(valuation: Optional[Dict[str, Any]], scale: float = 1.0) -> 
     forecast = base.get("forecast") or []
     growth_pct = base.get("growth_rates_pct") or []
     discount_pct, terminal_pct, per_share = base.get("discount_rate_pct"), base.get("terminal_growth_pct"), base.get("value_per_share")
+    terminal_discount_pct = base.get("terminal_discount_rate_pct")
+    if not isinstance(terminal_discount_pct, (int, float)):
+        terminal_discount_pct = discount_pct
     if not (isinstance(per_share, (int, float)) and per_share > 0 and forecast and growth_pct
             and discount_pct is not None and terminal_pct is not None):
         return None
@@ -42,6 +45,8 @@ def corridor_anchor(valuation: Optional[Dict[str, Any]], scale: float = 1.0) -> 
         "equity_value_m": float(base.get("equity_value") or 0.0) / scale,
         "discount_rate": round(float(discount_pct) / 100.0, 4),
         "terminal_growth": round(float(terminal_pct) / 100.0, 4),
+        # 永续期折现率（贝塔回归到成熟水平后的长期资本成本）；只有一个折现率的简化模型用它
+        "terminal_discount_rate": round(float(terminal_discount_pct) / 100.0, 4),
         "growth_rates": [round(float(g) / 100.0, 4) for g in growth_pct],
         # 首年预测现金流按首年增速折回当年，作为反推增速的起点现金流
         "owner_fcf_m": first_cf / (1.0 + g0) if (1.0 + g0) > 0 else 0.0,
@@ -80,6 +85,22 @@ def capital_inputs(valuation: Optional[Dict[str, Any]]) -> Optional[Dict[str, An
             "growth_basis": wacc.get("growth_basis"),
         },
     }
+
+
+def anchor_flat_growth(anchor: Dict[str, Any], years: int) -> float:
+    """估值区间前 years 年增长路径的复合平均增速：固定期限现金流折现与蒙特卡洛按同一条增长路径取一个平均值。"""
+    path = [float(g) for g in (anchor.get("growth_rates") or [])][:max(1, int(years))]
+    if not path:
+        return 0.0
+    compound = 1.0
+    for g in path:
+        compound *= 1.0 + g
+    return round(compound ** (1.0 / len(path)) - 1.0, 4) if compound > 0 else round(sum(path) / len(path), 4)
+
+
+def anchor_net_debt_m(anchor: Dict[str, Any]) -> float:
+    """估值区间从企业价值减到股权价值时用的净负债（百万口径）：企业价值减股权价值。"""
+    return float(anchor.get("enterprise_value_m") or 0.0) - float(anchor.get("equity_value_m") or 0.0)
 
 
 def implied_growth(price: float, anchor: Dict[str, Any], shares: float, net_debt: float) -> Dict[str, Any]:
