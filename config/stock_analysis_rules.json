@@ -1,0 +1,94 @@
+{
+  "version": "2026-12-13.1",
+  "说明": "个股分析主干的唯一规则表（financial_core/stock_analysis/rules.py 读取并校验）。新增一项读数：在 readings 追加一项，并在 financial_core/stock_analysis/readings.py 登记同名计算函数，页面无需改动。行业阈值不写在这里，一律取自 data/industry_knowledge 的行业档案。statements 取值：OFFICIAL＝只接受官方财报底账；ANY＝人工整理的财报也可计算但标注“未核对”；NONE＝不需要财报。改动请升级 version。",
+  "groups": [
+    {"id": "industry", "label": "行业方法", "hint": "用公司自己的数字对照所属行业的典型区间与红线"},
+    {"id": "quality", "label": "经营与财务质量", "hint": "盈利能力、现金含量与报表可信度"},
+    {"id": "risk", "label": "偿债与风险", "hint": "账上现金能否覆盖债务，以及股价波动有多大"},
+    {"id": "trend", "label": "价格与趋势", "hint": "只用过去一年的日线价格计算"},
+    {"id": "valuation", "label": "估值", "hint": "现金流折现给出的合理价值区间，以及现价隐含的增长预期"}
+  ],
+  "readings": [
+    {"id": "industry_gross_margin", "group": "industry", "label": "毛利率对比行业", "unit": "pct", "company_only": true, "statements": "ANY"},
+    {"id": "industry_inventory_days", "group": "industry", "label": "存货周转天数对比行业", "unit": "days", "company_only": true, "statements": "ANY"},
+    {"id": "industry_customer_concentration", "group": "industry", "label": "第一大客户收入占比", "unit": "pct", "company_only": true, "statements": "NONE"},
+    {"id": "industry_rd_capitalization", "group": "industry", "label": "研发支出资本化比例", "unit": "pct", "company_only": true, "statements": "NONE"},
+    {"id": "revenue_growth", "group": "quality", "label": "收入同比增长", "unit": "pct", "company_only": true, "statements": "ANY"},
+    {"id": "operating_margin", "group": "quality", "label": "营业利润率", "unit": "pct", "company_only": true, "statements": "ANY"},
+    {"id": "return_on_equity", "group": "quality", "label": "净资产收益率", "unit": "pct", "company_only": true, "statements": "ANY"},
+    {"id": "cash_conversion", "group": "quality", "label": "利润的现金含量", "unit": "pct", "company_only": true, "statements": "ANY"},
+    {"id": "earnings_quality", "group": "quality", "label": "报表操纵风险筛查", "unit": "score", "company_only": true, "statements": "OFFICIAL"},
+    {"id": "net_cash", "group": "risk", "label": "净现金", "unit": "money", "company_only": true, "statements": "ANY"},
+    {"id": "default_distance", "group": "risk", "label": "违约安全距离", "unit": "times", "company_only": true, "statements": "OFFICIAL"},
+    {"id": "volatility", "group": "risk", "label": "近 60 个交易日波动率", "unit": "pct", "company_only": false, "statements": "NONE"},
+    {"id": "trend_structure", "group": "trend", "label": "均线趋势结构", "unit": "count", "company_only": false, "statements": "NONE"},
+    {"id": "fair_value_range", "group": "valuation", "label": "合理价值区间", "unit": "price", "company_only": true, "statements": "OFFICIAL"},
+    {"id": "implied_growth", "group": "valuation", "label": "现价隐含的增长预期", "unit": "pct", "company_only": true, "statements": "OFFICIAL"}
+  ],
+  "thresholds": {
+    "bars_stale_after_days": 7,
+    "bars_quote_ratio_min": 0.55,
+    "bars_quote_ratio_max": 1.85,
+    "bars_min_for_trend": 220,
+    "volatility_window": 60,
+    "trading_days_per_year": 252,
+    "cash_conversion_good": 0.8,
+    "cash_conversion_watch": 0.5,
+    "events_shown": 8,
+    "debt_parts_tolerance": 0.005
+  },
+  "statement_items": {
+    "revenue": "营业收入",
+    "cost_of_revenue": "营业成本",
+    "gross_profit": "毛利",
+    "operating_income": "营业利润",
+    "net_income": "净利润",
+    "operating_cash_flow": "经营现金流",
+    "free_cash_flow": "自由现金流",
+    "total_assets": "总资产",
+    "stockholders_equity": "股东权益",
+    "cash": "现金",
+    "total_debt": "有息负债",
+    "short_term_debt": "短期有息负债",
+    "long_term_debt": "长期有息负债",
+    "inventory": "存货",
+    "diluted_shares": "稀释后股数",
+    "accounts_receivable": "应收账款",
+    "current_assets": "流动资产",
+    "current_liabilities": "流动负债",
+    "ppe_net": "固定资产净值",
+    "depreciation": "折旧摊销",
+    "sga_expense": "销售与管理费用"
+  },
+  "credit_grades": {
+    "INVESTMENT_GRADE_AAA": {"verdict": "GOOD", "text": "离违约很远，偿债安全"},
+    "INVESTMENT_GRADE_BBB": {"verdict": "GOOD", "text": "偿债能力稳健"},
+    "SPECULATIVE_BB": {"verdict": "WATCH", "text": "安全垫偏薄，需要跟踪债务到期"},
+    "DISTRESSED_CCC": {"verdict": "ALERT", "text": "偿债压力大"},
+    "CRITICAL_DEFAULT_D": {"verdict": "ALERT", "text": "已接近违约"}
+  },
+  "trend_checks": {
+    "price_above_long_averages": "股价在 150 日与 200 日均线上方",
+    "mid_above_long": "150 日均线在 200 日均线上方",
+    "long_average_rising": "200 日均线比一个月前高",
+    "short_above_mid_and_long": "50 日均线在 150 日与 200 日均线上方",
+    "price_above_short": "股价在 50 日均线上方",
+    "far_above_year_low": "股价比一年最低点高出 {min_gain} 以上",
+    "near_year_high": "股价比一年最高点低不超过 {max_pullback}"
+  },
+  "labels": {
+    "fact_states": {"AVAILABLE": "有", "STALE": "过期", "MISSING": "缺"},
+    "reading_states": {"COMPUTED": "已计算", "MISSING_INPUT": "缺少输入", "NOT_APPLICABLE": "不适用"},
+    "verdicts": {"GOOD": "正面", "NEUTRAL": "中性", "WATCH": "需关注", "ALERT": "预警", "NONE": "不下判断"},
+    "facts": {"quote": "行情", "bars": "日线", "statements": "财报", "events": "消息"},
+    "markets": {"US": "美股", "JP": "日股"},
+    "quote_sources": {"google_sheets_concurrent_collector": "Google 行情表", "google_finance_raw": "Google 行情表", "Yahoo Finance 历史归档日线 (前收盘基准)": "日线归档的最近收盘价"},
+    "unknown_quote_source": "未登记的行情来源"
+  },
+  "asset_class_labels": {
+    "Growth_Equity": "上市公司",
+    "Dividend_And_Defensive": "上市公司（高股息与防御）",
+    "Broad_Or_Sector_ETF": "基金与交易所交易产品",
+    "Gold_And_Commodity": "贵金属与大宗商品"
+  }
+}

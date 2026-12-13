@@ -1,0 +1,300 @@
+# -*- coding: utf-8 -*-
+"""个股分析主干回归：事实包 → 读数 → 结论。
+
+全部用手工构造的事实包，不读行情、不读财报文件、不联网。
+覆盖：规则表与代码一一对应、行业阈值只出一个判断、缺数据不顶替、人工整理财报不进入正式模型、
+行情过期不判断价位、基金类产品不套企业模型、结论归并。
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import sys
+import unittest
+from dataclasses import replace
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from financial_core.stock_analysis import (  # noqa: E402
+    Bar, BarsFact, EventsFact, FactPack, FactState, Identity, IndustryRef, QuoteFact, RateFact, ReadingState,
+    StatementGrade, StatementsFact, ValuationFact, Verdict, analyze, load_rules, parse_rules,
+)
+from financial_core.stock_analysis.models import BENEISH_PARTS, beneish_m_score, realized_volatility  # noqa: E402
+from financial_core.stock_analysis.readings import RUNNERS, check_registry  # noqa: E402
+from financial_core.stock_analysis.rules import RULES_PATH  # noqa: E402
+from financial_reporting.stock_analysis.service import to_payload  # noqa: E402
+
+CURRENT = {
+    "revenue": 1000.0, "cost_of_revenue": 400.0, "gross_profit": 600.0, "operating_income": 300.0, "net_income": 250.0,
+    "operating_cash_flow": 280.0, "free_cash_flow": 220.0, "total_assets": 2000.0, "stockholders_equity": 1200.0,
+    "cash": 300.0, "total_debt": 200.0, "short_term_debt": 50.0, "long_term_debt": 150.0, "inventory": 137.0,
+    "diluted_shares": 100.0, "depreciation": 40.0, "accounts_receivable": 150.0, "current_assets": 900.0,
+    "current_liabilities": 400.0, "ppe_net": 500.0, "sga_expense": 100.0,
+}
+PRIOR = {
+    "revenue": 900.0, "gross_profit": 530.0, "total_assets": 1800.0, "accounts_receivable": 135.0, "depreciation": 36.0,
+    "sga_expense": 92.0, "current_assets": 800.0, "current_liabilities": 360.0, "ppe_net": 450.0, "total_debt": 190.0,
+}
+SEMIS = IndustryRef(mapped=True, industry_id="semiconductors", name="半导体", sector_name="信息技术",
+                    gross_margin_range=(0.45, 0.65), inventory_healthy_days=95.0, inventory_warning_days=160.0,
+                    customer_concentration_redline=0.25, rd_capitalization_max=0.05)
+
+
+def make_bars(count: int, step: float) -> BarsFact:
+    """构造一段单边行情：step 为正是一路上涨，为负是一路下跌。"""
+    start = 100.0 if step > 0 else 100.0 + abs(step) * count
+    bars = tuple(Bar(f"2026-01-{i:03d}", p, p * 1.01, p * 0.99, p, 1000.0)
+                 for i, p in ((i, start + step * i) for i in range(count)))
+    return BarsFact(state=FactState.AVAILABLE, bars=bars, as_of="2026-12-11", source="测试日线")
+
+
+def make_pack(**changes) -> FactPack:
+    pack = FactPack(
+        identity=Identity("TEST", "US", "USD", "测试公司", "TEST CORP", "Growth_Equity", True, True),
+        quote=QuoteFact(FactState.AVAILABLE, price=100.0, as_of="2026-12-11", label="前收盘基准 · 2026-12-11", source="测试行情"),
+        bars=make_bars(260, 0.5),
+        statements=StatementsFact(FactState.AVAILABLE, StatementGrade.OFFICIAL, "2026-01-25", "测试年报", True, CURRENT, PRIOR),
+        events=EventsFact(FactState.MISSING),
+        risk_free=RateFact(0.04, "2026-12-11", "测试利率"),
+        valuation=ValuationFact(FactState.AVAILABLE, low=80.0, base=120.0, high=160.0, discount_rate=0.1,
+                                terminal_growth=0.025, implied_growth=0.08, as_of="2026-12-11", source="测试估值"),
+        industry=SEMIS,
+        generated_at="2026-12-13T00:00:00+00:00",
+    )
+    return replace(pack, **changes)
+
+
+def by_id(pack: FactPack):
+    return {r.id: r for r in analyze(pack).readings}
+
+
+class TestStockAnalysisTrunk(unittest.TestCase):
+
+    def test_rules_match_code_and_bad_rules_fail_loudly(self):
+        rules = load_rules()
+        check_registry(rules)
+        self.assertEqual({r.id for r in rules.readings}, set(RUNNERS))
+        raw = json.loads(RULES_PATH.read_text(encoding="utf-8"))
+
+        dropped = copy.deepcopy(raw)
+        dropped["readings"] = [r for r in dropped["readings"] if r["id"] != "net_cash"]
+        with self.assertRaises(ValueError):
+            check_registry(parse_rules(dropped))
+        for breaker in (
+            lambda d: d["readings"][0].update(unit="元"),
+            lambda d: d["readings"][0].update(group="不存在的分组"),
+            lambda d: d["readings"][0].update(statements="MAYBE"),
+            lambda d: d["readings"].append(dict(d["readings"][0])),
+            lambda d: d["thresholds"].pop("cash_conversion_good"),
+            lambda d: d["labels"]["verdicts"].pop("ALERT"),
+            lambda d: d["credit_grades"]["SPECULATIVE_BB"].update(verdict="BAD"),
+            lambda d: d.pop("version"),
+        ):
+            broken = copy.deepcopy(raw)
+            breaker(broken)
+            with self.assertRaises(ValueError):
+                parse_rules(broken)
+
+    def test_inventory_days_has_one_verdict_from_industry_profile(self):
+        # 137 / 400 × 365 = 125 天：慢于行业健康线 95 天，未到预警线 160 天
+        reading = by_id(make_pack())["industry_inventory_days"]
+        self.assertAlmostEqual(reading.value, 125.0, places=0)
+        self.assertIs(reading.verdict, Verdict.WATCH)
+        self.assertIn("95", reading.reference)
+        self.assertIn("160", reading.reference)
+
+        def with_inventory(amount):
+            return make_pack(statements=replace(make_pack().statements, current={**CURRENT, "inventory": amount}))
+
+        self.assertIs(by_id(with_inventory(90.0))["industry_inventory_days"].verdict, Verdict.GOOD)
+        self.assertIs(by_id(with_inventory(200.0))["industry_inventory_days"].verdict, Verdict.ALERT)
+        # 没有存货数字：写明缺存货，不推断成“轻资产”
+        lacking = by_id(with_inventory(None))["industry_inventory_days"]
+        self.assertIs(lacking.state, ReadingState.MISSING_INPUT)
+        self.assertEqual(lacking.missing, ("存货",))
+        # 行业档案没有设存货周转线的轻存货行业：不适用
+        light = make_pack(industry=replace(SEMIS, inventory_warning_days=0.0))
+        self.assertIs(by_id(light)["industry_inventory_days"].state, ReadingState.NOT_APPLICABLE)
+
+    def test_unmapped_industry_gets_no_industry_thresholds(self):
+        readings = by_id(make_pack(industry=IndustryRef(mapped=False)))
+        for rid in ("industry_gross_margin", "industry_inventory_days", "industry_customer_concentration"):
+            self.assertIs(readings[rid].state, ReadingState.NOT_APPLICABLE)
+        self.assertIs(readings["operating_margin"].state, ReadingState.COMPUTED)
+
+    def test_unverified_statements_never_reach_formal_models(self):
+        manual = replace(make_pack().statements, grade=StatementGrade.UNVERIFIED, prior={})
+        result = analyze(make_pack(statements=manual, valuation=ValuationFact(FactState.MISSING, blocked_reason="官方财报")))
+        readings = {r.id: r for r in result.readings}
+        for rid in ("earnings_quality", "default_distance", "fair_value_range", "implied_growth"):
+            self.assertIs(readings[rid].state, ReadingState.MISSING_INPUT, rid)
+            self.assertIn("官方财报", readings[rid].missing[0])
+        margin = readings["industry_gross_margin"]
+        self.assertIs(margin.state, ReadingState.COMPUTED)
+        self.assertIn("未与官方原件核对", margin.caveat)
+        self.assertIn("官方财报原件（现有为人工整理稿）", result.conclusion.to_collect)
+        # 被同一个原因挡住的读数在结论里并成一句
+        merged = [line for line in result.conclusion.unknowns if "报表操纵风险筛查" in line]
+        self.assertEqual(len(merged), 1)
+        self.assertIn("违约安全距离", merged[0])
+        self.assertTrue(any("财报未核对" in line for line in result.conclusion.strengths))
+
+    def test_missing_items_are_named_instead_of_zero_filled(self):
+        prior = {k: v for k, v in PRIOR.items() if k != "accounts_receivable"}
+        reading = by_id(make_pack(statements=replace(make_pack().statements, prior=prior)))["earnings_quality"]
+        self.assertIs(reading.state, ReadingState.MISSING_INPUT)
+        self.assertIn("上一期应收账款", reading.missing)
+        self.assertIsNone(reading.value)
+        complete = by_id(make_pack())["earnings_quality"]
+        self.assertIs(complete.state, ReadingState.COMPUTED)
+        self.assertEqual(len(complete.detail["parts"]), 8)
+
+    def test_stale_or_missing_quote_withholds_price_position(self):
+        fresh = by_id(make_pack())["fair_value_range"]
+        self.assertIs(fresh.verdict, Verdict.NEUTRAL)
+        self.assertIs(by_id(make_pack(quote=replace(make_pack().quote, price=70.0)))["fair_value_range"].verdict, Verdict.GOOD)
+        self.assertIs(by_id(make_pack(quote=replace(make_pack().quote, price=170.0)))["fair_value_range"].verdict, Verdict.WATCH)
+
+        stale = by_id(make_pack(quote=replace(make_pack().quote, state=FactState.STALE)))
+        self.assertIs(stale["fair_value_range"].state, ReadingState.COMPUTED)
+        self.assertIs(stale["fair_value_range"].verdict, Verdict.NONE)
+        self.assertIn("不判断现价所处位置", stale["fair_value_range"].caveat)
+        self.assertIn("行情已过期", stale["default_distance"].caveat)
+
+        gone = analyze(make_pack(quote=QuoteFact(FactState.MISSING, label="暂无行情")))
+        readings = {r.id: r for r in gone.readings}
+        self.assertIn("股价", readings["default_distance"].missing)
+        self.assertIn("行情", gone.conclusion.to_collect)
+
+    def test_default_distance_needs_real_debt_split(self):
+        no_split = {**CURRENT, "short_term_debt": None}
+        reading = by_id(make_pack(statements=replace(make_pack().statements, current=no_split)))["default_distance"]
+        self.assertIs(reading.state, ReadingState.MISSING_INPUT)
+        self.assertIn("短期有息负债", reading.missing)
+        debt_free = {**CURRENT, "short_term_debt": 0.0, "long_term_debt": 0.0}
+        self.assertIs(by_id(make_pack(statements=replace(make_pack().statements, current=debt_free)))["default_distance"].state,
+                      ReadingState.NOT_APPLICABLE)
+        self.assertIn("10 年期国债收益率", by_id(make_pack(risk_free=RateFact()))["default_distance"].missing)
+        self.assertIs(by_id(make_pack())["default_distance"].state, ReadingState.COMPUTED)
+
+    def test_manipulation_screen_follows_the_published_model(self):
+        # 系数与警戒线按贝尼什 1999 年原文，逐项手算核对
+        self.assertEqual({key: weight for key, _, weight, _ in BENEISH_PARTS},
+                         {"dsri": 0.920, "gmi": 0.528, "aqi": 0.404, "sgi": 0.892, "depi": 0.115,
+                          "sgai": -0.172, "tata": 4.679, "lvgi": -0.327})
+        reading = by_id(make_pack())["earnings_quality"]
+        parts = {p["label"]: p["value"] for p in reading.detail["parts"]}
+        self.assertAlmostEqual(parts["应收账款相对收入的变化"], 1.0)                      # (150/1000) ÷ (135/900)
+        self.assertAlmostEqual(parts["毛利率的变化"], (530 / 900) / (600 / 1000))
+        self.assertAlmostEqual(parts["资产质量的变化"], (1 - 1400 / 2000) / (1 - 1250 / 1800))
+        self.assertAlmostEqual(parts["收入增长"], 1000 / 900)
+        self.assertAlmostEqual(parts["折旧率的变化"], (36 / 486) / (40 / 540))
+        self.assertAlmostEqual(parts["销售与管理费用率的变化"], (100 / 1000) / (92 / 900))
+        self.assertAlmostEqual(parts["利润中没有现金支撑的部分"], (250 - 280) / 2000)
+        self.assertAlmostEqual(parts["杠杆的变化"], (600 / 2000) / (550 / 1800))
+        self.assertAlmostEqual(reading.value, -2.4585, places=3)
+        self.assertIs(reading.verdict, Verdict.GOOD)
+
+        # 收入翻倍、应收账款涨得更快：分数越过警戒线，并点名最大推手
+        hot = {**CURRENT, "revenue": 1800.0, "cost_of_revenue": 720.0, "gross_profit": 1080.0, "accounts_receivable": 600.0}
+        flagged = by_id(make_pack(statements=replace(make_pack().statements, current=hot)))["earnings_quality"]
+        self.assertGreater(flagged.value, -1.78)
+        self.assertIs(flagged.verdict, Verdict.WATCH)
+        self.assertIn("应收账款相对收入的变化", flagged.verdict_text)
+
+        # 分母不是正数的比率不硬算
+        no_receivables = {**PRIOR, "accounts_receivable": 0.0}
+        blocked = by_id(make_pack(statements=replace(make_pack().statements, prior=no_receivables)))["earnings_quality"]
+        self.assertIs(blocked.state, ReadingState.MISSING_INPUT)
+        self.assertEqual(blocked.missing, ("大于零的上一期应收账款占收入的比例",))
+        self.assertIsNone(beneish_m_score({**CURRENT, "long_term_debt": 200.0, "total_assets": 0.0},
+                                          {**PRIOR, "cost_of_revenue": 370.0, "long_term_debt": 190.0}).score)
+
+    def test_realized_volatility(self):
+        self.assertIsNone(realized_volatility([100.0] * 10, 60, 252))
+        self.assertAlmostEqual(realized_volatility([100.0] * 61, 60, 252), 0.0)
+        swing = [100.0 * (1.01 if i % 2 else 1.0) for i in range(61)]   # 每天涨跌约 1%
+        self.assertAlmostEqual(realized_volatility(swing, 60, 252), 0.1593, places=3)
+
+    def test_net_cash_uses_fuller_debt_figure_and_says_so(self):
+        # 合计 200 与“短期 50 + 长期 150”一致：按合计算
+        plain = by_id(make_pack())["net_cash"]
+        self.assertAlmostEqual(plain.value, 100.0)
+        self.assertNotIn("两项相加", plain.caveat)
+        self.assertIn("有价证券未计入", plain.caveat)
+        # 合计只摘到长期部分（150），短期 50 被漏掉：按两项相加算，并在使用限制里写明
+        understated = {**CURRENT, "total_debt": 150.0}
+        fixed = by_id(make_pack(statements=replace(make_pack().statements, current=understated)))["net_cash"]
+        self.assertAlmostEqual(fixed.value, 100.0)
+        self.assertIn("两项相加", fixed.caveat)
+        self.assertEqual([i.label for i in fixed.inputs], ["现金", "短期有息负债", "长期有息负债"])
+        # 没有拆分时只能用合计
+        no_split = {**CURRENT, "total_debt": 150.0, "short_term_debt": None}
+        self.assertAlmostEqual(by_id(make_pack(statements=replace(make_pack().statements, current=no_split)))["net_cash"].value, 150.0)
+
+    def test_share_count_is_not_shown_as_money(self):
+        units = {i.label: i.unit for i in by_id(make_pack())["default_distance"].inputs}
+        self.assertEqual(units["稀释后股数"], "shares")
+        self.assertEqual(units["短期有息负债"], "money")
+
+    def test_trend_structure_from_bars_only(self):
+        up = by_id(make_pack())["trend_structure"]
+        self.assertEqual(up.value, 7.0)
+        self.assertIs(up.verdict, Verdict.GOOD)
+        labels = [c["label"] for c in up.detail["checks"]]
+        self.assertIn("股价比一年最低点高出 30% 以上", labels)
+        self.assertIn("股价比一年最高点低不超过 25%", labels)
+        down = by_id(make_pack(bars=make_bars(260, -0.5)))["trend_structure"]
+        self.assertIs(down.verdict, Verdict.ALERT)
+        self.assertLess(down.value, 7.0)
+        short = by_id(make_pack(bars=make_bars(100, 0.5)))["trend_structure"]
+        self.assertIs(short.state, ReadingState.MISSING_INPUT)
+        stale = by_id(make_pack(bars=replace(make_bars(260, 0.5), state=FactState.STALE)))["trend_structure"]
+        self.assertIn("已过期", stale.caveat)
+        none = analyze(make_pack(bars=BarsFact(FactState.MISSING)))
+        self.assertIs({r.id: r for r in none.readings}["volatility"].state, ReadingState.MISSING_INPUT)
+        self.assertIn("过去一年的日线", none.conclusion.to_collect)
+
+    def test_fund_like_instrument_skips_company_models(self):
+        fund = make_pack(identity=replace(make_pack().identity, asset_class="Broad_Or_Sector_ETF", is_company=False),
+                         statements=StatementsFact(FactState.MISSING), industry=IndustryRef(mapped=False),
+                         valuation=ValuationFact(FactState.MISSING))
+        result = analyze(fund)
+        readings = {r.id: r for r in result.readings}
+        for rule in load_rules().readings:
+            expected = ReadingState.NOT_APPLICABLE if rule.company_only else ReadingState.COMPUTED
+            self.assertIs(readings[rule.id].state, expected, rule.id)
+        self.assertNotIn("官方财报", result.conclusion.to_collect)
+
+    def test_unknown_ticker_gets_no_readings(self):
+        unknown = make_pack(identity=replace(make_pack().identity, known=False))
+        result = analyze(unknown)
+        self.assertTrue(all(r.state is ReadingState.NOT_APPLICABLE for r in result.readings))
+        self.assertEqual(result.conclusion.to_collect, ())
+
+    def test_payload_carries_labels_and_dates_for_the_page(self):
+        rules = load_rules()
+        payload = to_payload(analyze(make_pack(), rules), rules)
+        self.assertEqual([f["id"] for f in payload["facts"]], ["quote", "bars", "statements", "events"])
+        self.assertEqual(payload["facts"][0]["state_label"], "有")
+        self.assertEqual(payload["facts"][3]["state_label"], "缺")
+        self.assertEqual([g["id"] for g in payload["groups"]], [g["id"] for g in rules.groups])
+        self.assertEqual(sum(len(g["readings"]) for g in payload["groups"]), len(rules.readings))
+        first = payload["groups"][0]["readings"][0]
+        self.assertEqual(first["state_label"], "已计算")
+        self.assertIn(first["verdict_label"], rules.labels["verdicts"].values())
+        self.assertEqual(first["as_of"], "2026-01-25")
+        json.dumps(payload, ensure_ascii=False)  # 必须能直接序列化给页面
+
+        manual = replace(make_pack().statements, grade=StatementGrade.UNVERIFIED)
+        row = to_payload(analyze(make_pack(statements=manual), rules), rules)["facts"][2]
+        self.assertEqual(row["state_label"], "未核对")
+        self.assertIn("未与官方原件核对", row["text"])
+
+
+if __name__ == "__main__":
+    unittest.main()

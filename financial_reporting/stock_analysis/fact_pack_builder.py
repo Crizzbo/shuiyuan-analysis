@@ -1,0 +1,201 @@
+# -*- coding: utf-8 -*-
+"""事实包组装：把一只股票的身份、行情、日线、财报、消息、利率、估值读出来，交给主干。
+
+本模块是新主干与现有取数代码之间唯一的衔接处，只读不写。取数仍调用终端服务现有的读取函数
+（行情目录、日线归档、官方财报底账、事件库、官方利率归档、估值结果）；采集与存储重做后，
+只需替换这里的读取调用，主干与页面不受影响。
+格式清洗与量级核对在这里做一次，主干内部信任事实包，不再重复检查。
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import date, datetime, timezone
+from typing import Any, Dict, Optional, Tuple
+
+from financial_core.engines.company_facts_normalizer import NormalizedCompanyFacts, build_normalized_company_facts
+from financial_core.engines.industry_taxonomy_bridge import IndustryTaxonomyBridge
+from financial_core.engines.knowledge_repository import KnowledgeRepository
+from financial_core.engines.multi_asset_screening_engine import AssetClassClassifier
+from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
+from financial_core.engines.valuation_params import is_official_filing
+from financial_core.stock_analysis import (
+    Bar, BarsFact, EventItem, EventsFact, FactPack, FactState, Identity, IndustryRef, QuoteFact, RateFact,
+    RuleBook, StatementGrade, StatementsFact, ValuationFact,
+)
+from finance_tools.governance_and_pipeline.company_names import company_identity
+from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
+from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels
+from financial_reporting.terminal_mixins._common import _safe_read_json, resolve_verified_archive_quote_fallback
+from financial_reporting.valuation_anchor import corridor_anchor, implied_growth
+
+UNMAPPED_INDUSTRIES = ("general", "general_corporate")
+FINANCIAL_INDUSTRIES = ("banks", "insurance")
+TONE_STATES = {"live": FactState.AVAILABLE, "baseline": FactState.AVAILABLE, "stale": FactState.STALE}
+# 财报科目：规则表键名 → 归一化财报对象上的字段名（其余科目在 extra_fields 里，键名相同）
+STATEMENT_FIELDS = {
+    "revenue": "revenue", "cost_of_revenue": "cost_of_revenue", "gross_profit": "gross_profit",
+    "operating_income": "operating_income", "net_income": "net_income", "operating_cash_flow": "operating_cash_flow",
+    "free_cash_flow": "free_cash_flow", "total_assets": "total_assets", "stockholders_equity": "stockholders_equity",
+    "cash": "cash", "total_debt": "total_debt", "short_term_debt": "short_term_debt", "long_term_debt": "long_term_debt",
+    "inventory": "inventory", "diluted_shares": "diluted_shares", "depreciation": "depreciation",
+}
+
+
+def _industry(ticker: str) -> IndustryRef:
+    """公司 → 行业只查一张表（行业映射）；阈值与描述只取自行业档案。查不到档案即未归类。"""
+    record = IndustryTaxonomyBridge().resolve_industry_from_ticker_or_sector(ticker, "")
+    profile = KnowledgeRepository.get_instance().get_industry_knowledge(record.industry_id)
+    if record.industry_id in UNMAPPED_INDUSTRIES or profile is None:
+        return IndustryRef(mapped=False)
+    return IndustryRef(
+        mapped=True, industry_id=record.industry_id, name=record.industry_name_zh, sector_name=record.sector_name_zh,
+        gross_margin_range=(float(profile.typical_gross_margin_range[0]), float(profile.typical_gross_margin_range[1])),
+        inventory_healthy_days=float(profile.dio_healthy_days), inventory_warning_days=float(profile.dio_warning_days),
+        customer_concentration_redline=float(profile.top_customer_concentration_redline),
+        rd_capitalization_max=float(profile.rd_capitalization_max_allowed),
+        catalysts=tuple(profile.core_catalyst_dimensions), bull_triggers=tuple(profile.leading_bull_triggers),
+        bear_triggers=tuple(profile.leading_bear_defenses), red_flags=tuple(profile.red_flag_rules),
+        pricing_power=str(profile.pricing_power_verdict or ""),
+    )
+
+
+def _quote(svc: Any, ticker: str, market: str, currency: str, quotes_map: Dict[str, Any], rules: RuleBook) -> QuoteFact:
+    info = quotes_map.get(ticker) or resolve_verified_archive_quote_fallback(svc, ticker, market, currency, quotes_map)
+    if not info:
+        return QuoteFact(state=FactState.MISSING, label="暂无行情")
+    label = freshness_label(info.get("data_status"), info.get("timestamp_iso"), market, load_freshness_labels())
+    price = info.get("price")
+    usable = isinstance(price, (int, float)) and price > 0 and info.get("is_valid", True)
+    state = TONE_STATES.get(label["tone"], FactState.MISSING) if usable else FactState.MISSING
+    return QuoteFact(
+        state=state, price=float(price) if usable else None, previous_close=info.get("previous_close"),
+        change_percent=info.get("change_percent"), as_of=label["as_of_date"], label=label["text_zh"],
+        source=rules.labels["quote_sources"].get(str(info.get("source") or ""), rules.labels["unknown_quote_source"]),
+    )
+
+
+def _bars(svc: Any, ticker: str, quote: QuoteFact, rules: RuleBook) -> BarsFact:
+    entry = svc._load_single_ticker_ohlcv(ticker)
+    rows = entry[1] if entry else []
+    if not rows:
+        return BarsFact(state=FactState.MISSING)
+    bars = tuple(Bar(str(r["date"])[:10], float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"]),
+                     float(r.get("volume") or 0.0)) for r in rows)
+    last = bars[-1]
+    age = (datetime.now(timezone.utc).date() - date.fromisoformat(last.date)).days
+    stale = age > rules.thresholds["bars_stale_after_days"]
+    # 日线与行情的价格量级对不上（拆股未复权或单位不同）时停用日线，不拿两套量级混算
+    if not stale and quote.price and last.close > 0:
+        ratio = quote.price / last.close
+        if not rules.thresholds["bars_quote_ratio_min"] <= ratio <= rules.thresholds["bars_quote_ratio_max"]:
+            return BarsFact(state=FactState.MISSING, as_of=last.date, source="日线与行情价格量级不一致，已停用")
+    return BarsFact(state=FactState.STALE if stale else FactState.AVAILABLE, bars=bars, as_of=last.date, source="日线归档")
+
+
+_FILING_NUMBER = re.compile(r"\s*\(accn:\s*([^)]+)\)")  # 官方归档来源里的文件编号
+_RATE_ORIGIN = re.compile(r"^[\d.]+%（(.+?)(?: · [\d-]+)?）$")  # 利率来源文字里只留出处
+
+
+def _statements(nf: NormalizedCompanyFacts, official: bool) -> StatementsFact:
+    if nf.adr_currency_blocked:
+        return StatementsFact(state=FactState.MISSING, note=f"财报币种为 {nf.adr_currency_blocked}，尚未换算成交易币种")
+    if not nf.has_audited_statement:
+        return StatementsFact(state=FactState.MISSING)
+    extra = nf.extra_fields
+    current = {key: getattr(nf, attr) for key, attr in STATEMENT_FIELDS.items()}
+    current.update({key: extra.get(key) for key in ("accounts_receivable", "current_assets", "current_liabilities", "ppe_net", "sga_expense")})
+    prior = {key[:-6]: value for key, value in extra.items() if key.endswith("_prior")}
+    return StatementsFact(
+        state=FactState.AVAILABLE, grade=StatementGrade.OFFICIAL if official else StatementGrade.UNVERIFIED,
+        period_end=nf.period_end or None, source=_FILING_NUMBER.sub(r"（文件编号 \1）", nf.source_filing or ""),
+        balanced=nf.is_balanced, current=current, prior=prior,
+        note="" if official else "人工整理稿，未与官方原件核对",
+    )
+
+
+def _events(svc: Any, ticker: str, name: str, rules: RuleBook) -> EventsFact:
+    found = svc.get_company_events(ticker, name)
+    rows = (found.get("recent_events") or [])[: int(rules.thresholds["events_shown"])]
+    items = tuple(EventItem(
+        event_id=str(e.get("event_id") or ""), title=str(e.get("title") or ""), published_date=str(e.get("published_date") or ""),
+        source_name=str(e.get("source_name") or ""), source_kind=str(e.get("category_zh") or ""),
+        importance=str(e.get("severity_zh") or ""), verification=str(e.get("verification_status_zh") or ""),
+        url=str(e.get("url") or "") if str(e.get("url") or "").startswith(("https://", "http://")) else "",
+    ) for e in rows)
+    total = int(found.get("total_events_count") or 0)
+    latest = max((i.published_date for i in items if i.published_date), default=None)
+    return EventsFact(state=FactState.AVAILABLE if total else FactState.MISSING, total=total, items=items, as_of=latest)
+
+
+def _valuation(svc: Any, ticker: str, market: str, quote: QuoteFact, nf: NormalizedCompanyFacts,
+               quotes_map: Dict[str, Any], as_of_iso: str) -> ValuationFact:
+    """沿用现有估值模块的那一份结果（当日快照优先），并用同一套折现参数反推现价隐含的增长。"""
+    valuation, issue, origin = svc.resolve_display_valuation(ticker, quotes_map=quotes_map, as_of_iso=as_of_iso, market=market)
+    anchor = corridor_anchor(valuation)
+    if anchor is None:
+        return ValuationFact(state=FactState.MISSING, blocked_reason=issue or "这只股票没有可用的现金流折现估值")
+    corridor = valuation["valuation_corridor"]
+    low, high = ((corridor.get(k) or {}).get("value_per_share") for k in ("conservative_floor", "optimistic_target"))
+    growth = None
+    if quote.price and nf.diluted_shares and anchor["owner_fcf_m"] > 0:
+        solved = implied_growth(quote.price, anchor, float(nf.diluted_shares), float(nf.total_debt or 0.0) - float(nf.cash or 0.0))
+        growth = float(solved["implied_growth"]) if solved.get("status") == "converged" else None
+    return ValuationFact(
+        state=FactState.AVAILABLE, low=low, base=anchor["value_per_share"], high=high,
+        discount_rate=anchor["discount_rate"], terminal_growth=anchor["terminal_growth"], implied_growth=growth,
+        as_of=str(valuation.get("quote_timestamp") or "")[:10] or None,
+        source="当日收盘后分析快照" if origin.get("kind") == "SNAPSHOT" else "按当前数据实时试算",
+        notes=tuple(str(n) for n in valuation.get("valuation_diagnostics") or ()),
+    )
+
+
+def build_fact_pack(svc: Any, ticker: str, rules: RuleBook) -> FactPack:
+    """读出一只股票的事实包。svc 为终端服务对象，只调用它的读取函数。"""
+    clean = ticker.strip().upper()
+    quotes_map, as_of_iso = svc._read_latest_raw_quotes()
+    dossier = UnifiedDataCollectionGateway.load_verified_batch_dossier(clean)
+    universe_entry = svc._get_universe_entry(clean)
+    sec_progress = _safe_read_json(svc.data_dir / "pipeline_state" / "sec_collection_progress.json", {})
+    sec_rec = (sec_progress.get("records", {}) if isinstance(sec_progress, dict) else {}).get(clean)
+    quote_info = quotes_map.get(clean)
+
+    market = ((quote_info or {}).get("market") or (universe_entry or {}).get("market")
+              or ((dossier or {}).get("overview") or {}).get("market") or QuoteFreshnessGateway.market_of_ticker(clean))
+    currency = "JPY" if market == "JP" else "USD"
+    names = company_identity(clean, market)
+    known = not (names["name_source"] == "TICKER" and not quote_info and universe_entry is None and dossier is None and sec_rec is None)
+    classify_name = names["official_name"] or names["display_name"]
+    asset_class = AssetClassClassifier.classify(clean, classify_name)
+    is_company = not AssetClassClassifier.is_non_corporate_instrument(clean, classify_name)
+    identity = Identity(ticker=clean, market=market, currency=currency, display_name=names["display_name"],
+                        official_name=names["official_name"] or "", asset_class=asset_class.value,
+                        is_company=is_company, known=known)
+
+    industry = _industry(clean) if is_company and known else IndustryRef(mapped=False)
+    quote = _quote(svc, clean, market, currency, quotes_map, rules)
+    bars = _bars(svc, clean, quote, rules)
+
+    raw_table = (dossier or {}).get("raw_financials_table") or {}
+    official = is_official_filing(raw_table.get("provenance")) if raw_table else sec_rec is not None
+    nf = build_normalized_company_facts(
+        ticker=clean, market=market, display_currency=currency, raw_table=raw_table, dossier=dossier, sec_rec=sec_rec,
+        cur_price=quote.price, quotes_map=quotes_map, data_dir=svc.data_dir,
+        is_financial_industry=industry.industry_id in FINANCIAL_INDUSTRIES,
+    )
+    statements = _statements(nf, official) if is_company else StatementsFact(state=FactState.MISSING)
+
+    rate, rate_day, rate_source = svc._resolve_risk_free_baseline(market, quotes_map=quotes_map, as_of_iso=as_of_iso)
+    risk_free = RateFact(value=rate, as_of=rate_day or None, source=_RATE_ORIGIN.sub(r"\1", rate_source or ""))
+
+    # 估值只在有官方财报时调用：人工整理稿不进入估值，也省去一次无效计算
+    if is_company and statements.grade is StatementGrade.OFFICIAL:
+        valuation = _valuation(svc, clean, market, quote, nf, quotes_map, as_of_iso)
+    else:
+        valuation = ValuationFact(state=FactState.MISSING, blocked_reason="官方财报")
+
+    return FactPack(
+        identity=identity, quote=quote, bars=bars, statements=statements,
+        events=_events(svc, clean, names["display_name"], rules), risk_free=risk_free, valuation=valuation,
+        industry=industry, generated_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    )

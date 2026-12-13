@@ -42,6 +42,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from finance_tools.logging import setup_terminal_logging
+from financial_reporting.stock_analysis import build_stock_analysis
 from financial_reporting.watersource_terminal_service import WatersourceTerminalService
 from scripts import env_discovery
 from scripts._scheduler_config import refresh_domains
@@ -462,6 +463,15 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
                     self._send_json(*svc.error_envelope("EVENT_NOT_FOUND", f"未找到事件: {ev_id}", status_code=404))
                     return
                 self._send_json(200, detail)
+                return
+            if path == "/api/stock/analysis":
+                # 个股分析新主干：事实包 → 行业方法与数学分析 → 结论（只读，不触发任何采集）
+                ticker = (self._q1(qs, "ticker") or "").strip()
+                if not ticker:
+                    self._send_json(*svc.error_envelope("MISSING_TICKER", "请提供查询参数 ?ticker=...", status_code=400))
+                    return
+                result = build_stock_analysis(svc, ticker)
+                self._send_json(200, svc._envelope(result, as_of=result["generated_at"], source="stock_analysis", status="OK"))
                 return
             if path == "/api/finance/models":
                 self._send_json(200, svc.get_finance_models(ticker=(self._q1(qs, "ticker") or "NVDA").strip()))

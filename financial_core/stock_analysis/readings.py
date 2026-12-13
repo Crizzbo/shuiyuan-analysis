@@ -1,0 +1,424 @@
+# -*- coding: utf-8 -*-
+"""个股分析的各项读数：行业方法与数学分析。
+
+每项读数是一个函数，输入事实包，输出一条 Reading（数值、唯一判断、用到的输入）。
+规则表里登记了哪些读数，这里就必须有同名函数，反之亦然（见 check_registry）。
+共用准入（是否经营性公司、财报可信等级）由 pipeline 先行处理，函数内只管自己的输入是否齐全。
+行业阈值只来自事实包里的行业档案；通用阈值只来自规则表。
+"""
+
+from __future__ import annotations
+
+from statistics import fmean
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
+
+from ..engines._sepa_contracts import SepaAdaptiveParams
+from ..engines.merton_default_engine import MertonStructuralDefaultEngine
+from .contracts import FactPack, FactState, InputUsed, Reading, ReadingState, StatementGrade, Verdict
+from .models import BENEISH_PARTS, BENEISH_WARNING_LINE, beneish_m_score, realized_volatility
+from .rules import ReadingRule, RuleBook
+
+Runner = Callable[[FactPack, ReadingRule, RuleBook], Reading]
+RUNNERS: Dict[str, Runner] = {}
+
+UNVERIFIED_CAVEAT = "依据人工整理的财报，未与官方原件核对，仅供参考"
+ITEM_UNITS = {"diluted_shares": "shares"}  # 其余财报科目都是金额
+STALE_QUOTE_CAVEAT = "行情已过期，按过期价格计算"
+
+
+def register(reading_id: str) -> Callable[[Runner], Runner]:
+    def wrap(fn: Runner) -> Runner:
+        RUNNERS[reading_id] = fn
+        return fn
+    return wrap
+
+
+def check_registry(rules: RuleBook) -> None:
+    """规则表与计算函数必须一一对应；对不上直接报错。"""
+    configured, coded = {r.id for r in rules.readings}, set(RUNNERS)
+    if configured != coded:
+        raise ValueError(
+            f"读数规则与计算函数不一致：规则表多出 {sorted(configured - coded)}，代码多出 {sorted(coded - configured)}"
+        )
+
+
+# ---------------------------------------------------------------- 结果构造
+
+def percent(value: float, digits: int = 1) -> str:
+    return f"{value * 100:.{digits}f}%"
+
+
+def _statement_caveat(pack: FactPack, rule: ReadingRule) -> str:
+    return UNVERIFIED_CAVEAT if rule.statements != "NONE" and pack.statements.grade is StatementGrade.UNVERIFIED else ""
+
+
+def computed(pack: FactPack, rule: ReadingRule, value: float, verdict: Verdict, verdict_text: str, *,
+             explanation: str = "", reference: str = "", as_of: Optional[str] = None,
+             inputs: Sequence[InputUsed] = (), caveats: Sequence[str] = (), detail: Optional[dict] = None) -> Reading:
+    notes = [c for c in (*caveats, _statement_caveat(pack, rule)) if c]
+    return Reading(
+        id=rule.id, group=rule.group, label=rule.label, unit=rule.unit, state=ReadingState.COMPUTED,
+        value=value, verdict=verdict, verdict_text=verdict_text, explanation=explanation, reference=reference,
+        caveat="；".join(notes), as_of=as_of if as_of is not None else pack.statements.period_end,
+        inputs=tuple(inputs), detail=detail or {},
+    )
+
+
+def missing(rule: ReadingRule, items: Sequence[str], *, reference: str = "", explanation: str = "") -> Reading:
+    return Reading(id=rule.id, group=rule.group, label=rule.label, unit=rule.unit, state=ReadingState.MISSING_INPUT,
+                   missing=tuple(items), reference=reference, explanation=explanation)
+
+
+def not_applicable(rule: ReadingRule, reason: str) -> Reading:
+    return Reading(id=rule.id, group=rule.group, label=rule.label, unit=rule.unit,
+                   state=ReadingState.NOT_APPLICABLE, explanation=reason)
+
+
+def _take(pack: FactPack, rules: RuleBook, keys: Sequence[str], prior: Sequence[str] = ()
+          ) -> Tuple[Dict[str, float], Dict[str, float], List[str], List[InputUsed]]:
+    """取财报科目：返回（本期值、上期值、缺的科目中文名、已取到的输入明细）。"""
+    st = pack.statements
+    cur: Dict[str, float] = {}
+    prev: Dict[str, float] = {}
+    lacking: List[str] = []
+    used: List[InputUsed] = []
+    for key in keys:
+        value = st.current.get(key)
+        if value is None:
+            lacking.append(rules.statement_items[key])
+        else:
+            cur[key] = float(value)
+            used.append(InputUsed(rules.statement_items[key], float(value), ITEM_UNITS.get(key, "money"), st.period_end, st.source))
+    for key in prior:
+        value = st.prior.get(key)
+        if value is None:
+            lacking.append(f"上一期{rules.statement_items[key]}")
+        else:
+            prev[key] = float(value)
+            used.append(InputUsed(f"上一期{rules.statement_items[key]}", float(value), "money", None, st.source))
+    return cur, prev, lacking, used
+
+
+def _cost_of_revenue(values: Dict[str, Optional[float]]) -> Optional[float]:
+    """营业成本：财报直接给出时用原值，否则用收入减毛利；两者都没有就是缺。"""
+    cost = values.get("cost_of_revenue")
+    if cost is not None:
+        return float(cost)
+    revenue, gross = values.get("revenue"), values.get("gross_profit")
+    return float(revenue) - float(gross) if revenue is not None and gross is not None else None
+
+
+# ---------------------------------------------------------------- 行业方法
+
+@register("industry_gross_margin")
+def industry_gross_margin(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Reading:
+    ind = pack.industry
+    if not ind.mapped or ind.gross_margin_range is None:
+        return not_applicable(rule, "这家公司还没有归入具体行业，没有可对照的行业毛利率区间")
+    low, high = ind.gross_margin_range
+    reference = f"{ind.name}典型毛利率 {percent(low, 0)}～{percent(high, 0)}"
+    cur, _, lacking, used = _take(pack, rules, ("revenue", "gross_profit"))
+    if lacking or cur["revenue"] <= 0:
+        return missing(rule, lacking or ["大于零的营业收入"], reference=reference)
+    margin = cur["gross_profit"] / cur["revenue"]
+    if margin > high:
+        verdict, text = Verdict.GOOD, "高于行业典型区间"
+    elif margin >= low:
+        verdict, text = Verdict.NEUTRAL, "处于行业典型区间"
+    else:
+        verdict, text = Verdict.WATCH, "低于行业典型区间"
+    return computed(pack, rule, margin, verdict, text, reference=reference, inputs=used,
+                    explanation="毛利除以营业收入，对照行业档案里的典型区间")
+
+
+@register("industry_inventory_days")
+def industry_inventory_days(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Reading:
+    ind = pack.industry
+    if not ind.mapped or ind.inventory_healthy_days is None or ind.inventory_warning_days is None:
+        return not_applicable(rule, "这家公司还没有归入具体行业，没有可对照的行业存货周转线")
+    if ind.inventory_warning_days <= 0:
+        return not_applicable(rule, f"{ind.name}以轻存货业务为主，行业档案没有设存货周转线")
+    healthy, warning = ind.inventory_healthy_days, ind.inventory_warning_days
+    reference = f"{ind.name}健康线 {healthy:.0f} 天，预警线 {warning:.0f} 天"
+    cur, _, lacking, used = _take(pack, rules, ("inventory",))
+    cost = _cost_of_revenue(pack.statements.current)
+    if cost is None:
+        lacking.append(rules.statement_items["cost_of_revenue"])
+    if lacking or cost is None or cost <= 0:
+        return missing(rule, lacking or ["大于零的营业成本"], reference=reference)
+    days = cur["inventory"] / cost * 365.0
+    if days <= healthy:
+        verdict, text = Verdict.GOOD, "周转快于行业健康线"
+    elif days <= warning:
+        verdict, text = Verdict.WATCH, "慢于行业健康线，未到预警线"
+    else:
+        verdict, text = Verdict.ALERT, "超过行业预警线，需防滞销与跌价"
+    used.append(InputUsed(rules.statement_items["cost_of_revenue"], cost, "money", pack.statements.period_end, pack.statements.source))
+    return computed(pack, rule, days, verdict, text, reference=reference, inputs=used,
+                    explanation="存货除以营业成本再乘 365 天，对照行业档案里的健康线与预警线")
+
+
+def _industry_redline(pack: FactPack, rule: ReadingRule, redline: Optional[float], need: str, what: str) -> Reading:
+    """行业档案设了红线、但现有数据源没有这项披露的检查项：如实列为缺输入。"""
+    ind = pack.industry
+    if not ind.mapped or not redline or redline <= 0:
+        return not_applicable(rule, "这家公司还没有归入具体行业，或行业档案没有设这条红线")
+    return missing(rule, [need], reference=f"{ind.name}红线 {percent(redline, 0)}", explanation=what)
+
+
+@register("industry_customer_concentration")
+def industry_customer_concentration(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Reading:
+    return _industry_redline(pack, rule, pack.industry.customer_concentration_redline,
+                             "第一大客户收入占比（年报附注）", "行业方法要求核对对单一大客户的依赖程度")
+
+
+@register("industry_rd_capitalization")
+def industry_rd_capitalization(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Reading:
+    return _industry_redline(pack, rule, pack.industry.rd_capitalization_max,
+                             "研发支出资本化金额（年报附注）", "行业方法要求核对是否把研发费用挪进资产来抬高利润")
+
+
+# ---------------------------------------------------------------- 经营与财务质量
+
+@register("revenue_growth")
+def revenue_growth(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Reading:
+    cur, prev, lacking, used = _take(pack, rules, ("revenue",), ("revenue",))
+    if lacking or prev["revenue"] <= 0:
+        return missing(rule, lacking or ["大于零的上一期营业收入"])
+    growth = cur["revenue"] / prev["revenue"] - 1.0
+    verdict, text = (Verdict.WATCH, "收入比上一期少") if growth < 0 else (Verdict.NEUTRAL, "收入比上一期多")
+    return computed(pack, rule, growth, verdict, text, inputs=used, explanation="本期营业收入除以上一期再减一")
+
+
+@register("operating_margin")
+def operating_margin(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Reading:
+    cur, _, lacking, used = _take(pack, rules, ("revenue", "operating_income"))
+    if lacking or cur["revenue"] <= 0:
+        return missing(rule, lacking or ["大于零的营业收入"])
+    margin = cur["operating_income"] / cur["revenue"]
+    verdict, text = (Verdict.ALERT, "主营业务亏损") if margin < 0 else (Verdict.NONE, "")
+    return computed(pack, rule, margin, verdict, text, inputs=used, explanation="营业利润除以营业收入")
+
+
+@register("return_on_equity")
+def return_on_equity(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Reading:
+    cur, _, lacking, used = _take(pack, rules, ("net_income", "stockholders_equity"))
+    if lacking:
+        return missing(rule, lacking)
+    if cur["stockholders_equity"] <= 0:
+        return not_applicable(rule, "股东权益不是正数，收益率没有意义")
+    roe = cur["net_income"] / cur["stockholders_equity"]
+    verdict, text = (Verdict.WATCH, "当期亏损") if roe < 0 else (Verdict.NONE, "")
+    return computed(pack, rule, roe, verdict, text, inputs=used, explanation="净利润除以期末股东权益")
+
+
+@register("cash_conversion")
+def cash_conversion(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Reading:
+    cur, _, lacking, used = _take(pack, rules, ("free_cash_flow", "net_income"))
+    if lacking:
+        return missing(rule, lacking)
+    if cur["net_income"] <= 0:
+        return not_applicable(rule, "当期净利润不是正数，现金含量没有意义")
+    ratio = cur["free_cash_flow"] / cur["net_income"]
+    good, watch = rules.thresholds["cash_conversion_good"], rules.thresholds["cash_conversion_watch"]
+    if ratio >= good:
+        verdict, text = Verdict.GOOD, "利润基本都变成了现金"
+    elif ratio >= watch:
+        verdict, text = Verdict.NEUTRAL, "部分利润还没变成现金"
+    else:
+        verdict, text = Verdict.WATCH, "利润的现金含量偏低"
+    return computed(pack, rule, ratio, verdict, text, inputs=used,
+                    reference=f"高于 {percent(good, 0)} 为好，低于 {percent(watch, 0)} 需关注",
+                    explanation="自由现金流除以净利润")
+
+
+_BENEISH_CURRENT = ("revenue", "accounts_receivable", "current_assets", "ppe_net", "total_assets", "depreciation",
+                    "sga_expense", "total_debt", "current_liabilities", "net_income", "operating_cash_flow")
+_BENEISH_PRIOR = ("revenue", "accounts_receivable", "current_assets", "ppe_net", "total_assets", "depreciation",
+                  "sga_expense", "total_debt", "current_liabilities")
+@register("earnings_quality")
+def earnings_quality(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Reading:
+    cur, prev, lacking, used = _take(pack, rules, _BENEISH_CURRENT, _BENEISH_PRIOR)
+    cost_now, cost_before = _cost_of_revenue(pack.statements.current), _cost_of_revenue(pack.statements.prior)
+    if cost_now is None:
+        lacking.append(rules.statement_items["cost_of_revenue"])
+    if cost_before is None:
+        lacking.append(f"上一期{rules.statement_items['cost_of_revenue']}")
+    if lacking or cost_now is None or cost_before is None:
+        return missing(rule, lacking, explanation="这项筛查要用连续两期的十二个科目，任何一项缺失都不计算")
+    # 杠杆分项按原文用“长期负债 + 流动负债”；财报摘录里两期可比的只有有息负债合计，两期都用它
+    result = beneish_m_score({**cur, "cost_of_revenue": cost_now, "long_term_debt": cur["total_debt"]},
+                             {**prev, "cost_of_revenue": cost_before, "long_term_debt": prev["total_debt"]})
+    if result.score is None:
+        return missing(rule, [f"大于零的{name}" for name in result.undefined],
+                       explanation="分母不是正数的比率无法计算，这项筛查不出分数")
+    reference = f"警戒线 {BENEISH_WARNING_LINE:.2f}，分数越低越安全"
+    explanation = "用连续两期财报的八个比率合成一个分数（贝尼什模型），筛查虚增收入或利润的常见手法"
+    if result.score <= BENEISH_WARNING_LINE:
+        verdict, text = Verdict.GOOD, "未见操纵报表的迹象"
+    else:
+        verdict, text = Verdict.WATCH, f"分数高于警戒线，最大推手是“{result.largest_push()}”，需人工复核"
+        explanation += "；收入高速增长的公司容易触发这项筛查，触发不等于造假"
+    return computed(pack, rule, result.score, verdict, text, reference=reference, explanation=explanation, inputs=used,
+                    detail={"parts": [{"label": name, "value": result.parts[key]} for key, name, _, _ in BENEISH_PARTS]})
+
+
+# ---------------------------------------------------------------- 偿债与风险
+
+@register("net_cash")
+def net_cash(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Reading:
+    cur, _, lacking, used = _take(pack, rules, ("cash", "total_debt"))
+    if lacking:
+        return missing(rule, lacking)
+    debt, caveats = cur["total_debt"], ["只计现金及现金等价物，短期理财与有价证券未计入"]
+    # 财报摘录的合计数有时只含一年以上的部分：短期与长期两项都有且相加更大时，按相加的口径算并写明
+    parts, _, no_split, split_used = _take(pack, rules, ("short_term_debt", "long_term_debt"))
+    if not no_split and sum(parts.values()) > debt * (1.0 + rules.thresholds["debt_parts_tolerance"]):
+        debt, used = sum(parts.values()), [used[0], *split_used]
+        caveats.append("财报摘录的有息负债合计小于短期与长期之和，合计数可能漏了一年内到期的部分，这里按两项相加计算")
+    value = cur["cash"] - debt
+    verdict, text = (Verdict.GOOD, "账上现金多于有息负债") if value >= 0 else (Verdict.NEUTRAL, "有息负债多于账上现金")
+    return computed(pack, rule, value, verdict, text, inputs=used, caveats=caveats,
+                    explanation="现金及现金等价物减有息负债")
+
+
+def _bars_caveat(pack: FactPack) -> str:
+    return f"日线只到 {pack.bars.as_of}，已过期" if pack.bars.state is FactState.STALE else ""
+
+
+def _volatility_of(pack: FactPack, rules: RuleBook) -> Optional[float]:
+    window = int(rules.thresholds["volatility_window"])
+    closes = [b.close for b in pack.bars.bars]
+    return realized_volatility(closes, window, rules.thresholds["trading_days_per_year"])
+
+
+@register("volatility")
+def volatility(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Reading:
+    window = int(rules.thresholds["volatility_window"])
+    vol = _volatility_of(pack, rules)
+    if vol is None:
+        return missing(rule, [f"至少 {window + 1} 个交易日的日线"])
+    return computed(pack, rule, vol, Verdict.NONE, "", as_of=pack.bars.as_of, caveats=[_bars_caveat(pack)],
+                    explanation=f"最近 {window} 个交易日每日涨跌幅的波动，折算成年化",
+                    inputs=[InputUsed(f"最近 {window + 1} 个交易日收盘价", None, "price", pack.bars.as_of, pack.bars.source)])
+
+
+@register("default_distance")
+def default_distance(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Reading:
+    cur, _, lacking, used = _take(pack, rules, ("diluted_shares", "short_term_debt", "long_term_debt"))
+    vol = _volatility_of(pack, rules)
+    if pack.quote.state is FactState.MISSING or pack.quote.price is None:
+        lacking.append("股价")
+    if vol is None:
+        lacking.append("足够的日线（用来测算股价波动）")
+    if pack.risk_free.value is None:
+        lacking.append("10 年期国债收益率")
+    if lacking or vol is None or pack.quote.price is None or pack.risk_free.value is None:
+        return missing(rule, lacking)
+    if cur["short_term_debt"] + cur["long_term_debt"] <= 0:
+        return not_applicable(rule, "公司没有有息负债，不存在债务违约问题")
+    market_cap = pack.quote.price * cur["diluted_shares"]
+    result = MertonStructuralDefaultEngine().evaluate_credit_default_risk(
+        equity_market_cap=market_cap, short_term_debt=cur["short_term_debt"], long_term_debt=cur["long_term_debt"],
+        equity_volatility_annual=vol, risk_free_rate=pack.risk_free.value,
+    )
+    grade = rules.credit_grades.get(result.credit_health_grade)
+    if grade is None:
+        raise ValueError(f"规则表 credit_grades 缺少引擎给出的等级 {result.credit_health_grade}")
+    used += [
+        InputUsed("股价", pack.quote.price, "price", pack.quote.as_of, pack.quote.source),
+        InputUsed("年化波动率", vol, "pct", pack.bars.as_of, pack.bars.source),
+        InputUsed("10 年期国债收益率", pack.risk_free.value, "pct", pack.risk_free.as_of, pack.risk_free.source),
+    ]
+    stale = STALE_QUOTE_CAVEAT if pack.quote.state is FactState.STALE else ""
+    return computed(pack, rule, result.distance_to_default, Verdict[grade["verdict"]], grade["text"],
+                    as_of=pack.quote.as_of, inputs=used, caveats=[stale, _bars_caveat(pack)],
+                    reference="4 倍以上很安全，1.5 倍以下偏紧",
+                    explanation="把股权看成对公司资产的看涨期权（默顿模型），衡量公司资产价值离“资不抵债”还有几倍波动的距离")
+
+
+# ---------------------------------------------------------------- 价格与趋势
+
+@register("trend_structure")
+def trend_structure(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Reading:
+    need = int(rules.thresholds["bars_min_for_trend"])
+    bars = pack.bars.bars
+    if len(bars) < need:
+        return missing(rule, [f"至少 {need} 个交易日的日线（现有 {len(bars)} 个）"])
+    closes = [b.close for b in bars]
+    price = closes[-1]
+    ma50, ma150, ma200 = fmean(closes[-50:]), fmean(closes[-150:]), fmean(closes[-200:])
+    ma200_before = fmean(closes[-220:-20])
+    year = bars[-250:]
+    high, low = max(b.high for b in year), min(b.low for b in year)
+    params = SepaAdaptiveParams()  # 距高低点的幅度要求与全市场初筛同一套参数
+    passed = {
+        "price_above_long_averages": price > ma150 and price > ma200,
+        "mid_above_long": ma150 > ma200,
+        "long_average_rising": ma200 > ma200_before,
+        "short_above_mid_and_long": ma50 > ma150 and ma50 > ma200,
+        "price_above_short": price > ma50,
+        "far_above_year_low": low > 0 and (price - low) / low >= params.pct_min_gain_from_52w_low,
+        "near_year_high": high > 0 and (high - price) / high <= params.pct_max_pullback_from_52w_high,
+    }
+    if set(passed) != set(rules.trend_checks):
+        raise ValueError("规则表 trend_checks 与趋势检查项不一致")
+    count = sum(passed.values())
+    if count == len(passed):
+        verdict, text = Verdict.GOOD, "上升趋势结构完整"
+    elif price < ma200 and ma50 < ma200:
+        verdict, text = Verdict.ALERT, "下降趋势，股价与 50 日均线都在 200 日均线下方"
+    elif price < ma50 and ma200 <= ma200_before:
+        verdict, text = Verdict.WATCH, "走弱，跌破 50 日均线且长期均线不再上行"
+    else:
+        verdict, text = Verdict.NEUTRAL, "盘整，趋势条件只满足一部分"
+    detail = {
+        "checks": [{"label": rules.trend_checks[key].format(min_gain=percent(params.pct_min_gain_from_52w_low, 0),
+                                                            max_pullback=percent(params.pct_max_pullback_from_52w_high, 0)),
+                    "passed": ok} for key, ok in passed.items()],
+        "total": len(passed), "price": price, "ma50": ma50, "ma150": ma150, "ma200": ma200,
+        "year_high": high, "year_low": low, "below_high": (high - price) / high, "above_low": (price - low) / low,
+    }
+    return computed(pack, rule, float(count), verdict, text, as_of=pack.bars.as_of, detail=detail,
+                    caveats=[_bars_caveat(pack), "不含全市场相对强弱排名，该项由全市场初筛给出"],
+                    reference=f"共 {len(passed)} 项条件，全部满足才算上升趋势",
+                    explanation="只用过去一年的日线：比较股价与 50、150、200 日均线的位置，以及离一年高低点的距离",
+                    inputs=[InputUsed(f"{len(bars)} 个交易日日线", None, "price", pack.bars.as_of, pack.bars.source)])
+
+
+# ---------------------------------------------------------------- 估值
+
+@register("fair_value_range")
+def fair_value_range(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Reading:
+    val = pack.valuation
+    if val.state is FactState.MISSING or None in (val.low, val.base, val.high):
+        return missing(rule, [val.blocked_reason or "现金流折现估值结果"])
+    detail = {"low": val.low, "base": val.base, "high": val.high, "price": pack.quote.price,
+              "discount_rate": val.discount_rate, "terminal_growth": val.terminal_growth, "notes": list(val.notes)}
+    inputs = [InputUsed("折现率", val.discount_rate, "pct", val.as_of, val.source),
+              InputUsed("永续增长率", val.terminal_growth, "pct", val.as_of, val.source)]
+    explanation = "把未来自由现金流按折现率折回今天，给出保守、中性、乐观三种情景的每股价值"
+    if pack.quote.state is not FactState.AVAILABLE or pack.quote.price is None:
+        return computed(pack, rule, val.base, Verdict.NONE, "", as_of=val.as_of, detail=detail, inputs=inputs,
+                        explanation=explanation, caveats=["行情缺失或已过期，不判断现价所处位置"])
+    price = pack.quote.price
+    inputs.append(InputUsed("股价", price, "price", pack.quote.as_of, pack.quote.source))
+    if price < val.low:
+        verdict, text = Verdict.GOOD, "现价低于保守情景价值"
+    elif price > val.high:
+        verdict, text = Verdict.WATCH, "现价高于乐观情景价值"
+    else:
+        verdict, text = Verdict.NEUTRAL, f"现价在区间内，{'低于' if price < val.base else '不低于'}中性情景价值"
+    return computed(pack, rule, val.base, verdict, text, as_of=val.as_of, detail=detail, inputs=inputs, explanation=explanation)
+
+
+@register("implied_growth")
+def implied_growth(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Reading:
+    val = pack.valuation
+    if val.implied_growth is None or val.discount_rate is None:
+        return missing(rule, [val.blocked_reason or "可用的估值结果与有效股价"])
+    stale = STALE_QUOTE_CAVEAT if pack.quote.state is FactState.STALE else ""
+    return computed(pack, rule, val.implied_growth, Verdict.NONE, "", as_of=pack.quote.as_of, caveats=[stale],
+                    explanation=f"按与合理价值区间相同的折现率 {percent(val.discount_rate)} 反推：要撑住现价，未来 5 年自由现金流每年需要增长多少",
+                    inputs=[InputUsed("股价", pack.quote.price, "price", pack.quote.as_of, pack.quote.source),
+                            InputUsed("折现率", val.discount_rate, "pct", val.as_of, val.source)])
