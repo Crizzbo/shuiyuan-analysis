@@ -161,7 +161,7 @@ export default function App() {
 
     // 终端首屏加载只核验当日闭市全市场分析是否就绪，不派发任何采集任务；未覆盖最新交易日时只提示，由用户手动重扫或开启自动调度
     void api
-      .ensureDailyAnalysis(false)
+      .getDailyAnalysisStatus()
       .then((res) => {
         if (!controller.signal.aborted && res.ok && res.data.status === 'NEEDS_REFRESH') {
           showToast({

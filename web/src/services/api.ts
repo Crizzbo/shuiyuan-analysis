@@ -270,13 +270,12 @@ export const api = {
       body: JSON.stringify({ mode, market }),
     }),
 
-  ensureDailyAnalysis: (force = false) =>
+  // 只查询当日全市场分析是否覆盖最新收盘，不派发任何任务
+  getDailyAnalysisStatus: () =>
     request<{
       status: string
-      triggered: boolean
       up_to_date: boolean
       active_tasks: string[]
-      run_ids: Record<string, string>
       target_us_day: string
       target_jp_day: string
       last_screened_at: string
@@ -284,7 +283,7 @@ export const api = {
       message: string
     }>('/api/pipeline/ensure-daily-analysis', {
       method: 'POST',
-      body: JSON.stringify({ force }),
+      body: JSON.stringify({}),
     }),
 
   stopPipeline: (runId?: string) =>

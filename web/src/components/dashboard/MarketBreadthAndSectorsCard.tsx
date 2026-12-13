@@ -60,7 +60,7 @@ export function MarketBreadthAndSectorsCard({
                 全市场每日股票涨跌分布统计
               </h2>
               <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                覆盖美股 (SEC 10,000+ 家) 与日股 (东证 4,400+ 家) 全量上市主体的客观日线涨跌广度与收益区间直方图
+                按当日有行情的股票统计上涨、下跌家数与涨跌幅分布；没有行情的股票不在统计内
               </p>
             </div>
           </div>
@@ -92,7 +92,7 @@ export function MarketBreadthAndSectorsCard({
             <div className="flex items-center justify-between text-xs">
               <span className="font-bold text-[var(--text-primary)] flex items-center gap-1.5">
                 <span className="px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-500/35 font-mono text-[10px] font-bold">US</span>
-                <span>美股全市场涨跌统计 (10,000+ 标的)</span>
+                <span>美股当日涨跌统计（{formatNumber(usAD.advancers + usAD.decliners + usAD.unchanged, { digits: 0 })} 只有行情）</span>
               </span>
               <span className={`font-mono font-bold ${usAD.ad_ratio == null ? 'text-[var(--text-muted)]' : usAD.ad_ratio >= 1.0 ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-sky-400'}`}>
                 涨跌比: {usAD.ad_ratio ?? '暂无'}
@@ -138,7 +138,7 @@ export function MarketBreadthAndSectorsCard({
             <div className="flex items-center justify-between text-xs">
               <span className="font-bold text-[var(--text-primary)] flex items-center gap-1.5">
                 <span className="px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-500/35 font-mono text-[10px] font-bold">JP</span>
-                <span>东证全市场涨跌统计 (4,400+ 标的)</span>
+                <span>日股当日涨跌统计（{formatNumber(jpAD.advancers + jpAD.decliners + jpAD.unchanged, { digits: 0 })} 只有行情）</span>
               </span>
               <span className={`font-mono font-bold ${jpAD.ad_ratio == null ? 'text-[var(--text-muted)]' : jpAD.ad_ratio >= 1.0 ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-sky-400'}`}>
                 涨跌比: {jpAD.ad_ratio ?? '暂无'}
@@ -230,22 +230,22 @@ export function MarketBreadthAndSectorsCard({
         </div>
       </div>
 
-      {/* 3. GICS 全行业板块收益与成交动量天梯榜 (Sector Performance Ladder) */}
+      {/* 3. 重点标的分组当日表现（分组名单在 config/dashboard_watch_groups.json） */}
       <div className="ice-panel rounded-xl p-5 shadow-sm space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-[var(--border-color)]/60 gap-2">
           <div className="flex items-center gap-2.5">
             <BarChartIcon className="w-5 h-5 text-slate-700" />
             <div>
               <h2 className="text-base font-bold text-[var(--text-primary)]">
-                GICS 全行业板块收益与成交动量天梯榜
+                重点标的分组当日表现
               </h2>
               <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                从科技算力到防御公共事业，按当日涨跌幅与成交量能倍率排序的行业胜负手结构
+                人工挑选的重点标的分组，按组内当日平均涨跌幅排序；每组只统计有行情的成员，不代表整个行业
               </p>
             </div>
           </div>
           <span className="text-xs text-[var(--text-muted)] font-mono">
-            共收录 9 大核心 GICS 产业集群
+            共 {sectors.length} 组
           </span>
         </div>
 
@@ -253,7 +253,7 @@ export function MarketBreadthAndSectorsCard({
           {sectors.map((sec) => (
             <div
               key={sec.id}
-              className={`ice-block ${sec.is_up ? 'flame-surge' : 'frost-crystal'} rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 transition-all shadow-2xs`}
+              className={`ice-block ${sec.is_up == null ? '' : sec.is_up ? 'flame-surge' : 'frost-crystal'} rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 transition-all shadow-2xs`}
             >
               {/* 左：排名与板块名称 */}
               <div className="flex items-center gap-3 min-w-[200px]">
@@ -269,13 +269,13 @@ export function MarketBreadthAndSectorsCard({
                     {sec.name_zh}
                   </div>
                   <div className="flex items-center flex-wrap gap-1 mt-0.5 text-[10px] text-[var(--text-muted)] font-mono">
-                    <span>领涨龙头:</span>
+                    <span>涨幅靠前（{sec.sample_count ?? 0}/{sec.member_count ?? 0} 只有行情）:</span>
                     {(() => {
                       const tickers: string[] = Array.isArray(sec.top_driver_tickers) && sec.top_driver_tickers.length > 0
                         ? sec.top_driver_tickers
                         : String(sec.top_driver || '').split(',').map((s: string) => s.trim()).filter(Boolean)
-                      if (tickers.length === 0 || (tickers.length === 1 && tickers[0] === '样本标的')) {
-                        return <span className="text-[var(--text-secondary)] font-semibold">{sec.top_driver || '样本标的'}</span>
+                      if (tickers.length === 0) {
+                        return <span className="text-[var(--text-secondary)]">暂无行情</span>
                       }
                       return tickers.map((tk: string) => (
                         <TickerHoverCard key={tk} ticker={tk} onSelectTicker={onSelectTicker}>
@@ -299,11 +299,11 @@ export function MarketBreadthAndSectorsCard({
                 <div className="w-24 bg-slate-200 dark:bg-slate-800 h-2 rounded-full overflow-hidden">
                   <div
                     className="bg-rose-500 h-full rounded-full"
-                    style={{ width: `${sec.advancers_pct}%` }}
+                    style={{ width: `${sec.advancers_pct ?? 0}%` }}
                   />
                 </div>
                 <span className="text-[10px] text-[var(--text-secondary)] font-mono">
-                  {sec.advancers_pct}%
+                  {sec.advancers_pct == null ? '—' : `${sec.advancers_pct}%`}
                 </span>
               </div>
 
@@ -317,7 +317,9 @@ export function MarketBreadthAndSectorsCard({
                 </div>
                 <div className="min-w-[80px] text-right">
                   <span className={`inline-block px-2.5 py-1 rounded-lg text-xs font-black font-mono border ${
-                    sec.is_up ? 'flame-badge font-black' : 'frost-badge font-bold'
+                    sec.is_up == null
+                      ? 'border-[var(--border-color)] text-[var(--text-muted)] font-normal'
+                      : sec.is_up ? 'flame-badge font-black' : 'frost-badge font-bold'
                   }`}>
                     {sec.return_formatted}
                   </span>

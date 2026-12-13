@@ -90,14 +90,14 @@ export function SepaValueBreakoutBoard({
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
-              💎 全市场「SEPA 突破 × 基本面低估与高 ROIC」共振优选榜
+              价值低估且走势接近突破的股票
             </h2>
             <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
-              入选 {data?.value_quality_count ?? data?.total ?? 0} 档 · 索引 {data?.value_index_size ?? 0} 档
+              入选 {data?.value_quality_count ?? data?.total ?? 0} 只 · 已测算估值 {data?.value_index_size ?? 0} 只
             </span>
           </div>
           <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-            严格过滤：SEC SIC 精准行业分类 · 官方三表严格平账 · 安全边际 &gt; 0% · ROIC 跑赢 WACC · VCP 收敛与枢轴突破距离同步监控
+            同时满足两个条件的股票：按官方财报测算的价值高于现价，且走势与形态接近突破
           </p>
         </div>
 
@@ -187,10 +187,12 @@ export function SepaValueBreakoutBoard({
       </div>
 
       {loading && rows.length === 0 ? (
-        <div className="py-8 text-center text-xs text-[var(--text-muted)]">正在载入全市场 SEPA 与基本面估值共振排名...</div>
+        <div className="py-8 text-center text-xs text-[var(--text-muted)]">正在读取估值与走势筛选结果…</div>
       ) : rows.length === 0 ? (
         <div className="py-6 text-center text-xs text-[var(--text-muted)] border border-dashed border-[var(--border-color)] rounded-lg">
-          当前筛选条件 ({market} · {maxBudgetJpy ? `≤${formatMoney(maxBudgetJpy, 'JP')}` : '不限预算'}) 暂无同时满足低估且突破就绪的标的，可切换至“美股 US”或点击右上角“刷新估值榜”
+          {(data?.value_index_size ?? 0) === 0
+            ? '还没有测算过估值，暂时无法筛选。点右上角“刷新估值榜”，用本地已归档的官方财报测算。'
+            : `已测算估值的 ${data?.value_index_size} 只股票里，当前条件（${market} · ${maxBudgetJpy ? `不超过 ${formatMoney(maxBudgetJpy, 'JP')}` : '不限预算'}）下没有同时满足价值低估与走势接近突破的。`}
         </div>
       ) : (
         <div className="overflow-x-auto">

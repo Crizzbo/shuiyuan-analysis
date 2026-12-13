@@ -1,0 +1,117 @@
+{
+  "version": "2026-12-13.1",
+  "说明": "首页“重点标的分组当日表现”的分组名单。分组是人工挑选的重点标的组合，不是行业分类标准，也不覆盖全市场；页面只统计组内当日有行情的成员。新增或调整分组只改这里。",
+  "groups": [
+    {
+      "id": "semi",
+      "name": "半导体与制造设备",
+      "members": [
+        "NVDA",
+        "TSM",
+        "AMD",
+        "AVGO",
+        "8035",
+        "6857",
+        "ARM",
+        "SMH"
+      ]
+    },
+    {
+      "id": "ai_cloud",
+      "name": "AI超算与云基础设施",
+      "members": [
+        "MSFT",
+        "GOOGL",
+        "META",
+        "PLTR",
+        "DDOG",
+        "NET",
+        "XLK"
+      ]
+    },
+    {
+      "id": "growth_stars",
+      "name": "高价值高成长新星",
+      "members": [
+        "VRT",
+        "CRWD",
+        "MSTR",
+        "ASTS",
+        "JOBY",
+        "RKLB",
+        "MELI",
+        "IONQ",
+        "RDDT",
+        "CAVA",
+        "DUOL"
+      ]
+    },
+    {
+      "id": "gold_metals",
+      "name": "黄金与特级贵金属",
+      "members": [
+        "GLD",
+        "IAU",
+        "SLV",
+        "NEM",
+        "B",
+        "AEM",
+        "WPM",
+        "GDX"
+      ]
+    },
+    {
+      "id": "hardware",
+      "name": "消费电子与汽车工业",
+      "members": [
+        "AAPL",
+        "STX",
+        "7203",
+        "6501",
+        "TSLA"
+      ]
+    },
+    {
+      "id": "defensive_bluechips",
+      "name": "买方防御与红利蓝筹",
+      "members": [
+        "SCHD",
+        "VIG",
+        "LLY",
+        "RXRX",
+        "INTU",
+        "7974",
+        "9984"
+      ]
+    },
+    {
+      "id": "macro_etfs",
+      "name": "全球宽基指数ETF",
+      "members": [
+        "SPY",
+        "QQQ",
+        "DIA",
+        "IWM",
+        "1306"
+      ]
+    },
+    {
+      "id": "fixed_income",
+      "name": "长久期美债与信用债",
+      "members": [
+        "TLT",
+        "IEF",
+        "HYG"
+      ]
+    },
+    {
+      "id": "clean_energy",
+      "name": "能源与高弹性产业",
+      "members": [
+        "XLE",
+        "XBI",
+        "IREN"
+      ]
+    }
+  ]
+}

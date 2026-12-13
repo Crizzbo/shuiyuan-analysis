@@ -10,10 +10,14 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
-from financial_core.engines.holistic_market_synthesis_engine import synthesize_holistic_market_thinking
+from financial_core.engines.holistic_market_synthesis_engine import (
+    synthesize_holistic_market_thinking,
+    withhold_conclusion,
+)
 from financial_core.engines.prediction_ledger import PredictionLedger
 from finance_tools.governance_and_pipeline.company_names import display_name
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
+from financial_reporting.market_regime_rules import load_regime_rules, reading_band
 from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels
 
 from ._common import (
@@ -23,34 +27,6 @@ from ._common import (
 )
 
 from ._dashboard_stats_mixin import _DashboardStatsMixin
-
-
-def _withhold_synthesis_without_quotes(synthesis: Dict[str, Any]) -> Dict[str, Any]:
-    """没有任何通过时效核验的行情时，不输出仓位建议、置信分与模型路由。
-
-    缺数据不能当作结论：空行情下算出来的仓位上限、置信分没有依据，必须明确显示“行情不足”。
-    各分项（宏观、广度、漏斗、事件）保留各自状态，只收回汇总结论与仓位路由分项。
-    """
-    reason = "当前没有通过时效核验的行情，仓位建议、置信分与模型路由暂停输出；请先完成行情采集。"
-    pillars = [
-        {**p, "status": "UNAVAILABLE", "tone": "accent", "score": None, "summary_zh": "行情不足，暂不路由模型与仓位"}
-        if p.get("id") == "portfolio_model_stance" else p
-        for p in synthesis.get("pillars", [])
-    ]
-    return {
-        **synthesis,
-        "overall_stance": "DATA_INSUFFICIENT",
-        "overall_stance_zh": "行情不足 · 暂不给出仓位建议",
-        "stance_tone": "accent",
-        "composite_score": None,
-        "recommended_strategy_model": None,
-        "suggested_equity_exposure_pct": None,
-        "executive_thesis_zh": reason,
-        "divergences": [],
-        "pillars": pillars,
-        "action_checklist_zh": ["先完成行情采集并通过时效核验，再查看仓位建议。"],
-        "data_insufficient": True,
-    }
 
 
 class TerminalDashboardMixin(_DashboardStatsMixin):
@@ -350,6 +326,10 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
         sepa_dt = str(sepa_ind.get("as_of") or vix_dt)
         sepa_st = str(sepa_ind.get("data_status") or "ARCHIVED_BASELINE")
 
+        rules = load_regime_rules()
+        vix_band = reading_band(rules, "vix", vix_val) if vix_val is not None else None
+        tnx_band = reading_band(rules, "us_10y", tnx_val) if tnx_val is not None else None
+
         return [
             {
                 "id": "^VIX",
@@ -357,12 +337,12 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
                 "value": f"{vix_val:.2f}" if vix_val is not None else "—",
                 "display_value": f"{vix_val:.2f}" if vix_val is not None else "—",
                 "role": "恐慌期权溢价定价",
-                "status": ("波动警戒" if vix_val >= 25.0 else "平稳区间") if vix_val is not None else "待同步",
-                "status_code": ("HIGH_VOLATILITY" if vix_val >= 25.0 else "NORMAL") if vix_val is not None else "NO_QUOTE",
-                "tone": ("warning" if vix_val >= 25.0 else "good") if vix_val is not None else "info",
-                "detail": "衡量标普500期权未来30天年化波动预期；读数高于25通常指示市场处于震荡或对冲避险买盘激增区间。",
+                "status": vix_band["label"] if vix_band else "待同步",
+                "status_code": vix_band["code"] if vix_band else "NO_QUOTE",
+                "tone": vix_band["tone"] if vix_band else "info",
+                "detail": "衡量市场对标普500未来三十天波动幅度的预期；读数越高，市场越紧张。",
                 "param_reflection": (
-                    f"当前 VIX={vix_val:.2f}（时点 {vix_dt[:10] or '近期'}），{'处于波动警戒区，期权防守溢价较高。' if vix_val >= 25.0 else '处于平稳常态波动区间。'}"
+                    f"当前 {vix_val:.2f}（{vix_dt[:10] or '近期'}），按大盘研判的分界属于“{vix_band['label']}”。"
                     if vix_val is not None else "当前 ^VIX 暂无可用最新报价，等待下轮行情快照同步后恢复。"
                 ),
                 "data_status": vix_st,
@@ -374,9 +354,9 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
                 "value": f"{tnx_val:.2f}%" if tnx_val is not None else "—",
                 "display_value": f"{tnx_val:.2f}%" if tnx_val is not None else "—",
                 "role": "全球无风险折现率基石",
-                "status": ("高位震荡" if tnx_val >= 4.0 else "温和中性") if tnx_val is not None else "待同步",
-                "status_code": ("ELEVATED_RATE" if tnx_val >= 4.0 else "NORMAL_RATE") if tnx_val is not None else "NO_QUOTE",
-                "tone": ("warning" if tnx_val >= 4.0 else "accent") if tnx_val is not None else "info",
+                "status": tnx_band["label"] if tnx_band else "待同步",
+                "status_code": tnx_band["code"] if tnx_band else "NO_QUOTE",
+                "tone": tnx_band["tone"] if tnx_band else "info",
                 "detail": "全球长端资产定价锚点与 DCF 核心无风险折现率；收益率上行会对高估值长久期科技股形成倍数压制。",
                 "param_reflection": (
                     f"10年期美债收益率处 {tnx_val:.2f}%（时点 {tnx_dt[:10] or '近期'}），作为 WACC 资本成本分母锚。"
@@ -543,89 +523,34 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
     def _build_market_regime(
         self,
         market_stats: Optional[Dict[str, Any]] = None,
-        quotes_map: Optional[Dict[str, Dict[str, Any]]] = None,
         holistic_synthesis: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
+        """大盘定性条：结论、色调与说明全部转述综合研判，这里只补上涨跌家数与新高新低的原始读数。"""
         ms = market_stats or {}
         adv_dec = ms.get("advance_decline") or {}
-        us_b = adv_dec.get("us") or {}
-        jp_b = adv_dec.get("jp") or {}
         hl = (ms.get("ma_penetration") or {}).get("high_low") or {}
-        q_vix = (quotes_map or {}).get("^VIX") or {}
-        vix_val = (
-            (q_vix.get("price") if q_vix.get("is_valid") else None)
-            or (ms.get("capital_and_sentiment") or {}).get("vix")
-        )
-        vix_num: Optional[float] = None
-        if isinstance(vix_val, (int, float)) and math.isfinite(vix_val) and vix_val > 0:
-            vix_num = float(vix_val)
-        net_exp = int(hl.get("net_expansion") or 0)
-        # 没有样本的市场如实写“暂无”，不再默认成涨跌比 1.0、中位数 +0.00%
-        us_ad = us_b.get("ad_ratio") if us_b.get("ad_ratio") is not None else "暂无"
-        jp_ad = jp_b.get("ad_ratio") if jp_b.get("ad_ratio") is not None else "暂无"
-        us_med = us_b.get("median_return_pct", "暂无")
-        jp_med = jp_b.get("median_return_pct", "暂无")
-
         hs = holistic_synthesis or {}
-        hs_stance = str(hs.get("overall_stance") or "")
-        hs_stance_zh = str(hs.get("overall_stance_zh") or "")
-        hs_exposure = hs.get("suggested_equity_exposure_pct")
-        vix_tag = f"VIX {vix_num:.2f}" if vix_num is not None else "VIX 待同步"
 
-        if hs.get("data_insufficient"):
-            return {
-                "regime_title": hs_stance_zh,
-                "regime_status": "DATA_INSUFFICIENT",
-                "regime_status_zh": "行情不足",
-                "regime_tone": "accent",
-                "strategy_guidance": str(hs.get("executive_thesis_zh") or ""),
-                "adr_us": "暂无",
-                "adr_jp": "暂无",
-                "net_highs_52w": "暂无",
-            }
+        def _breadth(side: Dict[str, Any]) -> str:
+            # 没有样本的市场如实写“暂无”，不默认成涨跌各半
+            if side.get("ad_ratio") is None:
+                return "暂无"
+            return f"{side['ad_ratio']}（涨跌幅中位数 {side.get('median_return_pct', '暂无')}）"
 
-        if hs_stance == "CRISIS_CAPITAL_PRESERVATION":
-            regime_title = hs_stance_zh or "危机防线 · 现金为王 / 暂停新开仓"
-            regime_status = "CRISIS_DEFENSE"
-            regime_status_zh = f"危机防线 ({vix_tag})"
-            regime_tone = "critical"
-            exp_txt = f"权益总仓位上限 {hs_exposure}%；" if hs_exposure is not None else ""
-            strategy_guidance = (
-                f"当前美股涨跌比 {us_ad}、日股 {jp_ad}；全盘六维合成处于危机防线，{exp_txt}"
-                f"暂停追高新开仓，严格执行 2.5×ATR 自适应止损与现金防御。"
-            )
-        elif hs_stance == "DEFENSIVE_CASH_RESERVE" or (vix_num is not None and vix_num >= 22.0):
-            regime_title = hs_stance_zh or "高波动风险警戒 · 防御精选控仓"
-            regime_status = "VOLATILITY_ALERT"
-            regime_status_zh = f"防御警戒 ({vix_tag})"
-            regime_tone = "warning"
-            exp_txt = f"建议权益仓位上限 {hs_exposure}%；" if hs_exposure is not None else ""
-            strategy_guidance = (
-                f"当前美股涨跌比 {us_ad}、日股 {jp_ad}；{exp_txt}"
-                f"波动率与广度信号偏谨慎，严控仓位与止损边界，仅精选高安全边际标的。"
-            )
-        elif vix_num is None:
-            regime_title = "VIX 数据待拉取 · 仅基于全盘广度监测"
-            regime_status = "PENDING_VIX"
-            regime_status_zh = "VIX 待同步"
-            regime_tone = "accent"
-            strategy_guidance = f"当前美股涨跌比 {us_ad}、日股 {jp_ad}；暂无实时 VIX 快照，顺应广度筛选枢轴形态。"
+        # 日线历史不足时新高新低没有统计，写“暂无”而不是“净差为零”
+        if hl.get("status_code") == "NO_DATA" or hl.get("net_expansion") is None:
+            net_highs = "暂无"
         else:
-            regime_title = hs_stance_zh or "流动性常态运行 · 主升浪动量拓展"
-            regime_status = "NORMAL"
-            regime_status_zh = f"平稳运行 ({vix_tag})"
-            regime_tone = "good"
-            strategy_guidance = f"当前美股涨跌比 {us_ad}、日股 {jp_ad}；市场环境稳健，顺应 SEPA 第二阶段主升浪筛选枢轴买点。"
-
+            net_highs = f"{int(hl['net_expansion']):+d} 只"
         return {
-            "regime_title": regime_title,
-            "regime_status": regime_status,
-            "regime_status_zh": regime_status_zh,
-            "regime_tone": regime_tone,
-            "strategy_guidance": strategy_guidance,
-            "adr_us": f"{us_ad} (中位数 {us_med})",
-            "adr_jp": f"{jp_ad} (中位数 {jp_med})",
-            "net_highs_52w": f"{'+' if net_exp >= 0 else ''}{net_exp} 席",
+            "regime_title": str(hs.get("overall_stance_zh") or ""),
+            "regime_status": str(hs.get("regime_code") or "DATA_INSUFFICIENT"),
+            "regime_status_zh": str(hs.get("stance_short_zh") or ""),
+            "regime_tone": str(hs.get("stance_tone") or "accent"),
+            "strategy_guidance": str(hs.get("executive_thesis_zh") or ""),
+            "adr_us": _breadth(adv_dec.get("us") or {}),
+            "adr_jp": _breadth(adv_dec.get("jp") or {}),
+            "net_highs_52w": net_highs,
         }
 
     def get_dashboard_summary(self) -> Dict[str, Any]:
@@ -699,7 +624,8 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
         cutoff_7d = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%d")
         recent_7d_p0 = 0
         recent_7d_p1 = 0
-        for ev in ev_data.get("events", []):
+        recent_rows = self._read_radar_events_and_cycles(severity="P0,P1", limit=100000)["events"]
+        for ev in recent_rows:
             ev_dt = str(ev.get("published_at_iso") or ev.get("collected_at") or "")[:10]
             if ev_dt >= cutoff_7d:
                 ev_sev = str(ev.get("severity") or "").upper()
@@ -715,7 +641,9 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             "verification_counts": ev_data.get("verification_counts", {}),
             "top_events": ev_data.get("events", [])[:5],
         }
+        regime_rules = load_regime_rules()
         holistic_synthesis = synthesize_holistic_market_thinking(
+            rules=regime_rules,
             macro_gauges=macro_gauges,
             benchmark_indices=benchmarks,
             macro_multi_assets=macro_multi_assets,
@@ -724,8 +652,11 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             events_summary=events_summary_payload,
         )
         if not any(isinstance(q, dict) and q.get("is_valid") for q in (quotes_map or {}).values()):
-            holistic_synthesis = _withhold_synthesis_without_quotes(holistic_synthesis)
-        market_regime = self._build_market_regime(market_stats, quotes_map, holistic_synthesis=holistic_synthesis)
+            holistic_synthesis = withhold_conclusion(
+                holistic_synthesis, regime_rules,
+                "当前没有通过时效核验的行情，依据不足，暂不给出结论与仓位建议；请先完成行情采集。",
+            )
+        market_regime = self._build_market_regime(market_stats, holistic_synthesis=holistic_synthesis)
         sepa_total = qualified_meta.get("total_qualified_count")
         sepa_val = f"{sepa_total}" if isinstance(sepa_total, int) and sepa_total > 0 else "待核验"
         sepa_unit = "只" if isinstance(sepa_total, int) and sepa_total > 0 else ""

@@ -744,9 +744,12 @@ class _QuotesOhlcvMixin:
                     if avg_v > 0:
                         vol_ratio = round(float(bars[-1]["volume"]) / avg_v, 2)
 
+            # 参考价的出处要标明：筛选给出的突破价，或在没有筛选结果时用近 60 日最高价代替
             piv_px = sepa_meta.get("pivot_price")
-            if (piv_px is None or piv_px <= 0) and len(bars) >= 20:
+            pivot_basis = "screening" if (piv_px is not None and piv_px > 0) else None
+            if pivot_basis is None and len(bars) >= 20:
                 piv_px = round(max(b["high"] for b in bars[-60:]), 2)
+                pivot_basis = "high_60d"
             dist_to_pivot_pct = (
                 round(((float(cur_px) - float(piv_px)) / float(piv_px)) * 100.0, 2)
                 if (cur_px and piv_px and float(piv_px) > 0 and 0.4 <= (float(cur_px) / float(piv_px)) <= 2.5)
@@ -840,6 +843,7 @@ class _QuotesOhlcvMixin:
                 "vcp_code": sepa_meta.get("vcp_code"),
                 "rs_rank": sepa_meta.get("rs_rank"),
                 "pivot_price": round(float(piv_px), 2) if isinstance(piv_px, (int, float)) else None,
+                "pivot_basis": pivot_basis,
                 "dist_to_pivot_pct": dist_to_pivot_pct,
                 "ma50": ma50_val,
                 "above_ma50": above_ma50,

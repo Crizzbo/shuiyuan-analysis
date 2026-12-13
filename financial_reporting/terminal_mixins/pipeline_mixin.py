@@ -22,6 +22,8 @@ from financial_core.engines.prediction_ledger import PredictionLedger
 
 from finance_tools.governance_and_pipeline.macro_snapshot import ARCHIVE_DB_REL, load_macro_snapshot
 
+from financial_reporting.task_registry import load_task_registry
+
 from ._common import ROOT, _safe_read_json, _utc_now_iso
 
 from ._pipeline_audit_mixin import _PipelineAuditMixin
@@ -253,11 +255,13 @@ class TerminalPipelineMixin(_PipelineAuditMixin):
         )
 
     def ensure_daily_full_market_analysis(self, *, force: bool = False) -> Tuple[int, Dict[str, Any]]:
-        """核验当日闭市全市场初筛是否就绪。
+        """核验当日闭市全市场初筛是否就绪，只报告状态。
 
-        只有用户手动要求（force=True）才派发采集与初筛任务；页面加载等非手动调用只报告状态，
-        不派发任何任务（2026-12-12 起：页面只看不动，采集只由调度台开关与手动按钮触发）。
+        补数与初筛由任务清单里的任务链按阶段执行（先采集、后计算）。本入口原先在 force=True 时
+        自带一份任务名单同时派发采集与初筛，初筛可能抢在采集之前用旧数据算完；该用法已停用。
         """
+        if force:
+            return self.error_envelope("MODE_RETIRED", "这个入口不再派发任务，请改用任务清单里的任务链", 409)
         now_utc = datetime.now(timezone.utc)
         target_us = ExchangeCalendarEngine.resolve_target_trading_day("US", now_utc.astimezone(ZoneInfo("America/New_York")))
         target_jp = ExchangeCalendarEngine.resolve_target_trading_day("JP", now_utc.astimezone(ZoneInfo("Asia/Tokyo")))
@@ -275,7 +279,7 @@ class TerminalPipelineMixin(_PipelineAuditMixin):
         latest_close_utc = max(us_close_utc, jp_close_utc)
 
         is_up_to_date = False
-        if not force and last_screened_at and scanned_count >= 1000:
+        if last_screened_at and scanned_count >= 1000:
             try:
                 parsed_ts = datetime.fromisoformat(last_screened_at.replace("Z", "+00:00"))
                 if parsed_ts.tzinfo is None:
@@ -285,56 +289,37 @@ class TerminalPipelineMixin(_PipelineAuditMixin):
                 is_up_to_date = False
 
         scheduler = getattr(self, "scheduler", None)
+        # 正在排队或执行的、属于任务链的任务（名单取自任务清单）
+        registry = load_task_registry()
+        chain_tasks = {task for chain in registry.chains for stage in chain.stages for task in stage.tasks}
         active_tasks: List[str] = []
-        run_ids: Dict[str, str] = {}
         if scheduler is not None:
-            snap = scheduler.snapshot()
-            for row in snap.get("runs", []):
-                if row.get("status") in ("QUEUED", "RUNNING") and row.get("task") in ("US_DAILY", "JP_DAILY", "QUOTE_COLLECT", "STOCK_SCREENING"):
-                    active_tasks.append(str(row["task"]))
+            for row in scheduler.snapshot().get("runs", []):
+                if row.get("status") in ("QUEUED", "RUNNING") and row.get("task") in chain_tasks:
+                    active_tasks.append(registry.get(str(row["task"])).name)
 
-            if force:
-                manual_tag = f"manual:{now_utc.strftime('%Y%m%dT%H%M%SZ')}"
-                tasks_to_submit = [
-                    ("US_DAILY", manual_tag),
-                    ("JP_DAILY", manual_tag),
-                    ("QUOTE_COLLECT", manual_tag),
-                    ("STOCK_SCREENING", manual_tag),
-                ]
-                for task_id, slot in tasks_to_submit:
-                    if task_id in getattr(scheduler, "handlers", {}):
-                        rid = scheduler.submit(task_id, slot)
-                        if rid:
-                            run_ids[task_id] = rid
-
-        triggered = bool(run_ids)
-        status_code = 202 if triggered else 200
-        if triggered:
-            state = "TRIGGERED"
-        elif active_tasks:
+        if active_tasks:
             state = "RUNNING"
         elif is_up_to_date:
             state = "UP_TO_DATE"
         else:
             state = "NEEDS_REFRESH" if scheduler is not None else "NEEDS_SCHEDULER"
+        chain_name = registry.chains[0].name if registry.chains else "任务清单"
         messages = {
-            "TRIGGERED": f"已按手动要求启动当日全市场数据与初筛 ({target_us_str} / {target_jp_str})",
-            "RUNNING": f"当日全市场分析任务正在后台运行中 ({', '.join(active_tasks)})",
+            "RUNNING": f"当日全市场分析的任务正在执行（{'、'.join(active_tasks)}）",
             "UP_TO_DATE": f"当前全市场分析已是最新闭市基准 ({target_us_str} / {target_jp_str}，已扫 {scanned_count} 只)",
             "NEEDS_REFRESH": (
                 f"当日全市场分析尚未覆盖最新收盘 ({target_us_str} / {target_jp_str})。页面不会自动采集，"
-                "请在总览页手动重扫，或在采集中心开启自动调度"
+                f"请在采集中心执行“{chain_name}”，或开启自动调度"
             ),
-            "NEEDS_SCHEDULER": "调度器未运行，无法核验或启动当日全市场分析",
+            "NEEDS_SCHEDULER": "调度器未运行，无法核验当日全市场分析",
         }
         msg = messages[state]
-        return status_code, self._envelope(
+        return 200, self._envelope(
             {
                 "status": state,
-                "triggered": triggered,
-                "up_to_date": is_up_to_date and not triggered,
+                "up_to_date": is_up_to_date,
                 "active_tasks": active_tasks,
-                "run_ids": run_ids,
                 "target_us_day": target_us_str,
                 "target_jp_day": target_jp_str,
                 "last_screened_at": last_screened_at,

@@ -7,14 +7,12 @@ import {
 } from '../common'
 
 import type { AnalyticsFilterPreset } from '../../App'
-import { MISSING_VALUE, formatMultiple, formatNumber, formatPct } from '../../utils/format'
+import { MISSING_VALUE, formatDeviceTime, formatMultiple, formatNumber, formatPct } from '../../utils/format'
 
 interface SepaFunnelAndSentimentCardProps {
   funnel: MarketStatisticsData['sepa_funnel']
   sentiment: MarketStatisticsData['capital_and_sentiment']
   eventsSummary?: DashboardSummaryData['events_summary']
-  isExtractingNews: boolean
-  onExtractNews: () => void
   onSelectEvent: (eventId: string) => void
   onNavigateTab: (tabId: string) => void
   onSelectTicker?: (ticker: string) => void
@@ -25,8 +23,6 @@ export function SepaFunnelAndSentimentCard({
   funnel,
   sentiment,
   eventsSummary,
-  isExtractingNews,
-  onExtractNews,
   onSelectEvent,
   onNavigateTab,
   onSelectTicker,
@@ -40,20 +36,27 @@ export function SepaFunnelAndSentimentCard({
           <div className="flex items-center gap-2">
             <FilterIcon className="w-4 h-4 text-sky-600 dark:text-sky-400" />
             <h3 className="text-xs font-bold text-[var(--text-primary)]">
-              SEPA 主升浪选股统计漏斗
+              全市场走势与形态筛选
             </h3>
           </div>
-          <span className="text-[10px] text-sky-700 dark:text-sky-300 font-mono">点击各阶层下钻标的池</span>
+          <span className="text-xs text-[var(--text-muted)]">
+            {funnel.screened ? `筛选时间 ${formatDeviceTime(funnel.screened_at)}` : ''}
+          </span>
         </div>
 
-        {/* 漏斗 5 阶层 */}
-        {(() => {
+        {/* 没有筛选结果时如实说明，不把各阶段显示成 0 */}
+        {!funnel.screened && (
+          <p data-testid="funnel-not-screened" className="text-xs text-[var(--text-secondary)] leading-relaxed">
+            还没有全市场筛选结果。筛选在“趋势与形态初筛”任务执行后生成，可在采集中心的任务清单里执行。
+          </p>
+        )}
+        {funnel.screened && (() => {
           const tot = funnel.total_screened || 1
           // 占全盘比例；全盘扫描数为 0 时不给比例
           const share = (n: number, digits = 1) =>
             funnel.total_screened > 0 ? formatPct((n / funnel.total_screened) * 100, { digits }) : MISSING_VALUE
           const stages = [
-            { stage: '全盘标的池扫描', count: funnel.total_screened, pct: '100%', barW: '100%', preset: { sepaStage: 'ALL' as const } },
+            { stage: '参与筛选的股票', count: funnel.total_screened, pct: '100%', barW: '100%', preset: { sepaStage: 'ALL' as const } },
             {
               stage: '站上 200 日牛熊线',
               count: funnel.stage_1_base_building,
@@ -310,20 +313,10 @@ export function SepaFunnelAndSentimentCard({
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-rose-500" />
             <h3 className="text-xs font-bold text-[var(--text-primary)]">
-              权威事件雷达 ({eventsSummary?.total_events || 0}篇)
+              最新消息（消息库共 {eventsSummary?.total_events || 0} 条）
             </h3>
           </div>
           <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onExtractNews}
-              disabled={isExtractingNews}
-              className="text-[10px] px-2.5 py-0.5 rounded-lg bg-[var(--bg-card)] hover:bg-sky-50 dark:hover:bg-slate-800 text-[var(--text-secondary)] border border-sky-200/70 dark:border-sky-800/60 hover:text-sky-700 dark:hover:text-sky-300 hover:border-sky-400 cursor-pointer transition-all flex items-center gap-1"
-              title="即时核验与抽取官方最新公报"
-            >
-              <ZapIcon className={`w-3 h-3 text-sky-600 dark:text-sky-400 ${isExtractingNews ? 'animate-spin' : ''}`} />
-              <span>{isExtractingNews ? '抽取中...' : '即时抽取'}</span>
-            </button>
             <button
               type="button"
               onClick={() => onNavigateTab('intelligence')}
@@ -360,7 +353,7 @@ export function SepaFunnelAndSentimentCard({
             ))
           ) : (
             <div className="text-center py-6 text-xs text-[var(--text-muted)]">
-              暂无权威事件记录
+              消息库里还没有消息
             </div>
           )}
         </div>

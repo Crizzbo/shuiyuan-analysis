@@ -1,10 +1,10 @@
 import type { HolisticMarketSynthesis, MarketQuoteItem, MarketRegimeData, QuoteFreshness } from '../../types/api'
-import { MISSING_VALUE, formatMoney, formatNumber } from '../../utils/format'
+import { MISSING_VALUE, formatMoney } from '../../utils/format'
+import { MarketVerdictPanel } from './MarketVerdictPanel'
 import {
   CompassIcon,
   FreshnessBadge,
   InfoTooltip,
-  LightBulbIcon,
   Sparkline,
   TrendUpIcon,
   TrendDownIcon,
@@ -59,14 +59,6 @@ interface MacroCompassCardProps {
   onSelectTicker?: (ticker: string) => void
 }
 
-// 大盘研判色调由后端 regime_tone 决定（dashboard_mixin 按六维合成落档），页面不自带结论与读数。
-const REGIME_TONE_BADGE: Record<string, string> = {
-  critical: 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800',
-  warning: 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800',
-  accent: 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800',
-  good: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800',
-}
-
 export function MacroCompassCard({
   benchmarkDate,
   benchmarkNote,
@@ -87,14 +79,11 @@ export function MacroCompassCard({
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-base font-bold text-[var(--text-primary)]">
-                全球双市场宏观罗盘与大盘体温研判
+                大盘研判
               </h2>
-              <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-mono">
-                美日跨市宏观
-              </span>
             </div>
             <p className="text-xs text-[var(--text-muted)] mt-0.5">
-              美股与日股核心宏观流动性、波动率指数 (VIX) 与大盘情绪跨市场定价锚
+              美股与日股的大盘结论，以及它依据的指数、利率与波动读数
             </p>
           </div>
         </div>
@@ -105,102 +94,11 @@ export function MacroCompassCard({
         </div>
       </div>
 
-      {/* 买方顶层定性结论条 */}
-      <div className="bg-[var(--bg-card)] rounded-xl p-3.5 border border-[var(--border-color)]/60 space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {marketRegime ? (
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-[var(--text-primary)]">
-                大盘定性：{marketRegime.regime_title}
-              </span>
-              <span className={`text-[10px] px-2 py-0.5 rounded font-semibold border ${REGIME_TONE_BADGE[marketRegime.regime_tone] ?? REGIME_TONE_BADGE.accent}`}>
-                {marketRegime.regime_status_zh}
-              </span>
-            </div>
-          ) : (
-            <span className="text-xs text-[var(--text-muted)]">
-              大盘研判暂不可用：后端没有返回本日读数，此处不显示结论
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={() => onNavigateTab('intelligence')}
-            className="text-xs text-sky-700 dark:text-sky-300 hover:text-sky-900 dark:hover:text-sky-200 hover:underline cursor-pointer flex items-center gap-1 font-medium"
-          >
-            <span>驱动事件雷达</span>
-            <span>&rarr;</span>
-          </button>
-        </div>
-        {marketRegime && (
-          <>
-            <div className="flex items-start gap-1.5 text-xs text-[var(--text-secondary)] font-medium">
-              <LightBulbIcon className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
-              <span>策略指引：{marketRegime.strategy_guidance}</span>
-            </div>
-            <div className="text-[11px] text-[var(--text-muted)] font-mono pt-1 border-t border-[var(--border-color)]/40 flex flex-wrap gap-x-4 gap-y-1">
-              <span>美股涨跌比 (ADR): {marketRegime.adr_us}</span>
-              <span>日股涨跌比 (ADR): {marketRegime.adr_jp}</span>
-              <span>52周净新高: {marketRegime.net_highs_52w}</span>
-            </div>
-          </>
-        )}
-
-        {holisticSynthesis && (
-          <div className="pt-2.5 mt-1 border-t border-[var(--border-color)]/50 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-bold text-[var(--text-primary)]">
-                  全盘六维协同研判：{holisticSynthesis.overall_stance_zh}
-                </span>
-                {/* 行情不足时后端不给仓位数字，这里也不显示模型、仓位与置信分 */}
-                {holisticSynthesis.suggested_equity_exposure_pct != null && (
-                  <>
-                    <span className="text-[10px] px-2 py-0.5 rounded font-mono font-semibold bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
-                      路由模型 {holisticSynthesis.recommended_strategy_model}
-                    </span>
-                    <span className="text-[10px] px-2 py-0.5 rounded font-mono font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                      建议权益上限 {holisticSynthesis.suggested_equity_exposure_pct}%
-                    </span>
-                  </>
-                )}
-              </div>
-              {holisticSynthesis.composite_score != null && (
-                <span className="text-[11px] font-mono text-[var(--text-muted)]">
-                  置信分 {formatNumber(holisticSynthesis.composite_score, { digits: 2, signed: true })} · {holisticSynthesis.stop_loss_policy_zh}
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-              {holisticSynthesis.executive_thesis_zh}
-            </p>
-            {holisticSynthesis.divergences.length > 0 && (
-              <div className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-800/60 rounded-lg px-2.5 py-1.5 space-y-0.5">
-                {holisticSynthesis.divergences.map((d, idx) => (
-                  <div key={idx}>⚠ {d}</div>
-                ))}
-              </div>
-            )}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-              {holisticSynthesis.pillars.map((p) => (
-                <div
-                  key={p.id}
-                  title={p.responsibility_zh}
-                  className="rounded-lg border border-[var(--border-color)]/60 bg-[var(--surface-color)]/70 p-2 space-y-0.5"
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-[11px] font-bold text-[var(--text-primary)] truncate">{p.name_zh}</span>
-                    <span className="text-[10px] font-mono text-[var(--text-muted)] shrink-0">
-                      {formatNumber(p.score, { digits: 2, signed: true })}
-                    </span>
-                  </div>
-                  <div className="text-[10px] text-[var(--text-muted)] leading-snug">{p.responsibility_zh}</div>
-                  <div className="text-[11px] text-[var(--text-secondary)] leading-snug">{p.summary_zh}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
+      <MarketVerdictPanel
+        regime={marketRegime}
+        synthesis={holisticSynthesis}
+        onOpenNews={() => onNavigateTab('intelligence')}
+      />
 
       {/* 双市场核心基准卡片阵列 */}
       <div className="space-y-3 pt-1">
@@ -211,7 +109,6 @@ export function MacroCompassCard({
               · 点击右上角感叹号图标聚焦查看详细图表说明
             </span>
           </div>
-          <span className="text-[11px] text-[var(--text-muted)] font-normal">每日逐笔收盘核验为准</span>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {benchmarkIndices.map((idx) => {
@@ -335,7 +232,6 @@ export function MacroCompassCard({
               · 点击右上角感叹号图标展开宏观影响解析
             </span>
           </div>
-          <span className="text-[11px] text-[var(--text-muted)] font-mono font-normal">系统重要性锚点</span>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
           {macroGauges.map((g) => {

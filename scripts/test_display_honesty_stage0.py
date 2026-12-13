@@ -39,10 +39,12 @@ class TestNoFabricatedFallbacks(unittest.TestCase):
                     self.assertNotIn(phrase, text)
 
     def test_macro_regime_only_from_backend(self):
-        text = src("dashboard/MacroCompassCard.tsx")
-        self.assertNotIn("marketRegime?.regime_title ||", text)
-        self.assertNotIn("usAD", text)  # 涨跌比只显示后端研判给出的文字
-        self.assertIn("大盘研判暂不可用", text)
+        # 2026-12-13：结论部分拆到 MarketVerdictPanel.tsx，两处都不得自带结论与读数
+        panel = src("dashboard/MarketVerdictPanel.tsx")
+        for text in (src("dashboard/MacroCompassCard.tsx"), panel):
+            self.assertNotIn("marketRegime?.regime_title ||", text)
+            self.assertNotIn("usAD", text)  # 涨跌比只显示后端研判给出的文字
+        self.assertIn("大盘研判暂不可用", panel)
 
     def test_missing_dossier_items_marked(self):
         text = src("analytics/MoatAndSupplyChainCard.tsx")

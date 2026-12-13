@@ -248,8 +248,16 @@ export interface HolisticPillarItem {
   responsibility_zh: string
   status: 'FAVORABLE' | 'NEUTRAL' | 'CAUTION' | 'ADVERSE' | 'UNAVAILABLE' | string
   tone: 'good' | 'accent' | 'warning' | 'critical' | 'info' | string
+  // 缺数据的方面分值为空
   score: number | null
   summary_zh: string
+  status_zh?: string
+  // 这个方面有没有计入结论
+  available?: boolean
+  // 列表最后一项是结论本身，不是依据
+  is_conclusion?: boolean
+  evidence_zh?: string[]
+  missing_zh?: string[]
 }
 
 export interface HolisticMarketSynthesis {
@@ -265,6 +273,13 @@ export interface HolisticMarketSynthesis {
   divergences: string[]
   pillars: HolisticPillarItem[]
   action_checklist_zh: string[]
+  stance_short_zh?: string
+  // 依据的完整程度：共几个方面、几个有数据、缺的是哪些
+  pillars_total_count?: number
+  pillars_used_count?: number
+  missing_pillars_zh?: string[]
+  evidence_weight_pct?: number
+  data_insufficient?: boolean
 }
 
 export interface DashboardSummaryData {
@@ -362,7 +377,10 @@ export interface MarketStatisticsData {
     return_pct: number
     return_formatted: string
     volume_ratio: number | null
-    advancers_pct: number
+    advancers_pct: number | null
+    // 组内有行情的成员数与成员总数
+    sample_count?: number
+    member_count?: number
     top_driver: string
     top_driver_tickers?: string[]
     is_up: boolean
@@ -373,6 +391,9 @@ export interface MarketStatisticsData {
     stage_1_base_building: number
     stage_2_trend_aligned: number
     stage_3_near_high: number
+    // 有没有全市场筛选结果；没有时各阶段的 0 不代表“筛过、没有”
+    screened?: boolean
+    screened_at?: string | null
     stage_4_vcp_candidates: number
     top_candidates: Array<{
       ticker: string
@@ -437,6 +458,8 @@ export interface WatchlistMonitorItem {
   vcp_code?: string | null
   rs_rank?: number | null
   pivot_price?: number | null
+  // 参考价的出处：筛选给出的突破价，或近 60 日最高价
+  pivot_basis?: 'screening' | 'high_60d' | null
   dist_to_pivot_pct?: number | null
   ma50?: number | null
   above_ma50?: boolean | null

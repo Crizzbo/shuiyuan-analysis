@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import json
 import math
 import re
 import threading
@@ -17,6 +18,7 @@ from finance_tools.governance_and_pipeline.macro_snapshot import ARCHIVE_DB_REL,
 from financial_reporting.market_breadth_reading import high_low_reading, load_breadth_params, ma_tier_readings
 
 from ._common import (
+    ROOT,
     _safe_read_json,
     _utc_now_iso,
     compute_realized_volatility_pct,
@@ -28,6 +30,22 @@ from ._common import (
 
 DISTRIBUTION_SHAPE_MIN_SAMPLES = 30   # 样本少于此数不判断分布形状
 DISTRIBUTION_SYMMETRIC_BAND = 0.1     # 四分位偏度绝对值在此以内视为大致对称（取值范围 -1~1）
+
+
+WATCH_GROUPS_PATH = ROOT / "config" / "dashboard_watch_groups.json"
+_WATCH_GROUPS_CACHE: Dict[str, Any] = {}
+
+
+def load_watch_groups() -> List[Dict[str, Any]]:
+    """首页重点标的分组名单（config/dashboard_watch_groups.json），文件改动后自动重读。"""
+    mtime = WATCH_GROUPS_PATH.stat().st_mtime_ns
+    if _WATCH_GROUPS_CACHE.get("mtime") != mtime:
+        groups = json.loads(WATCH_GROUPS_PATH.read_text(encoding="utf-8"))["groups"]
+        ids = [g["id"] for g in groups]
+        if len(set(ids)) != len(ids) or any(not g.get("name") or not g.get("members") for g in groups):
+            raise ValueError("重点标的分组名单有重复标识，或有分组缺少名称、成员")
+        _WATCH_GROUPS_CACHE.update(mtime=mtime, groups=groups)
+    return _WATCH_GROUPS_CACHE["groups"]
 
 
 def _return_distribution_shape(returns: List[float]) -> Optional[Dict[str, Any]]:
@@ -311,23 +329,11 @@ class _DashboardStatsMixin:
         new_lows = new_lows_52w
         net_exp = new_highs - new_lows
 
-        # 动态 9 大板块聚合
-        sector_specs = [
-            ("semi", "半导体与制造设备", ["NVDA", "TSM", "AMD", "AVGO", "8035", "6857", "ARM", "SMH"]),
-            ("ai_cloud", "AI超算与云基础设施", ["MSFT", "GOOGL", "META", "PLTR", "DDOG", "NET", "XLK"]),
-            ("growth_stars", "高价值高成长新星", ["VRT", "CRWD", "MSTR", "ASTS", "JOBY", "RKLB", "MELI", "IONQ", "RDDT", "CAVA", "DUOL"]),
-            ("gold_metals", "黄金与特级贵金属", ["GLD", "IAU", "SLV", "NEM", "B", "AEM", "WPM", "GDX"]),
-            ("hardware", "消费电子与汽车工业", ["AAPL", "STX", "7203", "6501", "TSLA"]),
-            ("defensive_bluechips", "买方防御与红利蓝筹", ["SCHD", "VIG", "LLY", "RXRX", "INTU", "7974", "9984"]),
-            ("macro_etfs", "全球宽基指数ETF", ["SPY", "QQQ", "DIA", "IWM", "1306"]),
-            ("fixed_income", "长久期美债与信用债", ["TLT", "IEF", "HYG"]),
-            ("clean_energy", "能源与高弹性产业", ["XLE", "XBI", "IREN"]),
-        ]
-
+        # 重点标的分组：成员名单在 config/dashboard_watch_groups.json，这里只算各组当日表现
         sectors_list = []
-        for s_id, s_name, constituents in sector_specs:
-            s_rets = []
-            s_drivers = []
+        for group in load_watch_groups():
+            s_id, s_name, constituents = group["id"], group["name"], group["members"]
+            moves: List[Tuple[str, float]] = []  # 有行情的成员与当日涨跌幅
             s_vols: List[float] = []
             for t in constituents:
                 clean_t = t.removesuffix(".T")
@@ -348,32 +354,39 @@ class _DashboardStatsMixin:
                     if ent and len(ent[1]) >= 2 and ent[1][-2]["close"] > 0:
                         r_val = round(((ent[1][-1]["close"] - ent[1][-2]["close"]) / ent[1][-2]["close"]) * 100.0, 2)
                 if r_val is not None:
-                    s_rets.append(r_val)
-                    s_drivers.append(t)
+                    moves.append((t, r_val))
 
+            # 组内没有任何成员有行情时不给读数（不再写成涨跌 0%、上涨占一半）
+            moves.sort(key=lambda m: m[1], reverse=True)
+            s_rets = [r for _, r in moves]
+            leaders = [t for t, _ in moves[:3]]
+            mean_ret: Optional[float] = None
+            adv_p: Optional[float] = None
             if s_rets:
                 mean_ret = round(sum(s_rets) / len(s_rets), 2)
                 if abs(mean_ret) < 1e-9:
                     mean_ret = 0.0
                 adv_p = round(sum(1 for r in s_rets if r > 0) / len(s_rets) * 100.0, 1)
-            else:
-                mean_ret = 0.0
-                adv_p = 50.0
 
             sec_vol_ratio = round(sum(s_vols) / len(s_vols), 2) if s_vols else None
             sectors_list.append({
                 "id": s_id,
                 "name_zh": s_name,
                 "return_pct": mean_ret,
-                "return_formatted": f"+{mean_ret:.2f}%" if mean_ret >= 0 else f"{mean_ret:.2f}%",
+                "return_formatted": (
+                    "暂无行情" if mean_ret is None else (f"+{mean_ret:.2f}%" if mean_ret >= 0 else f"{mean_ret:.2f}%")
+                ),
                 "volume_ratio": sec_vol_ratio,
                 "advancers_pct": adv_p,
-                "top_driver": ", ".join(s_drivers[:3]) if s_drivers else "样本标的",
-                "top_driver_tickers": s_drivers[:3],
-                "is_up": mean_ret >= 0,
+                "top_driver": ", ".join(leaders),
+                "top_driver_tickers": leaders,
+                "is_up": None if mean_ret is None else mean_ret >= 0,
+                "sample_count": len(s_rets),
+                "member_count": len(constituents),
             })
 
-        sectors_list.sort(key=lambda x: x["return_pct"], reverse=True)
+        # 有行情的组按当日平均涨跌幅从高到低排，没有行情的组排在最后
+        sectors_list.sort(key=lambda x: (x["return_pct"] is None, -(x["return_pct"] or 0.0)))
         for idx, sec in enumerate(sectors_list):
             sec["strength_rank"] = idx + 1
 
@@ -533,6 +546,9 @@ class _DashboardStatsMixin:
             },
             "sectors": sectors_list,
             "sepa_funnel": {
+                # 没有筛选结果文件时各阶段的 0 不代表“筛过、没有”，页面据此显示“还没有筛选结果”
+                "screened": bool(qualified_meta),
+                "screened_at": qualified_meta.get("updated_at"),
                 "total_screened": tot_screened,
                 "stage_1_base_building": stage1_count,
                 "stage_2_trend_aligned": stage2_count,

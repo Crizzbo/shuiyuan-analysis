@@ -1,0 +1,154 @@
+{
+  "version": "2026-12-13.1",
+  "说明": "大盘综合研判的判定分界，引擎与首页的波动率、国债收益率卡片共用这一份。每个方面由若干读数组成；每个读数按 bands 自上而下取第一个满足的档：min 表示读数不小于该值，gt 表示读数大于该值，两者都没有的档兜住其余读数。signal 为 null 的档只展示、不计分。缺数据的读数与方面不计入，综合分只在有数据的方面之间按权重折算；有数据的方面权重合计低于 min_evidence_weight 时不给结论与仓位。",
+  "min_evidence_weight": 0.5,
+  "pillar_status": [
+    {"min": 0.35, "code": "FAVORABLE", "label": "偏有利", "tone": "good"},
+    {"min": -0.15, "code": "NEUTRAL", "label": "中性", "tone": "accent"},
+    {"min": -0.55, "code": "CAUTION", "label": "偏谨慎", "tone": "warning"},
+    {"code": "ADVERSE", "label": "不利", "tone": "critical"}
+  ],
+  "unavailable_status": {"code": "UNAVAILABLE", "label": "缺数据，未计入", "tone": "info"},
+  "pillars": [
+    {
+      "id": "macro_liquidity",
+      "name": "利率与市场波动",
+      "question": "借钱的成本高不高，市场紧张不紧张",
+      "weight": 0.25,
+      "missing": "没有波动率指数与国债收益率读数",
+      "inputs": [
+        {"id": "vix", "label": "波动率指数", "format": "{:.2f}", "bands": [
+          {"min": 28.0, "signal": -0.9, "label": "恐慌", "code": "PANIC", "tone": "critical"},
+          {"min": 22.0, "signal": -0.35, "label": "波动偏高", "code": "HIGH_VOLATILITY", "tone": "warning"},
+          {"signal": 0.55, "label": "平稳", "code": "NORMAL", "tone": "good"}
+        ]},
+        {"id": "us_10y", "label": "美国十年期国债收益率", "format": "{:.2f}%", "bands": [
+          {"min": 4.75, "signal": -0.5, "label": "处在高位", "code": "ELEVATED_RATE", "tone": "warning"},
+          {"min": 4.25, "signal": -0.15, "label": "偏紧", "code": "TIGHT_RATE", "tone": "accent"},
+          {"signal": 0.45, "label": "对股票友好", "code": "NORMAL_RATE", "tone": "good"}
+        ]},
+        {"id": "dxy", "label": "美元指数", "format": "{:.1f}", "bands": [
+          {"min": 106.0, "signal": -0.3, "label": "美元偏强"},
+          {"gt": 101.0, "signal": null, "label": "不强不弱"},
+          {"signal": 0.35, "label": "美元温和"}
+        ]},
+        {"id": "curve_bps", "label": "十年期与两年期国债利差", "format": "{:+.0f} 个基点", "bands": [
+          {"min": 0.0, "signal": null, "label": "长端高于短端"},
+          {"signal": -0.25, "label": "倒挂"}
+        ]}
+      ]
+    },
+    {
+      "id": "cross_asset_trend",
+      "name": "大盘与跨资产走势",
+      "question": "大盘指数、半导体与黄金的走势偏向进攻还是避险",
+      "weight": 0.25,
+      "missing": "没有标普500、半导体与黄金的走势读数",
+      "inputs": [
+        {"id": "spy_trend", "label": "标普500", "bands": [
+          {"min": 1.0, "signal": 0.6, "label": "站在五十日均线上方"},
+          {"signal": -0.6, "label": "跌破五十日均线"}
+        ]},
+        {"id": "spy_day", "label": "标普500", "only_if_missing": "spy_trend", "bands": [
+          {"min": 1.0, "signal": 0.3, "label": "当日收涨"},
+          {"signal": -0.3, "label": "当日收跌"}
+        ]},
+        {"id": "smh_20d", "label": "半导体指数基金近二十日涨跌", "format": "{:+.1f}%", "bands": [
+          {"gt": 2.0, "signal": 0.45, "label": "领涨"},
+          {"min": -4.0, "signal": null, "label": "不强不弱"},
+          {"signal": -0.45, "label": "明显走弱"}
+        ]},
+        {"id": "gold_haven", "label": "黄金近二十日涨跌", "format": "{:+.1f}%", "bands": [
+          {"gt": 3.0, "signal": -0.25, "label": "大盘走弱时黄金走强，资金在避险"},
+          {"signal": null, "label": "没有明显的避险买盘"}
+        ]}
+      ]
+    },
+    {
+      "id": "market_breadth",
+      "name": "上涨股票的广泛程度",
+      "question": "是多数股票一起涨，还是少数大股票在撑指数",
+      "weight": 0.25,
+      "missing": "没有涨跌家数与均线统计",
+      "inputs": [
+        {"id": "above_50d_pct", "label": "站上五十日均线的股票占比", "format": "{:.1f}%", "bands": [
+          {"min": 60.0, "signal": 0.65, "label": "多数股票走强"},
+          {"min": 45.0, "signal": 0.15, "label": "强弱各半"},
+          {"signal": -0.6, "label": "多数股票走弱"}
+        ]},
+        {"id": "net_hl", "label": "接近一年新高与接近一年新低的家数之差", "format": "{:+.0f} 只", "bands": [
+          {"min": 50.0, "signal": 0.5, "label": "新高明显多于新低"},
+          {"gt": -100.0, "signal": 0.0, "label": "新高新低大致相当"},
+          {"signal": -0.55, "label": "新低明显多于新高"}
+        ]},
+        {"id": "us_ad", "label": "美股上涨与下跌家数之比", "format": "{:.2f}", "bands": [
+          {"min": 1.4, "signal": 0.45, "label": "上涨明显占优"},
+          {"min": 0.75, "signal": 0.0, "label": "涨跌大致相当"},
+          {"signal": -0.45, "label": "下跌明显占优"}
+        ]}
+      ]
+    },
+    {
+      "id": "sepa_value_funnel",
+      "name": "可操作的候选股数量",
+      "question": "全市场筛选后，走势与形态都到位的股票多不多",
+      "weight": 0.15,
+      "missing": "还没有全市场筛选结果",
+      "inputs": [
+        {"id": "actionable", "label": "形态收敛、接近突破的候选股", "format": "{:.0f} 只", "bands": [
+          {"min": 10.0, "signal": 0.65, "label": "机会充足"},
+          {"min": 3.0, "signal": 0.25, "label": "有少量机会"},
+          {"signal": -0.35, "label": "机会很少"}
+        ]}
+      ]
+    },
+    {
+      "id": "event_radar",
+      "name": "重大消息冲击",
+      "question": "近期有没有会冲击市场的重大消息",
+      "weight": 0.10,
+      "missing": "消息库里还没有消息",
+      "inputs": [
+        {"id": "event_shock", "label": "近期重大消息", "bands": [
+          {"min": 2.0, "signal": -0.75, "label": "冲击密集"},
+          {"min": 1.0, "signal": -0.35, "label": "需要留意"},
+          {"signal": 0.15, "label": "没有重大冲击"}
+        ]}
+      ]
+    }
+  ],
+  "event_levels": {"p0_severe": 3, "p0_alert": 1, "p1_alert": 5},
+  "divergences": {
+    "breadth_below_pct": 45.0,
+    "vix_at_least": 22.0,
+    "us_ad_at_least": 1.5,
+    "us_10y_at_least": 4.5,
+    "gold_20d_above": 3.0
+  },
+  "routing": {
+    "crisis": {"vix_at_least": 28.0, "score_at_most": -0.45, "below_trend_score_below": -0.2,
+               "exposure_pct": 20, "no_exposure_vix_at_least": 32.0},
+    "defensive": {"score_below": 0.0, "vix_at_least": 22.0, "p0_at_least": 2,
+                  "exposure": {"base": 45, "slope": 30, "min": 25, "max": 55}},
+    "offensive": {"score_at_least": 0.35,
+                  "exposure": {"base": 75, "slope": 25, "min": 70, "max": 95}},
+    "selective": {"exposure": {"base": 55, "slope": 30, "min": 45, "max": 75}}
+  },
+  "stances": {
+    "crisis": {"code": "CRISIS_CAPITAL_PRESERVATION", "regime_code": "CRISIS_DEFENSE", "short": "全面防守",
+               "label": "全面防守：以保住本金为先，暂停新开仓", "tone": "critical", "model": "VAR_TAIL_RISK"},
+    "defensive": {"code": "DEFENSIVE_CASH_RESERVE", "regime_code": "VOLATILITY_ALERT", "short": "偏防守",
+                  "label": "偏防守：控制仓位，只做把握大的", "tone": "warning", "model": "FULL_QUANTAMENTAL"},
+    "selective": {"code": "SELECTIVE_RESONANCE", "regime_code": "NORMAL", "short": "有选择地参与",
+                  "label": "有选择地参与：只做走势与估值都过关的", "tone": "accent", "model": "FULL_QUANTAMENTAL"},
+    "offensive": {"code": "OFFENSIVE_EXPANSION", "regime_code": "NORMAL", "short": "积极参与",
+                  "label": "积极参与：走势与上涨广度同时向好", "tone": "good", "model": "MOMENTUM_SEPA"},
+    "insufficient": {"code": "DATA_INSUFFICIENT", "regime_code": "DATA_INSUFFICIENT", "short": "依据不足",
+                     "label": "依据不足，暂不给出仓位建议", "tone": "accent", "model": null}
+  },
+  "risk_discipline": "止损按近二十日平均波动幅度的两倍半设置，限定在亏损 7% 到 12% 之间；盈利后从高点回撤两成即止盈",
+  "discipline_lines": [
+    "只对走势处在上升阶段、且估值没有透支的股票开新仓。",
+    "最高级别的消息和尚未核实的传闻，在判断中降低分量。"
+  ]
+}

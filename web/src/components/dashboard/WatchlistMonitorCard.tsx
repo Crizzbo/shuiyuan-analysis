@@ -354,7 +354,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                       )}
                       <div className="text-right font-mono text-[10px]">
                         <div className="text-[var(--text-muted)]">
-                          {row.is_non_corporate ? '60日高' : '枢轴'} {pivStr}
+                          {row.pivot_basis === 'screening' ? '枢轴' : '近60日最高'} {pivStr}
                         </div>
                         <div
                           className={

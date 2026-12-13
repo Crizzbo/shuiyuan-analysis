@@ -1,21 +1,26 @@
 # -*- coding: utf-8 -*-
-"""全盘六维协同研判引擎 (Layer 1: financial_core).
+"""大盘综合研判引擎 (Layer 1: financial_core)。
 
-将原本孤立的六大分析支柱：
-1. 宏观流动性与利率定价锚 (Macro Liquidity & Rates: ^TNX, DXY, T10Y2Y, ^VIX, EFFR)
-2. 跨资产与核心大盘趋势 (Cross-Asset & Index Trend: SPY, QQQ, 1306, ^N225, GLD, TLT, SMH)
-3. 全市场涨跌广度与均线结构 (Market Breadth & MA Penetration: ADR, 50D/200D%, 52W Net Highs)
-4. 双共振选股漏斗密度 (SEPA × Value Resonance Funnel)
-5. 事件雷达与尾部冲击 (Event Radar P0/P1 Shocks & Unverified Rumor Quarantine)
-6. 组合策略模型路由 (Portfolio Model Stance & Exposure Budget)
+把五个方面的读数合成一个结论与股票仓位上限：
+1. 利率与市场波动（波动率指数、美国十年期国债收益率、美元指数、长短端利差）
+2. 大盘与跨资产走势（标普500 与五十日均线、半导体、黄金）
+3. 上涨股票的广泛程度（均线上方占比、新高新低、涨跌家数）
+4. 可操作的候选股数量（全市场筛选结果）
+5. 重大消息冲击（近期最高与次高级别消息）
 
-统一归口为单一、无矛盾、可解释的全盘顶层决策结论，严格保持零外层逆向依赖。
+判定分界全部来自调用方传入的规则（config/market_regime_rules.json，由
+financial_reporting.market_regime_rules 读入并校验），本模块不含分界数字。
+
+缺数据不当作证据：没有读数的方面不计入，综合分只在有数据的方面之间按权重折算；
+有数据的方面权重合计低于规则里的下限时，不给结论与仓位。
 """
 
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
+
+CONCLUSION_PILLAR_ID = "portfolio_model_stance"
 
 
 def _to_float(val: Any) -> Optional[float]:
@@ -33,278 +38,257 @@ def _to_float(val: Any) -> Optional[float]:
         return None
 
 
-def _status_from_score(score: float, available: bool = True) -> Tuple[str, str]:
-    if not available:
-        return "UNAVAILABLE", "info"
-    if score >= 0.35:
-        return "FAVORABLE", "good"
-    if score >= -0.15:
-        return "NEUTRAL", "accent"
-    if score >= -0.55:
-        return "CAUTION", "warning"
-    return "ADVERSE", "critical"
-
-
-def _evaluate_macro_pillar(macro_gauges: List[Dict[str, Any]]) -> Dict[str, Any]:
-    by_id = {str(g.get("id") or ""): g for g in (macro_gauges or [])}
-    vix = _to_float((by_id.get("^VIX") or by_id.get("vix") or {}).get("value"))
-    tnx = _to_float((by_id.get("^TNX") or by_id.get("tnx") or {}).get("value"))
-    dxy = _to_float((by_id.get("DXY") or by_id.get("dxy") or {}).get("value"))
-    spread = _to_float((by_id.get("T10Y2Y") or by_id.get("t10y2y") or {}).get("value"))
-
-    signals: List[float] = []
-    notes: List[str] = []
-    if vix is not None:
-        if vix >= 28.0:
-            signals.append(-0.9)
-            notes.append(f"VIX={vix:.2f} 高恐慌避险")
-        elif vix >= 22.0:
-            signals.append(-0.35)
-            notes.append(f"VIX={vix:.2f} 波动警戒")
+def band_for(bands: List[Mapping[str, Any]], value: float) -> Mapping[str, Any]:
+    """自上而下取第一个满足的档；最后一档没有下限，兜住其余读数（读入规则时已校验）。"""
+    for band in bands:
+        if "min" in band:
+            if value >= band["min"]:
+                return band
+        elif "gt" in band:
+            if value > band["gt"]:
+                return band
         else:
-            signals.append(0.55)
-            notes.append(f"VIX={vix:.2f} 波动温和")
-
-    if tnx is not None:
-        if tnx >= 4.75:
-            signals.append(-0.5)
-            notes.append(f"10Y美债={tnx:.2f}% 折现率高压")
-        elif tnx >= 4.25:
-            signals.append(-0.15)
-            notes.append(f"10Y美债={tnx:.2f}% 中性偏紧")
-        else:
-            signals.append(0.45)
-            notes.append(f"10Y美债={tnx:.2f}% 利率友好")
-
-    if dxy is not None:
-        if dxy >= 106.0:
-            signals.append(-0.3)
-            notes.append(f"DXY={dxy:.1f} 强美元紧缩")
-        elif dxy <= 101.0:
-            signals.append(0.35)
-            notes.append(f"DXY={dxy:.1f} 美元温和")
-
-    if spread is not None and spread < 0:
-        signals.append(-0.25)
-        notes.append(f"10Y-2Y={spread:+.0f}bps 倒挂")
-
-    avail = len(signals) > 0
-    score = round(sum(signals) / len(signals), 3) if avail else 0.0
-    status, tone = _status_from_score(score, avail)
-    return {
-        "id": "macro_liquidity",
-        "name_zh": "宏观流动性与利率定价锚",
-        "responsibility_zh": "判定无风险折现率压力与隐含波动率体制",
-        "status": status,
-        "tone": tone,
-        "score": score,
-        "vix": vix,
-        "tnx": tnx,
-        "summary_zh": " · ".join(notes) if notes else "宏观利率/VIX 数据待同步",
-    }
+            return band
+    raise ValueError("规则缺少兜底档")
 
 
-def _evaluate_cross_asset_pillar(
-    benchmarks: List[Dict[str, Any]],
-    multi_assets: List[Dict[str, Any]],
-) -> Tuple[Dict[str, Any], Dict[str, Optional[float]]]:
-    idx_map = {str(b.get("ticker") or ""): b for b in (benchmarks or [])}
-    ma_map = {str(m.get("ticker") or ""): m for m in (multi_assets or [])}
-
-    spy = idx_map.get("SPY") or {}
-    qqq = idx_map.get("QQQ") or {}
-    gld = ma_map.get("GLD") or {}
-    tlt = ma_map.get("TLT") or {}
-    smh = ma_map.get("SMH") or {}
-
-    spy_up = spy.get("is_up")
-    qqq_up = qqq.get("is_up")
-    gld_20d = _to_float(gld.get("momentum_20d_pct"))
-    tlt_20d = _to_float(tlt.get("momentum_20d_pct"))
-    smh_20d = _to_float(smh.get("momentum_20d_pct"))
-    spy_above_ma50 = (ma_map.get("SPY") or {}).get("above_ma50")
-
-    signals: List[float] = []
-    notes: List[str] = []
-    if spy_above_ma50 is True:
-        signals.append(0.6)
-        notes.append("SPY 站稳 MA50 上方")
-    elif spy_above_ma50 is False:
-        signals.append(-0.6)
-        notes.append("SPY 跌破 MA50 趋势转弱")
-    elif spy_up is not None:
-        signals.append(0.3 if spy_up else -0.3)
-        notes.append("美股核心指数" + ("收涨" if spy_up else "承压"))
-
-    if smh_20d is not None:
-        if smh_20d > 2.0:
-            signals.append(0.45)
-            notes.append(f"半导体 SMH 20D {smh_20d:+.1f}% 领涨")
-        elif smh_20d < -4.0:
-            signals.append(-0.45)
-            notes.append(f"半导体 SMH 20D {smh_20d:+.1f}% 退潮")
-
-    if gld_20d is not None and gld_20d > 3.0 and spy_above_ma50 is False:
-        signals.append(-0.25)
-        notes.append(f"黄金 GLD 20D {gld_20d:+.1f}% 避险走强")
-
-    avail = len(signals) > 0
-    score = round(sum(signals) / len(signals), 3) if avail else 0.0
-    status, tone = _status_from_score(score, avail)
-    ctx = {
-        "spy_above_ma50": 1.0 if spy_above_ma50 is True else (0.0 if spy_above_ma50 is False else None),
-        "gld_20d": gld_20d,
-        "tlt_20d": tlt_20d,
-        "qqq_up": 1.0 if qqq_up else (0.0 if qqq_up is False else None),
-    }
-    return (
-        {
-            "id": "cross_asset_trend",
-            "name_zh": "跨资产与大盘趋势体制",
-            "responsibility_zh": "识别股/债/金/半导体的风险偏好与资金轮动方向",
-            "status": status,
-            "tone": tone,
-            "score": score,
-            "summary_zh": " · ".join(notes) if notes else "跨资产趋势数据待同步",
-        },
-        ctx,
-    )
+def _flag(value: Any) -> Optional[float]:
+    """真假读数转成 1 / 0；没有读数保持为空。"""
+    return 1.0 if value is True else (0.0 if value is False else None)
 
 
-def _evaluate_breadth_pillar(market_stats: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Optional[float]]]:
-    adv = (market_stats or {}).get("advance_decline") or {}
-    us = adv.get("us") or {}
-    jp = adv.get("jp") or {}
-    ma = (market_stats or {}).get("ma_penetration") or {}
-    hl = ma.get("high_low") or {}
-
-    us_ad = _to_float(us.get("ad_ratio"))
-    jp_ad = _to_float(jp.get("ad_ratio"))
-    above_50 = _to_float(ma.get("above_50d_pct"))
-    above_200 = _to_float(ma.get("above_200d_pct"))
-    net_hl = _to_float(hl.get("net_expansion"))
-
-    signals: List[float] = []
-    notes: List[str] = []
-    if above_50 is not None:
-        if above_50 >= 60.0:
-            signals.append(0.65)
-        elif above_50 >= 45.0:
-            signals.append(0.15)
-        else:
-            signals.append(-0.6)
-        notes.append(f"MA50上方占比 {above_50:.1f}%")
-
-    if net_hl is not None:
-        if net_hl >= 50:
-            signals.append(0.5)
-        elif net_hl <= -100:
-            signals.append(-0.55)
-        else:
-            signals.append(0.0)
-        notes.append(f"52周净新高 {int(net_hl):+d}")
-
-    if us_ad is not None:
-        if us_ad >= 1.4:
-            signals.append(0.45)
-        elif us_ad < 0.75:
-            signals.append(-0.45)
-        else:
-            signals.append(0.0)
-        notes.append(f"美股ADR={us_ad:.2f}" + (f" / 日股={jp_ad:.2f}" if jp_ad is not None else ""))
-
-    avail = len(signals) > 0
-    score = round(sum(signals) / len(signals), 3) if avail else 0.0
-    status, tone = _status_from_score(score, avail)
-    return (
-        {
-            "id": "market_breadth",
-            "name_zh": "全市场广度与均线结构",
-            "responsibility_zh": "辨别全盘普涨健康度 vs 少数权重股虚胖分化",
-            "status": status,
-            "tone": tone,
-            "score": score,
-            "summary_zh": " · ".join(notes) if notes else "市场广度统计待归档",
-        },
-        {"above_50d_pct": above_50, "above_200d_pct": above_200, "net_hl": net_hl, "us_ad": us_ad},
-    )
-
-
-def _evaluate_funnel_pillar(
+def _collect_readings(
+    rules: Mapping[str, Any],
+    macro_gauges: List[Dict[str, Any]],
+    benchmark_indices: List[Dict[str, Any]],
+    macro_multi_assets: List[Dict[str, Any]],
     market_stats: Dict[str, Any],
     qualified_meta: Dict[str, Any],
-) -> Dict[str, Any]:
-    funnel = (market_stats or {}).get("sepa_funnel") or {}
-    total_screened = int(funnel.get("total_screened") or 0)
-    vcp_cands = int(funnel.get("stage_4_vcp_candidates") or 0)
-    pivot_ready = int((qualified_meta or {}).get("tier0_pivot_ready_count") or 0)
-    watchlist_cnt = int((qualified_meta or {}).get("tier1_watchlist_count") or 0)
-    actionable = max(vcp_cands, pivot_ready)
+    events_summary: Dict[str, Any],
+) -> Tuple[Dict[str, Optional[float]], Set[str], Dict[str, str], Dict[str, Any]]:
+    """从各来源取出读数。返回：读数、此刻不适用的读数、各方面的补充说明、路由用到的原始数。"""
+    gauges = {str(g.get("id") or "").lower().lstrip("^"): g for g in (macro_gauges or [])}
+    assets = {str(m.get("ticker") or ""): m for m in (macro_multi_assets or [])}
+    indices = {str(b.get("ticker") or ""): b for b in (benchmark_indices or [])}
 
-    if total_screened <= 0 and actionable <= 0:
-        status, tone = _status_from_score(0.0, False)
-        return {
-            "id": "sepa_value_funnel",
-            "name_zh": "双共振选股漏斗密度",
-            "responsibility_zh": "量化 Stage 2 + VCP 击球区可操作标的供给",
-            "status": status,
-            "tone": tone,
-            "score": 0.0,
-            "summary_zh": "待运行全市场 OHLCV 初筛批次",
-        }
+    def gauge(name: str) -> Optional[float]:
+        return _to_float((gauges.get(name) or {}).get("value"))
 
-    if actionable >= 10:
-        score = 0.65
-    elif actionable >= 3:
-        score = 0.25
+    def momentum(ticker: str) -> Optional[float]:
+        return _to_float((assets.get(ticker) or {}).get("momentum_20d_pct"))
+
+    spy_above = (assets.get("SPY") or {}).get("above_ma50")
+    gld_20d = momentum("GLD")
+
+    stats = market_stats or {}
+    adv = stats.get("advance_decline") or {}
+    ma = stats.get("ma_penetration") or {}
+    high_low = ma.get("high_low") or {}
+    funnel = stats.get("sepa_funnel") or {}
+
+    # 全市场筛选结果文件存在才算筛过；没筛过不等于“没有候选股”
+    meta = qualified_meta or {}
+    screened = bool(meta)
+    vcp = int(funnel.get("stage_4_vcp_candidates") or 0)
+    pivot_ready = int(meta.get("tier0_pivot_ready_count") or 0)
+    watchlist = int(meta.get("tier1_watchlist_count") or 0)
+    scanned = int(meta.get("scanned_universe_count") or funnel.get("total_screened") or 0)
+
+    events = events_summary or {}
+    severity = events.get("severity_counts") or {}
+    has_recent = "recent_7d_p0_count" in events
+    p0 = int(events.get("recent_7d_p0_count") or 0) if has_recent else int(severity.get("P0", 0) or 0)
+    p1 = int(events.get("recent_7d_p1_count") or 0) if has_recent else int(severity.get("P1", 0) or 0)
+    total_events = int(events.get("total_events") or 0)
+    rumors = int((events.get("verification_counts") or {}).get("Unverified_Rumor", 0) or 0)
+    levels = rules["event_levels"]
+    if total_events <= 0:
+        shock: Optional[float] = None
+    elif p0 >= levels["p0_severe"]:
+        shock = 2.0
+    elif p0 >= levels["p0_alert"] or p1 >= levels["p1_alert"]:
+        shock = 1.0
     else:
-        score = -0.35
-    status, tone = _status_from_score(score, True)
+        shock = 0.0
+
+    values: Dict[str, Optional[float]] = {
+        "vix": gauge("vix"),
+        "us_10y": gauge("tnx"),
+        "dxy": gauge("dxy"),
+        "curve_bps": gauge("t10y2y"),
+        "spy_trend": _flag(spy_above),
+        "spy_day": _flag((indices.get("SPY") or {}).get("is_up")),
+        "smh_20d": momentum("SMH"),
+        # 黄金只在大盘跌破五十日均线时作为避险信号看
+        "gold_haven": gld_20d if spy_above is False else None,
+        "above_50d_pct": _to_float(ma.get("above_50d_pct")),
+        # 日线历史不足时新高新低没有统计，不能当作“净差为零”
+        "net_hl": None if high_low.get("status_code") == "NO_DATA" else _to_float(high_low.get("net_expansion")),
+        "us_ad": _to_float((adv.get("us") or {}).get("ad_ratio")),
+        "actionable": float(max(vcp, pivot_ready)) if screened else None,
+        "event_shock": shock,
+    }
+    not_applicable = {"gold_haven"} if spy_above is not False else set()
+
+    window = "近七天" if has_recent else "累计"
+    notes = {
+        "sepa_value_funnel": f"本次筛选覆盖 {scanned:,} 只，另有 {watchlist} 只在观察" if screened else "",
+        "event_radar": (
+            f"{window}最高级别消息 {p0} 条、次高级别 {p1} 条；消息库共 {total_events} 条，其中待核实传闻 {rumors} 条"
+            if total_events > 0 else ""
+        ),
+    }
+    context = {"spy_above": spy_above, "gld_20d": gld_20d, "p0": p0}
+    return values, not_applicable, notes, context
+
+
+def _evaluate_pillar(
+    spec: Mapping[str, Any],
+    rules: Mapping[str, Any],
+    values: Mapping[str, Optional[float]],
+    not_applicable: Set[str],
+    note: str,
+) -> Dict[str, Any]:
+    """按规则给一个方面落档。只有带分值的读数计入；没有任何带分值读数的方面记为缺数据。"""
+    evidence: List[str] = []
+    missing: List[str] = []
+    signals: List[float] = []
+    for inp in spec["inputs"]:
+        fallback_for = inp.get("only_if_missing")
+        if inp["id"] in not_applicable or (fallback_for and values.get(fallback_for) is not None):
+            continue
+        value = values.get(inp["id"])
+        if value is None:
+            if not fallback_for:
+                missing.append(inp["label"])
+            continue
+        band = band_for(inp["bands"], value)
+        shown = f" {inp['format'].format(value)}，" if inp.get("format") else "："
+        evidence.append(f"{inp['label']}{shown}{band['label']}")
+        if band["signal"] is not None:
+            signals.append(float(band["signal"]))
+
+    available = bool(signals)
+    score = round(sum(signals) / len(signals), 3) if available else None
+    status = band_for(rules["pillar_status"], score) if available else rules["unavailable_status"]
+    summary = "；".join(evidence) if evidence else spec["missing"]
+    if note:
+        summary = f"{summary}（{note}）"
     return {
-        "id": "sepa_value_funnel",
-        "name_zh": "双共振选股漏斗密度",
-        "responsibility_zh": "量化 Stage 2 + VCP 击球区可操作标的供给",
-        "status": status,
-        "tone": tone,
+        "id": spec["id"],
+        "name_zh": spec["name"],
+        "responsibility_zh": spec["question"],
+        "status": status["code"],
+        "status_zh": status["label"],
+        "tone": status["tone"],
         "score": score,
-        "summary_zh": f"全盘初筛 {total_screened:,} 家 · VCP候选 {vcp_cands} 只 · 枢轴就绪 {pivot_ready} / 观察 {watchlist_cnt} 只",
+        "available": available,
+        "evidence_zh": evidence,
+        "missing_zh": missing,
+        "summary_zh": summary,
     }
 
 
-def _evaluate_event_pillar(events_summary: Dict[str, Any]) -> Dict[str, Any]:
-    sev = (events_summary or {}).get("severity_counts") or {}
-    ver = (events_summary or {}).get("verification_counts") or {}
-    has_recent = "recent_7d_p0_count" in (events_summary or {})
-    p0 = int(events_summary.get("recent_7d_p0_count") or 0) if has_recent else int(sev.get("P0", 0) or 0)
-    p1 = int(events_summary.get("recent_7d_p1_count") or 0) if has_recent else int(sev.get("P1", 0) or 0)
-    rumor = int(ver.get("Unverified_Rumor", 0) or 0)
-    total = int((events_summary or {}).get("total_events") or 0)
+def _find_divergences(
+    rules: Mapping[str, Any],
+    values: Mapping[str, Optional[float]],
+    context: Mapping[str, Any],
+    funnel_score: Optional[float],
+) -> List[str]:
+    """几个方面互相矛盾的地方。每一条都要求两边的读数都在。"""
+    t = rules["divergences"]
+    vix, us_10y, us_ad = values.get("vix"), values.get("us_10y"), values.get("us_ad")
+    above_50, gld_20d = values.get("above_50d_pct"), context.get("gld_20d")
+    found: List[str] = []
+    if context.get("spy_above") is True and above_50 is not None and above_50 < t["breadth_below_pct"]:
+        found.append(f"指数与多数股票不同步：标普500 站在五十日均线上方，但站上五十日均线的股票不到 {t['breadth_below_pct']:.0f}%，是少数大股票在撑指数。")
+    if vix is not None and vix >= t["vix_at_least"] and us_ad is not None and us_ad >= t["us_ad_at_least"]:
+        found.append("紧张情绪与当日走势不同步：波动率指数仍然偏高，但当日上涨家数明显占优，反弹中容易反复。")
+    if us_10y is not None and us_10y >= t["us_10y_at_least"] and funnel_score is not None and funnel_score > 0:
+        found.append("利率与成长股相互拉扯：国债收益率处在高位会压低远期盈利的现值，选股时要留足安全边际。")
+    if gld_20d is not None and gld_20d > t["gold_20d_above"] and context.get("spy_above") is False:
+        found.append("资金在转向避险：黄金走强而大盘跌破五十日均线。")
+    return found
 
-    if p0 >= 3:
-        score = -0.75
-    elif p0 >= 1 or p1 >= 5:
-        score = -0.35
-    elif total > 0:
-        score = 0.15
+
+def _route(
+    rules: Mapping[str, Any],
+    composite: float,
+    values: Mapping[str, Optional[float]],
+    context: Mapping[str, Any],
+    divergences: List[str],
+) -> Tuple[str, int]:
+    """由综合分与关键读数选定结论档与股票仓位上限。"""
+    r = rules["routing"]
+    vix = values.get("vix")
+    below_trend = context.get("spy_above") is False
+    crisis = r["crisis"]
+    if (
+        (vix is not None and vix >= crisis["vix_at_least"])
+        or composite <= crisis["score_at_most"]
+        or (below_trend and composite < crisis["below_trend_score_below"])
+    ):
+        # 仓位降到零需要“波动率指数极高”这条证据；没有该读数时用本档的基础上限
+        extreme = vix is not None and vix >= crisis["no_exposure_vix_at_least"]
+        return "crisis", 0 if extreme else int(crisis["exposure_pct"])
+    defensive = r["defensive"]
+    if (
+        composite < defensive["score_below"]
+        or (vix is not None and vix >= defensive["vix_at_least"])
+        or int(context.get("p0") or 0) >= defensive["p0_at_least"]
+    ):
+        key = "defensive"
+    elif composite >= r["offensive"]["score_at_least"] and not divergences:
+        key = "offensive"
     else:
-        score = 0.0
-    status, tone = _status_from_score(score, total > 0)
-    window_label = "近7日活跃" if has_recent else "累计"
+        key = "selective"
+    e = r[key]["exposure"]
+    return key, int(max(e["min"], min(e["max"], round(e["base"] + composite * e["slope"]))))
+
+
+def _conclusion_pillar(stance: Mapping[str, Any], composite: Optional[float], summary: str) -> Dict[str, Any]:
+    """结论本身也放进方面列表的最后一项，供晨报等沿用旧结构的读者使用。"""
     return {
-        "id": "event_radar",
-        "name_zh": "事件雷达与尾部冲击",
-        "responsibility_zh": "监控 P0/P1 宏观与供应链冲击及传闻隔离熔断",
-        "status": status,
-        "tone": tone,
-        "score": score,
-        "p0_count": p0,
-        "p1_count": p1,
-        "summary_zh": f"{window_label} P0={p0} / P1={p1}（总归档 {total} 条 · 传闻隔离 {rumor} 条）",
+        "id": CONCLUSION_PILLAR_ID,
+        "name_zh": "综合结论与仓位",
+        "responsibility_zh": "把以上各方面合成一个结论与股票仓位上限",
+        "status": stance["code"],
+        "status_zh": stance["short"],
+        "tone": stance["tone"],
+        "score": composite,
+        "available": composite is not None,
+        "is_conclusion": True,
+        "evidence_zh": [],
+        "missing_zh": [],
+        "summary_zh": summary,
+    }
+
+
+def withhold_conclusion(synthesis: Mapping[str, Any], rules: Mapping[str, Any], reason: str) -> Dict[str, Any]:
+    """收回结论、综合分与仓位上限，各方面的读数原样保留。依据不足时只能这样输出。"""
+    stance = rules["stances"]["insufficient"]
+    evidence = [p for p in synthesis.get("pillars", []) if p.get("id") != CONCLUSION_PILLAR_ID]
+    return {
+        **synthesis,
+        "overall_stance": stance["code"],
+        "overall_stance_zh": stance["label"],
+        "stance_short_zh": stance["short"],
+        "regime_code": stance["regime_code"],
+        "stance_tone": stance["tone"],
+        "composite_score": None,
+        "recommended_strategy_model": None,
+        "suggested_equity_exposure_pct": None,
+        "executive_thesis_zh": reason,
+        "divergences": [],
+        "pillars": evidence + [_conclusion_pillar(stance, None, "依据不足，暂不给出结论与仓位")],
+        "action_checklist_zh": ["先补齐缺少的数据，再查看结论与仓位建议。"],
+        "data_insufficient": True,
     }
 
 
 def synthesize_holistic_market_thinking(
     *,
+    rules: Mapping[str, Any],
     macro_gauges: List[Dict[str, Any]],
     benchmark_indices: List[Dict[str, Any]],
     macro_multi_assets: List[Dict[str, Any]],
@@ -312,96 +296,68 @@ def synthesize_holistic_market_thinking(
     qualified_meta: Dict[str, Any],
     events_summary: Dict[str, Any],
 ) -> Dict[str, Any]:
-    """合成六维全盘思考与组合策略路由器结论."""
-    p_macro = _evaluate_macro_pillar(macro_gauges)
-    p_cross, cross_ctx = _evaluate_cross_asset_pillar(benchmark_indices, macro_multi_assets)
-    p_breadth, breadth_ctx = _evaluate_breadth_pillar(market_stats)
-    p_funnel = _evaluate_funnel_pillar(market_stats, qualified_meta)
-    p_event = _evaluate_event_pillar(events_summary)
-
-    # 加权合成全盘置信分 [-1.0, +1.0]
-    weighted_terms: List[Tuple[float, float]] = [
-        (p_macro["score"], 0.25),
-        (p_cross["score"], 0.25),
-        (p_breadth["score"], 0.25),
-        (p_funnel["score"], 0.15),
-        (p_event["score"], 0.10),
+    """合成大盘综合研判：各方面的状态、综合结论、股票仓位上限与依据的完整程度。"""
+    values, not_applicable, notes, context = _collect_readings(
+        rules, macro_gauges, benchmark_indices, macro_multi_assets, market_stats, qualified_meta, events_summary
+    )
+    pillars = [
+        _evaluate_pillar(spec, rules, values, not_applicable, notes.get(spec["id"], ""))
+        for spec in rules["pillars"]
     ]
-    composite_score = round(sum(s * w for s, w in weighted_terms), 3)
-
-    # 检测跨支柱背离 / 冲突信号
-    divergences: List[str] = []
-    if cross_ctx.get("spy_above_ma50") == 1.0 and (breadth_ctx.get("above_50d_pct") or 100.0) < 45.0:
-        divergences.append("指数与广度背离：SPY 站稳均线但全市场 MA50 上方占比不足 45%，属于少数龙头拉升。")
-    if (p_macro.get("vix") or 0.0) >= 22.0 and (breadth_ctx.get("us_ad") or 1.0) >= 1.5:
-        divergences.append("恐慌与现货错位：VIX 仍处警戒区但当日涨跌比偏强，需防反弹中的波动反复。")
-    if (p_macro.get("tnx") or 0.0) >= 4.5 and p_funnel["score"] > 0:
-        divergences.append("利率与成长拉扯：高美债收益率压制长久期 DCF 估值上限，选股需严格索取安全边际。")
-    if (cross_ctx.get("gld_20d") or 0.0) > 3.0 and cross_ctx.get("spy_above_ma50") == 0.0:
-        divergences.append("避险轮动信号：黄金动量走强且大盘跌破 MA50，资金正在向防御资产迁徙。")
-
-    vix_num = p_macro.get("vix")
-    p0_cnt = int(p_event.get("p0_count") or 0)
-
-    # 路由组合模型与建议股票仓位上限
-    if (vix_num is not None and vix_num >= 28.0) or composite_score <= -0.45 or cross_ctx.get("spy_above_ma50") == 0.0 and composite_score < -0.20:
-        stance = "CRISIS_CAPITAL_PRESERVATION"
-        stance_zh = "危机防线 · 现金为王 / 暂停新开仓"
-        stance_tone = "critical"
-        rec_model = "VAR_TAIL_RISK"
-        exposure = 20 if (vix_num and vix_num < 32.0) else 0
-    elif composite_score < 0.0 or (vix_num is not None and vix_num >= 22.0) or p0_cnt >= 2:
-        stance = "DEFENSIVE_CASH_RESERVE"
-        stance_zh = "防御精选 · 严控仓位与 ATR 止损"
-        stance_tone = "warning"
-        rec_model = "FULL_QUANTAMENTAL"
-        exposure = max(25, min(55, int(round(45 + composite_score * 30))))
-    elif composite_score >= 0.35 and not divergences:
-        stance = "OFFENSIVE_EXPANSION"
-        stance_zh = "多头共振 · 积极配置双共振主升浪"
-        stance_tone = "good"
-        rec_model = "MOMENTUM_SEPA"
-        exposure = max(70, min(95, int(round(75 + composite_score * 25))))
-    else:
-        stance = "SELECTIVE_RESONANCE"
-        stance_zh = "结构性共振 · 聚焦 Stage 2 × 安全边际"
-        stance_tone = "accent"
-        rec_model = "FULL_QUANTAMENTAL"
-        exposure = max(45, min(75, int(round(55 + composite_score * 30))))
-
-    p_router = {
-        "id": "portfolio_model_stance",
-        "name_zh": "组合模型路由与仓位预算",
-        "responsibility_zh": "将宏观/跨资产/广度/漏斗/事件合成单一模型与仓位上限",
-        "status": "FAVORABLE" if stance in ("OFFENSIVE_EXPANSION", "SELECTIVE_RESONANCE") else "CAUTION",
-        "tone": stance_tone,
-        "score": composite_score,
-        "summary_zh": f"推荐模型 {rec_model} · 建议权益仓位上限 {exposure}% · 自适应止损 [-12%, -7%]",
+    weights = {spec["id"]: float(spec["weight"]) for spec in rules["pillars"]}
+    used = [p for p in pillars if p["available"]]
+    unused = [p["name_zh"] for p in pillars if not p["available"]]
+    evidence_weight = sum(weights[p["id"]] for p in used)
+    base = {
+        "evidence_weight_pct": int(round(evidence_weight * 100)),
+        "pillars_used_count": len(used),
+        "pillars_total_count": len(pillars),
+        "missing_pillars_zh": unused,
+        "stop_loss_policy_zh": rules["risk_discipline"],
+        "pillars": pillars,
     }
 
-    thesis_parts = [
-        f"全盘六维合成置信分 {composite_score:+.2f}（{stance_zh}），路由至 {rec_model} 模型并建议权益总仓位不超过 {exposure}%。",
-        f"宏观面：{p_macro['summary_zh']}；广度面：{p_breadth['summary_zh']}；漏斗面：{p_funnel['summary_zh']}。",
+    if evidence_weight < rules["min_evidence_weight"]:
+        lacking = "、".join(unused) or "多个方面"
+        return withhold_conclusion(
+            base, rules,
+            f"{len(pillars)} 个方面里只有 {len(used)} 个有数据（缺：{lacking}），依据不足，暂不给出结论与仓位建议。",
+        )
+
+    composite = round(sum(p["score"] * weights[p["id"]] for p in used) / evidence_weight, 3)
+    funnel_score = next((p["score"] for p in pillars if p["id"] == "sepa_value_funnel"), None)
+    divergences = _find_divergences(rules, values, context, funnel_score)
+    key, exposure = _route(rules, composite, values, context, divergences)
+    stance = rules["stances"][key]
+
+    adverse = [p["name_zh"] for p in used if p["tone"] in ("warning", "critical")]
+    supportive = [p["name_zh"] for p in used if p["tone"] == "good"]
+    thesis = [
+        f"综合有数据的 {len(used)} 个方面，当前判断为“{stance['short']}”，股票仓位建议不超过 {exposure}%。"
     ]
+    if adverse:
+        thesis.append(f"偏不利的方面：{'、'.join(adverse)}。")
+    if supportive:
+        thesis.append(f"偏有利的方面：{'、'.join(supportive)}。")
+    if unused:
+        thesis.append(f"缺数据、没有计入的方面：{'、'.join(unused)}。")
     if divergences:
-        thesis_parts.append(f"当前检测到 {len(divergences)} 项跨市场背离：{divergences[0]}")
+        thesis.append(f"另有 {len(divergences)} 处相互矛盾的信号需要留意。")
 
-    actions = [
-        f"1. 组合路由：当前优先采用 {rec_model} 模型，总权益敞口控制在 {exposure}% 以内。",
-        "2. 选股纪律：仅允许对同时满足 Stage 2 主升浪与非估值透支（MoS/走廊可控）的标的开新仓，严禁弱动量凑数。",
-        "3. 风控防线：启用 2.5×ATR(20) 自适应硬止损 [-12%, -7%] 与 20% 移动跟踪止盈，P0/未核验传闻事件自动降权。",
-    ]
-
+    conclusion = _conclusion_pillar(stance, composite, f"{stance['label']}；股票仓位不超过 {exposure}%")
     return {
-        "overall_stance": stance,
-        "overall_stance_zh": stance_zh,
-        "stance_tone": stance_tone,
-        "composite_score": composite_score,
-        "recommended_strategy_model": rec_model,
+        **base,
+        "overall_stance": stance["code"],
+        "overall_stance_zh": stance["label"],
+        "stance_short_zh": stance["short"],
+        "regime_code": stance["regime_code"],
+        "stance_tone": stance["tone"],
+        "composite_score": composite,
+        "recommended_strategy_model": stance["model"],
         "suggested_equity_exposure_pct": exposure,
-        "stop_loss_policy_zh": "2.5×ATR(20) 自适应 [-12%, -7%] · 20% 移动止盈",
-        "executive_thesis_zh": " ".join(thesis_parts),
+        "executive_thesis_zh": "".join(thesis),
         "divergences": divergences,
-        "pillars": [p_macro, p_cross, p_breadth, p_funnel, p_event, p_router],
-        "action_checklist_zh": actions,
+        "pillars": pillars + [conclusion],
+        "action_checklist_zh": [f"股票总仓位控制在 {exposure}% 以内。", *rules["discipline_lines"], rules["risk_discipline"] + "。"],
+        "data_insufficient": False,
     }

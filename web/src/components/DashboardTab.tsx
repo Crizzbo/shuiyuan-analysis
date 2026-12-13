@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { DashboardSummaryData, MarketQuoteItem, MarketStatisticsData } from '../types/api'
 import { api } from '../services/api'
-import { getErrorMessage, showToast } from '../utils/toast'
+import { getErrorMessage } from '../utils/toast'
 import type { AnalyticsFilterPreset } from '../App'
 import { TradingSessionBar } from './dashboard/TradingSessionBar'
 import { WatchlistMonitorCard } from './dashboard/WatchlistMonitorCard'
@@ -95,7 +95,6 @@ export function DashboardTab({
   const [data, setData] = useState<DashboardSummaryData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [isExtractingNews, setIsExtractingNews] = useState(false)
   const [showDispatcher, setShowDispatcher] = useState(false)
 
   const applySummaryResponse = useCallback((res: Awaited<ReturnType<typeof api.getDashboardSummary>>) => {
@@ -138,48 +137,12 @@ export function DashboardTab({
     return () => controller.abort()
   }, [applySummaryResponse, refreshKey])
 
-  const handleExtractNews = async () => {
-    if (isExtractingNews) return
-    setIsExtractingNews(true)
-    showToast({
-      type: 'info',
-      title: '官方资讯分时采集与AI提炼',
-      message: '正在向后端发起新闻抓取与事件雷达因果提炼...',
-    })
-
-    try {
-      const res = await api.runTerminalTask('OFFICIAL_NEWS')
-      if (res.ok) {
-        showToast({
-          type: 'success',
-          title: '官方资讯采集已完成',
-          message: '新资讯已采集并由事件雷达引擎完成提炼入库。',
-        })
-        await loadData()
-      } else {
-        showToast({
-          type: 'error',
-          title: '提交采集失败',
-          message: res.error?.message || '事件采集未完成',
-        })
-      }
-    } catch (err) {
-      showToast({
-        type: 'error',
-        title: '请求异常',
-        message: getErrorMessage(err),
-      })
-    } finally {
-      setIsExtractingNews(false)
-    }
-  }
-
   if (loading && !data) {
     return (
       <div className="p-8 flex items-center justify-center min-h-[400px]">
         <div className="flex flex-col items-center gap-3">
           <div className="w-8 h-8 border-3 border-sky-500 border-t-transparent rounded-full animate-spin" />
-          <div className="text-sm text-[var(--text-muted)]">正在汇集全市场每日量化统计、板块天梯与宏观指标...</div>
+          <div className="text-sm text-[var(--text-muted)]">正在读取总览数据…</div>
         </div>
       </div>
     )
@@ -319,8 +282,6 @@ export function DashboardTab({
           funnel={stats.sepa_funnel}
           sentiment={stats.capital_and_sentiment}
           eventsSummary={data?.events_summary}
-          isExtractingNews={isExtractingNews}
-          onExtractNews={() => void handleExtractNews()}
           onSelectEvent={onSelectEvent}
           onNavigateTab={onNavigateTab}
           onSelectTicker={onSelectTicker}
