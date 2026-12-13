@@ -64,8 +64,9 @@ def _choose(industry: str, de, calibration=None, raw_beta=None):
 
 
 class TestChoiceRelevers(unittest.TestCase):
+    # 行业去杠杆贝塔表里没有的行业代号：没有自身日线时仍走全市场平均（"general" 不在表里）
     def test_heavy_debt_gets_higher_beta_and_mature_beta(self) -> None:
-        light, heavy = _choose("telecom", 0.05), _choose("telecom", 1.0)
+        light, heavy = _choose("general", 0.05), _choose("general", 1.0)
         self.assertGreater(heavy.beta, light.beta)
         self.assertGreater(heavy.mature_beta, 1.0)
         self.assertLess(light.mature_beta, 1.0)
@@ -86,7 +87,7 @@ class TestChoiceRelevers(unittest.TestCase):
         cal = {"schema": mc.SCHEMA, "status": "SOLVED", "implied_erp": 0.055, "trading_date": "2026-12-01",
                "constituents": 40, "aggregate_debt_weight": 0.5, "beta_priors": {}}
         # 校准组合本身负债/市值为 1：负债/市值同为 1 的公司回归目标正好是 1
-        same = _choose("telecom", 1.0, calibration=cal)
+        same = _choose("general", 1.0, calibration=cal)
         self.assertAlmostEqual(same.mature_beta, 1.0)
 
     def test_measured_beta_part_is_not_relevered(self) -> None:

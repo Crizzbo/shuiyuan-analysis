@@ -361,13 +361,42 @@ def resolve_cost_of_capital_choice(
         relever_beta(coc["mature_beta"], from_debt_to_equity=market_de, to_debt_to_equity=debt_to_equity, tax_rate=tax_rate)
         if relevered else None
     )
+    estimate = (
+        BetaEstimate(raw=risk["raw_beta"], standard_error=risk["raw_beta_se"], observations=risk["matched_days"])
+        if risk.get("raw_beta") is not None else None
+    )
+    # 没有自身日线回归贝塔时按行业平均（cost_of_capital.beta_shrinkage.industry_asset_beta）：
+    # 全市场平均按本公司负债放大会把高负债低风险行业（公用事业、电信）抬到 1.6 以上
+    industry_anchor = None
+    if adj_beta is None and estimate is None and relevered:
+        asset_table = coc["beta_shrinkage"]["industry_asset_beta"]["by_industry"]
+        if prior.scope == "INDUSTRY" and prior.debt_to_equity is not None:
+            industry_anchor = (
+                relever_beta(prior.mean, from_debt_to_equity=prior.debt_to_equity, to_debt_to_equity=debt_to_equity, tax_rate=tax_rate),
+                "INDUSTRY_PRIOR",
+                f"{prior_zh}实测平均 {prior.mean:.2f}",
+            )
+        elif industry_id in asset_table:
+            unlevered = float(asset_table[industry_id])
+            industry_anchor = (
+                relever_beta(unlevered, from_debt_to_equity=0.0, to_debt_to_equity=debt_to_equity, tax_rate=tax_rate),
+                "INDUSTRY_ASSET_PRIOR",
+                f"行业（{industry_id}）去杠杆贝塔 {unlevered:.2f}（Damodaran 美国行业数据）",
+            )
     if adj_beta is not None:
         beta, basis, basis_zh = adj_beta, "USER_CUSTOM_BETA", "用户自定义压力测试 Beta"
-    else:
-        estimate = (
-            BetaEstimate(raw=risk["raw_beta"], standard_error=risk["raw_beta_se"], observations=risk["matched_days"])
-            if risk.get("raw_beta") is not None else None
+    elif industry_anchor is not None:
+        anchor_beta, basis, source_zh = industry_anchor
+        lo, hi = coc["beta_shrinkage"]["final_bounds"]
+        beta = round(max(lo, min(hi, anchor_beta)), 4)
+        mature_beta = beta  # 没有自身数据时永续期也按同一行业贝塔，不再向全市场回归
+        basis_zh = (
+            f"日线重合样本不足 30 日 · 采用{source_zh}，按本公司有息负债/市值 {debt_to_equity * 100:.0f}% 换算杠杆为 "
+            f"{anchor_beta:.2f}；没有自身数据，不再向 1 回归"
         )
+        if beta != round(anchor_beta, 4):
+            notices.append(f"贝塔合理区间保护：行业贝塔换算后 {anchor_beta:.2f} 超出 {lo}~{hi}，按 {beta:.2f} 计")
+    else:
         prior_used = prior
         relever_zh = ""
         if relevered:
