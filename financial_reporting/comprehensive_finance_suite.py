@@ -25,6 +25,7 @@ from typing import Any, Dict, List, Optional
 
 from financial_core.engines.cost_of_debt import resolve_cost_of_debt
 from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
+from financial_core.engines.valuation_params import load_valuation_params
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -223,8 +224,13 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
     is_non_corp = AssetClassClassifier.is_non_corporate_instrument(clean_ticker, identity["official_name"] or comp_name_resolved)
     emp_risk = resolve_empirical_risk_profile(svc, clean_ticker, market, preloaded_bars=ohlcv_bars)
     # 贝塔与风险溢价与个股估值同一取值规则（行业收缩贝塔；中性用市场隐含风险溢价）
+    # 税率区间、法定税率、永续增速与折现率最小间隔与个股估值同一来源（config/valuation_params.json）
+    vp = load_valuation_params()
+    vp_market = "JP" if is_jp else "US"
+    tax_lo, tax_hi = vp["cost_of_capital"]["effective_tax_rate_bounds"]
     raw_eff_tax = nf.effective_tax_rate
-    tax_rate = round(max(0.05, min(0.45, raw_eff_tax)), 4) if raw_eff_tax is not None else (0.30 if is_jp else 0.21)
+    tax_rate = (round(max(tax_lo, min(tax_hi, raw_eff_tax)), 4) if raw_eff_tax is not None
+                else vp["cost_of_capital"]["statutory_tax_rate"][vp_market])
     tax_basis = "XBRL_EFFECTIVE" if raw_eff_tax is not None else "STATUTORY_FALLBACK"
     pre_market_cap = (price or 0.0) * (shares or 0.0)
     choice = resolve_cost_of_capital_choice(
@@ -245,7 +251,8 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
             beta = float(page_capital["beta"])
     realized_vol_pct = emp_risk.get("realized_vol_60d_pct")
 
-    terminal_growth = 0.015 if is_jp else 0.025
+    terminal_growth = vp["discount"]["terminal_growth"][vp_market]
+    min_gap = vp["discount"]["min_gap_over_terminal_growth"]
 
     raw_rev_cagr = nf.revenue_cagr_3y
     raw_fcf_cagr = nf.fcf_cagr_3y
@@ -356,7 +363,7 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
                 "cost_of_debt_basis": cost_of_debt_basis,
                 "growth_basis": growth_basis,
             }
-            base_wacc = round(max(terminal_growth + 0.015, float(w_res["value"])), 4)
+            base_wacc = round(max(terminal_growth + min_gap, float(w_res["value"])), 4)
         except Exception:
             base_wacc = None
 

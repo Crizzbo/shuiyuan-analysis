@@ -175,7 +175,7 @@ def compute_valuation_and_credit_models(
             "retention_rates": [0.75, 0.75, 0.75],
             "cost_of_equity": ke,
             "terminal_roe": min(0.30, max(0.06, roe_val * 0.4)),
-            "terminal_growth": min(t_growth, ke - 0.015),
+            "terminal_growth": min(t_growth, ke - load_valuation_params()["discount"]["min_gap_over_terminal_growth"]),
         })
         models_results.append(with_input_basis({
             "model_id": "residual_income",
