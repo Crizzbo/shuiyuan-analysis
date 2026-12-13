@@ -14,6 +14,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
+from financial_core.engines.forensics_and_trailing_exit_engine import ForensicsAndTrailingExitEngine
 from financial_core.engines.holistic_market_synthesis_engine import band_for
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,6 +72,10 @@ def validate_regime_rules(rules: Mapping[str, Any]) -> None:
 def load_regime_rules(path: Path = RULES_PATH) -> Dict[str, Any]:
     rules = json.loads(Path(path).read_text(encoding="utf-8"))
     validate_regime_rules(rules)
+    # 风险纪律里的天数与倍数取自仓位测算实际使用的跟踪止损参数，文字与计算不会各说各的
+    stop = ForensicsAndTrailingExitEngine()
+    rules["risk_discipline"] = rules["risk_discipline"].format(
+        period=stop.chandelier_period, multiple=f"{stop.chandelier_atr_mult:g}")
     return rules
 
 

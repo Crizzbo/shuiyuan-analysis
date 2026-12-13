@@ -298,12 +298,17 @@ class TestHolisticMarketSynthesis(unittest.TestCase):
             "holistic_synthesis": hs,
             "recommended_stocks": [],
         })
-        self.assertIn("全盘六维协同研判", memo)
+        self.assertIn("大盘综合研判", memo)
+        self.assertIn(hs["executive_thesis_zh"], memo)
+        # 晨报与总览页同一种说法：不打印内部综合分与模型代号
+        self.assertNotIn("置信分", memo)
+        for model_code in ("FULL_QUANTAMENTAL", "MOMENTUM_SEPA", "MOAT_VALUE", "VAR_TAIL_RISK"):
+            self.assertNotIn(model_code, memo)
         if hs.get("data_insufficient"):
             self.assertIn("依据不足", memo)
-            self.assertNotIn("建议权益上限", memo)
+            self.assertNotIn("股票仓位上限", memo)
         else:
-            self.assertIn(hs["recommended_strategy_model"], memo)
+            self.assertIn(f"{hs['suggested_equity_exposure_pct']}%", memo)
 
 
 if __name__ == "__main__":

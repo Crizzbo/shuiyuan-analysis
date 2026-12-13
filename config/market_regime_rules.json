@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-13.2",
+  "version": "2026-12-14.1",
   "说明": "大盘综合研判的判定分界，引擎与首页的波动率、国债收益率卡片共用这一份。每个方面由若干读数组成；每个读数按 bands 自上而下取第一个满足的档：min 表示读数不小于该值，gt 表示读数大于该值，两者都没有的档兜住其余读数。signal 为 null 的档只展示、不计分。缺数据的读数与方面不计入，综合分只在有数据的方面之间按权重折算；有数据的方面权重合计低于 min_evidence_weight 时不给结论与仓位。",
   "min_evidence_weight": 0.5,
   "daily_history_max_age_days": 10,
@@ -147,7 +147,7 @@
     "insufficient": {"code": "DATA_INSUFFICIENT", "regime_code": "DATA_INSUFFICIENT", "short": "依据不足",
                      "label": "依据不足，暂不给出仓位建议", "tone": "accent", "model": null}
   },
-  "risk_discipline": "止损按近二十日平均波动幅度的两倍半设置，限定在亏损 7% 到 12% 之间；盈利后从高点回撤两成即止盈",
+  "risk_discipline": "止损线取近 {period} 个交易日最高价下方 {multiple} 倍日均波动幅度，只上移不下移；收盘价跌破即离场",
   "discipline_lines": [
     "只对走势处在上升阶段、且估值没有透支的股票开新仓。",
     "最高级别的消息和尚未核实的传闻，在判断中降低分量。"

@@ -384,7 +384,7 @@ class WatersourceTerminalService(
                 if entry_bars and entry_bars[0] == "daily_archive" and len(entry_bars[1]) >= 22:
                     bars = entry_bars[1]
                     try:
-                        ce = ForensicsAndTrailingExitEngine(chandelier_period=22, chandelier_atr_mult=3.0).compute_chandelier_exit(
+                        ce = ForensicsAndTrailingExitEngine().compute_chandelier_exit(
                             ticker=tk,
                             as_of_date=bars[-1]["date"],
                             high_series=[float(b["high"]) for b in bars],

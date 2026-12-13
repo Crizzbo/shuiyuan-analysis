@@ -156,8 +156,11 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
                 </span>
               )}
               {activeEvent.estimated_duration && (
-                <span className="px-2 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)]">
-                  预期影响周期: {activeEvent.estimated_duration}
+                <span
+                  className="px-2 py-0.5 rounded bg-[var(--bg-card)] border border-dashed border-[var(--border-color)]"
+                  title="按消息类型套用固定规则得出，不是来源原文里的内容，也没有经过核实"
+                >
+                  影响周期（按消息类型估计）: {activeEvent.estimated_duration}
                 </span>
               )}
               {safeExternalUrl && (

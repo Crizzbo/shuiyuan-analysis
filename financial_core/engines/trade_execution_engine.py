@@ -386,7 +386,7 @@ def build_trading_execution_plan(
     chandelier: Optional[Dict[str, Any]] = None
     if len(enriched) >= 22 and tech["has_ohlc"]:
         try:
-            ce = ForensicsAndTrailingExitEngine(chandelier_period=22, chandelier_atr_mult=3.0).compute_chandelier_exit(
+            ce = ForensicsAndTrailingExitEngine().compute_chandelier_exit(
                 ticker=ticker,
                 as_of_date=as_of_date,
                 high_series=highs,
