@@ -34,14 +34,21 @@ class TestOwnerFcfParams(unittest.TestCase):
                     "converge_net_income_floor_multiple"):
             self.assertIn(key, rules)
 
+    def test_sbc_always_deducted_by_default(self):
+        self.assertEqual(load_valuation_params()["owner_fcf"]["sbc_deduct_above_fcf_share"], 0.0)
+        fcf, _, flag = _run(sbc=1.0)  # 1% 也扣
+        self.assertTrue(flag)
+        self.assertEqual(fcf, 99.0)
+        self.assertEqual(_run(sbc=0.0)[0], 100.0)
+        self.assertEqual(_run(sbc=None)[0], 100.0)
+
     def test_sbc_threshold_read_from_config(self):
-        self.assertEqual(_run()[0], 100.0)  # 10% 低于默认门槛
         params = copy.deepcopy(load_valuation_params())
-        params["owner_fcf"]["sbc_deduct_above_fcf_share"] = 0.05
+        params["owner_fcf"]["sbc_deduct_above_fcf_share"] = 0.18
         with patch.object(vcb, "load_valuation_params", return_value=params):
             fcf, _, flag = _run()
-        self.assertTrue(flag)
-        self.assertEqual(fcf, 90.0)
+        self.assertFalse(flag)
+        self.assertEqual(fcf, 100.0)
 
     def test_converge_multiple_shared_with_capex_rule(self):
         params = copy.deepcopy(load_valuation_params())

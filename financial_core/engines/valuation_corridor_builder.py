@@ -100,7 +100,7 @@ def calibrate_owner_fcf(
         out_fcf = round(out_fcf - sbc, 2)
         sbc_adjusted = True
         diagnostics.append(
-            f"真实股东自由现金流 (Owner FCF) 校准：股权激励 (SBC {currency_symbol}{sbc / 1e6:.1f}M) 占报表 FCF 偏高，已全额扣减稀释成本"
+            f"真实股东自由现金流 (Owner FCF) 校准：股权激励 (SBC {currency_symbol}{sbc / 1e6:.1f}M) 是给员工的真实成本，已全额扣减"
         )
 
     if (net_inc > 0 and out_fcf > net_inc * converge_multiple
