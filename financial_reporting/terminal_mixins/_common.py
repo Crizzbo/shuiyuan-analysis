@@ -645,6 +645,8 @@ def build_industry_peers_and_benchmark(
     gm_rng = eco.get("typical_gross_margin_range_pct") or [20.0, 50.0]
     cyclical = load_valuation_params()["cyclical"]
     industry_id = getattr(ind_rep, "industry_id", "") or ""
+    # 区间与存货线的来源（scripts/refresh_industry_benchmarks.py 写入知识库）：同行几家哪年年报，或未经财报核对
+    kb_source = (_safe_read_json(ROOT / "data" / "industry_knowledge" / f"{industry_id}.json", {}) or {}).get("benchmark_source") or {}
     actual_gm_pct: Optional[float] = None
     gm_verdict: Optional[str] = None
     gm_status: Optional[str] = None
@@ -659,7 +661,7 @@ def build_industry_peers_and_benchmark(
             gm_status = "CYCLICAL"
             gm_verdict = (f"{actual_gm_pct:.1f}%，行业常态 {gm_rng[0]:.0f}%~{gm_rng[1]:.0f}%；"
                           f"{cyclical['benchmark_gross_margin_note_zh']}")
-        elif actual_gm_pct >= gm_rng[1]:
+        elif actual_gm_pct > gm_rng[1]:  # 区间两端都算区间内
             gm_status = "ABOVE"
             gm_verdict = f"高于行业常态区间上沿 ({actual_gm_pct:.1f}% vs {gm_rng[0]:.0f}%~{gm_rng[1]:.0f}%，区间仅供参考)"
         elif actual_gm_pct >= gm_rng[0]:
@@ -703,6 +705,8 @@ def build_industry_peers_and_benchmark(
         "dio_verdict": dio_verdict,
         "dio_status": dio_status,
         "industry_dio_warning_days": dio_warn or None,
+        "gross_margin_range_basis_zh": (kb_source.get("gross_margin") or {}).get("basis_zh"),
+        "dio_benchmark_basis_zh": (kb_source.get("inventory") or {}).get("basis_zh") if dio_warn else None,
     } if (gm_status is not None or dio_days is not None or peer_comparison is not None) else None
     return peers, benchmark
 
