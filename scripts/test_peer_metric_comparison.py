@@ -95,6 +95,21 @@ class TestPeerMetricComparison(unittest.TestCase):
         self.assertIn("roic_pct", care_keys)
 
 
+class TestHoldingCompanyOverride(unittest.TestCase):
+    def test_new_holding_company_points_to_annual_report_filer(self) -> None:
+        import tempfile
+        from financial_reporting.terminal_mixins._common import sec_ticker_cik
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "universe").mkdir()
+            rows = {"0": {"cik_str": 2115436, "ticker": "XOM", "title": "ExxonMobil Holdings Corp"},
+                    "1": {"cik_str": 93410, "ticker": "CVX", "title": "Chevron"}}
+            (d / "universe" / "sec_company_tickers.json").write_text(json.dumps(rows), encoding="utf-8")
+            ciks = sec_ticker_cik(d)
+        self.assertEqual(ciks["XOM"], 34088)  # 新控股公司名下暂无年报，改用报送年报的主体
+        self.assertEqual(ciks["CVX"], 93410)
+
+
 class TestNeutralGrossMarginWording(unittest.TestCase):
     class _NoUniverse:
         data_dir = ROOT / ".cache"

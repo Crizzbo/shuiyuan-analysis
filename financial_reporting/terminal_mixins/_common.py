@@ -449,7 +449,13 @@ _LATEST_YEAR_CACHE: Dict[Tuple[str, int], Optional[Dict[str, Any]]] = {}
 
 
 def sec_ticker_cik(data_dir: Path) -> Dict[str, int]:
-    """股票代码 → CIK（SEC 官方 company_tickers 名单），按文件修改时间缓存。"""
+    """股票代码 → CIK（SEC 官方 company_tickers 名单），按文件修改时间缓存。
+
+    控股载体更迭的公司（例如埃克森美孚 2026 年新设控股公司，新 CIK 名下暂无年报）改指向报送年报的主体，
+    与 TieredUniverseManager.CIK_OVERRIDES 同一份名单。
+    """
+    from financial_core.engines.tiered_universe_manager import TieredUniverseManager
+
     path = data_dir / "universe" / "sec_company_tickers.json"
     try:
         key = (str(path), path.stat().st_mtime_ns)
@@ -462,6 +468,8 @@ def sec_ticker_cik(data_dir: Path) -> Dict[str, int]:
             for row in (_safe_read_json(path, {}) or {}).values()
             if isinstance(row, dict) and row.get("ticker") and row.get("cik_str") is not None
         }
+        for tk, cik in TieredUniverseManager.CIK_OVERRIDES.items():
+            _TICKER_CIK_CACHE[key][tk.upper()] = int(cik)
     return _TICKER_CIK_CACHE[key]
 
 
