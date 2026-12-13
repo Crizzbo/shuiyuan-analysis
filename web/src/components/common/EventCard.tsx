@@ -69,7 +69,7 @@ export const EventCard: React.FC<EventCardProps> = ({
           {(() => {
             const catLabel = formatEventCategory(category);
             return catLabel ? (
-              <span className="text-[10px] px-1.5 py-0.2 rounded font-medium bg-[var(--surface-color)] text-[var(--text-secondary)] border border-[var(--border-color)] shrink-0">
+              <span className="text-[10px] px-1.5 py-0.5 rounded font-medium bg-[var(--surface-color)] text-[var(--text-secondary)] border border-[var(--border-color)] shrink-0 whitespace-nowrap">
                 {catLabel}
               </span>
             ) : null;

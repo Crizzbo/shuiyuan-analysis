@@ -4,7 +4,8 @@
 1. 统一管理官方免配置数据来源 (FRED、BOJ、公开 IR 披露、Google Finance 授权源)；
 2. 行情时效与交易时段前置核验 (严禁超 24 小时陈旧数据冒充盘中现价)；
 3. 企业财务事实摄入与刚性平账自检 (总资产 = 总负债 + 股东权益，±0.1% 容差，缺失即阻断)；
-4. 官方已核验批次底账检索与加载 (只读复用 data_sources 真实三表档案)；
+4. 公司档案检索与加载：data_sources 下的批次档案是人工整理资料（未与公告原件核对），
+   三表有 SEC 官方底账时以底账覆盖；“是否有官方三表”只认 official_filing_path；
 5. 缺失数据规范化生成 AI 浏览器补数清单 (Replenishment Gap Manifest)，严禁虚假补数。
 """
 
@@ -26,9 +27,13 @@ from financial_core.engines.quote_freshness_gateway import (
     QuoteVerificationResult,
 )
 from financial_core.engines.sec_edgar_collector import OfficialSecEdgarCollector
+from financial_core.engines.sec_trailing_twelve_months import annual_shares_after_corporate_action, build_trailing_twelve_months
+from financial_core.engines.valuation_params import load_valuation_params
 from financial_core.engines.tiered_universe_manager import TieredUniverseManager
 
 ROOT = Path(__file__).resolve().parents[1]
+SEC_ARCHIVE_DIR = ROOT / "data" / "official_filings" / "sec"
+MANUAL_DOSSIER_KIND = "MANUAL_UNVERIFIED"
 
 
 class UnifiedDataCollectionGateway:
@@ -37,6 +42,7 @@ class UnifiedDataCollectionGateway:
     DEFAULT_GAP_MANIFEST_PATH = ROOT / "data" / "browser-search" / "replenishment_tasks.json"
     _VERIFIED_DOSSIERS_CACHE: Optional[Dict[str, Dict[str, Any]]] = None
     _BATCH_SLICES_CACHE: Optional[Dict[int, List[Dict[str, Any]]]] = None
+    _SEC_CIK_CACHE: Optional[Tuple[int, frozenset]] = None
 
     @classmethod
     def collect_macro_snapshot(cls, as_of_date: Optional[str] = None) -> Dict[str, Any]:
@@ -262,26 +268,74 @@ class UnifiedDataCollectionGateway:
         return sorted((cls._BATCH_SLICES_CACHE or {}).keys())
 
     @classmethod
-    def load_sec_archived_dossier(cls, ticker: str) -> Optional[Dict[str, Any]]:
-        """从本地 SEC 官方底账二级归档中检索并动态提取三表平账档案."""
-        clean_ticker = ticker.upper().strip()
-        manager = TieredUniverseManager.get_instance()
-        record = manager.lookup(clean_ticker, market="US")
-        if not record or not record.cik:
-            return None
+    def _archived_sec_ciks(cls) -> frozenset:
+        """本地已归档 SEC 官方底账的 CIK 集合；目录有增删（修改时间变化）才重读."""
+        try:
+            mtime = SEC_ARCHIVE_DIR.stat().st_mtime_ns
+        except OSError:
+            return frozenset()
+        cached = cls._SEC_CIK_CACHE
+        if cached is None or cached[0] != mtime:
+            cached = (mtime, frozenset(p.stem[3:] for p in SEC_ARCHIVE_DIR.glob("CIK*.json")))
+            cls._SEC_CIK_CACHE = cached
+        return cached[1]
 
-        cache_file = ROOT / "data" / "official_filings" / "sec" / f"CIK{record.cik}.json"
-        if not cache_file.exists():
+    @classmethod
+    def official_filing_path(cls, ticker: str) -> Optional[Path]:
+        """该代码三表的官方底账文件；没有返回 None.
+
+        目前官方来源只有 SEC companyfacts（同一 CIK 的多个股票代码共用一份）；
+        人工整理的批次档案不算。东证官方披露接入后在这里扩展，初筛“有财报”、估值来源标注都以此为准。
+        """
+        record = TieredUniverseManager.get_instance().lookup(ticker.upper().strip(), market="US")
+        if not record or not record.cik or record.cik not in cls._archived_sec_ciks():
             return None
+        return SEC_ARCHIVE_DIR / f"CIK{record.cik}.json"
+
+    @classmethod
+    def is_manual_dossier(cls, ticker: str) -> bool:
+        """是否有人工整理的批次档案（与有无官方三表无关）."""
+        return ticker.upper().strip() in cls.load_all_verified_dossiers_indexed()
+
+    @classmethod
+    def manual_dossier_notice(cls, ticker: str) -> Optional[Dict[str, Any]]:
+        """人工整理档案文字的来源提示；没有人工档案时返回 None."""
+        dossier = cls.load_all_verified_dossiers_indexed().get(ticker.upper().strip())
+        if dossier is None:
+            return None
+        file_name = str(dossier.get("file_name") or "").strip() or None
+        return {
+            "kind": MANUAL_DOSSIER_KIND,
+            "file_name": file_name,
+            "text": (
+                f"以下商业模式、护城河、供应链、催化剂与风险文字来自人工整理的公司档案"
+                f"{f'（{file_name}）' if file_name else ''}，未与公司公告原件核对，仅供参考。"
+            ),
+        }
+
+    @classmethod
+    def load_sec_archived_dossier(cls, ticker: str) -> Optional[Dict[str, Any]]:
+        """从本地 SEC 官方底账二级归档中检索并动态提取三表平账档案.
+
+        raw_financials_table 为最近年报口径（财务造假筛查、报表页按年对比用）；
+        trailing_twelve_months_table 为最近四个季度口径（估值优先用），没有可用季报时为 None，
+        financial_basis_note 写明用了哪个口径或为何沿用年报。
+        """
+        clean_ticker = ticker.upper().strip()
+        cache_file = cls.official_filing_path(clean_ticker)
+        if cache_file is None:
+            return None
+        record = TieredUniverseManager.get_instance().lookup(clean_ticker, market="US")
 
         try:
-            st_ns = cache_file.stat().st_mtime_ns
+            basis_rules = load_valuation_params()["financial_basis"]
+            cache_key = (cache_file.stat().st_mtime_ns, load_valuation_params()["version"])  # 底账或估值参数变了都重算
             sec_cache = getattr(cls, "_SEC_ARCHIVED_CACHE", None)
             if sec_cache is None:
                 sec_cache = {}
                 cls._SEC_ARCHIVED_CACHE = sec_cache
             cached = sec_cache.get(clean_ticker)
-            if cached and cached[0] == st_ns:
+            if cached and cached[0] == cache_key:
                 return dict(cached[1])
             raw_facts = json.loads(cache_file.read_text(encoding="utf-8"))
             extracted = OfficialSecEdgarCollector.extract_aligned_financial_facts(
@@ -289,6 +343,15 @@ class UnifiedDataCollectionGateway:
                 ticker=clean_ticker,
             )
             patch = OfficialSecEdgarCollector.convert_to_dossier_patch(extracted)
+            ttm_table, basis_note = (
+                build_trailing_twelve_months(raw_facts, patch["raw_financials_table"], basis_rules)
+                if basis_rules["use_trailing_twelve_months"] else (None, "参数关闭最近四季口径，沿用年报")
+            )
+            if ttm_table is None:  # 沿用年报时股本按最新报告封面核对（拆股后报价已是新股数）
+                cover_shares, shares_note = annual_shares_after_corporate_action(raw_facts, patch["raw_financials_table"], basis_rules)
+                if cover_shares is not None:
+                    patch["raw_financials_table"] = {**patch["raw_financials_table"], "shares": cover_shares}
+                    basis_note = f"{basis_note}；{shares_note}"
             res_obj = {
                 "overview": {
                     "ticker": clean_ticker,
@@ -300,15 +363,17 @@ class UnifiedDataCollectionGateway:
                 },
                 "financial_unit": "usd",
                 **patch,
+                "trailing_twelve_months_table": ttm_table,
+                "financial_basis_note": basis_note,
             }
-            sec_cache[clean_ticker] = (st_ns, res_obj)
+            sec_cache[clean_ticker] = (cache_key, res_obj)
             return dict(res_obj)
         except Exception:
             return None
 
     @classmethod
     def load_verified_batch_dossier(cls, ticker: str) -> Optional[Dict[str, Any]]:
-        """从项目内已核验官方批次或本地 SEC 官方底账中检索指定公司的完整档案数据."""
+        """检索公司档案：人工整理档案（三表有 SEC 底账时以底账覆盖），否则只用 SEC 底账."""
         clean_ticker = ticker.upper().strip()
         all_dossiers = cls.load_all_verified_dossiers_indexed()
         if clean_ticker in all_dossiers:
@@ -318,6 +383,8 @@ class UnifiedDataCollectionGateway:
             if sec_patch:
                 merged = dict(d)
                 merged["raw_financials_table"] = sec_patch["raw_financials_table"]
+                merged["trailing_twelve_months_table"] = sec_patch.get("trailing_twelve_months_table")
+                merged["financial_basis_note"] = sec_patch.get("financial_basis_note")
                 if "facts" in sec_patch:
                     merged_facts = dict(merged.get("facts", {}))
                     merged_facts.update(sec_patch["facts"])
@@ -402,3 +469,37 @@ class UnifiedDataCollectionGateway:
 
         target_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
         return manifest
+
+
+def load_sec_history_and_quarter(
+    data_dir: Path,
+    ticker: str,
+    max_years: int = 4,
+) -> Tuple[List[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    """一次读取本地 SEC CIK 归档，同步提取近 3-4 年连续年报走势与最新单季 (10-Q) 同比动量."""
+    clean_t = ticker.strip().upper()
+    univ = TieredUniverseManager.get_instance()
+    univ.load_universe()
+    rec = univ.lookup(clean_t, "US")
+    cik = str(rec.cik).zfill(10) if (rec and rec.cik) else None
+    if not cik:
+        prog_path = data_dir / "pipeline_state" / "sec_collection_progress.json"
+        if prog_path.is_file():
+            try:
+                p_rec = json.loads(prog_path.read_text(encoding="utf-8")).get("records", {}).get(clean_t) or {}
+                if p_rec.get("cik"):
+                    cik = str(p_rec["cik"]).zfill(10)
+            except Exception:
+                pass
+    if not cik:
+        return [], None
+    sec_path = data_dir / "official_filings" / "sec" / f"CIK{cik}.json"
+    if not sec_path.is_file():
+        return [], None
+    try:
+        companyfacts = json.loads(sec_path.read_text(encoding="utf-8"))
+        hist = OfficialSecEdgarCollector.extract_multi_year_history(companyfacts, max_years=max_years)
+        q_pulse = OfficialSecEdgarCollector.extract_latest_quarterly_pulse(companyfacts)
+        return hist, q_pulse
+    except Exception:
+        return [], None

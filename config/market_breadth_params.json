@@ -1,0 +1,70 @@
+{
+  "version": "2026-12-06.2",
+  "说明": "大盘页“均线站上率与 52 周新高新低”的解读规则（financial_reporting/market_breadth_reading.py 读取）。解读按读数落在哪一档生成，页面只显示、不自带结论。分档为主观规则，非统计结果；50 日线 45%/60% 与 52 周净新高 +50/-100 的分界与大盘六维综合研判（holistic_market_synthesis_engine）一致，改动须两处同步。有足够历史的股票少于 min_eligible 只时不给读数（此前会用当日上涨家数占比顶替）。改动请升级 version。",
+  "min_eligible": 30,
+  "tiers": [
+    {
+      "id": "ma20",
+      "window": 20,
+      "title": "20 日均线站上率",
+      "role": "短线强弱",
+      "definition_zh": "收盘价高于自身 20 日均线的股票占比，反映短线买盘强弱；变化快，适合观察短线超买超卖。",
+      "bands": [
+        {"below": 20, "status": "OVERSOLD", "tone": "negative", "status_zh": "短线超卖", "meaning_zh": "八成以上股票跌破短期均线，短线情绪极度悲观，常见于急跌末段"},
+        {"below": 50, "status": "WEAK", "tone": "negative", "status_zh": "短线偏弱", "meaning_zh": "不到一半的股票站上短期均线，短线买盘偏弱"},
+        {"below": 70, "status": "HEALTHY", "tone": "positive", "status_zh": "短线健康", "meaning_zh": "多数股票站上短期均线，短线买盘积极"},
+        {"below": null, "status": "OVERBOUGHT", "tone": "hot", "status_zh": "短线过热", "meaning_zh": "七成以上股票站上短期均线，短线过热，注意回踩"}
+      ]
+    },
+    {
+      "id": "ma50",
+      "window": 50,
+      "title": "50 日均线站上率",
+      "role": "中期趋势",
+      "definition_zh": "收盘价高于自身 50 日均线的股票占比，反映中期波段趋势的普遍程度。",
+      "bands": [
+        {"below": 30, "status": "WEAK", "tone": "negative", "status_zh": "中期弱势", "meaning_zh": "七成以上股票跌破中期均线，中期趋势普遍转弱"},
+        {"below": 45, "status": "SOFT", "tone": "negative", "status_zh": "中期偏弱", "meaning_zh": "多数股票在中期均线下方，中期买盘不足"},
+        {"below": 60, "status": "NEUTRAL", "tone": "neutral", "status_zh": "中期中性", "meaning_zh": "站上与跌破中期均线的股票大致各半，方向未明"},
+        {"below": null, "status": "TAILWIND", "tone": "positive", "status_zh": "中期顺风", "meaning_zh": "六成以上股票站上中期均线，中期趋势顺风"}
+      ]
+    },
+    {
+      "id": "ma150",
+      "window": 150,
+      "title": "150 日均线站上率",
+      "role": "趋势是否确立",
+      "definition_zh": "收盘价高于自身 150 日均线的股票占比；站上 150 日线是趋势选股模板的条件之一，用来看上升趋势在全市场确立的普遍程度。",
+      "bands": [
+        {"below": 30, "status": "NOT_ESTABLISHED", "tone": "negative", "status_zh": "趋势普遍未确立", "meaning_zh": "七成以上股票在 150 日线下方，多数股票尚未进入上升趋势"},
+        {"below": 50, "status": "MIXED", "tone": "neutral", "status_zh": "趋势分化", "meaning_zh": "少数股票确立上升趋势，多数仍在整理或下行"},
+        {"below": 70, "status": "ESTABLISHED", "tone": "positive", "status_zh": "趋势多数确立", "meaning_zh": "多数股票处于上升趋势"},
+        {"below": null, "status": "BROAD", "tone": "hot", "status_zh": "趋势广泛确立", "meaning_zh": "七成以上股票处于上升趋势，趋势广泛但已偏热"}
+      ]
+    },
+    {
+      "id": "ma200",
+      "window": 200,
+      "title": "200 日均线站上率",
+      "role": "长期强弱",
+      "definition_zh": "收盘价高于自身 200 日均线的股票占比，常用来区分长期强势与弱势市场；与指数对照可看出上涨是否只靠少数大盘股。",
+      "bands": [
+        {"below": 30, "status": "WEAK", "tone": "negative", "status_zh": "长期弱势", "meaning_zh": "七成以上股票在长期均线下方，市场整体处于长期弱势"},
+        {"below": 50, "status": "SOFT", "tone": "negative", "status_zh": "长期偏弱", "meaning_zh": "多数股票在长期均线下方，指数若上涨多靠少数大盘股"},
+        {"below": 70, "status": "HEALTHY", "tone": "positive", "status_zh": "长期健康", "meaning_zh": "多数股票在长期均线上方，长期趋势健康"},
+        {"below": null, "status": "STRONG", "tone": "hot", "status_zh": "长期广度强", "meaning_zh": "七成以上股票在长期均线上方，广度强但已偏热"}
+      ]
+    }
+  ],
+  "high_low": {
+    "role": "新高新低对比",
+    "definition_zh": "收盘价在 52 周最高价 1% 以内计为接近新高，在 52 周最低价 1% 以内计为接近新低（需至少 200 个交易日历史）；净差 = 新高家数 − 新低家数。",
+    "strong_net": 50,
+    "weak_net": -100,
+    "bands": {
+      "NET_EXPANSION": {"tone": "positive", "status_zh": "新高明显占优", "meaning_zh": "接近新高的股票明显多于接近新低的股票，强势股在扩散"},
+      "BALANCED": {"tone": "neutral", "status_zh": "新高新低大致均衡", "meaning_zh": "新高与新低家数相差不大，市场方向未明"},
+      "NET_CONTRACTION": {"tone": "negative", "status_zh": "新低明显占优", "meaning_zh": "接近新低的股票明显多于接近新高的股票，弱势在扩散"}
+    }
+  }
+}

@@ -9,6 +9,7 @@ import sqlite3
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
+from ..macro_snapshot import ARCHIVE_DB_REL, load_macro_snapshot
 from .common import (
     AuditRuleResult,
     DataAnomalyItem,
@@ -325,19 +326,6 @@ class AuditFilingsMacroMixin:
                     sched_inds = parsed.get("indicators") or []
                     if row[1] and (not updated_at or row[1] > str(updated_at)):
                         updated_at = row[1]
-                jgb_row = conn.execute(
-                    "SELECT result FROM market_archive WHERE symbol='JGB10Y'"
-                ).fetchone()
-                if jgb_row and jgb_row[0]:
-                    j_meta = json.loads(jgb_row[0])
-                    j_rp = j_meta.get("result_path")
-                    if j_rp and (self.root / j_rp).is_file():
-                        j_recs = json.loads((self.root / j_rp).read_bytes()).get("records") or []
-                        for jr in reversed(j_recs):
-                            if isinstance(jr.get("JGB10Y"), (int, float)):
-                                jgb10_val = float(jr["JGB10Y"])
-                                jgb_date = str(jr.get("observation_date") or "")[:10]
-                                break
                 conn.close()
             except Exception:
                 pass
@@ -361,38 +349,21 @@ class AuditFilingsMacroMixin:
             except Exception:
                 raw_items_tnx = None
 
-        # 补充纳管 data/macro/ 官方主权与 CBOE 每日归档 (Treasury / MOF JGB / Cboe PCR / BLS)
+        # 官方利率与期权统计：统一读数入口（财政部 / 日本财务省 / Cboe 归档）
+        macro = load_macro_snapshot(self.root / ARCHIVE_DB_REL)
         ust_date = ""
         cboe_pcr_val: Optional[float] = None
         cboe_date = ""
-        macro_dir = self.data_dir / "macro"
-        if macro_dir.is_dir():
-            try:
-                ust_f = macro_dir / "us_treasury_yields_latest.json"
-                if ust_f.is_file():
-                    ust_l = json.loads(ust_f.read_text(encoding="utf-8")).get("latest") or {}
-                    if isinstance(ust_l.get("dgs10"), (int, float)):
-                        ust_date = str(ust_l.get("date") or "")[:10]
-                        if raw_items_tnx is None:
-                            raw_items_tnx = float(ust_l["dgs10"])
-                        if not tnx_live_date or ust_date > tnx_live_date:
-                            tnx_live_date = ust_date
-                mof_f = macro_dir / "mof_jgb_latest.json"
-                if mof_f.is_file():
-                    mof_l = json.loads(mof_f.read_text(encoding="utf-8")).get("latest") or {}
-                    if isinstance(mof_l.get("JGB10Y"), (int, float)):
-                        m_dt = str(mof_l.get("observation_date") or "")[:10]
-                        if m_dt and (not jgb_date or m_dt >= jgb_date):
-                            jgb10_val = float(mof_l["JGB10Y"])
-                            jgb_date = m_dt
-                pcr_f = macro_dir / "cboe_pcr_latest.json"
-                if pcr_f.is_file():
-                    pcr_doc = json.loads(pcr_f.read_text(encoding="utf-8"))
-                    if isinstance(pcr_doc.get("total_put_call_ratio"), (int, float)):
-                        cboe_pcr_val = float(pcr_doc["total_put_call_ratio"])
-                        cboe_date = str(pcr_doc.get("trade_date") or "")[:10]
-            except Exception:
-                pass
+        if "us_10y" in macro:
+            ust_date = macro["us_10y"].observation_date
+            if raw_items_tnx is None:
+                raw_items_tnx = macro["us_10y"].value
+            if not tnx_live_date or ust_date > tnx_live_date:
+                tnx_live_date = ust_date
+        if "jgb_10y" in macro:
+            jgb10_val, jgb_date = macro["jgb_10y"].value, macro["jgb_10y"].observation_date
+        if "pcr_total" in macro:
+            cboe_pcr_val, cboe_date = macro["pcr_total"].value, macro["pcr_total"].observation_date
 
         raw_items: List[Tuple[str, Any]] = []
         if isinstance(indicators, dict):
@@ -450,11 +421,11 @@ class AuditFilingsMacroMixin:
         if dt_ref:
             stale_hours = max(0.0, (time.time() - dt_ref.timestamp()) / 3600.0)
 
-        fred_lag_days = 0
+        ind_lag_days = 0
         if latest_ind_asof and len(latest_ind_asof) >= 10:
             try:
                 d_obs = datetime.fromisoformat(latest_ind_asof[:10]).date()
-                fred_lag_days = (datetime.now(timezone.utc).date() - d_obs).days
+                ind_lag_days = (datetime.now(timezone.utc).date() - d_obs).days
             except Exception:
                 pass
         primary_lag_days = 0
@@ -463,9 +434,9 @@ class AuditFilingsMacroMixin:
                 d_p = datetime.fromisoformat(latest_primary_asof[:10]).date()
                 primary_lag_days = (datetime.now(timezone.utc).date() - d_p).days
             except Exception:
-                primary_lag_days = fred_lag_days
+                primary_lag_days = ind_lag_days
         else:
-            primary_lag_days = fred_lag_days
+            primary_lag_days = ind_lag_days
 
         macro_fresh_ok = primary_lag_days <= 5 and (stale_hours <= 48.0 or primary_lag_days <= 3)
         if not macro_fresh_ok:
@@ -543,7 +514,7 @@ class AuditFilingsMacroMixin:
                 + (f" · US Treasury={ust_date}" if ust_date else "")
                 + (f" · MOF JGB10Y={jgb_date}" if jgb_date else "")
                 + (f" · Cboe PCR={cboe_pcr_val:.2f} ({cboe_date})" if cboe_pcr_val is not None else "")
-                + (f" · FRED={latest_ind_asof[:10]} (滞后 {fred_lag_days} 天)" if latest_ind_asof else "")
+                + (f" · 官方利率归档={latest_ind_asof[:10]} (滞后 {ind_lag_days} 天)" if latest_ind_asof else "")
             ),
         )
         rules.extend([r1, r2, r3])

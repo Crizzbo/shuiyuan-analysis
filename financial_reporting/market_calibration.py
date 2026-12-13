@@ -1,0 +1,288 @@
+"""每日市场校准：反推市场整体要求的回报率，并给出各行业贝塔收缩目标。
+
+为什么需要：个股估值的“中性公允价”若沿用教科书式固定风险溢价，在高利率、高估值环境里
+会把六七成股票都判成透支，失去选股区分度。改为每天从全市场价格反推“市场整体正在要求的回报”，
+中性价就衡量“相对市场的贵贱”；保守底价仍用长期常规回报，两种视角同时保留。
+
+存放：data/snapshots/market_calibration/<交易日>/<市场>__<生成时间>.json，只追加、不覆盖。
+估值读取：取不晚于当前行情交易日、且在 max_age_days 天以内的最新一份；没有就明示改用长期常规回报。
+"""
+
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional, Tuple
+from statistics import median
+
+from financial_core.engines.market_calibration_math import (
+    BetaEstimate,
+    BetaPrior,
+    CashFlowStream,
+    aggregate_value,
+    build_beta_priors,
+    solve_implied_return,
+)
+from financial_core.engines.valuation_params import load_valuation_params, valuation_params_version
+from finance_tools.governance_and_pipeline.append_only_store import write_append_only
+from financial_reporting.analysis_snapshot import quote_trading_date
+
+SCHEMA = "market_calibration.v1"
+
+
+def calibration_root(data_dir: Path) -> Path:
+    return Path(data_dir) / "snapshots" / "market_calibration"
+
+
+def build_market_calibration(svc: Any, market: str) -> Dict[str, Any]:
+    """用该市场全部有效行情的成分股生成校准内容（不落盘）。"""
+    from financial_reporting.terminal_mixins._common import resolve_empirical_risk_profile, sec_primary_listing
+
+    params = load_valuation_params()
+    mi = params["market_implied"]
+    shrink = params["cost_of_capital"]["beta_shrinkage"]
+    quotes_map, as_of_iso = svc._read_latest_raw_quotes()
+    members = {t: q for t, q in quotes_map.items() if q.get("is_valid") and q.get("market") == market}
+    # 同一家公司的优先股、票据、其他股份类别与场外重复挂牌共用母公司现金流，只按主交易代码计一次
+    primary = sec_primary_listing(Path(svc.data_dir)) if market == "US" else {}
+    secondary = sorted(t for t in members if primary.get(t, t) != t)
+    for t in secondary:
+        members.pop(t)
+
+    streams: List[CashFlowStream] = []
+    betas: Dict[str, List[BetaEstimate]] = defaultdict(list)
+    rates: List[float] = []
+    trading_date = calibration_trading_date(members.values(), market)
+    admitted = frozenset(mi["admitted_filing_provenances"])
+    unofficial = 0
+    for ticker in sorted(members):
+        code, env = svc.auto_calculate_company_valuation(ticker, quotes_map=quotes_map, as_of_iso=as_of_iso, skip_ledger_verify=True)
+        if code != 200 or not env.get("ok"):
+            continue
+        data = env["data"]
+        risk = resolve_empirical_risk_profile(svc, ticker, market)
+        if risk.get("raw_beta") is not None:
+            betas[str(data.get("industry_id") or "")].append(
+                BetaEstimate(raw=risk["raw_beta"], standard_error=risk["raw_beta_se"], observations=risk["matched_days"])
+            )
+        stream, reason = constituent_stream(data, admitted)
+        if stream is None:
+            if reason == "UNOFFICIAL_FILING":
+                unofficial += 1
+            continue
+        streams.append(stream)
+        rates.append(float(data["underlying_facts"]["risk_free_rate"]))
+
+    priors, market_prior = build_beta_priors(
+        betas, min_members=shrink["industry_min_members"], market_mean=shrink["market_mean"],
+        min_variance=shrink["min_prior_variance"],
+    )
+    risk_free = median(rates) if rates else None
+    implied = None
+    status = "INSUFFICIENT_CONSTITUENTS"
+    if len(streams) >= mi["min_constituents"] and risk_free is not None:
+        lo, hi = mi["solve_bounds"]
+        # 下限必须高于所有成分股的永续增速，否则终值公式无意义
+        lo = max(lo, max(s.terminal_growth for s in streams) + 0.001)
+        implied = solve_implied_return(streams, lower=lo, upper=hi)
+        status = "SOLVED" if implied is not None else "NO_SOLUTION"
+    implied_erp = (implied - risk_free) if implied is not None else None
+    if implied_erp is not None and not (mi["erp_bounds"][0] <= implied_erp <= mi["erp_bounds"][1]):
+        status = "OUT_OF_BOUNDS"
+
+    long_run_erp = params["cost_of_capital"]["equity_risk_premium"]["normal"]
+    market_gap = None
+    if streams and risk_free is not None:
+        value_long_run = aggregate_value(streams, risk_free + long_run_erp)
+        market_gap = sum(s.enterprise_value for s in streams) / value_long_run - 1.0
+
+    payload = {
+        "schema": SCHEMA,
+        "market": market,
+        "trading_date": trading_date,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "valuation_params_version": valuation_params_version(),
+        "status": status,
+        "constituents": len(streams),
+        "admitted_filing_provenances": sorted(admitted),
+        # 估值可用、但三表不是官方底账而未计入反推的公司数
+        "excluded_unofficial_filings": unofficial,
+        # 同一家公司的非主交易代码（优先股、票据、其他股份类别、场外重复挂牌），未计入反推
+        "excluded_secondary_listings": len(secondary),
+        "risk_free_rate": risk_free,
+        "implied_return": implied,
+        "implied_erp": implied_erp,
+        "long_run_erp": long_run_erp,
+        "market_premium_over_long_run_pct": round(market_gap * 100.0, 1) if market_gap is not None else None,
+        "beta_priors": {
+            "market": _prior_dict(market_prior),
+            "industries": {k: _prior_dict(v) for k, v in sorted(priors.items())},
+        },
+    }
+    return payload
+
+
+def calibration_trading_date(quotes: Iterable[Dict[str, Any]], market: str) -> Optional[str]:
+    """校准所属交易日：该市场多数有效行情所在的交易日（并列取较晚者）。
+
+    取全部行情而非只取计入反推的公司，没有公司可计入时也能落一份“样本不足”的记录；
+    取多数而非最晚，避免 24 小时交易的美元指数等个别行情把日期带到下一天。
+    """
+    counts = Counter(day for day in (quote_trading_date(q, market) for q in quotes) if day)
+    return max(counts, key=lambda day: (counts[day], day)) if counts else None
+
+
+def constituent_stream(data: Dict[str, Any], admitted: frozenset) -> Tuple[Optional[CashFlowStream], Optional[str]]:
+    """一家公司能否计入市场反推：须为现金流折现估值、有净负债、末年现金流为正，且三表来自官方底账。
+
+    返回 (现金流, None)，或 (None, 不计入原因)。
+    """
+    facts = data.get("underlying_facts") or {}
+    base = (data.get("valuation_corridor") or {}).get("base_fair_value") or {}
+    forecast = base.get("forecast") or []
+    if data.get("valuation_model") != "MULTISTAGE_FCFF_DCF" or facts.get("net_debt") is None or not forecast:
+        return None, "NOT_DCF"
+    cash_flows = tuple(float(row["cash_flow"]) for row in forecast)
+    if cash_flows[-1] <= 0:
+        return None, "NEGATIVE_TERMINAL_CASH_FLOW"
+    if facts.get("filing_provenance") not in admitted:
+        return None, "UNOFFICIAL_FILING"
+    return CashFlowStream(
+        cash_flows=cash_flows,
+        terminal_growth=float(base["terminal_growth_pct"]) / 100.0,
+        enterprise_value=float(facts["market_equity"]) + float(facts["net_debt"]),
+    ), None
+
+
+def _prior_dict(prior: BetaPrior) -> Dict[str, Any]:
+    return {"mean": round(prior.mean, 4), "variance": round(prior.variance, 5), "members": prior.members, "scope": prior.scope}
+
+
+def write_calibration(data_dir: Path, payload: Dict[str, Any]) -> Path:
+    if not payload.get("trading_date"):
+        raise ValueError(f"{payload['market']} 市场没有可用的当日行情，不生成市场校准")
+    return write_append_only(calibration_root(data_dir), payload["trading_date"], payload["market"], payload)
+
+
+def load_latest_calibration(data_dir: Path, market: str, as_of_day: Optional[str]) -> Optional[Dict[str, Any]]:
+    """不晚于 as_of_day、且在有效天数内的最新一份校准；没有返回 None。"""
+    import json
+
+    root = calibration_root(data_dir)
+    if not as_of_day or not root.is_dir():
+        return None
+    files = sorted(
+        (p for p in root.glob(f"*/{market}__*.json") if p.parent.name <= as_of_day),
+        key=lambda p: (p.parent.name, p.name),
+    )
+    if not files:
+        return None
+    max_age = load_valuation_params()["market_implied"]["max_age_days"]
+    if (date.fromisoformat(as_of_day) - date.fromisoformat(files[-1].parent.name)).days > max_age:
+        return None
+    payload = json.loads(files[-1].read_text(encoding="utf-8"))
+    payload["calibration_file"] = files[-1].relative_to(Path(data_dir).parent).as_posix()
+    return payload
+
+
+def beta_prior_for(calibration: Optional[Dict[str, Any]], industry_id: str) -> BetaPrior:
+    """行业收缩目标：优先当日校准中的行业值，其次全市场值；都没有时用参数文件默认值。"""
+    if calibration:
+        priors = calibration.get("beta_priors") or {}
+        row = (priors.get("industries") or {}).get(industry_id) or priors.get("market")
+        if row:
+            return BetaPrior(mean=row["mean"], variance=row["variance"], members=row["members"], scope=row["scope"])
+    shrink = load_valuation_params()["cost_of_capital"]["beta_shrinkage"]
+    return BetaPrior(mean=shrink["market_mean"], variance=shrink["default_prior_variance"], members=0, scope="DEFAULT")
+
+
+def usable_implied_erp(calibration: Optional[Dict[str, Any]]) -> Optional[float]:
+    """校准状态为 SOLVED 时返回市场隐含风险溢价，否则 None（调用方改用长期常规值并明示）。"""
+    if calibration and calibration.get("status") == "SOLVED" and calibration.get("implied_erp") is not None:
+        return float(calibration["implied_erp"])
+    return None
+
+
+@dataclass(frozen=True)
+class CostOfCapitalChoice:
+    """贝塔与风险溢价的取值及来源说明；估值与模型套件共用，保证两处资本成本一致。"""
+
+    beta: float
+    beta_basis: str
+    beta_basis_zh: str
+    base_erp: float  # 中性价：市场隐含（取不到时为长期常规），已含小盘溢价
+    long_run_erp: float  # 保守价：长期常规，已含小盘溢价
+    erp_basis: str  # MARKET_IMPLIED / LONG_RUN
+    erp_basis_zh: str
+    calibration: Optional[Dict[str, Any]]
+    notices: List[str]
+
+
+def resolve_cost_of_capital_choice(
+    svc: Any,
+    *,
+    ticker: str,
+    market: str,
+    industry_id: str,
+    quote: Dict[str, Any],
+    raw_vix: float,
+    small_cap_add: float = 0.0,
+    adj_beta: Optional[float] = None,
+    preloaded_bars: Optional[List[Dict[str, Any]]] = None,
+) -> CostOfCapitalChoice:
+    from financial_core.engines.market_calibration_math import shrink_beta
+    from financial_reporting.terminal_mixins._common import resolve_empirical_risk_profile
+
+    coc = load_valuation_params()["cost_of_capital"]
+    erp = coc["equity_risk_premium"]
+    long_run = erp["high_vix"] if raw_vix >= erp["high_vix_threshold"] else erp["normal"]
+    calibration = load_latest_calibration(svc.data_dir, market, quote_trading_date(quote, market))
+    implied = usable_implied_erp(calibration)
+    if implied is not None:
+        erp_basis_zh = f"市场隐含回报反推 {implied * 100:.2f}%（{calibration['trading_date']}，{calibration['constituents']} 家官方财报成分股）"
+    elif calibration and calibration.get("status") == "INSUFFICIENT_CONSTITUENTS":
+        erp_basis_zh = (
+            f"长期常规 {long_run * 100:.1f}%（{calibration['trading_date']} 市场反推样本不足："
+            f"官方财报成分股 {calibration['constituents']} 家，需至少 {load_valuation_params()['market_implied']['min_constituents']} 家）"
+        )
+    else:
+        erp_basis_zh = f"长期常规 {long_run * 100:.1f}%（当日未取得可用的市场隐含回报）"
+
+    notices: List[str] = []
+    risk = resolve_empirical_risk_profile(svc, ticker, market, preloaded_bars=preloaded_bars)
+    prior = beta_prior_for(calibration, industry_id)
+    prior_zh = {"INDUSTRY": f"行业（{industry_id}，{prior.members} 家）", "MARKET": "全市场", "DEFAULT": "全市场默认"}[prior.scope]
+    if adj_beta is not None:
+        beta, basis, basis_zh = adj_beta, "USER_CUSTOM_BETA", "用户自定义压力测试 Beta"
+    else:
+        estimate = (
+            BetaEstimate(raw=risk["raw_beta"], standard_error=risk["raw_beta_se"], observations=risk["matched_days"])
+            if risk.get("raw_beta") is not None else None
+        )
+        shrunk, weight = shrink_beta(estimate, prior, mean_reversion=coc["beta_shrinkage"]["mean_reversion_weight"])
+        lo, hi = coc["beta_shrinkage"]["final_bounds"]
+        beta = round(max(lo, min(hi, shrunk)), 4)
+        if estimate is not None:
+            basis = f"SHRUNK_TO_{prior.scope}"
+            basis_zh = (
+                f"相对 {risk['benchmark_symbol']} 实测 {estimate.observations} 日回归 {estimate.raw:.2f}"
+                f"（可信度权重 {weight:.0%}），向{prior_zh}平均 {prior.mean:.2f} 收缩，再向 1 回归"
+            )
+        else:
+            basis = f"{prior.scope}_PRIOR"
+            basis_zh = f"日线重合样本不足 30 日 · 采用{prior_zh}平均贝塔 {prior.mean:.2f}"
+        if beta != round(shrunk, 4):
+            notices.append(f"贝塔合理区间保护：收缩后贝塔 {shrunk:.2f} 超出 {lo}~{hi}，按 {beta:.2f} 计")
+    return CostOfCapitalChoice(
+        beta=beta,
+        beta_basis=basis,
+        beta_basis_zh=basis_zh,
+        base_erp=(implied if implied is not None else long_run) + small_cap_add,
+        long_run_erp=long_run + small_cap_add,
+        erp_basis="MARKET_IMPLIED" if implied is not None else "LONG_RUN",
+        erp_basis_zh=erp_basis_zh,
+        calibration=calibration,
+        notices=notices,
+    )

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { LogItem, LogFileContentData, LogFileInfo } from '../types/api'
 import { api } from '../services/api'
 import { Pagination } from './Pagination'
-import { formatDeviceTime, toChinese } from '../utils/format'
+import { formatDeviceTime, formatNumber, toChinese } from '../utils/format'
 import { getErrorMessage, showToast } from '../utils/toast'
 import { RefreshIcon, TerminalIcon, XIcon } from './common'
 
@@ -340,7 +340,7 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
               <span className="font-bold">{previewFile?.filename || '正在读取磁盘原档...'}</span>
               {previewFile && (
                 <span className="text-[11px] text-slate-400">
-                  显示末尾 {previewFile.lines.length} 行 · 文件总计 {previewFile.total_lines} 行 · {(previewFile.size_bytes / 1024).toFixed(1)} KB
+                  显示末尾 {previewFile.lines.length} 行 · 文件总计 {previewFile.total_lines} 行 · {formatNumber(previewFile.size_bytes / 1024, { digits: 1 })} KB
                 </span>
               )}
             </div>

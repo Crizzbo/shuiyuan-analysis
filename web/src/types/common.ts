@@ -24,6 +24,8 @@ export interface HealthData {
   ledger_valid: boolean
   ledger_error: string | null
   ledger_total_predictions: number
+  /** 附有行情出处、可回查当日基准价的记录数（早期记录没有出处） */
+  ledger_verifiable_predictions: number
   latest_data_ts: string
   ready_asset_count: number
   pipeline_state: string
@@ -34,10 +36,18 @@ export interface HealthData {
   open_positions_count?: number
   sse_subscribers?: number
   scheduler_alive?: boolean
+  scheduler_heartbeat?: {
+    last_beat_at: string | null
+    mode: 'service' | 'cycle' | null
+    age_minutes: number | null
+    stale: boolean
+  } | null
   http_metrics?: {
     requests_total: number
     errors_5xx: number
     avg_latency_ms: number
+    median_latency_ms?: number
+    p95_latency_ms?: number
   }
 }
 
@@ -49,6 +59,15 @@ export interface KpiItem {
   unit?: string
   subtext?: string
   tone: 'good' | 'warning' | 'accent' | 'critical' | 'info' | string
+}
+
+/** 行情时效标签：后端按 config/quote_freshness_labels.json 生成，页面只显示 text_zh */
+export interface QuoteFreshness {
+  status: string
+  label_zh: string
+  tone: 'live' | 'baseline' | 'stale' | 'missing' | string
+  as_of_date: string | null
+  text_zh: string
 }
 
 export interface MarketQuoteItem {
@@ -67,12 +86,19 @@ export interface MarketQuoteItem {
   staleness_status?: string
   is_valid: boolean
   data_status: 'FRESH' | 'PREVIOUS_CLOSE' | 'STALE_BLOCKED' | 'NOT_CONFIGURED' | string
+  freshness?: QuoteFreshness | null
   source?: string
   source_file?: string
   sparkline_data?: number[]
   sparkline_dates?: string[]
   sparkline_basis?: string
   sparkline_period?: string
+}
+
+/** 公司名称索引（后端名称表 config/company_names.json）：names 为代码到简称，aliases 为简称或检索词到代码 */
+export interface CompanyNameIndex {
+  names: Record<string, string>
+  aliases: Record<string, string>
 }
 
 export interface TickerSparklineData {

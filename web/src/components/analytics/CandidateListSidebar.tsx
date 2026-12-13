@@ -1,6 +1,10 @@
 import type { FormEvent } from 'react'
 import type { CandidatesData } from '../../types/api'
 import { Pagination } from '../Pagination'
+import { mosBadge, trendBadge } from '../../utils/marketTone'
+import { ValuationIndexPill } from '../common'
+import { valuationIndexNote, valuationIndexState } from '../../utils/valuationIndex'
+import { formatMoney, formatMultiple, formatNumber, formatPct } from '../../utils/format'
 
 interface CandidateListSidebarProps {
   candidatesData: CandidatesData | null
@@ -8,7 +12,11 @@ interface CandidateListSidebarProps {
   assetCategoryFilter: string
   sepaStageFilter: 'ALL' | 'PIVOT_READY' | 'WATCHLIST' | 'STAGE2'
   filingsOnly: boolean
+  valueOnly: boolean
+  qYoyOnly: boolean
   watchlistOnly: boolean
+  maxBudgetJpy: number | null
+  includeOddLot: boolean
   sortBy: string
   watchlist: string[]
   selectedTicker: string
@@ -20,7 +28,11 @@ interface CandidateListSidebarProps {
   onAssetCategoryChange: (cat: string) => void
   onSepaStageChange: (stage: 'ALL' | 'PIVOT_READY' | 'WATCHLIST' | 'STAGE2') => void
   onToggleFilingsOnly: () => void
+  onToggleValueOnly: () => void
+  onToggleQYoyOnly: () => void
   onToggleWatchlistOnly: () => void
+  onMaxBudgetChange: (budget: number | null) => void
+  onToggleOddLot: () => void
   onSortByChange: (sort: string) => void
   onToggleWatchlist: (ticker: string) => void
   onSearchChange: (q: string) => void
@@ -45,7 +57,11 @@ export function CandidateListSidebar({
   assetCategoryFilter,
   sepaStageFilter,
   filingsOnly,
+  valueOnly,
+  qYoyOnly,
   watchlistOnly,
+  maxBudgetJpy,
+  includeOddLot,
   sortBy,
   watchlist,
   selectedTicker,
@@ -57,7 +73,11 @@ export function CandidateListSidebar({
   onAssetCategoryChange,
   onSepaStageChange,
   onToggleFilingsOnly,
+  onToggleValueOnly,
+  onToggleQYoyOnly,
   onToggleWatchlistOnly,
+  onMaxBudgetChange,
+  onToggleOddLot,
   onSortByChange,
   onToggleWatchlist,
   onSearchChange,
@@ -77,7 +97,7 @@ export function CandidateListSidebar({
             标的资产池索引
           </span>
           <span className="text-[11px] font-mono text-[var(--text-muted)]">
-            {candidatesData?.total ? `共 ${candidatesData.total.toLocaleString()} 家` : '加载中…'}
+            {candidatesData?.total ? `共 ${formatNumber(candidatesData.total)} 家` : '加载中…'}
           </span>
         </div>
 
@@ -100,13 +120,13 @@ export function CandidateListSidebar({
         </div>
 
         {/* 多资产自适应分类过滤胶囊 */}
-        <div className="grid grid-cols-5 gap-0.5 sm:gap-1 bg-[var(--surface-color)] p-0.5 rounded-lg border border-sky-200/70 dark:border-sky-800/60">
+        <div className="flex flex-wrap gap-1 bg-[var(--surface-color)] p-1 rounded-lg border border-sky-200/70 dark:border-sky-800/60">
           {ASSET_CATEGORIES.map(cat => (
             <button
               key={cat.id}
               type="button"
               onClick={() => onAssetCategoryChange(cat.id)}
-              className={`py-1 px-0.5 text-[10px] font-semibold rounded transition-all cursor-pointer text-center truncate ${
+              className={`py-1 px-2.5 text-[11px] font-semibold rounded transition-all cursor-pointer text-center whitespace-nowrap ${
                 assetCategoryFilter === cat.id
                   ? 'bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-xs'
                   : 'text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300'
@@ -152,6 +172,30 @@ export function CandidateListSidebar({
           </button>
           <button
             type="button"
+            onClick={onToggleValueOnly}
+            className={`px-2 py-0.5 text-[10px] font-semibold rounded border cursor-pointer transition-all ${
+              valueOnly
+                ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
+                : 'bg-[var(--surface-color)] text-[var(--text-secondary)] border-[var(--border-color)] hover:text-teal-700'
+            }`}
+            title="仅筛选安全边际>0%、ROIC跑赢WACC且基本面评级为买入/审慎增持的标的"
+          >
+            价值共振{candidatesData?.value_quality_count != null ? `(${candidatesData.value_quality_count})` : ''}
+          </button>
+          <button
+            type="button"
+            onClick={onToggleQYoyOnly}
+            className={`px-2 py-0.5 text-[10px] font-semibold rounded border cursor-pointer transition-all ${
+              qYoyOnly
+                ? 'bg-amber-600 text-white border-amber-600 shadow-sm'
+                : 'bg-[var(--surface-color)] text-[var(--text-secondary)] border-[var(--border-color)] hover:text-amber-700'
+            }`}
+            title="仅筛选最新 SEC 10-Q 单季营收同比增速 ≥ 10% 的加速增长标的"
+          >
+            ⚡单季加速{candidatesData?.q_yoy_accelerated_count != null ? `(${candidatesData.q_yoy_accelerated_count})` : ''}
+          </button>
+          <button
+            type="button"
             onClick={onToggleWatchlistOnly}
             className={`px-2 py-0.5 text-[10px] font-semibold rounded border cursor-pointer transition-all ${
               watchlistOnly
@@ -168,6 +212,11 @@ export function CandidateListSidebar({
             className="ml-auto text-[10px] rounded border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-secondary)] px-1.5 py-0.5 cursor-pointer"
           >
             <option value="default">排序: 综合优先</option>
+            <option value="value_quality">排序: 价值与ROIC共振</option>
+            <option value="q_yoy_desc">排序: 单季营收YoY加速</option>
+            <option value="mos_desc">排序: 安全边际降序</option>
+            <option value="roic_desc">排序: ROIC降序</option>
+            <option value="affordable_vcp">排序: 预算VCP优选</option>
             <option value="sepa_pivot_near">排序: 临近突破枢轴</option>
             <option value="rs_desc">排序: RS相对强度</option>
             <option value="filing_first">排序: 财报优先</option>
@@ -177,13 +226,51 @@ export function CandidateListSidebar({
           </select>
         </div>
 
+        {/* 实盘资金门槛筛选条（自动按 USD/JPY 换算美股1股与日股100株起购门槛） */}
+        <div className="flex flex-wrap items-center gap-1 pt-0.5 text-[10px]">
+          <span className="text-[var(--text-muted)] font-semibold mr-0.5">起购预算:</span>
+          {([
+            { val: null, label: '不限' },
+            { val: 10000, label: '≤1万¥' },
+            { val: 50000, label: '≤5万¥' },
+            { val: 100000, label: '≤10万¥' },
+            { val: 300000, label: '≤30万¥' },
+          ] as const).map(opt => (
+            <button
+              key={opt.label}
+              type="button"
+              onClick={() => onMaxBudgetChange(opt.val)}
+              className={`px-1.5 py-0.5 rounded border cursor-pointer transition-all font-mono ${
+                maxBudgetJpy === opt.val
+                  ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
+                  : 'bg-[var(--surface-color)] text-[var(--text-secondary)] border-[var(--border-color)] hover:text-indigo-600'
+              }`}
+              title="按日股 100 股/手（或开启 S 株）与美股 1 股折算日元门槛筛选"
+            >
+              {opt.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={onToggleOddLot}
+            className={`ml-auto px-1.5 py-0.5 rounded border cursor-pointer transition-all ${
+              includeOddLot
+                ? 'bg-cyan-600 text-white border-cyan-600 font-semibold'
+                : 'bg-[var(--surface-color)] text-[var(--text-muted)] border-[var(--border-color)] hover:text-cyan-600'
+            }`}
+            title="开启后日股按単元未満株(S株 1股起)而非标准 100 株核算门槛"
+          >
+            日股S株(1股)
+          </button>
+        </div>
+
         {/* 搜索框 */}
         <form onSubmit={onSearchSubmit} className="relative flex items-center">
           <input
             type="text"
             value={searchQuery}
             onChange={e => onSearchChange(e.target.value)}
-            placeholder="搜索代码或名称 (如 NVDA, 8035)..."
+            placeholder="搜索代码或名称 (NVDA, 8035)"
             className="w-full text-xs rounded-lg border border-sky-200/80 dark:border-sky-800/60 bg-[var(--bg-card)] px-3 py-1.5 pr-16 text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-sky-500"
           />
           {searchQuery && (
@@ -280,7 +367,7 @@ export function CandidateListSidebar({
                     {item.latest_price ? (
                       <div className="flex items-center justify-end gap-1.5 font-mono">
                         <span className="font-bold text-xs text-[var(--text-primary)]">
-                          {priceSym}{Number(item.latest_price).toLocaleString()}
+                          {priceSym}{formatNumber(Number(item.latest_price))}
                         </span>
                         {item.change_percent != null && Number.isFinite(item.change_percent) && (
                           <span
@@ -290,7 +377,7 @@ export function CandidateListSidebar({
                                 : 'text-blue-600 dark:text-sky-400'
                             }`}
                           >
-                            {item.change_percent >= 0 ? '+' : ''}{Number(item.change_percent).toFixed(2)}%
+                            {item.change_percent >= 0 ? '+' : ''}{formatPct(Number(item.change_percent), { digits: 2 })}
                           </span>
                         )}
                       </div>
@@ -300,11 +387,91 @@ export function CandidateListSidebar({
                   </div>
                 </div>
 
-                <div className="text-xs text-[var(--text-secondary)] truncate">
-                  {item.company_name}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-[var(--text-secondary)] truncate">{item.company_name}</span>
+                  {item.industry_name_zh && (
+                    <span
+                      className="shrink-0 px-1.5 py-0.2 rounded text-[9px] bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)]"
+                      title={item.sec_sic ? `SEC SIC ${item.sec_sic}` : item.industry_name_zh}
+                    >
+                      {item.industry_name_zh}
+                    </span>
+                  )}
                 </div>
 
-                {(item.vcp_code || item.rs_rank != null || item.dist_to_pivot_pct != null) && (
+                {item.valuation_status === 'OK' && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
+                    {item.valuation_mode === 'REIT_FFO' && (
+                      <span className="px-1.5 py-0.2 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-semibold">
+                        REIT FFO
+                      </span>
+                    )}
+                    {item.valuation_mode === 'RELATIVE_MULTIPLES' && (
+                      <span className="px-1.5 py-0.2 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-semibold">
+                        {item.ev_to_sales != null
+                          ? `相对估值 EV/S ${formatMultiple(item.ev_to_sales, { digits: 1 })}`
+                          : item.p_to_e != null
+                            ? `相对估值 P/E ${formatMultiple(item.p_to_e, { digits: 1 })}`
+                            : '相对估值'}
+                      </span>
+                    )}
+                    <ValuationIndexPill item={item} />
+                    {item.margin_of_safety_pct != null && (
+                      <span
+                        className={`px-1.5 py-0.2 rounded font-bold border ${
+                          valuationIndexState(item) === 'UNVERIFIED'
+                            ? 'bg-slate-50 dark:bg-slate-800/70 text-[var(--text-muted)] border-[var(--border-color)] opacity-70'
+                            : item.margin_of_safety_pct > 0
+                            ? mosBadge(item.margin_of_safety_pct)
+                            : item.margin_of_safety_pct > -20
+                            ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                            : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                        }`}
+                        title={item.fair_value != null ? `公允锚 ${item.currency === 'JPY' ? '¥' : '$'}${item.fair_value} · ${valuationIndexNote(item)}` : undefined}
+                      >
+                        MoS {formatPct(item.margin_of_safety_pct, { digits: 1, signed: true })}
+                      </span>
+                    )}
+                    {item.latest_quarter_yoy_pct != null && (
+                      <span
+                        title={item.latest_quarter_frame ? `10-Q ${item.latest_quarter_frame}` : undefined}
+                        className={`px-1.5 py-0.2 rounded border ${
+                          item.latest_quarter_yoy_pct >= 10
+                            ? trendBadge(item.latest_quarter_yoy_pct)
+                            : 'bg-[var(--bg-card)] text-[var(--text-muted)] border-[var(--border-color)]'
+                        }`}
+                      >
+                        Q {formatPct(item.latest_quarter_yoy_pct, { digits: 0, signed: true })}
+                      </span>
+                    )}
+                    {item.roic_pct != null && (
+                      <span
+                        title={item.roic_distorted_by_buyback && item.nopat_to_assets_pct != null ? `回购失真 · NOPAT/资产 ${formatPct(item.nopat_to_assets_pct, { digits: 1 })}` : undefined}
+                        className={`px-1.5 py-0.2 rounded border ${
+                          item.roic_distorted_by_buyback
+                            ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200'
+                            : (item.roic_minus_wacc_pct ?? 0) > 0
+                              ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 border-teal-200/70'
+                              : 'bg-[var(--bg-card)] text-[var(--text-muted)] border-[var(--border-color)]'
+                        }`}
+                      >
+                        {item.roic_distorted_by_buyback && item.nopat_to_assets_pct != null
+                          ? `ROA ${formatPct(item.nopat_to_assets_pct, { digits: 1 })}`
+                          : `ROIC ${formatPct(item.roic_pct, { digits: 0 })}`}
+                      </span>
+                    )}
+                    {item.ev_to_ebit != null && (
+                      <span className="text-[var(--text-muted)]">EV/EBIT {formatMultiple(item.ev_to_ebit, { digits: 1 })}</span>
+                    )}
+                    {item.fundamental_rating && (
+                      <span className="ml-auto text-[9px] font-semibold text-sky-700 dark:text-sky-300">
+                        {item.fundamental_rating}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {(item.vcp_code || item.rs_rank != null || item.dist_to_pivot_pct != null || item.min_entry_cost_jpy != null) && (
                   <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-[var(--text-secondary)]">
                     {item.rs_rank != null && (
                       <span className="px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800/70 font-semibold">
@@ -316,6 +483,15 @@ export function CandidateListSidebar({
                         {item.vcp_code}
                       </span>
                     )}
+                    {item.min_entry_cost_jpy != null && (
+                      <span
+                        className="px-1.5 py-0.2 rounded bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/60"
+                        title={`最小起购手数: ${item.effective_lot_shares ?? item.unit_lot_shares ?? 1} 股`}
+                      >
+                        {(item.effective_lot_shares ?? item.unit_lot_shares ?? 1) > 1 ? '1手' : '1股'} {formatMoney(item.min_entry_cost_jpy, 'JP')}
+                        {maxBudgetJpy != null && item.affordable_shares != null && item.affordable_shares > 0 ? ` · 可买${item.affordable_shares}股` : ''}
+                      </span>
+                    )}
                     {item.dist_to_pivot_pct != null && (
                       <span
                         className={`ml-auto font-bold ${
@@ -324,7 +500,7 @@ export function CandidateListSidebar({
                             : 'text-[var(--text-muted)]'
                         }`}
                       >
-                        距枢轴 {item.dist_to_pivot_pct >= 0 ? '+' : ''}{Number(item.dist_to_pivot_pct).toFixed(1)}%
+                        距枢轴 {item.dist_to_pivot_pct >= 0 ? '+' : ''}{formatPct(Number(item.dist_to_pivot_pct), { digits: 1 })}
                       </span>
                     )}
                   </div>

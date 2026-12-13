@@ -23,6 +23,7 @@ from scripts.cloud_daily_pipeline import (
 from financial_reporting.quote_freshness_gateway import QuoteFreshnessGateway
 from financial_core.engines.prediction_ledger import PredictionLedger
 from scripts.test_support.fixtures import project_temp
+from scripts.test_support.release_checks.common import add_briefing_quote
 
 
 class CloudDailyPipelineTests(unittest.TestCase):
@@ -142,15 +143,24 @@ class CloudDailyPipelineTests(unittest.TestCase):
         self.assertIn("Blackwell 架构全面量产交付", html_str)
         self.assertIn("#0b0f19", html_str, "应采用深色买方投研背景底色")
 
+    def _archive_briefing_fixture(self):
+        fixture = deepcopy(self.sample_data)
+        card = fixture["recommended_stocks"][0]
+        card["current_price"] = "$132.80 [2026-10-16 16:00 EDT]"
+        add_briefing_quote(self.temp_dir, card, 132.80, "2026-10-16T20:00:00Z")
+        (self.temp_dir / "US_briefing_input.json").write_text(json.dumps(fixture), encoding="utf-8")
+        return fixture
+
     def test_pipeline_end_to_end(self):
         """【IT-CP-05】云端流水线沙箱端到端运行与密码学账本防伪验签测试。"""
         report_dir = self.temp_dir / "reports"
         ledger = PredictionLedger(self.temp_dir / "prediction.sqlite3")
-        fixture = deepcopy(self.sample_data)
+        fixture = self._archive_briefing_fixture()
+        card = fixture["recommended_stocks"][0]
         with patch("scripts.cloud_daily_pipeline.PredictionLedger", return_value=ledger), \
-             patch("scripts.cloud_daily_pipeline.get_gdrive_executable", return_value=None), \
-             patch("scripts.run_daily_briefing_and_deep_dossiers_pipeline.BRIEFING_DATA_US", fixture):
-            receipt = run_pipeline(market="US", as_of_date="2026-10-16", render_pdf=False, output_dir=report_dir)
+             patch("scripts.cloud_daily_pipeline.get_gdrive_executable", return_value=None):
+            receipt = run_pipeline(market="US", as_of_date="2026-10-16", render_pdf=False, output_dir=report_dir,
+                                   input_dir=self.temp_dir, current_time_iso="2026-10-16T20:00:00Z", drive_folders={})
 
         self.assertEqual(receipt["status"], "SUCCESS")
         self.assertIn("US", receipt["markets"])
@@ -160,7 +170,10 @@ class CloudDailyPipelineTests(unittest.TestCase):
         generated_html, = report_dir.glob("*.html")
         generated_json, = report_dir.glob("*_US_*.json")
         self.assertIn("NVDA", generated_html.read_text(encoding="utf-8"))
-        self.assertEqual(json.loads(generated_json.read_text(encoding="utf-8")), self.sample_data)
+        card["current_price"] = QuoteFreshnessGateway.verify_quote(
+            132.80, "$", "2026-10-16T20:00:00Z", "US", "2026-10-16T20:00:00Z",
+        ).formatted_label
+        self.assertEqual(json.loads(generated_json.read_text(encoding="utf-8")), fixture)
         self.assertEqual(receipt["artifacts_generated"][0]["cloud_delivery_status"], "LOCAL_ARCHIVED_PENDING_REMOTE_SYNC")
 
         # 验证密码学账本验签通过
@@ -169,6 +182,58 @@ class CloudDailyPipelineTests(unittest.TestCase):
         self.assertEqual(ledger.get_stats()["total_predictions"], 1)
         prediction = ledger.get_prediction("PRED-20261016-US-NVDA")
         self.assertEqual(prediction.baseline_price, 132.80)
+        self.assertEqual(prediction.rating, "STRONG_BUY")  # 卡片“强烈推荐买入 (Strong Buy)”折算为五档
+        self.assertEqual(prediction.baseline_source, card["quote_source_path"])  # 买入价引用归档行情文件
+
+    def test_required_pdf_absence_is_partial_even_without_drive(self):
+        self._archive_briefing_fixture()
+        # 直接运行入口应能读取同一交易日的恢复件。
+        original = self.temp_dir / "US_briefing_input.json"
+        recovery = self.temp_dir / ".recovered"
+        recovery.mkdir()
+        original.rename(recovery / original.name)
+        original.write_text("{", encoding="utf-8")
+        ledger = PredictionLedger(self.temp_dir / "prediction.sqlite3")
+        report_dir = self.temp_dir / "reports"
+        with patch("scripts.cloud_daily_pipeline.PredictionLedger", return_value=ledger), \
+             patch("scripts.cloud_daily_pipeline.find_headless_browser", return_value=None):
+            receipt = run_pipeline("US", "2026-10-16", output_dir=report_dir, input_dir=self.temp_dir,
+                                   current_time_iso="2026-10-16T20:00:00Z", drive_folders={})
+        self.assertEqual(receipt["status"], "PARTIAL_SUCCESS")
+        self.assertEqual(receipt["artifacts_generated"][0]["pdf_status"], "PENDING")
+        self.assertIsNone(receipt["artifacts_generated"][0]["pdf_path"])
+        self.assertEqual(len(list(report_dir.glob("*.html"))), 1)
+
+    def test_retry_reuses_valid_pdf_and_real_upload_receipt(self):
+        self._archive_briefing_fixture()
+        ledger = PredictionLedger(self.temp_dir / "prediction.sqlite3")
+        report_dir = self.temp_dir / "reports"
+
+        def render(_html_path, pdf_path, _browser_path):
+            pdf_path.write_bytes(b"%PDF-1.4\n" + b"fixture\n" * 200 + b"%%EOF\n")
+            return True
+
+        kwargs = {
+            "output_dir": report_dir, "input_dir": self.temp_dir,
+            "current_time_iso": "2026-10-16T20:00:00Z", "drive_folders": {"US": "fixture-drive"},
+        }
+        with patch("scripts.cloud_daily_pipeline.PredictionLedger", return_value=ledger), \
+             patch("scripts.cloud_daily_pipeline.find_headless_browser", return_value="fixture-browser"), \
+             patch("scripts.cloud_daily_pipeline.get_gdrive_executable", return_value="fixture-drive") as drive, \
+             patch("scripts.cloud_daily_pipeline.compile_html_to_pdf", side_effect=render) as renderer, \
+             patch("scripts.cloud_daily_pipeline.upload_report_pdf", side_effect=[None, "actual-id"]) as upload:
+            failed = run_pipeline("US", "2026-10-16", **kwargs)
+            delivered = run_pipeline("US", "2026-10-16", **kwargs)
+            drive.return_value = None
+            replayed = run_pipeline("US", "2026-10-16", **kwargs)
+        self.assertEqual(failed["status"], "PARTIAL_SUCCESS")
+        self.assertEqual(failed["artifacts_generated"][0]["cloud_delivery_status"], "UPLOAD_FAILED")
+        self.assertEqual(delivered["status"], "SUCCESS")
+        self.assertEqual(replayed["status"], "SUCCESS")
+        self.assertEqual(replayed["artifacts_generated"][0]["cloud_id"], "actual-id")
+        self.assertEqual(renderer.call_count, 1)
+        self.assertEqual(upload.call_count, 2)
+        self.assertEqual(ledger.get_stats()["total_predictions"], 1)
 
 
 if __name__ == "__main__":

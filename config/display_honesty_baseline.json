@@ -1,0 +1,5 @@
+{
+  "rules_version": "2026-12-07.5",
+  "说明": "页面用语检查底数（scripts/verify_display_honesty.py --tighten 生成，只降不升，勿手改调高）。",
+  "counts": {}
+}

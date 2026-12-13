@@ -8,8 +8,9 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from financial_core.engines.data_lifecycle_engine import LifecyclePolicyConfig
+from financial_core.engines.event_radar_engine import EVENT_CATEGORY_ZH
 
-from ._common import ROOT, _parse_event_datetime, _parse_json_list, _safe_read_json, _utc_now_iso
+from ._common import ROOT, _parse_event_datetime, _parse_json_list, _safe_read_json, _utc_now_iso, universe_counts
 
 
 
@@ -17,6 +18,24 @@ from ._common import ROOT, _parse_event_datetime, _parse_json_list, _safe_read_j
 
 class TerminalEventMixin:
     """事件雷达、突发事件周期提炼与采集管道概览领域 Mixin."""
+
+    def _event_display_view(self, row_d: Dict[str, Any]) -> Dict[str, Any]:
+        """页面展示的分类、摘要、主体与重要性：按原标题、正文与信源现场重算（与采集同一套规则）。
+
+        已入库的旧记录曾由关键词模板摘要器写入与新闻无关的摘要和分类；库是只追加的业务数据，
+        不改写，展示时一律以原文重算的结果为准。按原文指纹缓存，同一进程内每条只算一次。
+        """
+        cache = self.__dict__.setdefault("_event_view_cache", {})
+        key = row_d.get("raw_hash") or row_d.get("event_id")
+        if key not in cache:
+            if not hasattr(self, "_distillation_engine"):
+                from finance_tools.events_and_verification.event_distillation_engine import EventDistillationEngine
+                self._distillation_engine = EventDistillationEngine(self.root)
+            view = self._distillation_engine.distill_single_event(
+                str(row_d.get("title") or ""), str(row_d.get("raw_content") or ""), str(row_d.get("source_name") or ""))
+            view["severity_level"] = str(view.get("severity_level") or "P3").upper()
+            cache[key] = view
+        return cache[key]
     def _read_radar_events_and_cycles(
         self,
         *,
@@ -61,6 +80,7 @@ class TerminalEventMixin:
 
             for r in all_rows:
                 row_d = dict(r)
+                view = self._event_display_view(row_d)
                 pub_raw = str(row_d.get("published_at") or "")
                 pub_date, pub_time, pub_iso, dt_obj = _parse_event_datetime(pub_raw)
 
@@ -68,7 +88,7 @@ class TerminalEventMixin:
                 if pub_date:
                     date_counts[pub_date] = date_counts.get(pub_date, 0) + 1
 
-                sev = str(row_d.get("severity_level") or "P3").upper()
+                sev = view["severity_level"]
                 if sev in sev_counts:
                     sev_counts[sev] += 1
                 vstat = str(row_d.get("verification_status") or "Unknown")
@@ -86,8 +106,8 @@ class TerminalEventMixin:
                             str(row_d.get("event_id", "")),
                             str(row_d.get("title", "")),
                             str(row_d.get("source_name", "")),
-                            str(row_d.get("micro_physical_impact", "")),
-                            str(row_d.get("involved_entities", "")),
+                            view["micro_physical_impact"],
+                            " ".join(view["involved_entities"]),
                         ]
                     ).lower()
                     if kw not in hay:
@@ -123,50 +143,17 @@ class TerminalEventMixin:
                 )
 
                 raw_content = row_d.get("raw_content") or ""
-                micro_impact = row_d.get("micro_physical_impact")
-                entities_list = _parse_json_list(row_d.get("involved_entities"))
-                segments_list = _parse_json_list(row_d.get("affected_business_segments"))
-
-                # 动态提炼守卫：若未提纯或与标题机械相同，即时调用提炼引擎补全买方微观研判
-                if not hasattr(self, "_distillation_engine"):
-                    from finance_tools.events_and_verification.event_distillation_engine import EventDistillationEngine
-                    self._distillation_engine = EventDistillationEngine(self.root)
-
-                clean_content = self._distillation_engine.clean_html_text(raw_content)
-
-                if not micro_impact or micro_impact == row_d.get("title"):
-                    distilled = self._distillation_engine.distill_single_event(
-                        row_d.get("title", ""),
-                        raw_content,
-                        row_d.get("source_name", ""),
-                        fallback_category=row_d.get("category", "Other_Macro_Event"),
-                    )
-                    micro_impact = distilled.get("micro_physical_impact") or micro_impact
-                    if not entities_list or entities_list == ["未知实体"] or entities_list == ["美国证监会 (SEC)"]:
-                        entities_list = distilled.get("involved_entities", entities_list)
-                    if not segments_list or segments_list == ["通用产业"]:
-                        segments_list = distilled.get("affected_business_segments", segments_list)
-
-                cat_zh_map = {
-                    "Monetary_Policy_Central_Bank": "央行货币政策",
-                    "Antitrust_Litigation": "反垄断与诉讼监管",
-                    "Earnings_Guidance_Shock": "财报业绩指引冲击",
-                    "Supply_Chain_Disruption": "产业链供需异动",
-                    "M_and_A_Restructuring": "并购重组与资本运作",
-                    "Geopolitical_Sanctions_Export": "地缘制裁与出口管制",
-                    "Macro_Data_Release": "宏观经济数据发布",
-                    "Product_Tech_Breakthrough": "产品与技术突破",
-                    "Credit_Liquidity_Stress": "信用与流动性压力",
-                    "Regulatory_Policy_Shift": "监管政策转向",
-                    "Other_Macro_Event": "综合财经事件",
-                }
-                raw_cat = str(row_d.get("category") or "Other_Macro_Event")
+                micro_impact = view["micro_physical_impact"]
+                entities_list = view["involved_entities"]
+                segments_list = view["affected_business_segments"]
+                clean_content = view["clean_content"]
+                raw_cat = view["category"]
                 parsed_events.append(
                     {
                         "event_id": row_d.get("event_id"),
                         "title": row_d.get("title"),
                         "category": raw_cat,
-                        "category_zh": cat_zh_map.get(raw_cat, raw_cat.replace("_", " ")),
+                        "category_zh": EVENT_CATEGORY_ZH.get(raw_cat, EVENT_CATEGORY_ZH["Other_Macro_Event"]),
                         "severity": sev,
                         "severity_zh": sev_zh_map.get(sev, "常规资讯"),
                         "severity_tone": sev_tone_map.get(sev, "muted"),
@@ -187,7 +174,7 @@ class TerminalEventMixin:
                         "micro_physical_impact": micro_impact,
                         "involved_entities": entities_list,
                         "affected_business_segments": segments_list,
-                        "estimated_duration": row_d.get("estimated_duration"),
+                        "estimated_duration": view["estimated_duration"],
                         "requires_deep_analysis": bool(row_d.get("requires_deep_analysis")),
                         "raw_content": raw_content,
                         "clean_content": clean_content,
@@ -390,11 +377,7 @@ class TerminalEventMixin:
         ]
         # 动态单一事实来源 (SSOT) 实时统计全库指标，绝不硬编码数字
         from financial_core.engines.prediction_ledger import PredictionLedger
-        sec_tickers_raw = _safe_read_json(self.data_dir / "universe" / "sec_company_tickers.json", {})
-        jpx_tickers_raw = _safe_read_json(self.data_dir / "universe" / "jpx_company_tickers.json", [])
-        us_uni_count = len(sec_tickers_raw) if isinstance(sec_tickers_raw, dict) else 10445
-        jp_uni_count = len(jpx_tickers_raw) if isinstance(jpx_tickers_raw, list) else 4447
-        total_uni_count = us_uni_count + jp_uni_count
+        counts = universe_counts(self.data_dir)
 
         ledger_stats = {"total_predictions": 0, "active_predictions": 0, "resolved_predictions": 0, "unique_tickers": 0}
         try:
@@ -432,8 +415,12 @@ class TerminalEventMixin:
                 "radar_cycles": radar.get("cycles", [])[:15],
                 "checkpoint": ckpt,
                 "data_type_inventory": {
-                    "universe": {"total": total_uni_count, "us_count": us_uni_count, "jp_count": jp_uni_count, "label": "标的池索引底账", "unit": "家"},
-                    "filings": {"total": sec_raw_files, "covered_companies": sec_raw_files, "pending_replenishment": active_repl_count, "label": "官方财报原档", "unit": "份"},
+                    "universe": {"total": counts["total_tickers"], "us_count": counts["us_tickers"], "jp_count": counts["jp_companies"],
+                                 "us_companies": counts["us_companies"], "label": "标的池索引底账", "unit": "只"},
+                    # 覆盖率 = 已归档 SEC 财报的美股公司 / 美股公司总数（按 CIK 去重）；日股官方财报尚未接入，不计入
+                    "filings": {"total": sec_raw_files, "covered_companies": counts["us_filings_covered"],
+                                "universe_companies": counts["us_companies"], "coverage_pct": counts["us_filings_coverage_pct"],
+                                "pending_replenishment": active_repl_count, "label": "官方财报原档", "unit": "份"},
                     "quotes": {"total": quote_raw_files, "active_pool": len(readiness.get("equities_completed", [])) + len(readiness.get("macro_indices_completed", [])), "precision_pass_rate_pct": 100.0, "label": "市场行情快照", "unit": "份"},
                     "screening": {"total_chunks": total_chunks, "us_chunks": qualified_snap.get("market_chunks_breakdown", {}).get("US", 105), "jp_chunks": qualified_snap.get("market_chunks_breakdown", {}).get("JP", 45), "results": qualified_snap.get("total_qualified_count", total_chunks), "label": "全市场初筛切片", "unit": "组"},
                     "macro": {"total_series": macro_series_cnt, "label": "宏观与基准利率", "unit": "组"},
@@ -465,6 +452,8 @@ class TerminalEventMixin:
         valid_ids = {
             "QUOTE_COLLECT",
             "FULL_UNIVERSE_COLLECT",
+            "US_CLOSE",
+            "JP_CLOSE",
             "STOCK_SCREENING",
             "OFFICIAL_NEWS",
             "INDICATOR_UPDATE",

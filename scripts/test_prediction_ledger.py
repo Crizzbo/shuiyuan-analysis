@@ -27,6 +27,7 @@ from financial_core.engines.retrospective_review_engine import (
     HistoricalPredictionSnapshot,
     ActualMarketOutcome,
 )
+from scripts.test_support.fixtures import archived_quote, project_temp
 
 
 class TestPredictionLedger(unittest.TestCase):
@@ -35,6 +36,7 @@ class TestPredictionLedger(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.db_path = Path(self.temp_dir.name) / "test_ledger.sqlite3"
         self.ledger = PredictionLedger(db_path=self.db_path)
+        self.evidence_dir = project_temp(self, "ledger-evidence-")
 
         self.sample_snapshot1 = HistoricalPredictionSnapshot(
             prediction_id="PRED-20261014-NVDA",
@@ -43,7 +45,7 @@ class TestPredictionLedger(unittest.TestCase):
             ticker="NVDA",
             company_name="NVIDIA Corporation",
             baseline_price=132.40,
-            rating="旗舰核心重仓 (Top Pick)",
+            rating="STRONG_BUY",
             safe_entry_trigger=118.00,
             pessimistic_floor=105.00,
             pessimistic_event="云厂商 AI 资本开支进入消化周期",
@@ -53,6 +55,7 @@ class TestPredictionLedger(unittest.TestCase):
             tactical_action="维持 15%~20% 核心底仓，回调坚决加仓",
             kelly_fraction=0.18,
             options_warning="平值 Call 大单主导，多头趋势稳健",
+            baseline_source=archived_quote(self.evidence_dir, "NVDA", 132.40),
         )
 
         self.sample_snapshot2 = HistoricalPredictionSnapshot(
@@ -62,7 +65,7 @@ class TestPredictionLedger(unittest.TestCase):
             ticker="8035",
             company_name="Tokyo Electron Limited (东京电子)",
             baseline_price=28200.0,
-            rating="强烈推荐买入 (Strong Buy)",
+            rating="STRONG_BUY",
             safe_entry_trigger=25000.0,
             pessimistic_floor=22500.0,
             pessimistic_event="先进制程装机收入确认顺延",
@@ -72,6 +75,7 @@ class TestPredictionLedger(unittest.TestCase):
             tactical_action="配置 10%~12% 作为日股进攻核心",
             kelly_fraction=0.12,
             options_warning="",
+            baseline_source=archived_quote(self.evidence_dir, "8035", 28200.0),
         )
 
         self.sample_outcome1 = ActualMarketOutcome(

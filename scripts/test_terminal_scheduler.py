@@ -20,6 +20,21 @@ from scripts.terminal_scheduler import (
 
 
 class TerminalSchedulerTest(unittest.TestCase):
+    def test_targeted_manual_retry_while_automatic_disabled(self):
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
+            scheduler = TerminalScheduler(directory, None, False)
+            scheduler.set_enabled("__automatic__", False)
+            first, status = scheduler.submit_with_status("STOCK_DOSSIER_COLLECT", target_ticker="FIX.T")
+            self.assertEqual(status, "QUEUED")
+            self.assertEqual(scheduler.submit_with_status("STOCK_DOSSIER_COLLECT", target_ticker="FIX.T"), (first, "QUEUED"))
+            with scheduler._connect() as conn:
+                row = conn.execute("SELECT * FROM runs WHERE run_id=?", (first,)).fetchone()
+                self.assertEqual(row["trigger"], "manual")
+                conn.execute("UPDATE runs SET status='FAILED' WHERE run_id=?", (first,))
+            retry, status = scheduler.submit_with_status("STOCK_DOSSIER_COLLECT", target_ticker="FIX.T")
+            self.assertNotEqual(first, retry)
+            self.assertEqual(status, "QUEUED")
+
     def test_schedule_slots_cross_tokyo_midnight(self):
         self.assertEqual(dict(due_slots(datetime(2026, 11, 16, 7, 30, tzinfo=TOKYO)))["JP_DAILY"], "2026-11-16")
         for month, day, tokyo_hour in ((7, 13, 21), (11, 16, 22)):
@@ -159,6 +174,13 @@ class TerminalSchedulerTest(unittest.TestCase):
                              {"LOCAL_AUDIT", "US_DAILY", "JP_DAILY", "OFFICIAL_NEWS"})
             self.assertTrue(all(runs[row["run_id"]] == "QUEUED" for row in batch["runs"]))
             self.assertTrue(all(reopened.logs("ALL", row["run_id"], 10) for row in batch["runs"]))
+
+    def test_hourly_quote_collect_enqueued_once_per_hour(self):
+        """每小时行情只能有一个槽位：整点槽与补偿槽不得同时生成 QUOTE_COLLECT（曾导致每小时双触发）。"""
+        for hour in range(24):
+            now = datetime(2026, 11, 30, hour, 15, tzinfo=TOKYO)
+            quote_slots = [slot for task, slot in (*due_slots(now), *catchup_daily_slots(now)) if task == "QUOTE_COLLECT"]
+            self.assertEqual(len(quote_slots), 1, f"{hour}:15 JST 生成了 {quote_slots}")
 
     def test_catchup_slots_and_core_priority_reconciliation(self):
         # 1. 在任意非早盘窗口（例如 01:30 JST）仍应自动推导出最近闭市日的 sync 补偿槽位

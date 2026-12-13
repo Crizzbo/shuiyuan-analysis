@@ -1,4 +1,4 @@
-import type { EventItem } from '../../types/api'
+import type { DashboardSummaryData, EventItem, MarketStatisticsData } from '../../types/api'
 import {
   FilterIcon,
   ZapIcon,
@@ -7,11 +7,12 @@ import {
 } from '../common'
 
 import type { AnalyticsFilterPreset } from '../../App'
+import { MISSING_VALUE, formatMultiple, formatNumber, formatPct } from '../../utils/format'
 
 interface SepaFunnelAndSentimentCardProps {
-  funnel: any
-  sentiment: any
-  eventsSummary: any
+  funnel: MarketStatisticsData['sepa_funnel']
+  sentiment: MarketStatisticsData['capital_and_sentiment']
+  eventsSummary?: DashboardSummaryData['events_summary']
   isExtractingNews: boolean
   onExtractNews: () => void
   onSelectEvent: (eventId: string) => void
@@ -48,33 +49,36 @@ export function SepaFunnelAndSentimentCard({
         {/* 漏斗 5 阶层 */}
         {(() => {
           const tot = funnel.total_screened || 1
+          // 占全盘比例；全盘扫描数为 0 时不给比例
+          const share = (n: number, digits = 1) =>
+            funnel.total_screened > 0 ? formatPct((n / funnel.total_screened) * 100, { digits }) : MISSING_VALUE
           const stages = [
             { stage: '全盘标的池扫描', count: funnel.total_screened, pct: '100%', barW: '100%', preset: { sepaStage: 'ALL' as const } },
             {
               stage: '站上 200 日牛熊线',
               count: funnel.stage_1_base_building,
-              pct: `${((funnel.stage_1_base_building / tot) * 100).toFixed(1)}%`,
+              pct: share(funnel.stage_1_base_building),
               barW: `${Math.min(100, Math.max(5, (funnel.stage_1_base_building / tot) * 100 * 3))}%`,
               preset: { sepaStage: 'STAGE2' as const },
             },
             {
               stage: '第二阶段主升浪结构',
               count: funnel.stage_2_trend_aligned,
-              pct: `${((funnel.stage_2_trend_aligned / tot) * 100).toFixed(1)}%`,
+              pct: share(funnel.stage_2_trend_aligned),
               barW: `${Math.min(100, Math.max(5, (funnel.stage_2_trend_aligned / tot) * 100 * 5))}%`,
               preset: { sepaStage: 'WATCHLIST' as const },
             },
             {
               stage: '高相对强度 (RS ≥ 80)',
               count: funnel.stage_3_near_high,
-              pct: `${((funnel.stage_3_near_high / tot) * 100).toFixed(1)}%`,
+              pct: share(funnel.stage_3_near_high),
               barW: `${Math.min(100, Math.max(4, (funnel.stage_3_near_high / tot) * 100 * 8))}%`,
               preset: { sepaStage: 'STAGE2' as const },
             },
             {
               stage: 'VCP 临界突破候选',
               count: funnel.stage_4_vcp_candidates,
-              pct: `${((funnel.stage_4_vcp_candidates / tot) * 100).toFixed(2)}%`,
+              pct: share(funnel.stage_4_vcp_candidates, 2),
               barW: `${Math.min(100, Math.max(3, (funnel.stage_4_vcp_candidates / tot) * 100 * 40))}%`,
               preset: { sepaStage: 'PIVOT_READY' as const },
             },
@@ -109,7 +113,7 @@ export function SepaFunnelAndSentimentCard({
                       </span>
                     </div>
                     <span className="font-mono font-bold text-[var(--text-primary)]">
-                      {f.count.toLocaleString()} 家 <span className="text-[var(--text-muted)] text-[10px]">({f.pct})</span> <span className="text-sky-600 dark:text-sky-400 opacity-0 group-hover:opacity-100">&rarr;</span>
+                      {formatNumber(f.count)} 家 <span className="text-[var(--text-muted)] text-[10px]">({f.pct})</span> <span className="text-sky-600 dark:text-sky-400 opacity-0 group-hover:opacity-100">&rarr;</span>
                     </span>
                   </div>
                   <div className="w-full bg-slate-200/80 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
@@ -141,7 +145,7 @@ export function SepaFunnelAndSentimentCard({
             <span className="text-[10px] text-sky-700 dark:text-sky-300 font-medium">点击进入分析 &rarr;</span>
           </div>
           <div className="space-y-2">
-            {funnel.top_candidates.map((c: any) => (
+            {funnel.top_candidates.map((c) => (
               <div
                 key={c.ticker}
                 onClick={() => {
@@ -199,11 +203,10 @@ export function SepaFunnelAndSentimentCard({
         <div className="grid grid-cols-2 gap-2.5">
           {(() => {
             const backendCards = Array.isArray(sentiment?.cards) && sentiment.cards.length > 0 ? sentiment.cards : null
-            const fgVal = sentiment?.fear_greed_score
             const pcrVal = sentiment?.put_call_ratio
             const volVal = sentiment?.volume_expansion_ratio
             const cards = backendCards
-              ? backendCards.map((c: any) => ({
+              ? backendCards.map((c) => ({
                   id: c.id,
                   title: c.title,
                   value: c.value ?? '—',
@@ -215,21 +218,21 @@ export function SepaFunnelAndSentimentCard({
               : [
                   {
                     id: 'fg',
-                    title: '恐慌贪婪合成情绪',
-                    value: fgVal !== null && fgVal !== undefined ? String(fgVal) : '—',
-                    sub: sentiment?.fear_greed_gauge || 'VIX 待同步',
-                    valColor: fgVal !== null && fgVal !== undefined ? (fgVal >= 60 ? 'text-emerald-500' : fgVal >= 45 ? 'text-[#3987e5]' : 'text-rose-500') : 'text-slate-500',
-                    detail: '仅基于 ^VIX 与市场涨跌广度客观推导的情绪温度指标。',
-                    param_reflection: `当前读数 ${fgVal ?? '—'} · ${sentiment?.fear_greed_gauge || '待同步'}`,
+                    title: '恐慌贪婪指数',
+                    value: '—',
+                    sub: '暂无可靠来源',
+                    valColor: 'text-slate-500',
+                    detail: '恐慌贪婪指数没有免费、免配置的官方来源，系统未接入，不用恐慌指数换算替代。',
+                    param_reflection: '暂无可靠来源',
                   },
                   {
                     id: 'pcr',
                     title: '期权看跌/看涨比 (PCR)',
-                    value: typeof pcrVal === 'number' ? pcrVal.toFixed(2) : '—',
-                    sub: sentiment?.put_call_signal || '待接入期权/CBOE 源',
+                    value: formatNumber(pcrVal, { digits: 2 }),
+                    sub: sentiment?.put_call_signal || '未接入数据源',
                     valColor: typeof pcrVal === 'number' ? 'text-blue-600' : 'text-slate-500',
                     detail: '需独立 CBOE/交易所期权看跌看涨汇总数据源，拒绝以线性近似填充。',
-                    param_reflection: typeof pcrVal === 'number' ? `当前 PCR=${pcrVal.toFixed(2)}` : '未接入期权 PCR 数据源，已保持空值。',
+                    param_reflection: typeof pcrVal === 'number' ? `当前 PCR=${formatNumber(pcrVal, { digits: 2 })}` : '未接入期权 PCR 数据源，已保持空值。',
                   },
                   {
                     id: 'inflow',
@@ -243,14 +246,14 @@ export function SepaFunnelAndSentimentCard({
                   {
                     id: 'volume',
                     title: '全盘真实量能倍率',
-                    value: typeof volVal === 'number' ? `${volVal.toFixed(2)}x` : '—',
+                    value: formatMultiple(volVal, { digits: 2 }),
                     sub: sentiment?.volume_verdict || '待归档 OHLCV',
                     valColor: typeof volVal === 'number' ? 'text-[var(--text-primary)]' : 'text-slate-500',
                     detail: '基于本地已归档全 OHLCV 日线标的的最新成交量相对前 50 日均量真实均值计算。',
-                    param_reflection: typeof volVal === 'number' ? `实算均量倍率 ${volVal.toFixed(2)}x（样本 ${sentiment?.volume_sample_count ?? '—'} 只）` : '待补齐日线成交量归档。',
+                    param_reflection: typeof volVal === 'number' ? `实算均量倍率 ${formatMultiple(volVal, { digits: 2 })}（样本 ${sentiment?.volume_sample_count ?? '—'} 只）` : '待补齐日线成交量归档。',
                   },
                 ]
-            return cards.map((item: any) => {
+            return cards.map((item) => {
             return (
               <div
                 key={item.id}
@@ -343,7 +346,7 @@ export function SepaFunnelAndSentimentCard({
                 is_quarantined_rumor={ev.is_quarantined_rumor}
                 published_at={ev.published_at}
                 source_name={ev.source_name}
-                category={ev.category}
+                category={ev.category_zh || ev.category}
                 micro_physical_impact={ev.micro_physical_impact}
                 involved_entities={ev.involved_entities}
                 affected_business_segments={ev.affected_business_segments}

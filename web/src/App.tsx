@@ -5,6 +5,8 @@ import { api } from './services/api'
 import type { HealthData, LogItem, PipelineStatusData } from './types/api'
 import { useSSE } from './hooks/useSSE'
 import { useWatchlist } from './utils/watchlist'
+import { showToast } from './utils/toast'
+import { REFRESH_DOMAINS, bumpCounters, emptyCounters, pageRefreshKey, parseDomains, type RefreshDomain } from './utils/refreshDomains'
 import { Header } from './components/Header'
 import { ErrorBoundary } from './components/common/ErrorBoundary'
 import { ToastContainer } from './components/Toast'
@@ -61,7 +63,10 @@ export interface AnalyticsFilterPreset {
   assetCategory?: string
   sepaStage?: 'ALL' | 'PIVOT_READY' | 'WATCHLIST' | 'STAGE2'
   filingsOnly?: boolean
+  valueOnly?: boolean
+  qYoyOnly?: boolean
   watchlistOnly?: boolean
+  sortBy?: string
   version: number
 }
 
@@ -93,7 +98,9 @@ export default function App() {
   const [analyticsPreset, setAnalyticsPreset] = useState<AnalyticsFilterPreset | null>(null)
   const [logsRunIdPreset, setLogsRunIdPreset] = useState<string | null>(null)
   const [realtimeLogs, setRealtimeLogs] = useState<LogItem[]>([])
-  const [refreshKey, setRefreshKey] = useState(0)
+  // 按数据类别计数：后台推送写明哪类数据变了，各页只在用到的类别变了时刷新（见 utils/refreshDomains.ts）
+  const [refreshCounters, setRefreshCounters] = useState(emptyCounters)
+  const refreshAll = useCallback(() => setRefreshCounters((prev) => bumpCounters(prev, REFRESH_DOMAINS)), [])
   const [isPaletteOpen, setIsPaletteOpen] = useState(false)
   const [isKnowledgeOpen, setIsKnowledgeOpen] = useState(false)
   const [knowledgeTarget, setKnowledgeTarget] = useState<KnowledgeOpenTarget | null>(null)
@@ -177,6 +184,23 @@ export default function App() {
       .catch(() => {
         // 网络暂不可用或请求取消时静默跳过
       })
+
+    // 终端首屏加载默认核验当日闭市全市场分析是否就绪；若未覆盖最新交易日，自动触发后台全盘分析
+    void api
+      .ensureDailyAnalysis(false)
+      .then((res) => {
+        if (!controller.signal.aborted && res.ok && res.data.triggered) {
+          showToast({
+            type: 'info',
+            title: '已自动启动当日全市场分析',
+            message: res.data.message,
+          })
+        }
+      })
+      .catch(() => {
+        // 后台非阻塞校验失败不影响前端渲染
+      })
+
     return () => controller.abort()
   }, [applyHealthSnapshot])
 
@@ -211,14 +235,18 @@ export default function App() {
 
   const lastSseRefreshRef = useRef(0)
   const pendingSseTimerRef = useRef<number | null>(null)
-  const hasSeenInitialSnapshotRef = useRef(false)
+  const pendingDomainsRef = useRef<Set<RefreshDomain>>(new Set())
 
-  const scheduleSseRefresh = useCallback(() => {
+  // 1.5 秒内的多条推送合并为一次刷新，期间涉及的数据类别累积后一并生效
+  const scheduleSseRefresh = useCallback((domains: RefreshDomain[]) => {
+    domains.forEach((d) => pendingDomainsRef.current.add(d))
     const now = Date.now()
     const elapsed = now - lastSseRefreshRef.current
     const flush = () => {
       lastSseRefreshRef.current = Date.now()
-      setRefreshKey((key) => key + 1)
+      const changed = [...pendingDomainsRef.current]
+      pendingDomainsRef.current.clear()
+      setRefreshCounters((prev) => bumpCounters(prev, changed))
       void refreshHealth()
     }
     if (pendingSseTimerRef.current !== null) {
@@ -243,24 +271,14 @@ export default function App() {
     }
   }, [])
 
+  // 总览快照推送总是紧跟在任务完成推送之后，刷新由后者（带数据类别）触发，快照本身不再触发全页刷新
   const { connected } = useSSE({
     onPipelineStatus: setPipelineStatus,
-    onSnapshot: () => {
-      if (!hasSeenInitialSnapshotRef.current) {
-        hasSeenInitialSnapshotRef.current = true
-        lastSseRefreshRef.current = Date.now()
-        return
-      }
-      scheduleSseRefresh()
-    },
     onLogEntry: (log) => setRealtimeLogs((previous) => [log, ...previous].slice(0, 100)),
     onCollectionUpdate: (update) => {
-      const status =
-        update && typeof update === 'object' && 'status' in update
-          ? String((update as { status?: unknown }).status ?? '')
-          : ''
+      const { status, domains } = (update && typeof update === 'object' ? update : {}) as { status?: unknown; domains?: unknown }
       if (status === 'QUEUED' || status === 'RUNNING') return
-      scheduleSseRefresh()
+      scheduleSseRefresh(parseDomains(domains))
     },
   })
 
@@ -311,7 +329,7 @@ export default function App() {
           <Suspense fallback={<TabLoadingFallback />}>
             {tab === 'dashboard' && (
             <DashboardTab
-              refreshKey={refreshKey}
+              refreshKey={pageRefreshKey('dashboard', refreshCounters)}
               watchlist={watchlist}
               recentTickers={recentTickers}
               onToggleWatchlist={toggleWatchlist}
@@ -334,7 +352,7 @@ export default function App() {
             <IntelligenceTab
               selectedEventId={selectedEventId}
               onClearSelectedEvent={() => setSelectedEventId(null)}
-              refreshKey={refreshKey}
+              refreshKey={pageRefreshKey('intelligence', refreshCounters)}
               watchlist={watchlist}
               onSelectTicker={handleSelectTicker}
             />
@@ -343,7 +361,7 @@ export default function App() {
           {tab === 'collection' && (
             <CollectionTab
               pipelineStatus={pipelineStatus}
-              refreshKey={refreshKey}
+              refreshKey={pageRefreshKey('collection', refreshCounters)}
               onAudit={() => setTab('settings')}
               onNavigateToAnalytics={handleSelectTicker}
               onNavigateToLogsRun={(runId) => {
@@ -351,7 +369,7 @@ export default function App() {
                 setTab('logs')
               }}
               onCollectionComplete={() => {
-                setRefreshKey((key) => key + 1)
+                refreshAll()
                 void refreshHealth()
               }}
             />
@@ -359,7 +377,7 @@ export default function App() {
 
           {tab === 'analytics' && (
             <AnalyticsTab
-              refreshKey={refreshKey}
+              refreshKey={pageRefreshKey('analytics', refreshCounters)}
               initialTicker={selectedTicker}
               filterPreset={analyticsPreset}
               watchlist={watchlist}
@@ -385,14 +403,17 @@ export default function App() {
           {tab === 'logs' && (
             <LogsTab
               realtimeLogs={realtimeLogs}
-              refreshKey={refreshKey}
+              refreshKey={pageRefreshKey('logs', refreshCounters)}
               presetRunId={logsRunIdPreset}
               onClearPresetRunId={() => setLogsRunIdPreset(null)}
             />
           )}
 
           {tab === 'settings' && (
-            <ComplianceAuditTab onNavigateToAnalytics={handleSelectTicker} />
+            <ComplianceAuditTab
+              refreshKey={pageRefreshKey('settings', refreshCounters)}
+              onNavigateToAnalytics={handleSelectTicker}
+            />
           )}
           </Suspense>
         </ErrorBoundary>
@@ -420,7 +441,7 @@ export default function App() {
               void api.startPipeline('local_audit_sync', 'ALL')
             }}
             onRefreshData={() => {
-              setRefreshKey((k) => k + 1)
+              refreshAll()
               void refreshHealth()
             }}
             onOpenKnowledge={openKnowledgeHub}

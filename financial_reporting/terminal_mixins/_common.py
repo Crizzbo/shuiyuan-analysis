@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timezone
 import email.utils
 import json
 import math
@@ -15,6 +15,8 @@ from typing import Any, Dict, List, Optional, Tuple
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+from financial_core.engines.market_calibration_math import ols_beta  # noqa: E402
 
 PIPELINE_STATES = (
     "IDLE",
@@ -31,6 +33,8 @@ US_INDEX_TICKERS = ("SPY", "QQQ", "DIA", "SMH", "^VIX", "^TNX", "DXY")
 JP_INDEX_TICKERS = ("1306", "^N225VI", "USDJPY")
 JP_CORE_EQUITIES = ("8035", "6857", "9984")
 
+# deprecated（2026-12-07）：已无代码读取。页面公司名统一查 finance_tools/governance_and_pipeline/company_names.py，
+# 名称在 config/company_names.json 维护。本表待用户确认后删除，不要再新增引用。
 TICKER_ZH_FALLBACK: Dict[str, str] = {
     "SPY": "标普500指数 ETF",
     "QQQ": "纳斯达克100 ETF",
@@ -49,7 +53,8 @@ TICKER_ZH_FALLBACK: Dict[str, str] = {
     "IAU": "安硕黄金信托 (iShares Gold Trust)",
     "SLV": "安硕白银信托 (iShares Silver Trust)",
     "NEM": "纽蒙特矿业 (Newmont)",
-    "GOLD": "巴里克黄金 (Barrick Gold)",
+    "B": "巴里克矿业 (Barrick Mining，原代码 GOLD)",
+    "GOLD": "Gold.com（贵金属交易与零售商，非金矿）",
     "AEM": "阿格尼科老鹰矿业 (Agnico Eagle)",
     "WPM": "惠顿贵金属 (Wheaton Precious Metals)",
     "GDX": "梵艾克黄金矿业 ETF (VanEck Gold Miners)",
@@ -122,6 +127,49 @@ def _parse_json_list(raw: Any) -> List[str]:
     return []
 
 
+_UNIVERSE_COUNTS_CACHE: Dict[Tuple[str, int, int, int], Dict[str, Any]] = {}
+
+
+def universe_counts(data_dir: Path) -> Dict[str, Any]:
+    """标的池底账与官方财报覆盖的家数（各页面统一读这里，不再各自写死数字）。
+
+    - 美股：SEC 登记的股票代码数，以及去重后的公司数（同一公司可有多个代码，按 CIK 去重）；
+    - 日股：东证挂牌公司数；
+    - 美股官方财报覆盖：已归档 SEC 财报原档、且公司在标的池里的家数，分母是美股公司数。
+    按三个文件的修改时间缓存。
+    """
+    sec_p = data_dir / "universe" / "sec_company_tickers.json"
+    jp_p = data_dir / "universe" / "jpx_company_tickers.json"
+    filings_dir = data_dir / "official_filings" / "sec"
+
+    def mtime(p: Path) -> int:
+        try:
+            return p.stat().st_mtime_ns
+        except OSError:
+            return 0
+
+    key = (str(data_dir), mtime(sec_p), mtime(jp_p), mtime(filings_dir))
+    if key not in _UNIVERSE_COUNTS_CACHE:
+        sec_raw = _safe_read_json(sec_p, {})
+        jp_raw = _safe_read_json(jp_p, [])
+        sec_rows = list(sec_raw.values()) if isinstance(sec_raw, dict) else []
+        us_ciks = {str(r.get("cik_str", "")).zfill(10) for r in sec_rows if r.get("cik_str")}
+        filed = {p.stem[3:13] for p in filings_dir.glob("CIK*.json")} if filings_dir.is_dir() else set()
+        covered = len(filed & us_ciks)
+        jp_count = len(jp_raw) if isinstance(jp_raw, list) else 0
+        _UNIVERSE_COUNTS_CACHE.clear()
+        _UNIVERSE_COUNTS_CACHE[key] = {
+            "us_tickers": len(sec_rows),
+            "us_companies": len(us_ciks),
+            "jp_companies": jp_count,
+            "total_tickers": len(sec_rows) + jp_count,
+            "us_filings_covered": covered,
+            "us_filing_files": len(filed),
+            "us_filings_coverage_pct": round(covered / len(us_ciks) * 100.0, 1) if us_ciks else 0.0,
+        }
+    return _UNIVERSE_COUNTS_CACHE[key]
+
+
 def _parse_event_datetime(dt_str: Optional[str]) -> Tuple[str, str, str, datetime]:
     """解析多种格式时间戳，产出 (published_date YYYY-MM-DD, published_time HH:MM:SS, iso_ts, dt_obj)."""
     if not dt_str:
@@ -162,9 +210,9 @@ def compute_empirical_beta_and_vol(
     ticker_bars: List[Dict[str, Any]],
     benchmark_bars: Optional[List[Dict[str, Any]]] = None,
     window_vol: int = 60,
-    window_beta: int = 120,
+    window_beta: int = 250,
 ) -> Dict[str, Any]:
-    """从真实日线收盘序列计算年化已实现波动率与日线 CAPM 实证 Beta."""
+    """从真实日线收盘序列计算年化已实现波动率与近一年 Blume 均值回归修正 CAPM Beta."""
     closes = [
         float(b["close"])
         for b in (ticker_bars or [])
@@ -174,6 +222,7 @@ def compute_empirical_beta_and_vol(
     realized_vol = compute_realized_volatility_pct(closes, window=eff_vol_window) if len(closes) >= 22 else None
 
     empirical_beta: Optional[float] = None
+    estimate = None
     matched_days = 0
     if benchmark_bars:
         asset_map = {
@@ -195,23 +244,23 @@ def compute_empirical_beta_and_vol(
                 d0, d1 = tail_dates[idx - 1], tail_dates[idx]
                 ri = math.log(asset_map[d1] / asset_map[d0])
                 rm = math.log(bench_map[d1] / bench_map[d0])
-                if math.isfinite(ri) and math.isfinite(rm):
+                # 剔除未复权拆股/合股引致的单日极端跳变，避免方差爆炸压扁 Beta
+                if math.isfinite(ri) and math.isfinite(rm) and abs(ri) < 0.65 and abs(rm) < 0.35:
                     r_i.append(ri)
                     r_m.append(rm)
             matched_days = len(r_m)
-            if matched_days >= 30:
-                mean_i = sum(r_i) / matched_days
-                mean_m = sum(r_m) / matched_days
-                var_m = sum((x - mean_m) ** 2 for x in r_m)
-                if var_m > 1e-12:
-                    cov_im = sum((r_i[j] - mean_i) * (r_m[j] - mean_m) for j in range(matched_days))
-                    raw_beta = cov_im / var_m
-                    if math.isfinite(raw_beta):
-                        empirical_beta = round(max(0.40, min(2.50, raw_beta)), 2)
+            estimate = ols_beta(r_i, r_m)
+            if estimate is not None:
+                # 行情展示用的 Blume 调整贝塔（0.67 × 回归值 + 0.33 × 1.0）；
+                # 估值改用 raw_beta + raw_beta_se 向行业收缩，见 market_calibration_math.shrink_beta
+                blume_beta = 0.67 * max(0.0, estimate.raw) + 0.33 * 1.0
+                empirical_beta = round(max(0.55, min(1.95, blume_beta)), 2)
 
     return {
         "realized_vol_60d_pct": realized_vol,
         "empirical_beta": empirical_beta,
+        "raw_beta": round(estimate.raw, 4) if estimate else None,
+        "raw_beta_se": round(estimate.standard_error, 4) if estimate else None,
         "matched_days": matched_days,
         "volatility_basis": "REALIZED_60D_OHLCV" if realized_vol is not None else "DEFAULT_35PCT_NO_OHLCV",
     }
@@ -230,12 +279,12 @@ def resolve_empirical_risk_profile(
         t_bars = entry[1] if entry else []
     t_bars = t_bars or []
 
-    bench_sym = "1306" if market == "JP" else "SPY"
+    bench_sym = "^N225" if market == "JP" else "SPY"
     bench_bars: List[Dict[str, Any]] = []
     if clean_ticker not in ("SPY", "1306", "^GSPC", "^N225") and hasattr(svc, "_load_single_ticker_ohlcv"):
         b_entry = svc._load_single_ticker_ohlcv(bench_sym)
         if not b_entry and market == "JP":
-            bench_sym = "^N225"
+            bench_sym = "1306"
             b_entry = svc._load_single_ticker_ohlcv(bench_sym)
         bench_bars = b_entry[1] if b_entry else []
 
@@ -249,3 +298,301 @@ def resolve_empirical_risk_profile(
         stats["beta_basis"] = "CURATED_HEURISTIC"
     stats["benchmark_symbol"] = bench_sym
     return stats
+
+
+def resolve_verified_archive_quote_fallback(
+    svc: Any,
+    clean_ticker: str,
+    market: str,
+    currency: str,
+    quotes_map: Dict[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """当实时行情映射非空（非测试空载）且未收录该标的时，从日线归档验证最近收盘报价."""
+    if not quotes_map or not hasattr(svc, "_load_single_ticker_ohlcv"):
+        return None
+    hist_entry = svc._load_single_ticker_ohlcv(clean_ticker)
+    if not hist_entry or not hist_entry[1]:
+        return None
+    from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
+    from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
+
+    # 只取“目标交易日（最近一个已收盘交易日）及以前”的最后一根日线：
+    # 晚于目标日的K线是尚未收盘的当日数据，或按历史时点回看时的未来数据，都不能当收盘价用
+    target_day = ExchangeCalendarEngine.resolve_target_trading_day(market)
+    last_bar = next((b for b in reversed(hist_entry[1]) if str(b.get("date") or "")[:10] <= target_day.isoformat()), None)
+    if last_bar is None:
+        return None
+    bar_close = float(last_bar.get("close") or 0.0)
+    bar_date = str(last_bar.get("date") or "")[:10]
+    if bar_close <= 0 or not bar_date:
+        return None
+    try:
+        session_day = date.fromisoformat(bar_date)
+    except ValueError:
+        return None
+    if (target_day - session_day).days > 4:
+        return None
+    close_clock = ExchangeCalendarEngine.regular_close_clock(market, session_day)
+    close_iso = datetime.combine(
+        session_day, time(close_clock // 100, close_clock % 100),
+        ExchangeCalendarEngine.get_market_tz(market),
+    ).isoformat()
+    verified = UnifiedDataCollectionGateway.verify_and_prepare_quote(
+        clean_ticker, market, bar_close, close_iso, currency=currency, max_staleness_hours=96.0
+    )
+    if not (verified.get("is_valid") and verified.get("price")):
+        return None
+    return {
+        "price": float(verified["price"]),
+        "is_valid": True,
+        "timestamp_iso": close_iso,
+        "data_status": verified.get("data_status") or "PREVIOUS_CLOSE",
+    }
+
+
+def detect_sec_foreign_filing_currency_mismatch(
+    data_dir: Path,
+    clean_ticker: str,
+    expected_currency: str,
+    source_filing: str,
+    dossier: Optional[Dict[str, Any]] = None,
+    raw_table: Optional[Dict[str, Any]] = None,
+) -> Optional[str]:
+    """检测海外 20-F/40-F 年报披露币种是否与交易币种冲突（代理至 core SSOT 检测器）."""
+    from financial_core.engines.company_facts_normalizer import detect_foreign_reporting_currency
+
+    return detect_foreign_reporting_currency(
+        data_dir=data_dir,
+        clean_ticker=clean_ticker,
+        expected_currency=expected_currency,
+        source_filing=source_filing,
+        dossier=dossier,
+        raw_table=raw_table,
+    )
+
+
+_SEC_LISTING_CACHE: Dict[Tuple[str, int], Dict[str, Dict[str, Any]]] = {}
+
+
+def sec_listing_registry(data_dir: Path) -> Dict[str, Dict[str, Any]]:
+    """股票代码 → {cik, exchanges}（SEC 行业登记底账），按文件修改时间缓存。"""
+    path = data_dir / "universe" / "sec_sic_registry.json"
+    try:
+        key = (str(path), path.stat().st_mtime_ns)
+    except OSError:
+        return {}
+    if key not in _SEC_LISTING_CACHE:
+        records = (_safe_read_json(path, {}) or {}).get("records") or {}
+        _SEC_LISTING_CACHE.clear()
+        _SEC_LISTING_CACHE[key] = {
+            str(t).upper(): {"cik": r.get("cik"), "exchanges": list(r.get("exchanges") or [])}
+            for t, r in records.items() if isinstance(r, dict)
+        }
+    return _SEC_LISTING_CACHE[key]
+
+
+_sec_listing_registry = sec_listing_registry  # 旧名，模块内调用沿用
+
+_PRIMARY_LISTING_CACHE: Dict[Tuple[str, int], Dict[str, str]] = {}
+
+
+def sec_primary_listing(data_dir: Path) -> Dict[str, str]:
+    """股票代码 → 同一家公司（CIK）的主交易代码。
+
+    主交易代码取 SEC 官方 company_tickers 名单里该公司排在最前的代码（SEC 按市值排序，普通股在前；
+    优先股、票据、场外重复挂牌如 F-PB、T-PA、BHPLF 排在后面）。按文件修改时间缓存。
+    """
+    path = data_dir / "universe" / "sec_company_tickers.json"
+    try:
+        key = (str(path), path.stat().st_mtime_ns)
+    except OSError:
+        return {}
+    if key not in _PRIMARY_LISTING_CACHE:
+        first: Dict[Any, str] = {}
+        mapping: Dict[str, str] = {}
+        for row in (_safe_read_json(path, {}) or {}).values():
+            if isinstance(row, dict) and row.get("ticker") and row.get("cik_str") is not None:
+                ticker = str(row["ticker"]).upper()
+                mapping[ticker] = first.setdefault(row["cik_str"], ticker)
+        _PRIMARY_LISTING_CACHE.clear()
+        _PRIMARY_LISTING_CACHE[key] = mapping
+    return _PRIMARY_LISTING_CACHE[key]
+
+
+def build_industry_peers_and_benchmark(
+    svc: Any,
+    clean_ticker: str,
+    market: str,
+    ind_rep: Any,
+    rev: Optional[float],
+    cogs: Optional[float],
+    dio_days: Optional[float],
+    limit: int = 8,
+    cost_basis: Optional[str] = None,
+) -> Tuple[List[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    """抽取同细分行业可比竞对公司快照，并将标的实际毛利/DIO与行业经济基线对标.
+
+    gross_margin_status：ABOVE 高于常态带、WITHIN 带内、BELOW 低于下沿、CYCLICAL 周期行业（只列数不判断）、
+    UNDISCLOSED 营业成本未披露、NOT_APPLICABLE 主营在知识库里没有合适基准（config/industry_peer_exclusions.json）；dio_status：HEALTHY、SLOW、WARNING、PROCESS_INVENTORY（矿山工艺库存，不按积压判断）。
+    周期行业名单与说明取估值参数 cyclical 节（与周期估值规则同一份名单）。
+    """
+    from financial_core.engines.industry_taxonomy_bridge import IndustryTaxonomyBridge
+    from financial_core.engines.sec_xbrl_tags import COGS_BASIS_EXCL_DA
+    from financial_core.engines.valuation_params import load_valuation_params
+
+    exclusions = _safe_read_json(ROOT / "config" / "industry_peer_exclusions.json", {})
+    no_benchmark = ((exclusions.get("benchmark_not_applicable") or {}).get("tickers") or {}).get(clean_ticker)
+    if no_benchmark:  # 主营在知识库里没有合适基准：不列同行、不做对比
+        return [], {"gross_margin_status": "NOT_APPLICABLE", "dio_status": None, "actual_gross_margin_pct": None,
+                    "actual_dio_days": None, "dio_verdict": None, "industry_gross_margin_range_pct": None,
+                    "industry_dio_warning_days": None, "cost_of_revenue_basis": None,
+                    "gross_margin_verdict": f"主营为{no_benchmark}，行业知识库没有合适基准，不做行业对比"}
+
+    bridge = IndustryTaxonomyBridge()
+    rep_tickers = set(bridge.get_representative_tickers(ind_rep.industry_id, limit=None))
+    peers: List[Dict[str, Any]] = []
+    if hasattr(svc, "_get_full_universe_index") and rep_tickers:
+        universe = svc._get_full_universe_index() or []
+        listing = _sec_listing_registry(Path(svc.data_dir))
+        excl = (exclusions.get("industries") or {}).get(ind_rep.industry_id) or {}
+        excl_tickers = {str(t).upper() for t in excl.get("tickers") or []}
+        excl_words = [str(w).lower() for w in excl.get("name_keywords") or []]
+        seen_companies = {listing.get(clean_ticker, {}).get("cik") or clean_ticker}
+        for item in universe:
+            tk = str(item.get("ticker") or "").upper()
+            if tk == clean_ticker or tk not in rep_tickers:
+                continue
+            reg = listing.get(tk, {})
+            name_low = str(item.get("company_name") or "").lower()
+            # 只在场外市场挂牌的代码（多为海外公司的存托凭证或普通股）不作同行；同一家公司只保留一个代码；
+            # 行业排除配置里列明不可比的公司剔除
+            if reg.get("exchanges") and all(str(x).upper() == "OTC" for x in reg["exchanges"]):
+                continue
+            company_key = reg.get("cik") or tk
+            if company_key in seen_companies or tk in excl_tickers or any(w in name_low for w in excl_words):
+                continue
+            seen_companies.add(company_key)
+            peers.append({
+                "ticker": tk,
+                "company_name": item.get("company_name") or tk,
+                "market": item.get("market") or "US",
+                "currency": item.get("currency") or "USD",
+                "latest_price": item.get("latest_price"),
+                "change_percent": item.get("change_percent"),
+                "rs_rank": item.get("rs_rank"),
+                "sepa_stage": item.get("sepa_stage") or "NONE",
+                "dist_to_pivot_pct": item.get("dist_to_pivot_pct"),
+                "has_sec_filing": bool(item.get("has_sec_filing")),
+            })
+        peers.sort(
+            key=lambda p: (
+                p.get("market") != market,
+                not p.get("has_sec_filing"),
+                p.get("sepa_stage") != "PIVOT_READY",
+                -(float(p.get("rs_rank") or 0.0)),
+                p["ticker"],
+            )
+        )
+        # 兼顾行业蓝筹标杆 (representative_tickers) 与高 RS 二阶段突破挑战者
+        bench_set = set(getattr(ind_rep, "representative_tickers", ()) or ())
+        bench_peers = [p for p in peers if p["ticker"] in bench_set][: max(1, limit // 2)]
+        used = {p["ticker"] for p in bench_peers}
+        extra_peers = [p for p in peers if p["ticker"] not in used][: max(0, limit - len(bench_peers))]
+        peers = (bench_peers + extra_peers)[:limit]
+
+    eco = getattr(ind_rep, "economic_structure", None) or {}
+    guard = getattr(ind_rep, "financial_guardrails", None) or {}
+    gm_rng = eco.get("typical_gross_margin_range_pct") or [20.0, 50.0]
+    cyclical = load_valuation_params()["cyclical"]
+    industry_id = getattr(ind_rep, "industry_id", "") or ""
+    actual_gm_pct: Optional[float] = None
+    gm_verdict: Optional[str] = None
+    gm_status: Optional[str] = None
+    if rev is not None and rev > 0 and cogs is None:
+        gm_status, gm_verdict = "UNDISCLOSED", "营业成本未披露，无法与行业对比"
+    elif rev is not None and rev > 0 and cogs is not None and cogs >= 0:
+        actual_gm_pct = round(((rev - cogs) / rev) * 100.0, 1)
+        if industry_id in cyclical["industries"]:
+            gm_status = "CYCLICAL"
+            gm_verdict = (f"{actual_gm_pct:.1f}%，行业常态 {gm_rng[0]:.0f}%~{gm_rng[1]:.0f}%；"
+                          f"{cyclical['benchmark_gross_margin_note_zh']}")
+        elif actual_gm_pct >= gm_rng[1]:
+            gm_status = "ABOVE"
+            gm_verdict = f"领先行业常态上沿 ({actual_gm_pct:.1f}% vs {gm_rng[0]:.0f}%~{gm_rng[1]:.0f}%)，具备强定价溢价"
+        elif actual_gm_pct >= gm_rng[0]:
+            gm_status = "WITHIN"
+            gm_verdict = f"处于行业常态毛利带 ({actual_gm_pct:.1f}% vs {gm_rng[0]:.0f}%~{gm_rng[1]:.0f}%)"
+        else:
+            gm_status = "BELOW"
+            gm_verdict = f"低于行业下沿 ({actual_gm_pct:.1f}% < {gm_rng[0]:.0f}%)，需警惕成本挤压或竞争恶化"
+        if cost_basis == COGS_BASIS_EXCL_DA:
+            gm_verdict += "（营业成本不含折旧摊销，毛利率比常规口径偏高）"
+
+    dio_verdict: Optional[str] = None
+    dio_status: Optional[str] = None
+    dio_ok = float(guard.get("dio_healthy_days") or 0.0)
+    dio_warn = float(guard.get("dio_warning_days") or 0.0)
+    if dio_days is not None and dio_days > 0 and dio_warn > 0:
+        if industry_id in cyclical["process_inventory_industries"]:
+            dio_status = "PROCESS_INVENTORY"
+            dio_verdict = f"{dio_days:.0f} 天；{cyclical['benchmark_inventory_note_zh']}"
+        elif dio_days <= dio_ok:
+            dio_status = "HEALTHY"
+            dio_verdict = f"周转健康 ({dio_days:.0f} 天 <= 行业健康线 {dio_ok:.0f} 天)"
+        elif dio_days <= dio_warn:
+            dio_status = "SLOW"
+            dio_verdict = f"周转偏慢 ({dio_days:.0f} 天，接近警戒线 {dio_warn:.0f} 天)"
+        else:
+            dio_status = "WARNING"
+            dio_verdict = f"库存积压预警 ({dio_days:.0f} 天 > 警戒线 {dio_warn:.0f} 天)"
+
+    benchmark = {
+        "actual_gross_margin_pct": actual_gm_pct,
+        "gross_margin_verdict": gm_verdict,
+        "gross_margin_status": gm_status,
+        "industry_gross_margin_range_pct": [gm_rng[0], gm_rng[1]],
+        "cost_of_revenue_basis": cost_basis,
+        "actual_dio_days": round(dio_days, 1) if dio_days is not None else None,
+        "dio_verdict": dio_verdict,
+        "dio_status": dio_status,
+        "industry_dio_warning_days": dio_warn or None,
+    } if (gm_status is not None or dio_days is not None) else None
+    return peers, benchmark
+
+
+def detect_sec_adr_share_mismatch(
+    source_filing: str,
+    market_equity: float,
+    cash: float,
+    revenue: float,
+    fcf: float,
+) -> Optional[str]:
+    """检测 20-F/40-F 海外存托凭证底层普通股股本与 ADR 交易市价之间的量级错配."""
+    is_adr_form = any(tag in str(source_filing or "").upper() for tag in ("20-F", "40-F"))
+    if not is_adr_form or market_equity <= 0:
+        return None
+    if cash > market_equity * 1.25 or revenue > market_equity * 6.0 or abs(fcf) > market_equity * 0.55:
+        return (
+            f"推算市值 (${market_equity / 1e6:.1f}M) 与现金 (${cash / 1e6:.1f}M) / 营收 (${revenue / 1e6:.1f}M) 量级悬殊"
+        )
+    return None
+
+
+def load_sec_history_and_quarter(
+    data_dir: Path,
+    ticker: str,
+    max_years: int = 4,
+) -> Tuple[List[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    """一次读取本地 SEC CIK 归档，同步提取近 3-4 年连续年报走势与最新单季 (10-Q) 同比动量."""
+    from financial_reporting.data_collection_gateway import load_sec_history_and_quarter as _impl
+
+    return _impl(data_dir, ticker, max_years=max_years)
+
+
+def load_sec_multi_year_history(
+    data_dir: Path,
+    ticker: str,
+    max_years: int = 4,
+) -> List[Dict[str, Any]]:
+    """从本地 SEC CIK 归档提取近 3-4 年连续财报历史走势（含 YoY、毛利率、ROIC、股本变化）."""
+    return load_sec_history_and_quarter(data_dir, ticker, max_years=max_years)[0]

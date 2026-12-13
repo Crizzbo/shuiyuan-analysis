@@ -112,6 +112,7 @@ def check_circular_imports() -> list[str]:
         "finance_tools.retrospective_review_engine",
         "financial_reporting.quote_freshness_gateway",
         "financial_reporting.trader_workspace_store",
+        "scripts.serve_watersource_terminal",
         "scripts.env_discovery",
     ]
     failures = []
@@ -155,7 +156,7 @@ def check_facade_and_ledger_health() -> list[str]:
 
 
 def check_git_quarantine_and_boundary_discipline() -> list[str]:
-    """检查工程隔离与防泄漏守卫（严格落实 pstack principle-boundary-discipline 与非跟踪铁律）。"""
+    """核对 pstack 忽略规则及索引。业务数据由发布防泄露守卫另行核验。"""
     issues = []
     gitignore_path = ROOT / ".gitignore"
     if not gitignore_path.is_file():
@@ -178,11 +179,12 @@ def check_git_quarantine_and_boundary_discipline() -> list[str]:
             text=True,
             encoding="utf-8"
         )
-        if res.returncode == 0 and res.stdout.strip():
+        if res.returncode != 0:
+            issues.append(f"Git quarantine scan failed (exit {res.returncode})")
+        elif res.stdout.strip():
             issues.append(f"Forbidden: pstack files are being tracked by git: {res.stdout.strip()}")
-    except Exception as e:
-        # 如果当前环境没有 git 命令，降级为常规目录检查
-        pass
+    except (OSError, UnicodeError) as e:
+        issues.append(f"Git quarantine scan unavailable: {e}")
 
     return issues
 
@@ -212,7 +214,7 @@ if __name__ == "__main__":
     print("[架构巡检] 启动工程架构完整性与防劣变全息巡检")
     print("=" * 70)
 
-    print("\n[1/3] 检查 financial_core 核心层物理解耦纯洁性...")
+    print("\n[1/4] 检查 financial_core 核心层依赖...")
     purity_issues = check_financial_core_purity()
     if purity_issues:
         print("  [未通过] 发现架构污染:")
@@ -221,14 +223,14 @@ if __name__ == "__main__":
     else:
         print("  [通过] 核心层 100% 物理纯净，零外层逆向依赖!")
 
-    print("\n[2/3] 检查系统核心模块拓扑导入与环路检测...")
+    print("\n[2/4] 检查系统关键模块导入...")
     import_issues = check_circular_imports()
     if import_issues:
         print("  [未通过] 发现模块导入异常:")
         for issue in import_issues:
             print(f"     • {issue}")
     else:
-        print("  [通过] 29 个关键模块独立导入 100% 成功，零循环依赖!")
+        print("  [通过] 已列出的关键模块导入成功。")
 
     print("\n[3/4] 检查金融分析系统门面与预测底账审计链...")
     health_issues = check_facade_and_ledger_health()
@@ -239,14 +241,14 @@ if __name__ == "__main__":
     else:
         print("  [通过] 门面执行契约与不可篡改底账 100% 就绪通过!")
 
-    print("\n[4/4] 检查工程隔离与防泄漏守卫 (pstack 隔离与边界纪律)...")
+    print("\n[4/4] 检查 pstack 忽略规则与索引...")
     quarantine_issues = check_git_quarantine_and_boundary_discipline()
     if quarantine_issues:
         print("  [未通过] 发现工程隔离异常:")
         for issue in quarantine_issues:
             print(f"     • {issue}")
     else:
-        print("  [通过] Git 边界隔离与 pstack 零追踪防御 100% 合规!")
+        print("  [通过] pstack 忽略规则及索引检查。业务数据隔离见 verify_no_data_leak_guard.py。")
 
     total_issues = len(purity_issues) + len(import_issues) + len(health_issues) + len(quarantine_issues)
     print("\n" + "=" * 70)

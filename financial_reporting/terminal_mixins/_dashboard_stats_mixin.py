@@ -11,16 +11,44 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 from financial_core.engines.prediction_ledger import PredictionLedger
-from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
+from finance_tools.governance_and_pipeline.company_names import display_name
+from finance_tools.governance_and_pipeline.macro_snapshot import ARCHIVE_DB_REL, load_macro_snapshot
+from financial_reporting.market_breadth_reading import high_low_reading, load_breadth_params, ma_tier_readings
 
 from ._common import (
-    TICKER_ZH_FALLBACK,
     _safe_read_json,
     _utc_now_iso,
     compute_realized_volatility_pct,
+    universe_counts,
 )
 
 
+
+
+DISTRIBUTION_SHAPE_MIN_SAMPLES = 30   # 样本少于此数不判断分布形状
+DISTRIBUTION_SYMMETRIC_BAND = 0.1     # 四分位偏度绝对值在此以内视为大致对称（取值范围 -1~1）
+
+
+def _return_distribution_shape(returns: List[float]) -> Optional[Dict[str, Any]]:
+    """当日全市场个股涨跌幅的分布形状，样本不足时返回 None。
+
+    用四分位偏度（上四分位、下四分位相对中位数的距离差），不用三阶矩偏度：
+    全市场上万只股票里只要有一两只异常涨跌（如低价股翻倍），三阶矩偏度就会被拉到上百，失去意义。
+    """
+    n = len(returns)
+    if n < DISTRIBUTION_SHAPE_MIN_SAMPLES:
+        return None
+    s = sorted(returns)
+    q1, q2, q3 = s[n // 4], s[n // 2], s[(3 * n) // 4]
+    spread = q3 - q1
+    skew = ((q3 - q2) - (q2 - q1)) / spread if spread > 0 else 0.0
+    if skew > DISTRIBUTION_SYMMETRIC_BAND:
+        label = "右偏：上涨一侧拉得更开"
+    elif skew < -DISTRIBUTION_SYMMETRIC_BAND:
+        label = "左偏：下跌一侧拉得更开"
+    else:
+        label = "大致对称"
+    return {"label": label, "quartile_skew": round(skew, 2), "sample_count": n}
 
 class _DashboardStatsMixin:
     """核心资产估值决策卡、全盘宽度与 SEPA 漏斗情绪统计 Mixin."""
@@ -67,7 +95,7 @@ class _DashboardStatsMixin:
             curr = "JPY" if market == "JP" else "USD"
             sym = "¥" if market == "JP" else "$"
             fmt_p = f"{sym}{cur_p:,.2f}" if cur_p is not None and market == "US" else (f"{sym}{int(cur_p):,}" if cur_p is not None else "—")
-            c_name = TICKER_ZH_FALLBACK.get(ticker) or q_info.get("company_name") or ticker
+            c_name = display_name(ticker, market)
 
             card: Dict[str, Any] = {
                 "ticker": ticker,
@@ -105,7 +133,11 @@ class _DashboardStatsMixin:
                         "optimistic_target": tg,
                         "margin_of_safety_pct": mos,
                         "verdict_grade": gr,
-                        "verdict_zh": "估值透支" if gr == "OVERVALUED" else ("具备安全边际" if gr == "UNDERVALUED" else "估值合理"),
+                        "verdict_zh": (
+                            "估值透支"
+                            if gr == "OVERVALUED"
+                            else ("具备安全边际" if gr in ("DEEPLY_UNDERVALUED", "FAIR_TO_UNDERVALUED", "UNDERVALUED") else "估值合理")
+                        ),
                         "valuation_verdict": c_data.get("valuation_verdict"),
                     }
                     wacc_pct_val = v_data.get("capital_cost_wacc", {}).get("wacc_pct")
@@ -116,15 +148,7 @@ class _DashboardStatsMixin:
                         "wacc_pct": f"{wacc_pct_val:.2f}%" if wacc_pct_val is not None else "—",
                         "gross_margin": f"{gm_pct_val:.1f}%" if gm_pct_val is not None else "—",
                     }
-                else:
-                    dossier = UnifiedDataCollectionGateway.load_verified_batch_dossier(ticker)
-                    raw_tab = (dossier or {}).get("raw_financials_table") or {}
-                    card["fundamentals"] = {
-                        "free_cash_flow_formatted": raw_tab.get("free_cash_flow", "待核算"),
-                        "net_cash_status": "已审计底账 (三表刚性平衡)",
-                        "wacc_pct": "待无风险利率对齐",
-                        "gross_margin": raw_tab.get("gross_profit", "已核验"),
-                    }
+                # 估值没算出来时不展示基本面（此前回退到档案原始数，并写“已审计底账”“已核验”）
             except Exception:
                 pass
 
@@ -217,8 +241,9 @@ class _DashboardStatsMixin:
                 "median_return_pct": med_str,
             }
 
-        us_breadth = _calc_breadth(us_returns, 10445)
-        jp_breadth = _calc_breadth(jp_returns, 4447)
+        uc = universe_counts(self.data_dir)
+        us_breadth = _calc_breadth(us_returns, uc["us_tickers"])
+        jp_breadth = _calc_breadth(jp_returns, uc["jp_companies"])
 
         # 动态收益直方图 (Histogram)
         tot_rets = len(all_returns) or 1
@@ -231,6 +256,8 @@ class _DashboardStatsMixin:
             {"range": "-3% ~ -1%", "count": sum(1 for r in all_returns if -3.0 <= r < -1.0), "pct": round(sum(1 for r in all_returns if -3.0 <= r < -1.0) / tot_rets * 100.0, 1), "tone": "down"},
             {"range": "< -3%", "count": sum(1 for r in all_returns if r < -3.0), "pct": round(sum(1 for r in all_returns if r < -3.0) / tot_rets * 100.0, 1), "tone": "down"},
         ]
+
+        distribution_shape = _return_distribution_shape(all_returns)
 
         # 基于真实日线闭合柱线 (daily_archive) 计算客观均线渗透率与 52 周新高/新低家数（优先读 SQLite 预计算均线标志）
         summary_flags = getattr(self, "_ohlcv_summary_flags", None) or {}
@@ -273,11 +300,10 @@ class _DashboardStatsMixin:
                 elif last_c <= lo52 * 1.01:
                     new_lows_52w += 1
 
-        up_ratio = round(sum(1 for r in all_returns if r > 0) / tot_rets * 100.0, 1)
-        ma20_pct = round(ma_above[20] / ma_eligible[20] * 100.0, 1) if ma_eligible[20] > 0 else up_ratio
-        ma50_pct = round(ma_above[50] / ma_eligible[50] * 100.0, 1) if ma_eligible[50] > 0 else up_ratio
-        ma150_pct = round(ma_above[150] / ma_eligible[150] * 100.0, 1) if ma_eligible[150] > 0 else up_ratio
-        ma200_pct = round(ma_above[200] / ma_eligible[200] * 100.0, 1) if ma_eligible[200] > 0 else up_ratio
+        # 均线站上率与解读按 config/market_breadth_params.json 落档；样本不足时不给读数（不再拿当日上涨家数占比顶替）
+        breadth_params = load_breadth_params()
+        ma_tiers = ma_tier_readings(ma_above, ma_eligible, breadth_params)
+        ma20_pct, ma50_pct, ma150_pct, ma200_pct = (t["pct"] for t in ma_tiers)
 
         new_highs = new_highs_52w
         new_lows = new_lows_52w
@@ -288,7 +314,7 @@ class _DashboardStatsMixin:
             ("semi", "半导体与制造设备", ["NVDA", "TSM", "AMD", "AVGO", "8035", "6857", "ARM", "SMH"]),
             ("ai_cloud", "AI超算与云基础设施", ["MSFT", "GOOGL", "META", "PLTR", "DDOG", "NET", "XLK"]),
             ("growth_stars", "高价值高成长新星", ["VRT", "CRWD", "MSTR", "ASTS", "JOBY", "RKLB", "MELI", "IONQ", "RDDT", "CAVA", "DUOL"]),
-            ("gold_metals", "黄金与特级贵金属", ["GLD", "IAU", "SLV", "NEM", "GOLD", "AEM", "WPM", "GDX"]),
+            ("gold_metals", "黄金与特级贵金属", ["GLD", "IAU", "SLV", "NEM", "B", "AEM", "WPM", "GDX"]),
             ("hardware", "消费电子与汽车工业", ["AAPL", "STX", "7203", "6501", "TSLA"]),
             ("defensive_bluechips", "买方防御与红利蓝筹", ["SCHD", "VIG", "LLY", "RXRX", "INTU", "7974", "9984"]),
             ("macro_etfs", "全球宽基指数ETF", ["SPY", "QQQ", "DIA", "IWM", "1306"]),
@@ -413,7 +439,7 @@ class _DashboardStatsMixin:
             pull_pct = round(float(cand.get("pullback_from_52w_high_pct") or 0.0), 1)
             top_candidates.append({
                 "ticker": tk,
-                "name_zh": TICKER_ZH_FALLBACK.get(tk) or cand.get("company_name") or tk,
+                "name_zh": display_name(tk),
                 "price": p_str,
                 "chg_pct": ("—" if c_ret is None else (f"+{c_ret:.2f}%" if c_ret >= 0 else f"{c_ret:.2f}%")),
                 "vcp_contraction_stages": vcp_stages,
@@ -421,21 +447,17 @@ class _DashboardStatsMixin:
                 "catalyst_driver": f"{vcp_raw or 'VCP收敛'} · 距高 -{pull_pct:.1f}% · 地量 {dry_pct:.0f}%",
             })
 
-        # 动态情绪四联卡 (仅使用真实可观测数据：^VIX 合成恐慌贪婪 + 真实 OHLCV 量能倍率；未接入源如实披露)
+        # 动态情绪四联卡 (仅使用真实可观测数据：真实 OHLCV 量能倍率；未接入源如实披露)
         vix_raw = (quotes_map.get("^VIX") or {}).get("price")
         if vix_raw is None:
             vix_ent = ohlcv_index.get("^VIX")
             vix_raw = vix_ent[1][-1]["close"] if (vix_ent and vix_ent[1]) else None
         vix_val = float(vix_raw) if isinstance(vix_raw, (int, float)) and math.isfinite(vix_raw) and vix_raw > 0 else None
-        fg_score = int(max(15, min(85, round(100.0 - (vix_val - 12.0) * 3.2)))) if vix_val is not None else None
-        if fg_score is None:
-            fg_gauge = "VIX 待拉取"
-            fg_status = "PENDING_VIX"
-            fg_color = "text-slate-500"
-        else:
-            fg_gauge = "贪婪蓄势 (Greed)" if fg_score >= 60 else ("中性博弈 (Neutral)" if fg_score >= 45 else "恐慌防御 (Fear)")
-            fg_status = "GREED_ACCUMULATING" if fg_score >= 60 else ("NEUTRAL_BALANCE" if fg_score >= 45 else "FEAR_DEFENSIVE")
-            fg_color = "text-emerald-500" if fg_score >= 60 else ("text-[#3987e5]" if fg_score >= 45 else "text-rose-500")
+        # 恐慌贪婪指数没有免费、免配置的可靠来源；不用恐慌指数 (VIX) 换算冒充（与日报同一口径：暂无可靠来源）
+        fg_score = None
+        fg_gauge = "暂无可靠来源"
+        fg_status = "PENDING_SOURCE"
+        fg_color = "text-slate-500"
 
         # 真实全 OHLCV 日线成交量倍率均值（相对前 50 日均量）
         seen_vol_syms: set[str] = set()
@@ -463,13 +485,13 @@ class _DashboardStatsMixin:
             vol_verdict = "量能均衡平稳 (基于真实OHLCV)"
             vol_status = "BALANCED_VOLUME"
 
-        cboe_pcr_doc = _safe_read_json(self.data_dir / "macro" / "cboe_pcr_latest.json", {})
-        raw_pcr = cboe_pcr_doc.get("total_put_call_ratio") if isinstance(cboe_pcr_doc, dict) else None
-        pcr_val = float(raw_pcr) if isinstance(raw_pcr, (int, float)) and math.isfinite(raw_pcr) and 0.1 <= float(raw_pcr) <= 5.0 else None
+        macro = load_macro_snapshot(self.root / ARCHIVE_DB_REL)
+        raw_pcr = macro["pcr_total"].value if "pcr_total" in macro else None
+        pcr_val = raw_pcr if raw_pcr is not None and 0.1 <= raw_pcr <= 5.0 else None
         if pcr_val is not None:
-            pcr_eq = cboe_pcr_doc.get("equity_put_call_ratio")
-            pcr_idx = cboe_pcr_doc.get("index_put_call_ratio")
-            pcr_dt = str(cboe_pcr_doc.get("trade_date") or "")[:10]
+            pcr_eq = macro["pcr_equity"].value if "pcr_equity" in macro else None
+            pcr_idx = macro["pcr_index"].value if "pcr_index" in macro else None
+            pcr_dt = macro["pcr_total"].observation_date
             pcr_status = "CBOE_OFFICIAL_DAILY"
             pcr_signal = (
                 "看跌对冲需求升温 (偏谨慎)"
@@ -497,25 +519,15 @@ class _DashboardStatsMixin:
         inflow_str = "—"
 
         return {
-            "advance_decline": {"us": us_breadth, "jp": jp_breadth, "histogram": histogram},
+            "advance_decline": {"us": us_breadth, "jp": jp_breadth, "histogram": histogram,
+                                "distribution_shape": distribution_shape},
             "ma_penetration": {
                 "above_20d_pct": ma20_pct,
                 "above_50d_pct": ma50_pct,
                 "above_150d_pct": ma150_pct,
                 "above_200d_pct": ma200_pct,
-                "tiers": [
-                    {"id": "ma20", "title": "20 日均线渗透率", "pct": ma20_pct, "status": "OVERBOUGHT_MOMENTUM" if ma20_pct > 70 else "HEALTHY", "status_zh": "短线亢奋冲刺" if ma20_pct > 70 else "短线健康运行", "role": "短期爆发冲刺力", "detail": f"基于本地最新真实报价时序动态核算，当前全盘站上短线均线比例为 {ma20_pct}%。"},
-                    {"id": "ma50", "title": "50 日均线渗透率", "pct": ma50_pct, "status": "HEALTHY_UPTREND", "status_zh": "波段牛市顺风", "role": "中期波段生命线", "detail": f"基于机构加仓防线动态测算，当前站上率为 {ma50_pct}%。"},
-                    {"id": "ma150", "title": "150 日均线渗透率", "pct": ma150_pct, "status": "STAGE2_ALIGNED", "status_zh": "形态确立主升", "role": "趋势形态确立线", "detail": f"SEPA 主升浪趋势形态过滤，当前形态确立率为 {ma150_pct}%。"},
-                    {"id": "ma200", "title": "200 日均线渗透率", "pct": ma200_pct, "status": "BULL_EXPANSION", "status_zh": "牛市广度扩张", "role": "长期牛熊分水岭", "detail": f"全球公认长期牛熊分水岭，当前全市场广度指标为 {ma200_pct}%。"},
-                ],
-                "high_low": {
-                    "new_52w_highs": new_highs,
-                    "new_52w_lows": new_lows,
-                    "net_expansion": net_exp,
-                    "regime": "净扩张阶段 · 牛市动量健康" if net_exp >= 0 else "净收缩防御 · 结构整理",
-                    "status_code": "NET_EXPANSION_HEALTHY" if net_exp >= 0 else "NET_CONTRACTION",
-                },
+                "tiers": ma_tiers,
+                "high_low": high_low_reading(new_highs, new_lows, ma_eligible[200], breadth_params),
             },
             "sectors": sectors_list,
             "sepa_funnel": {
@@ -543,15 +555,15 @@ class _DashboardStatsMixin:
                 "cards": [
                     {
                         "id": "fg",
-                        "title": "恐慌贪婪合成情绪",
-                        "value": str(fg_score) if fg_score is not None else "—",
+                        "title": "恐慌贪婪指数",
+                        "value": "—",
                         "status": fg_status,
-                        "status_zh": fg_gauge.split()[0],
+                        "status_zh": fg_gauge,
                         "sub": fg_gauge,
                         "val_color": fg_color,
                         "detail": (
-                            f"仅基于实时/归档标普恐慌指数 (^VIX 现值 {vix_val:.2f}) 推导的市场情绪温度计。"
-                            if vix_val is not None else "暂无有效 ^VIX 报价，等待同步行情快照。"
+                            "恐慌贪婪指数没有免费、免配置的官方来源，系统未接入，不用恐慌指数换算替代。"
+                            + (f"标普恐慌指数现值 {vix_val:.2f}。" if vix_val is not None else "")
                         ),
                     },
                     {

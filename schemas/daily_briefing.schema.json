@@ -128,6 +128,10 @@
             }
           },
           "tactical_action": { "type": "string" },
+          "market_risk_note": { "type": "string", "description": "市场估值回落参考：经营按中性情景、折现按长期常规风险溢价时的中性价（与三情景分开列示）" },
+          "risk_flag_note": { "type": "string", "description": "风险红旗或提示：违约距离落入困境级、财务造假筛查超过可疑线（是否含核心异常项）；阈值为公开文献标准，未经本项目样本校准" },
+          "dossier_note": { "type": "string", "description": "公司深度档案文字停在较早财年时的说明（档案引用财年与最新已审计年报财年）；卡片估值按最新官方财报" },
+          "industry_note": { "type": "string", "description": "行业偏离提示：毛利率明显低于行业常态下沿、库存周转超过行业警戒线；只提示不拦截，常态带取自项目行业知识库，未经统计校准" },
           "sepa_signal": {
             "type": ["object", "null"],
             "description": "米奈尔维尼 SEPA 买方时机决策与技术足迹全息对象"

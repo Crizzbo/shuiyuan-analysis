@@ -10,6 +10,7 @@
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
+import threading
 from typing import Dict, Any, List, Optional
 
 from .industry_taxonomy_bridge import IndustryTaxonomyBridge, IndustryMappingRecord
@@ -22,12 +23,17 @@ class IndustryKnowledgeManager:
     _instance: Optional["IndustryKnowledgeManager"] = None
     _taxonomy_bridge: IndustryTaxonomyBridge
     _repo: KnowledgeRepository
+    _init_lock = threading.Lock()
 
     def __new__(cls, *args, **kwargs):
+        # 字段全部就绪后才对外发布单例：并发首访时其他线程等待，而不是拿到缺字段的半成品
         if cls._instance is None:
-            cls._instance = super().__new__(cls)
-            cls._instance._taxonomy_bridge = IndustryTaxonomyBridge()
-            cls._instance._repo = KnowledgeRepository.get_instance()
+            with cls._init_lock:
+                if cls._instance is None:
+                    inst = super().__new__(cls)
+                    inst._taxonomy_bridge = IndustryTaxonomyBridge()
+                    inst._repo = KnowledgeRepository.get_instance()
+                    cls._instance = inst
         return cls._instance
 
     @classmethod

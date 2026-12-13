@@ -1,0 +1,231 @@
+{
+  "etf_db": {
+    "SPY": {
+      "benchmark_index": "标普500指数 (S&P 500 Index)",
+      "expense_ratio_pct": 0.09,
+      "tracking_error_bps": 1.8,
+      "aum_billions": 585.2,
+      "holdings_count": 503,
+      "top_holdings": [
+        {"ticker": "NVDA", "name": "英伟达", "weight_pct": 7.4},
+        {"ticker": "MSFT", "name": "微软", "weight_pct": 6.8},
+        {"ticker": "AAPL", "name": "苹果", "weight_pct": 6.5},
+        {"ticker": "AMZN", "name": "亚马逊", "weight_pct": 3.9},
+        {"ticker": "META", "name": "Meta", "weight_pct": 2.7},
+        {"ticker": "GOOGL", "name": "谷歌", "weight_pct": 2.3},
+        {"ticker": "BRK.B", "name": "伯克希尔B", "weight_pct": 1.9},
+        {"ticker": "LLY", "name": "礼来", "weight_pct": 1.6},
+        {"ticker": "AVGO", "name": "博通", "weight_pct": 1.5},
+        {"ticker": "TSLA", "name": "特斯拉", "weight_pct": 1.4}
+      ],
+      "style_factors": {
+        "market_cap_style": "大盘核心混合型 (Large-Cap Blend)",
+        "beta_to_sp500": 1.0,
+        "dividend_yield_pct": 1.25,
+        "interest_rate_duration_years": 0.0
+      },
+      "rate_cut_sensitivity": "偏多 (基准降息提振核心蓝筹整体估值与流动性溢价)",
+      "rebalance_frequency": "季度再平衡 (Quarterly)",
+      "data_basis": "CURATED_PROSPECTUS_BASELINE"
+    },
+    "QQQ": {
+      "benchmark_index": "纳斯达克100指数 (Nasdaq-100 Index)",
+      "expense_ratio_pct": 0.2,
+      "tracking_error_bps": 3.2,
+      "aum_billions": 310.5,
+      "holdings_count": 101,
+      "top_holdings": [
+        {"ticker": "NVDA", "name": "英伟达", "weight_pct": 9.1},
+        {"ticker": "AAPL", "name": "苹果", "weight_pct": 8.4},
+        {"ticker": "MSFT", "name": "微软", "weight_pct": 7.9},
+        {"ticker": "AMZN", "name": "亚马逊", "weight_pct": 5.2},
+        {"ticker": "META", "name": "Meta", "weight_pct": 4.8},
+        {"ticker": "AVGO", "name": "博通", "weight_pct": 4.6},
+        {"ticker": "GOOGL", "name": "谷歌", "weight_pct": 3.1},
+        {"ticker": "TSLA", "name": "特斯拉", "weight_pct": 2.8},
+        {"ticker": "COST", "name": "开市客", "weight_pct": 2.4},
+        {"ticker": "NFLX", "name": "奈飞", "weight_pct": 2.1}
+      ],
+      "style_factors": {
+        "market_cap_style": "大盘科技动量成长型 (Large-Cap Tech Growth)",
+        "beta_to_sp500": 1.18,
+        "dividend_yield_pct": 0.58,
+        "interest_rate_duration_years": 0.0
+      },
+      "rate_cut_sensitivity": "极高弹性 (科技长久期远期自由现金流对贴现率高度敏感)",
+      "rebalance_frequency": "年度/季度动态再平衡",
+      "data_basis": "CURATED_PROSPECTUS_BASELINE"
+    },
+    "SMH": {
+      "benchmark_index": "MVIS 费城半导体 25 指数",
+      "expense_ratio_pct": 0.35,
+      "tracking_error_bps": 4.5,
+      "aum_billions": 24.8,
+      "holdings_count": 25,
+      "top_holdings": [
+        {"ticker": "NVDA", "name": "英伟达", "weight_pct": 20.5},
+        {"ticker": "TSM", "name": "台积电 ADR", "weight_pct": 13.2},
+        {"ticker": "AVGO", "name": "博通", "weight_pct": 7.8},
+        {"ticker": "ASML", "name": "阿斯麦", "weight_pct": 5.4},
+        {"ticker": "AMD", "name": "超微半导体", "weight_pct": 5.1},
+        {"ticker": "QCOM", "name": "高通", "weight_pct": 4.8},
+        {"ticker": "TXN", "name": "德州仪器", "weight_pct": 4.3},
+        {"ticker": "AMAT", "name": "应用材料", "weight_pct": 4.1},
+        {"ticker": "MU", "name": "美光科技", "weight_pct": 3.9},
+        {"ticker": "ADI", "name": "亚德诺", "weight_pct": 3.5}
+      ],
+      "style_factors": {
+        "market_cap_style": "前沿芯片先进制程与算力垄断",
+        "beta_to_sp500": 1.45,
+        "dividend_yield_pct": 0.45,
+        "interest_rate_duration_years": 0.0
+      },
+      "rate_cut_sensitivity": "超高弹性 (半导体超级资本开支与宽松流动性双轮共振)",
+      "rebalance_frequency": "半年度再平衡 (Semi-Annually)",
+      "data_basis": "CURATED_PROSPECTUS_BASELINE"
+    },
+    "SCHD": {
+      "benchmark_index": "道琼斯美国红利100指数 (Dow Jones U.S. Dividend 100)",
+      "expense_ratio_pct": 0.06,
+      "tracking_error_bps": 2.1,
+      "aum_billions": 58.4,
+      "holdings_count": 104,
+      "top_holdings": [
+        {"ticker": "LMT", "name": "洛克希德马丁", "weight_pct": 4.4},
+        {"ticker": "AVGO", "name": "博通", "weight_pct": 4.1},
+        {"ticker": "ABBV", "name": "艾伯维", "weight_pct": 4.0},
+        {"ticker": "CSCO", "name": "思科", "weight_pct": 3.9},
+        {"ticker": "HD", "name": "家得宝", "weight_pct": 3.8},
+        {"ticker": "MRK", "name": "默沙东", "weight_pct": 3.7},
+        {"ticker": "AMGN", "name": "安进", "weight_pct": 3.6},
+        {"ticker": "CVX", "name": "雪佛龙", "weight_pct": 3.5},
+        {"ticker": "PEP", "name": "百事可乐", "weight_pct": 3.4},
+        {"ticker": "TXN", "name": "德州仪器", "weight_pct": 3.3}
+      ],
+      "style_factors": {
+        "market_cap_style": "高自由现金流造血与高质量防御红利",
+        "beta_to_sp500": 0.78,
+        "dividend_yield_pct": 3.42,
+        "interest_rate_duration_years": 0.0
+      },
+      "rate_cut_sensitivity": "防御稳健 (降息周期中具备极强债券替代吸引力与抗震屏障)",
+      "rebalance_frequency": "年度严格筛选 + 季度调整",
+      "data_basis": "CURATED_PROSPECTUS_BASELINE"
+    },
+    "TLT": {
+      "benchmark_index": "ICE 美国20+年期国债指数 (U.S. Treasury 20+ Year)",
+      "expense_ratio_pct": 0.15,
+      "tracking_error_bps": 3.0,
+      "aum_billions": 52.1,
+      "holdings_count": 42,
+      "top_holdings": [
+        {"ticker": "US-T-4.25", "name": "美债 4.25% 2054", "weight_pct": 12.4},
+        {"ticker": "US-T-4.00", "name": "美债 4.00% 2053", "weight_pct": 11.8},
+        {"ticker": "US-T-3.875", "name": "美债 3.875% 2053", "weight_pct": 9.5},
+        {"ticker": "US-T-4.375", "name": "美债 4.375% 2054", "weight_pct": 8.2}
+      ],
+      "style_factors": {
+        "market_cap_style": "超长久期无风险主权利率债",
+        "beta_to_sp500": -0.25,
+        "dividend_yield_pct": 4.12,
+        "interest_rate_duration_years": 16.8
+      },
+      "rate_cut_sensitivity": "极致正向凸性 (久期 16.8 年，基准利率每下行 100bps，净值上涨约 16.8%)",
+      "rebalance_frequency": "月度再平衡 (Monthly)",
+      "data_basis": "CURATED_PROSPECTUS_BASELINE"
+    }
+  },
+  "comm_db": {
+    "GLD": {
+      "asset_sub_type": "实物黄金信托 (Physical Gold Trust)",
+      "backing_type": "100% 伦敦合格交割实物金条 (Allocated Gold Bullion)",
+      "real_yield_10y_tips_pct": 1.82,
+      "real_yield_elasticity": -0.85,
+      "central_bank_buying_trend": "全球主权央行去美元化储备配置，近14个季度累计净增持 > 2,800吨（静态公开统计）",
+      "physical_premium_pct": 1.25,
+      "aisc_cost_per_oz": null,
+      "vault_location": "汇丰银行伦敦地下金库 (HSBC Bank plc, London)",
+      "inflation_hedge_rating": "Tier-0 主权货币对冲资产与抗通胀锚"
+    },
+    "IAU": {
+      "asset_sub_type": "超低费率实物黄金信托 (iShares Gold Trust)",
+      "backing_type": "100% 摩根大通金库保管实物金条",
+      "real_yield_10y_tips_pct": 1.82,
+      "real_yield_elasticity": -0.85,
+      "central_bank_buying_trend": "主权基金与长线养老金黄金定投储备底仓（公开托管披露）",
+      "physical_premium_pct": 1.18,
+      "aisc_cost_per_oz": null,
+      "vault_location": "伦敦与纽约高安全金库 (JPMorgan Vaults)",
+      "inflation_hedge_rating": "Tier-0 低摩擦实物黄金对冲工具"
+    },
+    "SLV": {
+      "asset_sub_type": "实物白银信托 (iShares Silver Trust)",
+      "backing_type": "100% 伦敦金银市场协会实物白银 (LBMA Good Delivery)",
+      "real_yield_10y_tips_pct": 1.82,
+      "real_yield_elasticity": -1.25,
+      "central_bank_buying_trend": "全球光伏银浆硬需求与电气化工业刚需拉动",
+      "physical_premium_pct": 2.1,
+      "aisc_cost_per_oz": null,
+      "vault_location": "摩根大通伦敦金库",
+      "inflation_hedge_rating": "货币对冲与工业硬刚需双重弹性放大器"
+    },
+    "NEM": {
+      "asset_sub_type": "全球特级金矿运营商 (Newmont Corporation)",
+      "backing_type": "内华达黄金、Boddington、Cadia 等全球长寿金铜矿山",
+      "real_yield_10y_tips_pct": 1.82,
+      "real_yield_elasticity": -1.8,
+      "central_bank_buying_trend": "金价高位运行拉动矿业采矿利润与自由现金流弹性",
+      "physical_premium_pct": null,
+      "aisc_cost_per_oz": 1380.0,
+      "vault_location": "全球已探明与在产黄金储量公开年报披露",
+      "inflation_hedge_rating": "高经营杠杆金矿股权资产"
+    }
+  },
+  "div_db": {
+    "SCHD": {
+      "dividend_yield_pct": 3.42,
+      "payout_ratio_pct": 41.5,
+      "consecutive_dividend_growth_years": 12,
+      "free_cash_flow_coverage_ratio": 2.8,
+      "downside_volatility_pct": 8.5,
+      "defensive_moat_type": "严选连续10年增息、高ROE及强自由现金流造血的100只美股核心蓝筹",
+      "data_basis": "CURATED_PROSPECTUS_BASELINE"
+    },
+    "VIG": {
+      "dividend_yield_pct": 1.78,
+      "payout_ratio_pct": 38.0,
+      "consecutive_dividend_growth_years": 18,
+      "free_cash_flow_coverage_ratio": 3.2,
+      "downside_volatility_pct": 9.1,
+      "defensive_moat_type": "聚焦持续提息的高质量成长型蓝筹 (如微软、苹果、Visa、强生)",
+      "data_basis": "CURATED_PROSPECTUS_BASELINE"
+    },
+    "7203": {
+      "dividend_yield_pct": 3.1,
+      "payout_ratio_pct": 28.5,
+      "consecutive_dividend_growth_years": 10,
+      "free_cash_flow_coverage_ratio": 3.5,
+      "downside_volatility_pct": 12.1,
+      "defensive_moat_type": "精益生产与全球混动 HEV 垄断级造血，在手净现金充足，回购与分红双轮驱动",
+      "data_basis": "CURATED_PROSPECTUS_BASELINE"
+    },
+    "6501": {
+      "dividend_yield_pct": 2.4,
+      "payout_ratio_pct": 32.0,
+      "consecutive_dividend_growth_years": 8,
+      "free_cash_flow_coverage_ratio": 2.6,
+      "downside_volatility_pct": 14.5,
+      "defensive_moat_type": "变压器电网与数据中心电力设备进入超级景气周期，现金牛业务护城河坚实",
+      "data_basis": "CURATED_PROSPECTUS_BASELINE"
+    },
+    "LLY": {
+      "dividend_yield_pct": 0.65,
+      "payout_ratio_pct": 65.0,
+      "consecutive_dividend_growth_years": 11,
+      "free_cash_flow_coverage_ratio": 2.1,
+      "downside_volatility_pct": 15.2,
+      "defensive_moat_type": "GLP-1 替尔泊肽代谢减重与多奈单抗专利壁垒，长期自由现金流造血确定性极高",
+      "data_basis": "CURATED_PROSPECTUS_BASELINE"
+    }
+  }
+}

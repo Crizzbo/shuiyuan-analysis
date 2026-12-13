@@ -90,6 +90,13 @@ class IndustryAnalysisReport:
     representative_tickers: List[str]
     moat_types: List[str]
     risk_factors: List[str]
+    economic_structure: Optional[Dict[str, Any]] = None
+    supply_chain_dynamics: Optional[Dict[str, Any]] = None
+    financial_guardrails: Optional[Dict[str, Any]] = None
+    forensic_audit_rules: Optional[Dict[str, Any]] = None
+    causal_scenarios: Optional[Dict[str, Any]] = None
+    sec_sic: Optional[str] = None
+    sec_sic_desc: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -139,12 +146,15 @@ class FinancialAnalysisGateway:
         """
         clean_target = str(target).strip()
 
-        # 尝试通过股票代码映射行业
+        # 优先区分明确行业关键词/别名 vs 股票代码，避免误落到通用软件默认值
         mapped_industry_id = ""
-        # 优先委托 TaxonomyBridge 的归一化解析
+        low_target = clean_target.lower()
         try:
-            rec = self.taxonomy_bridge.resolve_industry_from_ticker_or_sector(clean_target, "")
-            if rec and rec.industry_id != "general":
+            if low_target in self.taxonomy_bridge._RECORDS or low_target in self.taxonomy_bridge._ALIAS_MAP:
+                rec = self.taxonomy_bridge.get_record(clean_target)
+            else:
+                rec = self.taxonomy_bridge.resolve_industry_from_ticker_or_sector(clean_target, "")
+            if rec and rec.industry_id != "general" and rec.industry_name_zh != "通用综合行业":
                 mapped_industry_id = rec.industry_id
         except Exception:
             pass
@@ -152,13 +162,13 @@ class FinancialAnalysisGateway:
         if not mapped_industry_id:
             try:
                 rec = self.taxonomy_bridge.get_record(clean_target)
-                if rec and rec.industry_id:
+                if rec and rec.industry_name_zh != "通用综合行业":
                     mapped_industry_id = rec.industry_id
             except Exception:
                 pass
 
         if not mapped_industry_id:
-            mapped_industry_id = "software"  # 稳健兜底行业
+            mapped_industry_id = "general_corporate"  # 未知行业保持中立通用企业基准，严禁假冒环保固废或软件 industry_id
 
         # 获取行业知识档案
         prof = self.industry_mgr.get_profile(mapped_industry_id)
@@ -183,12 +193,64 @@ class FinancialAnalysisGateway:
         except Exception:
             causal_data = {"note": "通用行业基准因果传导"}
 
-        # 提炼行业核心驱动与风险
-        key_drivers = getattr(prof, "key_drivers", ["资本开支(CapEx)周期", "终端渗透率", "供需剪刀差"])
-        accounting_focus = getattr(prof, "accounting_focus", ["存货周转天数(DIO)", "毛利率韧性", "研发资本化率"])
-        moat_types = getattr(prof, "moat_types", ["技术专利壁垒", "高昂转换成本", "规模经济"])
-        risk_factors = getattr(prof, "risk_factors", ["地缘贸易摩擦", "技术路径迭代", "宏观流动性紧缩"])
-        rep_tickers = getattr(prof, "representative_tickers", ["NVDA", "TSM", "AAPL", "MSFT"])
+        # 优先从 41 行业结构化知识库提取真实产业链、经济结构、财务排雷与因果触发要素
+        cats_dims = list(getattr(prof, "core_catalyst_dimensions", ()) or ())
+        bull_trigs = list(getattr(prof, "leading_bull_triggers", ()) or ())
+        bear_defs = list(getattr(prof, "leading_bear_defenses", ()) or ())
+        up_bots = list(getattr(prof, "upstream_bottlenecks", ()) or ())
+        down_prof = str(getattr(prof, "downstream_profile", "") or "")
+        pricing_v = str(getattr(prof, "pricing_power_verdict", "") or "")
+        red_flags = list(getattr(prof, "red_flag_rules", ()) or ())
+        chan_checks = list(getattr(prof, "channel_and_revenue_checks", ()) or ())
+        gm_rng = getattr(prof, "typical_gross_margin_range", (0.20, 0.50))
+        dio_ok = float(getattr(prof, "dio_healthy_days", 90.0))
+        dio_warn = float(getattr(prof, "dio_warning_days", 150.0))
+        markup_r = float(getattr(prof, "typical_markup_ratio", 1.15))
+        cogs_r = float(getattr(prof, "typical_cogs_ratio", 0.60))
+
+        key_drivers = cats_dims or list(getattr(prof, "key_drivers", ())) or ["核心供需格局", "终端渗透率与资本开支周期"]
+        accounting_focus = list(chan_checks) + [
+            f"典型毛利率带 {gm_rng[0] * 100:.0f}% ~ {gm_rng[1] * 100:.0f}% · Hall 微观加价率 {markup_r:.2f}x",
+            f"存货周转 (DIO) 健康阈值 <= {dio_ok:.0f} 天 (预警 {dio_warn:.0f} 天)" if dio_warn > 0 else "轻存货或金融表内/契约型业务模型",
+        ]
+        moat_types = list(up_bots) + ([f"定价权裁决: {pricing_v}"] if pricing_v else [])
+        risk_factors = list(bear_defs) or list(red_flags)
+        rep_all = self.taxonomy_bridge.get_representative_tickers(prof.industry_id, limit=None)
+        # 按美/日代码前缀稳定过滤并保持 S&P 500 / 核心龙头优先序列（含东证数字+字母代码如 130A）
+        is_jp_query = bool(clean_target and clean_target[:1].isdigit())
+        rep_sorted = sorted(rep_all or [], key=lambda s: bool(s and s[:1].isdigit()) != is_jp_query)
+        rep_tickers = rep_sorted[:8] or list(getattr(prof, "representative_tickers", ()))
+
+        economic_structure = {
+            "typical_cogs_ratio": cogs_r,
+            "typical_markup_ratio": markup_r,
+            "capex_intensity": str(getattr(prof, "capex_intensity", "中等")),
+            "operating_leverage_exposure": str(getattr(prof, "operating_leverage_exposure", "中等经营杠杆")),
+            "typical_gross_margin_range_pct": [round(float(gm_rng[0]) * 100.0, 1), round(float(gm_rng[1]) * 100.0, 1)],
+        }
+        supply_chain_dynamics = {
+            "upstream_bottlenecks": up_bots,
+            "downstream_profile": down_prof,
+            "pricing_power_verdict": pricing_v,
+        }
+        financial_guardrails = {
+            "dio_healthy_days": dio_ok,
+            "dio_warning_days": dio_warn,
+            "rd_capitalization_max_allowed_pct": round(float(getattr(prof, "rd_capitalization_max_allowed", 0.1)) * 100.0, 1),
+            "top_customer_concentration_redline_pct": round(float(getattr(prof, "top_customer_concentration_redline", 0.3)) * 100.0, 1),
+            "debt_covenant_buffer_minimum_pct": round(float(getattr(prof, "debt_covenant_buffer_minimum_ratio", 0.15)) * 100.0, 1),
+        }
+        forensic_audit_rules = {
+            "red_flag_rules": red_flags,
+            "channel_and_revenue_checks": chan_checks,
+        }
+        causal_scenarios = {
+            "leading_bull_triggers": bull_trigs,
+            "leading_bear_defenses": bear_defs,
+            "core_catalyst_dimensions": cats_dims,
+        }
+
+        sic_info = self.taxonomy_bridge.get_sec_sic_info(clean_target) or {}
 
         return IndustryAnalysisReport(
             industry_id=prof.industry_id,
@@ -198,12 +260,19 @@ class FinancialAnalysisGateway:
             macro_sector_id=prof.macro_sector_id,
             macro_sector_name_zh=prof.macro_sector_name_zh,
             description=prof.description_zh or f"{prof.industry_name_zh}细分行业买方投研知识档案",
-            key_drivers=key_drivers if isinstance(key_drivers, list) else [str(key_drivers)],
-            accounting_focus=accounting_focus if isinstance(accounting_focus, list) else [str(accounting_focus)],
+            key_drivers=key_drivers,
+            accounting_focus=accounting_focus,
             causal_sensitivities=causal_data,
-            representative_tickers=rep_tickers if isinstance(rep_tickers, list) else [str(rep_tickers)],
-            moat_types=moat_types if isinstance(moat_types, list) else [str(moat_types)],
-            risk_factors=risk_factors if isinstance(risk_factors, list) else [str(risk_factors)],
+            representative_tickers=rep_tickers,
+            moat_types=moat_types,
+            risk_factors=risk_factors,
+            economic_structure=economic_structure,
+            supply_chain_dynamics=supply_chain_dynamics,
+            financial_guardrails=financial_guardrails,
+            forensic_audit_rules=forensic_audit_rules,
+            causal_scenarios=causal_scenarios,
+            sec_sic=sic_info.get("sic"),
+            sec_sic_desc=sic_info.get("sic_desc"),
         )
 
     # =========================================================================

@@ -28,6 +28,9 @@ except Exception:
     SHA_TZ = None
 
 
+_JP_ALNUM_CODE = re.compile(r"\d[0-9A-Z]{3}")
+
+
 @dataclass(frozen=True)
 class MarketSessionInfo:
     """动态判定的最新市场交易会话信息 (消除静态硬编码)."""
@@ -67,6 +70,18 @@ class QuoteFreshnessGateway:
     """买方机构级行情时效性与交易时段门禁网关 (Google Python Style Guide 架构设计)."""
 
     MAX_STALENESS_HOURS: float = 24.0
+
+    # 按东京时段报价的非数字代码（日经指数、日经波动率、美元兑日元）
+    JP_SESSION_SYMBOLS = frozenset({"^N225", "^N225VI", "USDJPY"})
+
+    @classmethod
+    def market_of_ticker(cls, ticker: str) -> str:
+        """标的所属交易时段：日股代码与东京时段报价的指数/汇率为 JP，其余为 US。
+
+        日股代码为四位数字，或东证 2024 年起的新式代码（首位数字、其余含字母，如 130A）；美股代码不以数字开头。
+        """
+        t = ticker.strip().upper()
+        return "JP" if (t.isdigit() or _JP_ALNUM_CODE.fullmatch(t) or t.endswith(".T") or t in cls.JP_SESSION_SYMBOLS) else "US"
 
     @classmethod
     def get_current_system_date(cls, now_dt: Optional[datetime] = None) -> str:
@@ -446,11 +461,13 @@ class QuoteFreshnessGateway:
                 return "previous_close_baseline"
 
         if market == "US":
+            close_clock = ExchangeCalendarEngine.regular_close_clock(market, q_local.date())
+            close_hour = close_clock // 100 + (close_clock % 100) / 60
             if 4.0 <= q_h < 9.5:
                 return "pre_market"
-            if 9.5 <= q_h <= 16.0:
+            if 9.5 <= q_h <= close_hour:
                 return "regular_trading"
-            if 16.0 < q_h <= 20.0:
+            if close_hour < q_h <= 20.0:
                 return "after_hours"
             return "previous_close_baseline"
 

@@ -6,6 +6,8 @@ interface SotpImpactBoxProps {
   style?: React.CSSProperties;
 }
 
+// deprecated：目前没有页面引用本组件（分部冲击由 EventImpactStreamCard 直接显示），待确认后删除。
+// 后端未给 penetration_level 时不显示（此前会固定写一句“核心业务受冲击”的结论）。
 export const SotpImpactBox: React.FC<SotpImpactBoxProps> = ({ sotp, style }) => {
   if (!sotp) return null;
 
@@ -32,7 +34,7 @@ export const SotpImpactBox: React.FC<SotpImpactBoxProps> = ({ sotp, style }) => 
         }}
       >
         <span>SOTP 业务分部因果敏感性穿透:</span>
-        <span style={{ color: '#fff' }}>{sotp.penetration_level || '直接核心业务冲击'}</span>
+        {sotp.penetration_level && <span style={{ color: '#fff' }}>{sotp.penetration_level}</span>}
       </div>
       {sotp.affected_segments && sotp.affected_segments.length > 0 && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 4 }}>

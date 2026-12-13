@@ -1,6 +1,8 @@
-import type { MarketQuoteItem } from '../../types/api'
+import type { HolisticMarketSynthesis, MarketQuoteItem, MarketRegimeData, QuoteFreshness } from '../../types/api'
+import { MISSING_VALUE, formatMoney, formatNumber } from '../../utils/format'
 import {
   CompassIcon,
+  FreshnessBadge,
   InfoTooltip,
   LightBulbIcon,
   Sparkline,
@@ -22,6 +24,7 @@ interface BenchmarkIndexItem {
   is_up: boolean
   data_status: string
   data_status_zh: string
+  freshness?: QuoteFreshness | null
   formatted_price?: string
   sparkline_data?: number[]
   sparkline_dates?: string[]
@@ -42,47 +45,35 @@ interface MacroGaugeItem {
   param_reflection?: string
   data_status?: string
   data_status_zh?: string
+  freshness?: QuoteFreshness | null
 }
 
 interface MacroCompassCardProps {
   benchmarkDate?: string
   benchmarkNote?: string
-  marketRegime?: any
+  marketRegime?: MarketRegimeData
+  holisticSynthesis?: HolisticMarketSynthesis
   benchmarkIndices: BenchmarkIndexItem[]
   macroGauges: MacroGaugeItem[]
-  usAD: any
-  jpAD: any
-  ma: any
   onNavigateTab: (tabId: string) => void
   onSelectTicker?: (ticker: string) => void
 }
 
-function getStatusBadge(status?: string) {
-  switch (status) {
-    case 'FRESH':
-      return { text: '盘中实时', cls: 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/35' }
-    case 'PREVIOUS_CLOSE':
-      return { text: '前收盘基准', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700' }
-    case 'STALE_BLOCKED':
-      return { text: '前收盘基准', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700' }
-    case 'NOT_CONFIGURED':
-      return { text: '待配置源', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700' }
-    case 'NO_QUOTE':
-      return { text: '待补行情', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700' }
-    default:
-      return { text: '前收盘基准', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700' }
-  }
+// 大盘研判色调由后端 regime_tone 决定（dashboard_mixin 按六维合成落档），页面不自带结论与读数。
+const REGIME_TONE_BADGE: Record<string, string> = {
+  critical: 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800',
+  warning: 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800',
+  accent: 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800',
+  good: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800',
 }
 
 export function MacroCompassCard({
   benchmarkDate,
   benchmarkNote,
   marketRegime,
+  holisticSynthesis,
   benchmarkIndices,
   macroGauges,
-  usAD,
-  jpAD,
-  ma,
   onNavigateTab,
   onSelectTicker,
 }: MacroCompassCardProps) {
@@ -109,7 +100,7 @@ export function MacroCompassCard({
         </div>
         <div className="flex items-center gap-2">
           <span className="text-xs px-2.5 py-1 rounded-full bg-[var(--bg-card)] text-[var(--text-secondary)] border border-[var(--border-color)] font-mono">
-            基准: {benchmarkDate || '2026-11-14'} ({benchmarkNote || '前收盘基准'})
+            基准: {benchmarkDate || '日期未返回'}{benchmarkNote ? ` (${benchmarkNote})` : ''}
           </span>
         </div>
       </div>
@@ -117,14 +108,20 @@ export function MacroCompassCard({
       {/* 买方顶层定性结论条 */}
       <div className="bg-[var(--bg-card)] rounded-xl p-3.5 border border-[var(--border-color)]/60 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-[var(--text-primary)]">
-              大盘定性：{marketRegime?.regime_title || '高息中枢定价约束 · 结构性主升浪分化扩散'}
+          {marketRegime ? (
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold text-[var(--text-primary)]">
+                大盘定性：{marketRegime.regime_title}
+              </span>
+              <span className={`text-[10px] px-2 py-0.5 rounded font-semibold border ${REGIME_TONE_BADGE[marketRegime.regime_tone] ?? REGIME_TONE_BADGE.accent}`}>
+                {marketRegime.regime_status_zh}
+              </span>
+            </div>
+          ) : (
+            <span className="text-xs text-[var(--text-muted)]">
+              大盘研判暂不可用：后端没有返回本日读数，此处不显示结论
             </span>
-            <span className="text-[10px] px-2 py-0.5 rounded font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-              {marketRegime?.regime_status_zh || '波动警戒 (VIX 28.18)'}
-            </span>
-          </div>
+          )}
           <button
             type="button"
             onClick={() => onNavigateTab('intelligence')}
@@ -134,15 +131,68 @@ export function MacroCompassCard({
             <span>&rarr;</span>
           </button>
         </div>
-        <div className="flex items-start gap-1.5 text-xs text-[var(--text-secondary)] font-medium">
-          <LightBulbIcon className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
-          <span>策略指引：{marketRegime?.strategy_guidance || '全市场涨跌比处于 1.8 偏多顺风区间，但宏观利率锚高位压制估值倍数；仓位上限维持 3-4 成精选布局，聚焦通过 SEPA 严筛的 VCP 紧绷收缩标的。'}</span>
-        </div>
-        <div className="text-[11px] text-[var(--text-muted)] font-mono pt-1 border-t border-[var(--border-color)]/40 flex flex-wrap gap-x-4 gap-y-1">
-          <span>美股涨跌比 (ADR): {marketRegime?.adr_us || `${usAD.ad_ratio} (中位数 ${usAD.median_return_pct})`}</span>
-          <span>日股涨跌比 (ADR): {marketRegime?.adr_jp || `${jpAD.ad_ratio} (中位数 ${jpAD.median_return_pct})`}</span>
-          <span>52周净新高: {marketRegime?.net_highs_52w || `+${ma.high_low.net_expansion} 席`}</span>
-        </div>
+        {marketRegime && (
+          <>
+            <div className="flex items-start gap-1.5 text-xs text-[var(--text-secondary)] font-medium">
+              <LightBulbIcon className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
+              <span>策略指引：{marketRegime.strategy_guidance}</span>
+            </div>
+            <div className="text-[11px] text-[var(--text-muted)] font-mono pt-1 border-t border-[var(--border-color)]/40 flex flex-wrap gap-x-4 gap-y-1">
+              <span>美股涨跌比 (ADR): {marketRegime.adr_us}</span>
+              <span>日股涨跌比 (ADR): {marketRegime.adr_jp}</span>
+              <span>52周净新高: {marketRegime.net_highs_52w}</span>
+            </div>
+          </>
+        )}
+
+        {holisticSynthesis && (
+          <div className="pt-2.5 mt-1 border-t border-[var(--border-color)]/50 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold text-[var(--text-primary)]">
+                  全盘六维协同研判：{holisticSynthesis.overall_stance_zh}
+                </span>
+                <span className="text-[10px] px-2 py-0.5 rounded font-mono font-semibold bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                  路由模型 {holisticSynthesis.recommended_strategy_model}
+                </span>
+                <span className="text-[10px] px-2 py-0.5 rounded font-mono font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                  建议权益上限 {holisticSynthesis.suggested_equity_exposure_pct}%
+                </span>
+              </div>
+              <span className="text-[11px] font-mono text-[var(--text-muted)]">
+                置信分 {formatNumber(holisticSynthesis.composite_score, { digits: 2, signed: true })} · {holisticSynthesis.stop_loss_policy_zh}
+              </span>
+            </div>
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              {holisticSynthesis.executive_thesis_zh}
+            </p>
+            {holisticSynthesis.divergences.length > 0 && (
+              <div className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-800/60 rounded-lg px-2.5 py-1.5 space-y-0.5">
+                {holisticSynthesis.divergences.map((d, idx) => (
+                  <div key={idx}>⚠ {d}</div>
+                ))}
+              </div>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {holisticSynthesis.pillars.map((p) => (
+                <div
+                  key={p.id}
+                  title={p.responsibility_zh}
+                  className="rounded-lg border border-[var(--border-color)]/60 bg-[var(--surface-color)]/70 p-2 space-y-0.5"
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[11px] font-bold text-[var(--text-primary)] truncate">{p.name_zh}</span>
+                    <span className="text-[10px] font-mono text-[var(--text-muted)] shrink-0">
+                      {formatNumber(p.score, { digits: 2, signed: true })}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-[var(--text-muted)] leading-snug">{p.responsibility_zh}</div>
+                  <div className="text-[11px] text-[var(--text-secondary)] leading-snug">{p.summary_zh}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 双市场核心基准卡片阵列 */}
@@ -159,9 +209,8 @@ export function MacroCompassCard({
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {benchmarkIndices.map((idx) => {
             const q = idx.quote
-            const badge = getStatusBadge(idx.data_status || q?.data_status)
             const isUp = idx.is_up ?? true
-            const chgPct = idx.change_pct || '+0.00%'
+            const chgPct = idx.change_pct || MISSING_VALUE
 
             return (
               <div
@@ -184,10 +233,8 @@ export function MacroCompassCard({
                       {idx.ticker}
                     </span>
 
-                    <div className="flex items-center gap-1.5">
-                      <span className={`text-[9px] px-1.5 py-0.2 rounded border font-medium ${badge.cls}`}>
-                        {idx.data_status_zh || badge.text}
-                      </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <FreshnessBadge freshness={idx.freshness} />
 
                       <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
                         <InfoTooltip
@@ -221,7 +268,7 @@ export function MacroCompassCard({
                         <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/60 flex items-center justify-between text-[10px] text-[var(--text-muted)] font-mono">
                           <span>市场: {idx.market}</span>
                           <span>货币: {idx.currency}</span>
-                          <span>时效: {idx.data_status_zh || badge.text}</span>
+                          <FreshnessBadge freshness={idx.freshness} />
                         </div>
                       </InfoTooltip>
                       </span>
@@ -233,7 +280,7 @@ export function MacroCompassCard({
                   </div>
 
                   <div className="text-lg font-black font-mono mt-1.5 tracking-tight truncate">
-                    {idx.formatted_price || q?.formatted_price || (q?.price != null ? `${idx.symbol}${q.price}` : '—')}
+                    {idx.formatted_price || q?.formatted_price || formatMoney(q?.price, idx.market)}
                   </div>
 
                   <div className="flex items-center justify-between gap-2 mt-1 text-[11px] font-mono font-bold">
@@ -341,7 +388,7 @@ export function MacroCompassCard({
                 </div>
 
                 <div className="mt-1.5 flex items-center justify-between gap-1 pt-1 border-t border-[var(--border-color)]/40">
-                  <span className="text-[9px] text-[var(--text-muted)] font-mono truncate">{g.id}</span>
+                  <FreshnessBadge freshness={g.freshness} className="truncate min-w-0" />
                   <span className={`text-[9px] px-1 py-0.2 rounded font-medium border ${
                     g.tone === 'warning' ? 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-500/35' :
                     g.tone === 'good' ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-500/35' :

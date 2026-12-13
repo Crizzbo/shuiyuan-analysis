@@ -80,13 +80,17 @@ def install_isolation(workspace):
     sys.addaudithook(guard)
 
 
-def prediction():
+def prediction(work):
     from financial_core.engines.retrospective_review_engine import HistoricalPredictionSnapshot
+
+    card = {"ticker": "AUDIT"}
+    add_briefing_quote(work, card, 100, "2026-10-16T20:00:00Z")
     return HistoricalPredictionSnapshot(
         prediction_id="AUDIT-1", prediction_date="2026-10-16", market="US",
-        ticker="AUDIT", company_name="测试样本", baseline_price=100, rating="Hold",
+        ticker="AUDIT", company_name="测试样本", baseline_price=100, rating="HOLD",
         safe_entry_trigger=85, pessimistic_floor=75, pessimistic_event="事件 A",
         neutral_fair_value=105, optimistic_target=130, optimistic_event="事件 B", tactical_action="观察",
+        baseline_source=card["quote_source_path"],
     )
 
 
@@ -102,14 +106,33 @@ def run_cloud(work, as_of, *, dry_run=False, ledger=None, briefing=None):
     from scripts import run_daily_briefing_and_deep_dossiers_pipeline as sample_source
     ledger = ledger or new_ledger(work)
     output = work / "reports"
-    sample = sample_source.BRIEFING_DATA_US if briefing is None else briefing
+    sample = deepcopy(sample_source.BRIEFING_DATA_US if briefing is None else briefing)
+    sample["header"]["report_date"] = as_of
+    now = "2026-10-16T20:05:00Z"
+    for card in sample["recommended_stocks"]:
+        price = cloud_daily_pipeline._read_price(card["current_price"], "US")
+        if briefing is None:
+            card["current_price"] = f"${price:.2f} [2026-10-16 16:00 EDT]"
+        add_briefing_quote(work, card, price, "2026-10-16T20:00:00Z")
+    (work / "US_briefing_input.json").write_text(json.dumps(sample), encoding="utf-8")
     with patch.object(cloud_daily_pipeline, "PredictionLedger", return_value=ledger), \
-         patch.object(cloud_daily_pipeline, "get_gdrive_executable", return_value=None), \
-         patch.object(sample_source, "BRIEFING_DATA_US", deepcopy(sample)):
+         patch.object(cloud_daily_pipeline, "get_gdrive_executable", return_value=None):
         receipt = cloud_daily_pipeline.run_pipeline(
             "US", as_of, render_pdf=False, output_dir=output, dry_run=dry_run,
+            input_dir=work, current_time_iso=now,
         )
     return receipt, output, ledger
+
+
+def add_briefing_quote(work, card, price, timestamp):
+    """写入隔离合成行情，生产入口仍须独立读取并校验该证据。"""
+    ticker = card["ticker"]
+    path = work / f"{ticker}-quote.json"
+    path.write_text(json.dumps({"source": "verified_market_quote_ingestion", "quotes": {
+        ticker: {"ticker": ticker, "currency": "USD", "current_price": price,
+                 "timestamp_iso": timestamp, "is_valid": True},
+    }}), encoding="utf-8")
+    card["quote_source_path"] = path.relative_to(ROOT).as_posix()
 
 
 def dossier_sample(market="US"):

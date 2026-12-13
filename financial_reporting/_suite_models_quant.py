@@ -4,6 +4,8 @@ import math
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from financial_reporting.terminal_mixins._company_probes import build_sepa_trade_plan
+
 def compute_quant_and_timing_models(
     facts: Dict[str, Any],
     real_bars: List[Dict[str, Any]],
@@ -31,7 +33,6 @@ def compute_quant_and_timing_models(
     from financial_core.engines.american_option_tree_engine import AmericanOptionTreeEngine, AmericanOptionTreeInput
     from financial_core.engines.volatility_surface_engine import VolatilitySurfaceGreeksEngine
     from financial_core.engines.monte_carlo_engine import MonteCarloValuationEngine, MonteCarloDCFInput
-    from financial_core.engines.sepa_buy_signal_engine import SepaBuySignalEngine, SepaInputFacts
     from financial_core.engines.business_quality_and_moat_engine import BusinessQualityAndMoatEngine, OwnerEarningsInput
 
     # [模型 15] Beneish M-Score 八维财务操纵与舞弊排查手术刀
@@ -228,12 +229,12 @@ def compute_quant_and_timing_models(
             "待补全真实 25 日以上连续日线序列", ["连续日线 OHLCV 归档"], flag_key="requires_ohlcv_data",
         ))
 
-    # [模型 19] Black-Litterman 贝叶斯收缩资产配置模型
-    if can_calc_filings:
+    # [模型 19] Black-Litterman 贝叶斯收缩资产配置模型（仅需真实报价与对齐日线 OHLCV，适用于个股与 ETF/黄金信托）
+    if facts["has_real_price"] and (len(real_returns) >= 30 or can_calc_filings):
         t0 = time.perf_counter()
         bl_engine = BlackLittermanShrinkageEngine(default_risk_aversion=3.0, max_single_weight=0.60)
         b_alt = ("6857" if clean_ticker != "6857" else "8035") if facts["is_jp"] else ("AAPL" if clean_ticker != "AAPL" else "MSFT")
-        b_idx = "1306" if facts["is_jp"] else "SPY"
+        b_idx = ("1306" if clean_ticker != "1306" else "8035") if facts["is_jp"] else ("SPY" if clean_ticker != "SPY" else "QQQ")
         bl_tickers = [clean_ticker, b_alt, b_idx]
 
         # 从真实日线 OHLCV 计算对齐收益率矩阵与 Ledoit-Wolf 收缩协方差矩阵
@@ -410,46 +411,18 @@ def compute_quant_and_timing_models(
             "待补全三表正自由现金流、最新报价与 WACC 基准", facts["missing_reasons"],
         ))
 
-    # [模型 23] Minervini SEPA 第二阶段与 VCP（仅使用真实 200D OHLCV 计算，禁止伪造均线或无成交量序列）
-    has_positive_sepa_volume = any(float(b.get("volume") or 0.0) > 0 for b in real_bars[-50:])
-    if len(real_bars) >= 200 and has_positive_sepa_volume:
+    # [模型 23] Minervini SEPA 第二阶段与 VCP：与个股页交易计划同一次计算（build_sepa_trade_plan），买点止损阶段口径一致
+    sepa_bars = facts.get("ohlcv_bars") or []
+    sepa_plan = None
+    if facts.get("ohlcv_tier") == "daily_archive" and len(sepa_bars) >= 60:
         t0 = time.perf_counter()
-        closes = [float(b["close"]) for b in real_bars]
-        vols = [float(b.get("volume") or 0.0) for b in real_bars]
-        c_now = closes[-1]
-        ma50 = sum(closes[-50:]) / 50.0
-        ma150 = sum(closes[-150:]) / 150.0
-        ma200 = sum(closes[-200:]) / 200.0
-        ma200_20d = sum(closes[-220:-20]) / 200.0 if len(closes) >= 220 else sum(closes[:200]) / 200.0
-        win_250 = closes[-250:]
-        high_52w = max(win_250)
-        low_52w = min(win_250)
-        avg_v50 = sum(vols[-50:]) / 50.0 if any(v > 0 for v in vols[-50:]) else 1.0
-        cur_v = vols[-1] if vols[-1] > 0 else avg_v50
-        min_v20 = min((v for v in vols[-20:] if v > 0), default=avg_v50)
-        sepa_engine = SepaBuySignalEngine()
-        m23 = sepa_engine.evaluate_buy_signal(SepaInputFacts(
-            ticker=clean_ticker,
-            val_current_price=c_now,
-            val_ma_50=ma50,
-            val_ma_150=ma150,
-            val_ma_200=ma200,
-            val_ma_200_20d_ago=ma200_20d,
-            val_low_52w=low_52w,
-            val_high_52w=high_52w,
-            num_rs_rank=80.0,
-            val_pivot_price=max(closes[-20:]),
-            pct_recent_contractions=[
-                round(((max(closes[-60:-40]) - min(closes[-60:-40])) / max(1e-6, max(closes[-60:-40]))) * 100, 1),
-                round(((max(closes[-40:-20]) - min(closes[-40:-20])) / max(1e-6, max(closes[-40:-20]))) * 100, 1),
-                round(((max(closes[-20:]) - min(closes[-20:])) / max(1e-6, max(closes[-20:]))) * 100, 1),
-            ],
-            days_base_duration=45,
-            num_current_volume=cur_v,
-            num_avg_volume_50d=avg_v50,
-            num_dryup_volume_min=min_v20,
-            market="JP" if facts["is_jp"] else "US",
-        ))
+        universe_entry = svc._get_universe_entry(clean_ticker) if (svc is not None and hasattr(svc, "_get_universe_entry")) else None
+        _, sepa_plan = build_sepa_trade_plan(
+            clean_ticker=clean_ticker, market=facts["market"], bars=sepa_bars,
+            universe_entry=universe_entry, ref_price=facts["price"],
+        )
+    if sepa_plan and sepa_plan.get("status") == "READY":
+        levels = sepa_plan.get("price_levels") or {}
         models_results.append({
             "model_id": "sepa_vcp",
             "name_zh": "Minervini SEPA 趋势模板第二阶段与 VCP 波动收缩判定",
@@ -457,25 +430,25 @@ def compute_quant_and_timing_models(
             "status": "CALCULATED_VERIFIED",
             "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
             "theory_origin": "Mark Minervini (2013) 动量主升浪与波动收缩枢轴买点理论",
-            "output_summary": f"形态判定: {m23.status_trend_stage_zh or m23.status_trend_stage} · 信号: {m23.status_buy_signal_zh or m23.status_buy_signal} · 足迹: {m23.technical_footprint_code}",
+            "output_summary": f"形态判定: {sepa_plan.get('trend_stage_zh')} · 信号: {sepa_plan.get('buy_signal_zh')} · 足迹: {sepa_plan.get('vcp_footprint')}",
             "details": {
-                "trend_stage": m23.status_trend_stage,
-                "trend_stage_zh": m23.status_trend_stage_zh,
-                "vcp_status": m23.status_vcp_contraction,
-                "vcp_status_zh": m23.status_vcp_contraction_zh,
-                "buy_signal": m23.status_buy_signal,
-                "buy_signal_zh": m23.status_buy_signal_zh,
-                "technical_footprint": m23.technical_footprint_code,
-                "is_trend_template_passed": m23.is_trend_template_passed,
-                "pivot_price": round(m23.price_boundaries.val_pivot_price, 2),
-                "hard_stop_loss_price": round(m23.price_boundaries.val_stop_loss_price, 2),
+                "trend_stage": sepa_plan.get("trend_stage"),
+                "trend_stage_zh": sepa_plan.get("trend_stage_zh"),
+                "vcp_status": sepa_plan.get("vcp_status"),
+                "vcp_status_zh": sepa_plan.get("vcp_status_zh"),
+                "buy_signal": sepa_plan.get("buy_signal"),
+                "buy_signal_zh": sepa_plan.get("buy_signal_zh"),
+                "technical_footprint": sepa_plan.get("vcp_footprint"),
+                "is_trend_template_passed": sepa_plan.get("trend_template_passed"),
+                "pivot_price": levels.get("pivot_price"),
+                "hard_stop_loss_price": levels.get("hard_stop_loss_price"),
             },
         })
     else:
         models_results.append(_pending_model_entry(
             "sepa_vcp", "Minervini SEPA 趋势模板第二阶段与 VCP 波动收缩判定", "趋势选股与形态收敛群",
             "Mark Minervini (2013) 动量主升浪与波动收缩枢轴买点理论",
-            f"当前已归档 {len(real_bars)} 日 K 线，需满 200 日以上方可执行 SEPA 均线严筛", ["200+ 交易日 OHLCV 归档"], flag_key="requires_ohlcv_data",
+            f"当前日线归档 {len(sepa_bars)} 根，需至少 60 根日线归档方可生成趋势与交易计划", ["60+ 交易日日线归档"], flag_key="requires_ohlcv_data",
         ))
 
     # [模型 24] 官方资产负债表刚性平账自检

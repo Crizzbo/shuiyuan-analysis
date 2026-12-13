@@ -62,12 +62,7 @@ export const CHINESE_LABELS: Record<string, string> = {
   scheduled: '定时触发',
   manual: '手动触发',
 
-  // 2. 数据与行情新鲜度 (统一 SSOT)
-  FRESH: '盘中实时',
-  PREVIOUS_CLOSE: '前收盘基准',
-  STALE_BLOCKED: '前收盘基准',
-  NOT_CONFIGURED: '待配置源',
-  NO_QUOTE: '待补行情',
+  // 2. 数据状态（行情时效文字不在此处：统一由后端按 config/quote_freshness_labels.json 生成 freshness.text_zh）
   NO_FILING: '缺少财报',
   READY: '数据已就绪',
   ARCHIVED_BASELINE: '基线归档',
@@ -118,10 +113,12 @@ export const CHINESE_LABELS: Record<string, string> = {
   AI_BROWSER_REPLENISHMENT: '权威财报核查清单',
   EVENT_RADAR_POLLING: '事件雷达脉冲轮询',
 
-  // 6. 市场
+  // 6. 市场与交易时段
   ALL: '全部市场',
   US: '美股市场 (SEC)',
   JP: '日股市场 (JPX)',
+  pre_market: '盘前交易',
+  after_hours: '盘后交易',
 }
 
 /**
@@ -133,9 +130,104 @@ export function toChinese(key?: string | null): string {
 }
 
 /**
- * 格式化数值展示
+ * 数字统一格式（2026-12-06 起）：缺值一律显示“—”，不显示 0、NaN 或空白；均带千分位。
+ * 金额按市场取币种与小数位（美股 $ 两位小数、日股 ¥ 取整）；市场不明时不加币种符号。
+ * 页面组件不再直接调用 toFixed / toLocaleString，由 scripts/verify_display_honesty.py 检查。
  */
-export const numberFormatter = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 4 })
+export const MISSING_VALUE = '—'
+
+const MONEY_STYLE: Record<string, { symbol: string; digits: number }> = {
+  US: { symbol: '$', digits: 2 },
+  JP: { symbol: '¥', digits: 0 },
+}
+const UNKNOWN_MONEY_STYLE = { symbol: '', digits: 2 }
+
+interface NumberStyle {
+  digits?: number
+  signed?: boolean
+}
+
+const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+
+const moneyStyle = (market?: string | null) => MONEY_STYLE[String(market ?? '').toUpperCase()] ?? UNKNOWN_MONEY_STYLE
+
+// 四舍五入后为 0 的不带正负号，避免出现“-0”“+0.00”
+function signOf(v: number, digits: number, signed: boolean): string {
+  if (Number(Math.abs(v).toFixed(digits)) === 0) return ''
+  return v < 0 ? '-' : signed ? '+' : ''
+}
+
+export function currencySymbol(market?: string | null): string {
+  return moneyStyle(market).symbol
+}
+
+/** 千分位数字；signed 时正数带“+”。 */
+export function formatNumber(v: number | null | undefined, { digits = 0, signed = false }: NumberStyle = {}): string {
+  if (!isFiniteNumber(v)) return MISSING_VALUE
+  const body = Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })
+  return `${signOf(v, digits, signed)}${body}`
+}
+
+/** 金额：按市场取币种符号与小数位；signed 时正数带“+”，负数为“-$1,234.50”。 */
+export function formatMoney(v: number | null | undefined, market?: string | null, { digits, signed = false }: NumberStyle = {}): string {
+  if (!isFiniteNumber(v)) return MISSING_VALUE
+  const style = moneyStyle(market)
+  const places = digits ?? style.digits
+  return `${signOf(v, places, signed)}${style.symbol}${formatNumber(Math.abs(v), { digits: places })}`
+}
+
+/**
+ * 只知道币种符号时的价格（通用图表组件）：$ / ¥ 按对应市场的小数位；其他符号原样加在前面、两位小数；空符号只显示数字。
+ */
+export function formatPrice(v: number | null | undefined, symbol = ''): string {
+  const market = Object.keys(MONEY_STYLE).find((m) => MONEY_STYLE[m].symbol === symbol)
+  if (market) return formatMoney(v, market)
+  const body = formatNumber(v, { digits: 2 })
+  return body === MISSING_VALUE ? body : `${symbol}${body}`
+}
+
+/** 百分比：输入已是百分数（12.3 表示 12.3%）。 */
+export function formatPct(v: number | null | undefined, { digits = 1, signed = false }: NumberStyle = {}): string {
+  const body = formatNumber(v, { digits, signed })
+  return body === MISSING_VALUE ? body : `${body}%`
+}
+
+/** 倍数（估值倍数、量比等）：12.3x；缺值“—”。 */
+export function formatMultiple(v: number | null | undefined, { digits = 1 }: NumberStyle = {}): string {
+  const body = formatNumber(v, { digits })
+  return body === MISSING_VALUE ? body : `${body}x`
+}
+
+const COMPACT_STEPS: { min: number; div: number; unit: string }[] = [
+  { min: 1e9, div: 1e9, unit: 'B' },
+  { min: 1e6, div: 1e6, unit: 'M' },
+]
+
+/**
+ * 大额金额缩写：-$1.23B、$456.7M，不足百万显示千分位整数。
+ * symbol 由调用方给出（财报金额按报表币种，可能不同于交易市场）；digits 只作用于 B/M 缩写。
+ */
+export function formatCompactMoney(v: number | null | undefined, symbol = '', { digits = 2, signed = false }: NumberStyle = {}): string {
+  if (!isFiniteNumber(v)) return MISSING_VALUE
+  const abs = Math.abs(v)
+  const step = COMPACT_STEPS.find((s) => abs >= s.min)
+  const body = step ? `${formatNumber(abs / step.div, { digits })}${step.unit}` : formatNumber(abs)
+  return `${signOf(v, step ? digits : 0, signed)}${symbol}${body}`
+}
+
+/** 成交量：亿 / 万为单位，不足一万显示千分位整数；非正数视为缺值。 */
+export function formatVolume(v: number | null | undefined): string {
+  if (!isFiniteNumber(v) || v <= 0) return MISSING_VALUE
+  if (v >= 1e8) return `${formatNumber(v / 1e8, { digits: 2 })}亿`
+  if (v >= 1e4) return `${formatNumber(v / 1e4, { digits: 1 })}万`
+  return formatNumber(v)
+}
+
+/** 图表坐标、输入框数值：按位数四舍五入后仍是数字（不加千分位、不加单位），不用于页面文字。 */
+export function roundTo(v: number, digits = 2): number {
+  const k = 10 ** digits
+  return Math.round(v * k) / k
+}
 
 /**
  * 获取执行状态样式与中文
@@ -207,13 +299,17 @@ export function getVerificationBadge(status?: string): { text: string; cls: stri
 }
 
 /**
- * 事件分类英文枚举向优雅买方直觉中文映射 (SSOT)
+ * 事件分类显示名：事件雷达的中文分类名由后端给出（category_zh，SSOT），调用方优先传入它；
+ * 已是中文的直接显示，个别旧接口仍给英文代号时查下表，查不到就不显示，绝不把英文代号露给用户。
  */
 export function formatEventCategory(cat?: string): string {
   if (!cat) return ''
   const c = String(cat).trim()
+  if (/[一-鿿]/.test(c)) return c
   const map: Record<string, string> = {
-    State_Policy_Regulatory: '政策法规',
+    State_Policy_Regulatory: '监管政策',
+    Corporate_Filing_Disclosure: '公司法定申报',
+    Corporate_Official_Release: '公司官方发布',
     CentralBank_Liquidity_FX_Shock: '央行利率',
     Geopolitical_Conflict: '地缘局势',
     Physical_Plant_Disruption: '突发停工',
@@ -231,8 +327,7 @@ export function formatEventCategory(cat?: string): string {
     technology: '前沿技术',
     General: '',
   }
-  if (map[c] !== undefined) return map[c]
-  return c.replace(/_/g, ' ')
+  return map[c] ?? ''
 }
 
 /**
@@ -307,23 +402,11 @@ export function cleanEntityList(entities?: string | string[], max: number = 3): 
   return result
 }
 
-const ENTITY_NAME_TICKER_ALIAS: Record<string, string> = {
-  苹果: 'AAPL',
-  英伟达: 'NVDA',
-  台积电: 'TSM',
-  微软: 'MSFT',
-  谷歌: 'GOOGL',
-  博通: 'AVGO',
-  特斯拉: 'TSLA',
-  亚马逊: 'AMZN',
-  META: 'META',
-  丰田: '7203',
-  丰田汽车: '7203',
-  东京电子: '8035',
-  爱德万测试: '6857',
-  软银: '9984',
-  软银集团: '9984',
-  日立: '6501',
+// 公司简称 → 代码：由 services/companyNames.ts 拉到后端名称表后写入，这里不另写名字
+let entityTickerAliases: Record<string, string> = {}
+
+export function setEntityTickerAliases(aliases: Record<string, string>): void {
+  entityTickerAliases = aliases
 }
 
 const NON_STOCK_ENTITIES = new Set([
@@ -344,8 +427,9 @@ export function extractCanonicalTicker(raw?: string | null): string {
     return parenMatch[1].trim().toUpperCase()
   }
   const upper = s.toUpperCase()
-  if (ENTITY_NAME_TICKER_ALIAS[s] || ENTITY_NAME_TICKER_ALIAS[upper]) {
-    return ENTITY_NAME_TICKER_ALIAS[s] || ENTITY_NAME_TICKER_ALIAS[upper]
+  const aliased = entityTickerAliases[s] || entityTickerAliases[upper]
+  if (aliased) {
+    return aliased
   }
   if (/^[A-Za-z0-9.\-^]{1,12}$/.test(s)) {
     return upper

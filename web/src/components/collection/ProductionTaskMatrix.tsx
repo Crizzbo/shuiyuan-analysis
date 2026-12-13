@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { TaskSchedulerTask } from '../../types/api'
+import type { TaskSchedulerRun, TaskSchedulerTask } from '../../types/api'
 import {
   BarChartIcon,
   ChevronDownIcon,
@@ -12,7 +12,7 @@ import {
 
 interface ProductionTaskMatrixProps {
   tasks: TaskSchedulerTask[]
-  allRuns: any[]
+  allRuns: TaskSchedulerRun[]
   runningTaskId: string | null
   showRunsHistory: boolean
   onToggleRunsHistory: () => void
@@ -69,7 +69,7 @@ const UNIFIED_PIPELINES: UnifiedPipelineDef[] = [
     iconKey: 'trend',
     description: '多通道并发同步美股与日股 14,800+ 只标的的实时报价与收盘数据，严密前置拦截过期陈旧行情，确保交易决策依据绝对真实。',
     primaryTaskId: 'FULL_UNIVERSE_COLLECT',
-    subTaskIds: ['FULL_UNIVERSE_COLLECT', 'QUOTE_COLLECT'],
+    subTaskIds: ['FULL_UNIVERSE_COLLECT', 'QUOTE_COLLECT', 'US_CLOSE', 'JP_CLOSE'],
     recommendedSchedule: '盘前盘中高频流式同步',
   },
   {
@@ -107,6 +107,8 @@ const UNIFIED_PIPELINES: UnifiedPipelineDef[] = [
 const TASK_USER_FACING_MAP: Record<string, { title: string; desc: string }> = {
   QUOTE_COLLECT: { title: '核心监控标的实时报价更新', desc: '更新科技巨头与重点自选池实时价格' },
   FULL_UNIVERSE_COLLECT: { title: '美日全市场万家标的行情同步', desc: '全量同步近 1.5 万家上市公司最新收盘底账' },
+  US_CLOSE: { title: '美股全盘收盘价与估值校准', desc: '收盘价公布后采集美股全名录收盘价，再更新市场校准与重点个股估值' },
+  JP_CLOSE: { title: '日股全盘收盘价与估值校准', desc: '东证收盘价公布后采集全名录收盘价，再更新市场校准与重点个股估值' },
   US_DAILY: { title: '美股收盘日线抽取与时序平账', desc: '抽取并校验美股全量历史 OHLCV 日 K 线' },
   JP_DAILY: { title: '日股收盘日线抽取与时序平账', desc: '抽取并校验日股全量历史 OHLCV 日 K 线' },
   OFFICIAL_NEWS: { title: '官方公告与突发投资情报提炼', desc: '解析 SEC、东证与美联储披露中的微观商业实质' },
@@ -115,7 +117,7 @@ const TASK_USER_FACING_MAP: Record<string, { title: string; desc: string }> = {
   FINANCE_CALC: { title: '官方三表财务指标与24大量化模型', desc: '核算多阶段DCF、杜邦拆解与资本成本WACC' },
   LOCAL_AUDIT: { title: '本地财报刚性平账与决策账本验签', desc: '执行资产负债表平衡检验与历史预测存证' },
   INCREMENTAL_COLLECT: { title: '官方监管缺失财报定向补数', desc: '扫描缺失 10-K 或日线的标的并建立补数队列' },
-  STOCK_DOSSIER_COLLECT: { title: '指定重点标的全维度深度研报生产', desc: '一键拉取并生成指定标的机构买方全息档案' },
+  STOCK_DOSSIER_COLLECT: { title: '指定重点标的全维度深度研报生产', desc: '一键拉取并生成指定标的深度档案' },
 }
 
 export function ProductionTaskMatrix({

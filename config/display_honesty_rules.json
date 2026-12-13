@@ -1,0 +1,74 @@
+{
+  "version": "2026-12-07.5",
+  "说明": "页面用语检查规则（scripts/verify_display_honesty.py 读取）。四类问题：夸大用语、页面组件直接拼数字（应走 web/src/utils/format.ts）、缺数据时用长句代写结论、页面自带时效标签（应走后端 config/quote_freshness_labels.json）。已整改的文件列入 zero_required，必须为零；其余文件按 config/display_honesty_baseline.json 的底数只减不增。注释不计。改动请升级 version。",
+  "checks": {
+    "hype_terms": {
+      "说明": "夸大或无法核实的宣传用语",
+      "paths": ["web/src/**/*.ts", "web/src/**/*.tsx", "finance_tools/governance_and_pipeline/universe_definitions.py", "config/company_names.json"],
+      "patterns": ["霸主", "(?<!反)垄断", "航母", "暴利", "现金牛", "造血", "帝国", "独角兽", "核爆", "全息", "硬核", "买方级", "机构级", "绝对领先", "绝对安全", "绝对优势", "实时盯盘", "实时监测", "毫秒级", "坚实", "无懈可击", "极致", "王者", "稳赚", "必涨"]
+    },
+    "raw_number_format": {
+      "说明": "页面组件直接调用 toFixed / toLocaleString，应改用 formatMoney / formatPct / formatNumber",
+      "paths": ["web/src/**/*.tsx"],
+      "patterns": ["\\.toFixed\\(", "\\.toLocaleString\\("]
+    },
+    "literal_fallback_conclusion": {
+      "说明": "后端缺数据时用 12 字以上的中文长句兜底（|| 或 ??），应显示“未覆盖 / 未披露 / 暂不可用”或不显示",
+      "paths": ["web/src/**/*.tsx"],
+      "patterns": ["(?:\\|\\||\\?\\?)\\s*(['\"`])((?:(?!\\1)[^\\n]){12,}?)\\1"],
+      "require_cjk": true
+    },
+    "freshness_label_literal": {
+      "说明": "页面自带时效标签文字，应显示后端 freshness.text_zh",
+      "paths": ["web/src/**/*.ts", "web/src/**/*.tsx"],
+      "patterns": ["前收盘基准", "盘中实时"]
+    }
+  },
+  "exclude": ["web/src/utils/format.ts"],
+  "zero_required": [
+    "config/company_names.json",
+    "finance_tools/governance_and_pipeline/universe_definitions.py",
+    "web/src/components/dashboard/WatchlistMonitorCard.tsx",
+    "web/src/components/common/FreshnessBadge.tsx",
+    "web/src/components/common/ConfirmButton.tsx",
+    "web/src/components/dashboard/MarketBreadthAndSectorsCard.tsx",
+    "web/src/components/dashboard/MacroCompassCard.tsx",
+    "web/src/components/dashboard/MacroMultiAssetMatrixCard.tsx",
+    "web/src/components/dashboard/SepaValueBreakoutBoard.tsx",
+    "web/src/components/dashboard/SepaFunnelAndSentimentCard.tsx",
+    "web/src/components/DashboardTab.tsx",
+    "web/src/components/analytics/CompanyHeaderCard.tsx",
+    "web/src/components/analytics/DcfValuationCorridorCard.tsx",
+    "web/src/components/analytics/MultiAssetPenetrationCard.tsx",
+    "web/src/components/analytics/FinancialHistoryAndMultiplesSection.tsx",
+    "web/src/components/analytics/TradingKlineChartCard.tsx",
+    "web/src/components/analytics/CandidateListSidebar.tsx",
+    "web/src/components/analytics/AnalyticsCompareModal.tsx",
+    "web/src/components/analytics/TradeExecutionPlannerCard.tsx",
+    "web/src/components/analytics/QuantitativeProbesCard.tsx",
+    "web/src/components/analytics/QuantMetricsSuiteCard.tsx",
+    "web/src/components/analytics/ValuationRangeRuler.tsx",
+    "web/src/components/analytics/IndustrySupplyChainCard.tsx",
+    "web/src/components/analytics/EventImpactStreamCard.tsx",
+    "web/src/components/analytics/DcfManualCalculatorForm.tsx",
+    "web/src/components/AnalyticsTab.tsx",
+    "web/src/components/CollectionTab.tsx",
+    "web/src/components/ComplianceAuditTab.tsx",
+    "web/src/components/IntelligenceTab.tsx",
+    "web/src/components/LogsTab.tsx",
+    "web/src/components/Pagination.tsx",
+    "web/src/components/audit/AuditRulesAndAnomaliesPanel.tsx",
+    "web/src/components/audit/LedgerScorecardStrip.tsx",
+    "web/src/components/collection/BatchQuotesWorkbench.tsx",
+    "web/src/components/collection/DataInventoryOverview.tsx",
+    "web/src/components/collection/FilingsReplenishmentPanel.tsx",
+    "web/src/components/collection/KlineCalibrationPanel.tsx",
+    "web/src/components/collection/MacroMicroOrchestratorCard.tsx",
+    "web/src/components/collection/ProductionTaskMatrix.tsx",
+    "web/src/components/common/CommandPalette.tsx",
+    "web/src/components/common/ContractionWaveform.tsx",
+    "web/src/components/common/Sparkline.tsx",
+    "web/src/components/common/TickerHoverCard.tsx",
+    "web/src/components/intelligence/EventDetailDrawer.tsx"
+  ]
+}

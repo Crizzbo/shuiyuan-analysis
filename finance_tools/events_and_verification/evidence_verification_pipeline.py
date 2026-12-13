@@ -25,8 +25,8 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from finance_tools.event_radar_collector import RadarDatabaseManager
 from finance_tools.sotp_event_analyzer import SotpEventAnalyzer
-from scripts.generate_radar_dashboard import generate_dashboard_html as generate_radar_dashboard
-from scripts.generate_radar_browser_checklist import generate_radar_browser_checklist
+from .generate_radar_dashboard import generate_dashboard_html as generate_radar_dashboard
+from .generate_radar_browser_checklist import generate_radar_browser_checklist
 
 logger = logging.getLogger("EvidenceVerificationPipeline")
 

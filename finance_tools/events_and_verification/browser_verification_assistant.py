@@ -23,7 +23,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from finance_tools.event_radar_collector import RadarDatabaseManager
 from finance_tools.evidence_verification_pipeline import EvidenceVerificationPipeline
-from scripts.generate_radar_browser_checklist import PORTAL_ROUTING_MAP
+from .generate_radar_browser_checklist import PORTAL_ROUTING_MAP
 
 logger = logging.getLogger("BrowserVerificationAssistant")
 

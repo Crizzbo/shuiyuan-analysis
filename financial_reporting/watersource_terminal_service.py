@@ -37,7 +37,6 @@ from financial_core.engines.filing_mapper import OfficialFilingMapper  # noqa: F
 from financial_reporting.terminal_mixins._common import (  # noqa: F401
     PIPELINE_STATES,
     ROOT,
-    TICKER_ZH_FALLBACK,
     _safe_read_json,
     _utc_now_iso,
 )
@@ -92,10 +91,12 @@ class WatersourceTerminalService(
         self._subscribers: List[queue.Queue] = []
         self._universe_cache: Optional[List[Dict[str, Any]]] = None
 
-        # 初始化工程专属物理日志落盘与 Python 日志桥接中枢 (RotatingFileHandler + SSE 实时推流)
+        # 只挂载 Python 日志 → 终端 SSE 桥接；物理日志文件由进程入口挂载（见 serve_watersource_terminal.main），
+        # 避免测试或库调用构造服务时把日志写进正式 data/logs。
         self.logging_manager = setup_terminal_logging(
             service_callback=self._append_log,
             log_dir=self.data_dir / "logs",
+            attach_files=False,
         )
         self._sub_runs: Dict[str, Dict[str, Any]] = {
             "local_audit_sync": {
@@ -276,7 +277,7 @@ class WatersourceTerminalService(
     def calculate_finance(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
         # 计算器使用用户输入的情景假设，复用工程计算登记与校验。
         method, params = body.get("method"), body.get("parameters")
-        if not isinstance(method, str) or method not in {"multistage_dcf", "wacc", "cashflow", "financial_ratio"}:
+        if not isinstance(method, str) or method not in {"multistage_dcf", "fixed_dcf", "wacc", "cashflow", "financial_ratio"}:
             return self.error_envelope("UNSUPPORTED_CALCULATION", "不支持的计算模型")
         try:
             calculation = calculate(method, params)
@@ -307,11 +308,14 @@ class WatersourceTerminalService(
             "ledger_valid": ledger_valid,
             "ledger_error": ledger_err,
             "ledger_total_predictions": ledger_stats.get("total_predictions", 0),
+            "ledger_verifiable_predictions": ledger_stats.get("verifiable_predictions", 0),
             "workspace_db_ok": bool(ws_health.get("ok")),
             "watchlist_count": ws_health.get("watchlist_count", 0),
             "open_positions_count": ws_health.get("open_positions", 0),
             "sse_subscribers": sse_clients,
             "scheduler_alive": bool(scheduler and getattr(scheduler, "thread", None) and scheduler.thread.is_alive()),
+            # 线程存活不代表仍在工作：以最近调度心跳（服务或系统定时任务）判断定时采集是否停止
+            "scheduler_heartbeat": scheduler.heartbeat_status() if scheduler is not None else None,
             "latest_data_ts": readiness.get("latest_timestamp_utc"),
             "ready_asset_count": readiness.get("total_completed_count", 0),
             "pipeline_state": self.get_pipeline_status()["data"]["pipeline_state"],

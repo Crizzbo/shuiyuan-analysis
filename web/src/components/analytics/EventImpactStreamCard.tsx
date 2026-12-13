@@ -1,5 +1,6 @@
 import type { CompanyAnalysisData } from '../../types/api'
 import { EventCard } from '../common'
+import { formatPct } from '../../utils/format'
 
 interface EventImpactStreamCardProps {
   eventsAnalysis: CompanyAnalysisData['events_analysis']
@@ -32,7 +33,7 @@ export function EventImpactStreamCard({
                 : 'bg-blue-50 dark:bg-sky-950/50 text-blue-700 dark:text-sky-300 border-blue-200 dark:border-sky-500/35'
             }`}>
               企业价值预估变动: {eventsAnalysis.sotp_impact.estimated_enterprise_value_delta_pct > 0 ? '+' : ''}
-              {eventsAnalysis.sotp_impact.estimated_enterprise_value_delta_pct.toFixed(2)}%
+              {formatPct(eventsAnalysis.sotp_impact.estimated_enterprise_value_delta_pct, { digits: 2 })}
             </span>
           )}
         </div>
@@ -46,13 +47,13 @@ export function EventImpactStreamCard({
             <span>SOTP 业务分部因果冲击测算 (SOTP Business Segment Sensitivity)</span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {eventsAnalysis.sotp_impact.segment_impacts.map((seg: any, sIdx: number) => (
+            {eventsAnalysis.sotp_impact.segment_impacts.map((seg, sIdx: number) => (
               <div key={sIdx} className="ice-block rounded-xl p-3.5 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-xs text-[var(--text-primary)]">{seg.segment_name}</span>
                   <div className="flex items-center gap-2 text-[10px] font-mono">
                     <span className={seg.revenue_impact_pct >= 0 ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-sky-400'}>
-                      营收冲击: {seg.revenue_impact_pct >= 0 ? '+' : ''}{seg.revenue_impact_pct.toFixed(1)}%
+                      营收冲击: {formatPct(seg.revenue_impact_pct, { digits: 1, signed: true })}
                     </span>
                     <span className={seg.margin_impact_bps >= 0 ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-sky-400'}>
                       利润率: {seg.margin_impact_bps >= 0 ? '+' : ''}{seg.margin_impact_bps} bps
@@ -82,6 +83,7 @@ export function EventImpactStreamCard({
                 id={evt.event_id}
                 title={evt.title}
                 severity={evt.severity}
+                category={evt.category_zh}
                 verification_status={evt.verification_status}
                 published_at={evt.published_at}
                 micro_physical_impact={evt.micro_physical_impact}

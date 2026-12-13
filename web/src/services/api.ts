@@ -1,6 +1,7 @@
 import type {
   ApiResponse,
   AutomatedValuationData,
+  CompanyNameIndex,
   BatchQuotesResponseData,
   CandidatesData,
   CollectionOverviewData,
@@ -89,6 +90,9 @@ export const api = {
   // 3. 行情矩阵与批量采集
   getMarketQuotes: (market: 'ALL' | 'US' | 'JP' = 'ALL', signal?: AbortSignal) =>
     request<MarketQuotesData>(`/api/markets/quotes?market=${market}`, { signal }),
+
+  getCompanyNames: (signal?: AbortSignal) =>
+    request<CompanyNameIndex>('/api/companies/names', { signal }),
 
   getTickerSparkline: (ticker: string, signal?: AbortSignal) =>
     request<TickerSparklineData>(`/api/markets/sparkline?ticker=${encodeURIComponent(ticker)}`, { signal }),
@@ -210,7 +214,16 @@ export const api = {
     q = '',
     assetCategory = 'ALL',
     signal?: AbortSignal,
-    extra?: { sepaStage?: string; filingsOnly?: boolean; tickers?: string[]; sortBy?: string }
+    extra?: {
+      sepaStage?: string
+      filingsOnly?: boolean
+      valueOnly?: boolean
+      qYoyOnly?: boolean
+      tickers?: string[]
+      sortBy?: string
+      maxBudgetJpy?: number | null
+      includeOddLot?: boolean
+    }
   ) => {
     const params = new URLSearchParams()
     if (market) params.set('market', market)
@@ -220,10 +233,23 @@ export const api = {
     if (assetCategory && assetCategory !== 'ALL') params.set('asset_category', assetCategory)
     if (extra?.sepaStage && extra.sepaStage !== 'ALL') params.set('sepa_stage', extra.sepaStage)
     if (extra?.filingsOnly) params.set('filings_only', 'true')
+    if (extra?.valueOnly) params.set('value_only', 'true')
+    if (extra?.qYoyOnly) params.set('q_yoy_only', 'true')
     if (extra?.tickers && extra.tickers.length > 0) params.set('tickers', extra.tickers.join(','))
     if (extra?.sortBy && extra.sortBy !== 'default') params.set('sort_by', extra.sortBy)
+    if (extra?.maxBudgetJpy && extra.maxBudgetJpy > 0) params.set('max_budget_jpy', String(extra.maxBudgetJpy))
+    if (extra?.includeOddLot) params.set('include_odd_lot', 'true')
     return request<CandidatesData>(`/api/analytics/candidates?${params.toString()}`, { signal })
   },
+
+  refreshValueIndex: (tickers?: string[]) =>
+    request<{ status: string; updated: number; total_indexed: number; updated_at: string }>(
+      '/api/pipeline/refresh-value-index',
+      {
+        method: 'POST',
+        body: JSON.stringify(tickers && tickers.length ? { tickers } : {}),
+      }
+    ),
 
   getCompanyAnalysis: (ticker: string, signal?: AbortSignal) =>
     request<CompanyAnalysisData>(`/api/analytics/company?ticker=${encodeURIComponent(ticker)}`, { signal }),
@@ -236,6 +262,23 @@ export const api = {
     request<{ run_id: string; message: string }>('/api/pipeline/start', {
       method: 'POST',
       body: JSON.stringify({ mode, market }),
+    }),
+
+  ensureDailyAnalysis: (force = false) =>
+    request<{
+      status: string
+      triggered: boolean
+      up_to_date: boolean
+      active_tasks: string[]
+      run_ids: Record<string, string>
+      target_us_day: string
+      target_jp_day: string
+      last_screened_at: string
+      scanned_universe_count: number
+      message: string
+    }>('/api/pipeline/ensure-daily-analysis', {
+      method: 'POST',
+      body: JSON.stringify({ force }),
     }),
 
   stopPipeline: (runId?: string) =>
@@ -266,6 +309,20 @@ export const api = {
   // 11. 终端后台任务与定时调度
   getTerminalTasks: (signal?: AbortSignal) =>
     request<TaskSchedulerInfo>('/api/terminal/tasks', { signal }),
+
+  waitForTerminalTask: async (runId: string) => {
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      const snapshot = await request<TaskSchedulerInfo>('/api/terminal/tasks')
+      if (!snapshot.ok) throw new Error(snapshot.error?.message || '读取任务状态失败')
+      const runs = snapshot.data.runs ?? [
+        ...(snapshot.data.active_runs ?? []), ...(snapshot.data.recent_runs ?? []),
+      ]
+      const run = runs.find((row) => row.run_id === runId)
+      if (run && run.status !== 'QUEUED' && run.status !== 'RUNNING') return run
+      await new Promise((resolve) => setTimeout(resolve, 2000))
+    }
+    throw new Error('任务尚未结束，可在任务调度中继续查看')
+  },
 
   startTerminalBatch: () =>
     request<{ run_id: string }>('/api/terminal/tasks/start', { method: 'POST', body: '{}' }),

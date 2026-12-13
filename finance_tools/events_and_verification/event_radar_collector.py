@@ -38,8 +38,25 @@ from ._radar_storage_managers import (
 )
 
 
+class DistillationSummarizer:
+    """生产默认摘要器：按信源与原文事实生成结构化摘要（零 Token），不套用任何事件模板。"""
+
+    def __init__(self, distillation_engine: Optional[EventDistillationEngine] = None):
+        self.distillation_engine = distillation_engine or EventDistillationEngine()
+
+    def generate_summary_json(self, prompt_payload: Dict[str, str], fallback_item: RawNewsItem) -> str:
+        distilled = self.distillation_engine.distill_single_event(
+            fallback_item.title, fallback_item.content, fallback_item.source)
+        distilled.pop("clean_content", None)
+        return json.dumps(distilled, ensure_ascii=False)
+
+
 class MockModelSummarizer:
-    """测试与沙箱环境下的确定性 2-B 结构化摘要生成器 (零成本 Mock)."""
+    """deprecated：仅供测试沙箱的关键词模板摘要器，生产不得使用。
+
+    它按关键词套用预写的事件模板（如“码头工人全线罢工”），摘要内容并非来自原文；
+    曾被误设为采集默认摘要器，导致事件摘要与新闻错配。生产默认已改为 DistillationSummarizer。
+    """
 
     def __init__(self, distillation_engine: Optional[EventDistillationEngine] = None):
         self.distillation_engine = distillation_engine or EventDistillationEngine()
@@ -380,7 +397,7 @@ class EventRadarCollector:
         db_file = prog_cfg.get("database_file", "data/ledger/event_radar.sqlite3")
         self.db_mgr = database_manager or RadarDatabaseManager(db_path=db_file)
 
-        self.model_client = model_client or MockModelSummarizer()
+        self.model_client = model_client or DistillationSummarizer()
 
     def _load_config(self) -> None:
         if self.config_path.is_file():

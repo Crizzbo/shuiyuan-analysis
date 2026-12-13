@@ -1,0 +1,23 @@
+{
+  "version": "2026-12-06.1",
+  "description": "同行对比的排除规则：SEC 行业代码过粗时，把业务不可比的公司从同行列表里剔除。按行业编号配置，新增只追加，不改代码。",
+  "benchmark_not_applicable": {
+    "说明": "2026-12-06.1 起：主营业务在行业知识库里没有合适基准的公司，公司页不做毛利率与库存的行业对比、不列同行，日报也不提示行业偏离。保留官方行业登记，不改归类。",
+    "tickers": {
+      "IREN": "比特币挖矿与 AI 算力租赁",
+      "MSTR": "持有比特币"
+    }
+  },
+  "industries": {
+    "asset_management": {
+      "reason": "SEC 把比特币挖矿与比特币持有公司登记为金融服务（6199），与资产管理、交易所、券商的商业模式不可比",
+      "name_keywords": [],
+      "tickers": ["IREN", "MSTR"]
+    },
+    "semiconductors": {
+      "reason": "SEC 行业代码 3674 把太阳能电池、组件、逆变器与跟踪支架也归入半导体，与芯片公司的商业模式不可比",
+      "name_keywords": ["solar", "photovoltaic"],
+      "tickers": ["FSLR", "ENPH", "SEDG", "ARRY"]
+    }
+  }
+}

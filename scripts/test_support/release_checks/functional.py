@@ -223,11 +223,41 @@ def workflow_interpolation(_):
 
 
 
-@check("C02", "cloud", "P1", ".github/workflows/daily_market_pipeline.yml", 'FT-11')
-def workflow_schedule(_):
-    workflow = (ROOT / ".github/workflows/daily_market_pipeline.yml").read_text(encoding="utf-8")
-    entries = set(re.findall(r"cron:\s*['\"]([^'\"]+)['\"]", workflow))
-    hours = {entry.split()[1] for entry in entries}
-    minutes = {entry.split()[0] for entry in entries}
-    return require({"22", "7"} <= hours and minutes == {"0"} and "github.event.schedule" in workflow,
-                   f"定时触发 {sorted(entries)}，按触发区分市场={('github.event.schedule' in workflow)}，要求 JST 07:00 / 16:00")
+@check("C02", "cloud", "P1", "scripts/terminal_scheduler.py", 'FT-11')
+def workflow_schedule(work):
+    from datetime import datetime
+    from scripts.terminal_scheduler import TerminalScheduler
+
+    for market, holiday, early, ready, same_hour, retry, later in (
+        ("JP", "2026-11-23T16:30:00+09:00", "2026-12-04T15:59:59+09:00", "2026-12-04T16:00:00+09:00",
+         "2026-12-04T16:45:00+09:00", "2026-12-04T17:00:00+09:00", "2026-12-04T18:00:00+09:00"),
+        ("US", "2026-11-26T17:00:00-05:00", "2026-12-04T16:29:59-05:00", "2026-12-04T16:30:00-05:00",
+         "2026-12-04T16:45:00-05:00", "2026-12-04T17:00:00-05:00", "2026-12-04T18:00:00-05:00"),
+    ):
+        task = f"{market}_CLOSE"
+
+        def unexpected_run(_run):
+            raise AssertionError("调度探针只应入队，不能执行外部收盘作业")
+
+        scheduler = TerminalScheduler(work / market, None, handlers={task: unexpected_run})
+
+        def queued_at(clock):
+            scheduler._enqueue_due(datetime.fromisoformat(clock))
+            with scheduler._connect() as conn:
+                return {row["slot"]: row["status"] for row in conn.execute("SELECT slot,status FROM runs")}
+
+        def finish(slot, status):
+            with scheduler._connect() as conn:
+                conn.execute("UPDATE runs SET status=? WHERE slot=?", (status, slot))
+
+        first = "2026-12-04@2026-12-04T16"
+        second = "2026-12-04@2026-12-04T17"
+        require(queued_at(holiday) == {}, f"{market} 休市日误入队")
+        require(queued_at(early) == {}, f"{market} 收盘等待期误入队")
+        require(queued_at(ready) == {first: "QUEUED"}, f"{market} 收盘等待期结束时缺少真实任务")
+        finish(first, "PARTIAL_SUCCESS")
+        require(queued_at(same_hour) == {first: "PARTIAL_SUCCESS"}, f"{market} 同小时重复入队")
+        require(queued_at(retry) == {first: "PARTIAL_SUCCESS", second: "QUEUED"}, f"{market} 下个整点未重试")
+        finish(second, "SUCCESS")
+        require(queued_at(later) == {first: "PARTIAL_SUCCESS", second: "SUCCESS"}, f"{market} 已成功的交易日仍在重试")
+    return "实际美日收盘任务通过休市、等待期、去重及部分成功后重试核验"

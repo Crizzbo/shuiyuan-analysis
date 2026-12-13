@@ -11,9 +11,11 @@
 from __future__ import annotations
 
 import argparse
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
+import math
 import mimetypes
 from pathlib import Path
 import queue
@@ -29,11 +31,15 @@ import webbrowser
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 REACT_DIST_DIR = PROJECT_ROOT / "web" / "dist"
+LATENCY_WINDOW = 500  # 耗时分位数按最近这么多个请求计算
+EVENTS_MAX_LIMIT = 2000  # 事件页一次可取回的事件数上限（全量约 1.6MB/千条）
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from finance_tools.logging import setup_terminal_logging
 from financial_reporting.watersource_terminal_service import WatersourceTerminalService
 from scripts import env_discovery
+from scripts._scheduler_config import refresh_domains
 from scripts.terminal_scheduler import AUTOMATIC_TASKS, TASKS, TerminalScheduler
 
 
@@ -76,6 +82,7 @@ class WatersourceHTTPServer(ThreadingHTTPServer):
         self._requests_total = 0
         self._errors_5xx = 0
         self._latency_ms_sum = 0.0
+        self._recent_latencies_ms: deque = deque(maxlen=LATENCY_WINDOW)
         super().__init__(server_address, RequestHandlerClass)
 
     def record_request(self, status_code: int, elapsed_ms: float) -> None:
@@ -84,14 +91,21 @@ class WatersourceHTTPServer(ThreadingHTTPServer):
             if status_code >= 500:
                 self._errors_5xx += 1
             self._latency_ms_sum += max(0.0, float(elapsed_ms))
+            self._recent_latencies_ms.append(max(0.0, float(elapsed_ms)))
 
     def metrics_snapshot(self) -> Dict[str, Any]:
+        """请求耗时：平均值会被少数冷启动重计算（个股首次估值、全盘审计）拉到几十秒，
+        因此另给最近请求的中位数与 95% 分位，页面以中位数代表日常响应。"""
         with self._metrics_lock:
             avg_ms = round(self._latency_ms_sum / self._requests_total, 2) if self._requests_total > 0 else 0.0
+            recent = sorted(self._recent_latencies_ms)
             return {
                 "requests_total": self._requests_total,
                 "errors_5xx": self._errors_5xx,
                 "avg_latency_ms": avg_ms,
+                "median_latency_ms": round(recent[len(recent) // 2], 1) if recent else 0.0,
+                "p95_latency_ms": round(recent[min(len(recent) - 1, int(len(recent) * 0.95))], 1) if recent else 0.0,
+                "latency_window": len(recent),
             }
 
 
@@ -115,7 +129,13 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
             pass
 
     def _send_cors_headers(self) -> None:
-        self.send_header("Access-Control-Allow-Origin", "*")
+        origin = self.headers.get("Origin")
+        allowed = self.headers.get("Host") or "127.0.0.1:8765"
+        if origin:
+            parsed = urlparse(origin)
+            if parsed.hostname in ("127.0.0.1", "localhost", "::1") or parsed.netloc == allowed:
+                self.send_header("Access-Control-Allow-Origin", origin)
+                self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Accept")
 
@@ -363,6 +383,7 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
                 "/api/indicators/latest": svc.get_latest_indicators,
                 "/api/collection/overview": svc.get_collection_overview,
                 "/api/finance/companies": svc.get_finance_companies,
+                "/api/companies/names": svc.get_company_names,
                 "/api/pipeline/status": svc.get_pipeline_status,
                 "/api/pipeline/runs": svc.get_pipeline_runs,
                 "/api/settings": svc.get_settings,
@@ -393,17 +414,11 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
                 tks_list = [t.strip() for t in re.split(r"[,;\s]+", raw_tks) if t.strip()] if raw_tks else None
                 self._send_json(200, svc.get_watchlist_monitor(tks_list))
                 return
-            if path in ("/api/terminal/quotes/batch-collect", "/api/quotes/batch-collect"):
-                raw_tickers = self._q1(qs, "tickers") or ""
-                tickers = [t.strip().upper() for t in re.split(r"[,;\s]+", raw_tickers) if t.strip()]
-                force_refresh = (self._q1(qs, "force_refresh", "false") or "false").lower() in ("true", "1")
-                self._send_json(*svc.batch_collect_stock_quotes(tickers, force_refresh=force_refresh))
-                return
             if path in ("/api/terminal/quotes/stream-chunk-status", "/api/quotes/stream-chunk-status"):
                 self._send_json(*svc.get_stream_chunk_status())
                 return
             if path == "/api/events":
-                limit = _safe_int(self._q1(qs, "limit"), 50, min_val=1, max_val=200)
+                limit = _safe_int(self._q1(qs, "limit"), 50, min_val=1, max_val=EVENTS_MAX_LIMIT)
                 res = svc.get_events(
                     severity=self._q1(qs, "severity"),
                     verification_status=self._q1(qs, "verification_status"),
@@ -442,6 +457,16 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
                 raw_tickers = self._q1(qs, "tickers") or ""
                 tickers_filter = [t.strip().upper() for t in raw_tickers.split(",") if t.strip()] if raw_tickers else None
                 filings_only = (self._q1(qs, "filings_only", "false") or "false").lower() in ("true", "1")
+                value_only = (self._q1(qs, "value_only", "false") or "false").lower() in ("true", "1")
+                q_yoy_only = (self._q1(qs, "q_yoy_only", "false") or "false").lower() in ("true", "1")
+                include_odd_lot = (self._q1(qs, "include_odd_lot", "false") or "false").lower() in ("true", "1")
+                raw_budget = (self._q1(qs, "max_budget_jpy") or "").strip()
+                try:
+                    max_budget_jpy = float(raw_budget) if raw_budget else None
+                    if max_budget_jpy is not None and (not math.isfinite(max_budget_jpy) or max_budget_jpy <= 0):
+                        max_budget_jpy = None
+                except ValueError:
+                    max_budget_jpy = None
                 self._send_json(200, svc.get_analytics_candidates(
                     market=(self._q1(qs, "market", "ALL") or "ALL").upper(),
                     asset_category=self._q1(qs, "asset_category", "ALL") or "ALL",
@@ -451,8 +476,12 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
                     q=(self._q1(qs, "q") or "").strip(),
                     sepa_stage=(self._q1(qs, "sepa_stage", "ALL") or "ALL").upper(),
                     filings_only=filings_only,
+                    value_only=value_only,
+                    q_yoy_only=q_yoy_only,
                     tickers=tickers_filter,
                     sort_by=(self._q1(qs, "sort_by", "default") or "default").lower(),
+                    max_budget_jpy=max_budget_jpy,
+                    include_odd_lot=include_odd_lot,
                 ))
                 return
             if path == "/api/logs":
@@ -544,9 +573,14 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
             self._send_json(*svc.error_envelope("INVALID_TASK", "未知任务", 400))
             return
         if path.endswith("/run"):
-            target_ticker = (body.get("ticker") or body.get("target_ticker") or "").strip().upper()
-            slot = target_ticker if task == "STOCK_DOSSIER_COLLECT" and target_ticker else None
-            run_id, status = scheduler.submit_with_status(task, slot=slot)
+            ticker_arg = body.get("ticker") or body.get("target_ticker") or ""
+            target_ticker = ticker_arg.strip().upper() if isinstance(ticker_arg, str) else ""
+            if task == "STOCK_DOSSIER_COLLECT" and not re.fullmatch(r"[A-Z0-9][A-Z0-9.\-]{0,14}", target_ticker):
+                self._send_json(*svc.error_envelope("INVALID_TICKER", "请提供合法的股票代码", 400))
+                return
+            run_id, status = scheduler.submit_with_status(
+                task, target_ticker=target_ticker if task == "STOCK_DOSSIER_COLLECT" else None,
+            )
             self._send_json(200, svc._envelope({"run_id": run_id, "status": status, "task": task, "ticker": target_ticker}, as_of="", source="terminal_scheduler", status=status, run_id=run_id))
             return
         if task not in AUTOMATIC_TASKS or not isinstance(body.get("enabled"), bool):
@@ -593,6 +627,11 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
             if path in direct_post:
                 self._send_json(*direct_post[path]())
                 return
+            if path == "/api/pipeline/refresh-value-index":
+                raw_t = body.get("tickers")
+                t_list = [str(x).strip().upper() for x in raw_t if str(x).strip()] if isinstance(raw_t, list) else None
+                self._send_json(*svc.refresh_screener_valuation_index(target_tickers=t_list))
+                return
 
             if path == "/api/finance/auto-calculate":
                 ticker = str(body.get("ticker") or "").strip()
@@ -628,6 +667,9 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
             if path == "/api/pipeline/start":
                 accepted, res = svc.start_pipeline(mode=str(body.get("mode") or "local_audit_sync"), market=str(body.get("market") or "ALL"))
                 self._send_json(200 if accepted else 409, res)
+                return
+            if path == "/api/pipeline/ensure-daily-analysis":
+                self._send_json(*svc.ensure_daily_full_market_analysis(force=bool(body.get("force", False))))
                 return
             if path == "/api/pipeline/stop":
                 run_id = body.get("run_id")
@@ -684,12 +726,15 @@ def main() -> None:
     args = parser.parse_args()
 
     server = create_terminal_server(host=args.host, port=args.port)
+    # 进程入口唯一挂载正式物理日志文件（data/logs/*.log）；服务构造本身不再写文件
+    setup_terminal_logging(service_callback=server.service._append_log, log_dir=PROJECT_ROOT / "data" / "logs")
 
     last_snap_broadcast = 0.0
 
     def _on_scheduler_status(run_id: str, task: str, status: str, result: Dict[str, Any]) -> None:
         nonlocal last_snap_broadcast
-        server.service._broadcast_sse("collection_update", {"task": task, "run_id": run_id, "status": status, "result": result})
+        server.service._broadcast_sse("collection_update", {"task": task, "run_id": run_id, "status": status, "result": result,
+                                                            "domains": refresh_domains(task)})
         if status in ("SUCCESS", "FINISHED", "IDLE", "PARTIAL_SUCCESS"):
             server.service._dashboard_summary_cache = None
             server.service._audit_integrity_cache = None
@@ -709,11 +754,18 @@ def main() -> None:
     )
     server.service.scheduler = scheduler
     scheduler.start()
-    threading.Thread(
-        target=lambda: (server.service.get_dashboard_summary(), server.service.get_data_integrity_audit()),
-        name="terminal-summary-warmup",
-        daemon=True,
-    ).start()
+    def _warmup() -> None:
+        """启动预热：大盘、数据审计，以及个股页与候选列表共用的完备度快照和全市场名录
+        （重启后首建要解析上千份底账），在后台先建好，首个打开页面的人不用等。各项失败互不影响。"""
+        svc = server.service
+        for step in (svc.get_dashboard_summary, svc.get_data_integrity_audit,
+                     svc._read_readiness_snapshot, svc._get_full_universe_index):
+            try:
+                step()
+            except Exception:
+                logging.getLogger("WatersourceHTTPServer").exception(f"启动预热 {step.__name__} 失败")
+
+    threading.Thread(target=_warmup, name="terminal-summary-warmup", daemon=True).start()
     actual_host, actual_port = server.server_address
     url = f"http://{actual_host}:{actual_port}/"
     print(f"[WaterSource Terminal] 服务已启动: {url}")

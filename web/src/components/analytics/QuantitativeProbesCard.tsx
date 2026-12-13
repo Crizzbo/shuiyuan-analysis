@@ -1,5 +1,6 @@
 import type { CompanyAnalysisData } from '../../types/api'
 import { ContractionWaveform } from '../common'
+import { formatNumber, formatPct } from '../../utils/format'
 
 interface QuantitativeProbesCardProps {
   probes: CompanyAnalysisData['quantitative_probes'] | undefined
@@ -32,7 +33,7 @@ export function QuantitativeProbesCard({ probes, assetCategory }: QuantitativePr
           </h3>
         </div>
         <span className="text-xs text-[var(--text-muted)]">
-          6 大买方级量化审查：报表真伪勾稽 · 债务违约风险 · 趋势形态买点 · 财务舞弊排查 · 市场隐含成长 · 存货周转效率
+          6 项量化审查：报表真伪勾稽 · 债务违约风险 · 趋势形态买点 · 财务舞弊排查 · 市场隐含成长 · 存货周转效率
         </span>
       </div>
 
@@ -85,7 +86,7 @@ export function QuantitativeProbesCard({ probes, assetCategory }: QuantitativePr
               </div>
               {fa?.scheduled_calculation && (
                 <div className="text-xs text-[var(--text-muted)] mt-1.5" title={fa.scheduled_calculation.source_path}>
-                  期末总资产收益率 (ROA) <strong className="text-[var(--text-primary)]">{(fa.scheduled_calculation.roa * 100).toFixed(2)}%</strong>
+                  期末总资产收益率 (ROA) <strong className="text-[var(--text-primary)]">{formatPct(fa.scheduled_calculation.roa * 100, { digits: 2 })}</strong>
                   <span className="ml-2">报告期 {fa.scheduled_calculation.period}</span>
                 </div>
               )}
@@ -119,13 +120,13 @@ export function QuantitativeProbesCard({ probes, assetCategory }: QuantitativePr
           const headline = isNonCorpCredit
             ? '无公司有息债务与违约结构'
             : hasDD
-              ? `违约安全距离 ${dd.toFixed(1)} σ`
+              ? `违约安全距离 ${formatNumber(dd, { digits: 1 })} σ`
               : '暂缓违约距离推演'
           const footerText = isNonCorpCredit
-            ? ck?.note || 'ETF/大宗信托不适用企业违约距离模型'
+            ? ck?.note || '不适用'
             : hasDD
               ? `${ck?.volatility_basis_zh || 'KMV 测算'} · 资产安全缓冲已实算`
-              : ck?.note || '缺少完整有息负债、市值或无风险利率基准，暂不做违约结论'
+              : ck?.note || '暂不可用'
           return (
             <div className="ice-block rounded-xl p-4 flex flex-col justify-between">
               <div>
@@ -159,10 +160,8 @@ export function QuantitativeProbesCard({ probes, assetCategory }: QuantitativePr
                   : 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-500/35'
               }`}
             >
-              {sepa?.is_stage_2 === true
-                ? '第二阶段主升浪'
-                : sepa?.is_stage_2 === false
-                ? '均线整固观察'
+              {typeof sepa?.trend_stage_zh === 'string' && sepa.trend_stage_zh
+                ? sepa.trend_stage_zh
                 : ohlcv?.status === 'HISTORICAL_ARCHIVE_SERIES'
                 ? '历史归档序列'
                 : '待补日线OHLCV'}
@@ -182,7 +181,7 @@ export function QuantitativeProbesCard({ probes, assetCategory }: QuantitativePr
             className="border-0 p-0 bg-transparent shadow-none"
           />
           <div className="text-[11px] text-[var(--text-secondary)] pt-1.5 border-t border-[var(--border-color)]/40 truncate" title={ohlcv?.note}>
-            {ohlcv?.note || '待补充历史 OHLCV 日线以核算均线与 VCP 结构'}
+            {ohlcv?.note || '缺日线数据'}
           </div>
         </div>
 
@@ -216,13 +215,13 @@ export function QuantitativeProbesCard({ probes, assetCategory }: QuantitativePr
             : isNoFilings
               ? '已拦截无底稿演算'
               : hasScore
-                ? `M-Score ${ms!.m_score!.toFixed(3)} (安全线 < -1.78)`
+                ? `M-Score ${formatNumber(ms!.m_score!, { digits: 3 })} (安全线 < -1.78)`
                 : 'Beneish 8因子待就绪'
           const footer =
             ms?.note ||
             ms?.comparison_basis_zh ||
             ms?.interpretation_zh ||
-            '需具备官方已审计企业三表方可开展 Beneish 8因子排查'
+            '暂不可用'
           return (
             <div className="ice-block rounded-xl p-4 flex flex-col justify-between">
               <div>
@@ -271,14 +270,14 @@ export function QuantitativeProbesCard({ probes, assetCategory }: QuantitativePr
             badgeText = '非企业实体不适用'
             badgeCls = 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-500/35'
             headline = '无企业 FCF 反推结构'
-          } else if (status === 'REQUIRES_JP_RF_BASELINE') {
-            badgeText = '待配置JPY无风险利率'
-            headline = '暂缺 JGB 10Y 官方基准'
-          } else if (status === 'OUT_OF_BOUNDS' || status === 'OUTSIDE_BOUNDS') {
-            badgeText = '超出收敛区间'
-            headline = '隐含增速超出 -40%~+90%'
+          } else if (status === 'REQUIRES_VALUATION') {
+            badgeText = '暂无现金流估值'
+            headline = '不单独推算'
+          } else if (status === 'OUT_OF_BOUNDS') {
+            badgeText = '超出推算区间'
+            headline = '隐含增速超出 -30%~+60%'
           }
-          const footerText = rdcf?.summary_zh || rdcf?.note || '需具备真实正向自由现金流、现价与同币种无风险利率方可推演'
+          const footerText = rdcf?.summary_zh || rdcf?.note || '暂不可用'
           return (
             <div className="ice-block rounded-xl p-4 flex flex-col justify-between">
               <div>
@@ -303,7 +302,8 @@ export function QuantitativeProbesCard({ probes, assetCategory }: QuantitativePr
         {(() => {
           const dio = probes?.inventory_dio_probe
           const isNonCorpDio = isNonCorp || dio?.status === 'NOT_APPLICABLE_NON_CORPORATE'
-          const hasDio = dio?.estimated_dio_days !== undefined
+          const hasDio = dio?.estimated_dio_days != null
+          const costUndisclosed = dio?.status === 'COST_OF_REVENUE_UNDISCLOSED'
           return (
             <div className="ice-block rounded-xl p-4 flex flex-col justify-between">
               <div>
@@ -318,7 +318,7 @@ export function QuantitativeProbesCard({ probes, assetCategory }: QuantitativePr
                           : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
                     }`}
                   >
-                    {isNonCorpDio ? '非企业实体不适用' : hasDio ? '供应链运转健康' : '轻资产/无实体存货'}
+                    {isNonCorpDio ? '非企业实体不适用' : hasDio ? '已测算' : costUndisclosed ? '营业成本未披露' : '轻资产/无实体存货'}
                   </span>
                 </div>
                 <div className="text-base font-bold font-mono text-[var(--text-primary)] mt-2">
@@ -326,13 +326,13 @@ export function QuantitativeProbesCard({ probes, assetCategory }: QuantitativePr
                     ? '不适用实体存货周转'
                     : hasDio
                       ? `周转 ${dio?.estimated_dio_days} 天 (营收占比 ${dio?.inventory_to_revenue_pct}%)`
-                      : '轻资产/未披露存货'}
+                      : costUndisclosed
+                        ? '无法测算周转天数'
+                        : '轻资产/未披露存货'}
                 </div>
               </div>
               <div className="text-[11px] text-[var(--text-secondary)] mt-2 pt-2 border-t border-[var(--border-color)]/40 truncate">
-                {dio?.inventory_to_revenue_pct !== undefined
-                  ? `存货运营良好：${dio?.dio_health || '无下游压货或大额存货跌价风险'}`
-                  : dio?.note || '无实体库存或三表未单独拆分'}
+                {dio?.dio_health || dio?.note || '未单列存货'}
               </div>
             </div>
           )

@@ -1,0 +1,132 @@
+{
+  "version": "2026-12-06.5",
+  "说明": "个股现金流折现估值的全部假设参数（单一来源）。由 financial_core/engines/valuation_params.py 读取；估值结果与每日分析快照都记录本版本号。修改任何数值都必须同时升版本号。",
+  "calibration_status": "部分校准（2026-12-04.5）：美股增长路径与三种情景改按 SEC 官方年报历史规律表（config/valuation_base_rates.json，含留出检验与幸存者偏差说明）；三种情景只改变经营结果，折现率与永续增速统一（2026-12-04.5 起，此前四项假设同向叠加使区间过宽）；中性公允价的风险溢价每日由全市场价格反推（只计官方财报的公司）；贝塔收缩、成熟期折现为方法修正；日股增长路径、杠杆与折现率加减项仍为旧经验值，未经回测拟合。2026-12-05.1 起周期行业不外推商品价格带来的营收增长、保守情景按周期中位现金流（见 cyclical 节，主观规则，非统计结果）。",
+  "forecast_years": 10,
+  "maintenance_capex": {
+    "说明": "2026-12-06.2 起：资本开支超过折旧摊销的 capex_to_depreciation_trigger 倍、营业利润为正、且不属周期行业时，超出折旧的部分视为扩张投入，估值只按折旧扣维持性开支（自由现金流加回资本开支 − 折旧），当年现金转化率也按调整后现金流计算。用于 AI 数据中心等扩张高峰期的公司，避免把高峰期开支当成永远持续。倍数为主观规则，非统计结果；若扩张投入带不来相应增长，估值偏高，日报注明。报表自由现金流已超过净利润 skip_when_fcf_over_net_income 倍（放贷、营运资金驱动，随后按稳态现金转化收敛）的不调整，与股东自由现金流收敛规则同一倍数。",
+    "capex_to_depreciation_trigger": 1.5,
+    "skip_when_fcf_over_net_income": 3.5
+  },
+  "financial_basis": {
+    "说明": "2026-12-06.1 起：美股估值优先用最近四个季度（年报全年 + 本财年至今 − 上年同期，取自同一份 SEC 官方底账里的季报），资产负债表、现金、负债与股本取最新季报当日数据。年报之后尚无季报、季报科目对不齐或资产负债表不平账时沿用年报。三年营收增速与财务造假筛查仍按年报。计算见 financial_core/engines/sec_trailing_twelve_months.py。",
+    "use_trailing_twelve_months": true,
+    "min_days_after_annual": 60,
+    "max_days_after_annual": 300,
+    "date_tolerance_days": 10,
+    "balance_tolerance": 0.001,
+    "annual_match_tolerance": 0.01,
+    "annual_match_说明": "季报营收所用科目的年报全年数与年报估值表营收相差超过此比例，视为口径不一致，沿用年报",
+    "share_cover_max_ratio": 2.0,
+    "share_cover_说明": "2026-12-06.3 起：季报稀释股本与同一份季报封面流通股相差超过此倍数，视为申报单位错误，改用封面流通股（WAT 2026 年季报把 9,820 万股申报成 982 亿股，曾使美股市场反推风险溢价从 2.8% 跌到 0.9%）。2026-12-06.4 起沿用年报时同样核对：年报稀释股本与年报之后最新报告封面流通股相差超过此倍数（拆股、合股、单位错误，例 BKNG 1 拆 25）时按封面流通股计"
+  },
+  "discount": {
+    "说明": "折现率与永续增速。中性情景折现率 = max(永续增速+最小间隔, 市场隐含回报下的加权资本成本)；市场估值回落参考价另受“无风险利率+资产风险溢价”下限约束。",
+    "terminal_growth": {"US": 0.025, "JP": 0.015},
+    "min_gap_over_terminal_growth": 0.015,
+    "asset_risk_spread": {"US": 0.038, "JP": 0.042},
+    "low_risk_industries": ["utilities", "equity_reit"],
+    "low_risk_asset_spread": 0.030
+  },
+  "growth": {
+    "说明": "预测期增长路径：优先用户输入；美股有近三年营收增速时改用历史规律表（config/valuation_base_rates.json，三种情景取 25%/50%/75% 分位，并含现金转化率逐年回归），本节其余规则只用于日股与缺营收增速的公司的中性路径；都没有时用下方兜底路径。",
+    "blend_weight": {"revenue": 0.65, "fcf": 0.35},
+    "declining_survivorship_discount": {
+      "说明": "美股历史规律路径下，近三年营收负增长的公司：历史样本不含下滑后退市的公司，“恢复”统计偏乐观；中性情景营收增速改取 25% 与 50% 分位的加权（主观折扣，非统计结果），保守情景仍用 25% 分位。",
+      "trailing_cagr_below": 0.0,
+      "base_revenue_quantile_weights": {"p25": 0.5, "p50": 0.5}
+    },
+    "fcf_cagr_floor": -0.15,
+    "fcf_cagr_cap": {"min": 0.12, "revenue_multiple": 2.0, "add": 0.06},
+    "negative_trend": {
+      "first_year_factor": 0.6,
+      "first_year_floor": -0.04,
+      "terminal_growth_cap": {"US": 0.015, "JP": 0.010},
+      "fade_per_year": 0.22
+    },
+    "positive_trend": {
+      "first_year_min": 0.01,
+      "first_year_max": 0.24,
+      "fade_per_year": 0.10,
+      "min_spread_over_terminal_growth": 0.005
+    },
+    "low_margin_cap": {
+      "operating_margin_below": 0.08,
+      "first_year_cap": 0.15,
+      "exempt_industries": ["software", "semiconductors", "biotech", "digital_platforms"]
+    },
+    "fallback_paths": [
+      {"tickers": ["NVDA", "AMD", "PLTR", "TSLA"], "rates": [0.22, 0.18, 0.14, 0.10, 0.06]},
+      {"tickers": ["AAPL", "MSFT", "GOOGL", "META", "AVGO", "TSM", "8035", "6857"], "rates": [0.13, 0.11, 0.09, 0.07, 0.05]},
+      {"industries": ["autos", "oil_gas", "metals_mining", "chemicals", "transport_logistics"], "rates": [0.045, 0.038, 0.032, 0.025, 0.020]},
+      {"rates": [0.08, 0.07, 0.055, 0.045, 0.035]}
+    ]
+  },
+  "cyclical": {
+    "说明": "周期行业（营收主要随商品价格涨跌）：近 3 年营收增速反映的是价格周期而非公司扩张，历史规律表查表时改用 assumed_trailing_cagr（营收大致持平那一档）；保守情景的现金流基数改用近 mid_cycle_years 年报表自由现金流的平均（周期中位），中性情景用当前与周期中位的加权（current_weight_in_base 为当前现金流的权重，0.5 即中间值，不押注商品价格一直停在高位），乐观情景用当前现金流；仅当周期中位低于当前现金流时采用，且至少要有 min_years 年历史。主观规则，未经统计校准。",
+    "industries": ["mining", "metals_mining", "oil_gas", "chemicals"],
+    "assumed_trailing_cagr": 0.025,
+    "mid_cycle_years": 5,
+    "min_years": 3,
+    "current_weight_in_base": 0.5,
+    "benchmark_说明": "2026-12-06.5 起：公司页与日报的行业对比中，周期行业毛利率主要随商品价格涨跌，偏离行业常态带多反映价格周期，只列数、不判断定价权或成本挤压；process_inventory_industries 的库存含矿石堆场、浸出堆与在制金属，天数由开采与冶炼工艺决定，不按积压判断。主观规则，非统计结果。",
+    "benchmark_gross_margin_note_zh": "周期行业毛利主要随商品价格涨跌，偏离常态多反映价格周期，不据此判断定价权或成本挤压",
+    "process_inventory_industries": ["mining", "metals_mining"],
+    "benchmark_inventory_note_zh": "矿山库存含矿石堆场、浸出堆与在制金属，天数由开采与冶炼工艺决定，不按积压判断"
+  },
+  "leverage": {
+    "说明": "高杠杆判定：极高杠杆或中度杠杆且增长偏弱时，抬高折现率下限并压低永续增速。",
+    "extreme_net_debt_to_market_cap": 1.0,
+    "extreme_net_debt_to_operating_income": 4.5,
+    "moderate_net_debt_to_market_cap": 0.65,
+    "moderate_max_revenue_cagr": 0.06,
+    "extreme_spread": 0.048,
+    "moderate_spread": 0.035,
+    "terminal_growth_cap": 0.015
+  },
+  "scenarios": {
+    "说明": "保守与乐观情景只改变经营结果，折现率与永续增速三个情景统一用中性值（2026-12-04.5 起；此前四项假设同向叠加，乐观价常是悲观价的 7~8 倍，区间失去参考意义）。美股历史规律路径取营收增速与现金转化率的 25%/75% 分位；其他路径（日股、缺营收增速、用户自定义）在中性路径上借用同一张美股历史规律表的好坏幅度（25%/75% 分位相对中位的差，跨市场借用，未经本市场统计校准）；银行保险按比例缩放 ROE 路径。"
+  },
+  "market_normalized": {
+    "说明": "市场估值回落参考价：经营按中性情景，折现率改用长期常规风险溢价下的资本成本（且不低于无风险利率 + 资产风险溢价），提示整体市场估值回到长期常规水平时的价格。与经营情景分开列示，不与保守底价叠加。",
+    "discount_cap": 0.16
+  },
+  "cost_of_capital": {
+    "说明": "加权资本成本的输入假设：长期常规股权风险溢价、小盘溢价、贝塔收缩、税率与债务成本。",
+    "equity_risk_premium": {"说明": "长期常规风险溢价：用于市场估值回落参考价，以及当日无法反推市场隐含回报时的中性价。", "normal": 0.050, "high_vix": 0.055, "high_vix_threshold": 25.0},
+    "mature_beta": 1.0,
+    "beta_shrinkage": {
+      "说明": "个股一年日线回归贝塔先按可信度向行业平均收缩（行业成员不足时向全市场），再按 mean_reversion_weight 向 1 回归（一年期贝塔受短期行情结构影响大，长期会向 1 靠拢），最后限定在 final_bounds。default_prior_variance 仅在当日尚无市场校准时使用。",
+      "industry_min_members": 5,
+      "market_mean": 1.0,
+      "min_prior_variance": 0.01,
+      "default_prior_variance": 0.16,
+      "mean_reversion_weight": 0.33,
+      "final_bounds": [0.5, 2.0]
+    },
+    "vix_when_missing": 20.0,
+    "small_cap_premium": [
+      {"market_cap_usd_below": 1000000000.0, "add": 0.010, "notice": true},
+      {"market_cap_usd_below": 3000000000.0, "add": 0.005, "notice": false}
+    ],
+    "usdjpy_when_missing": 155.0,
+    "usdjpy_sanity_min": 50.0,
+    "statutory_tax_rate": {"US": 0.21, "JP": 0.30},
+    "effective_tax_rate_bounds": [0.05, 0.45],
+    "cost_of_debt": {
+      "min_spread_over_risk_free": 0.005,
+      "max_spread_over_risk_free": 0.08,
+      "fallback_spread_over_risk_free": 0.010,
+      "fallback_floor": {"US": 0.050, "JP": 0.025}
+    }
+  },
+  "market_implied": {
+    "说明": "每日用全市场成分股的预测现金流与当前企业价值，反推市场整体要求的回报率；减去无风险利率即中性价使用的风险溢价。",
+    "min_constituents": 30,
+    "solve_bounds": [0.02, 0.30],
+    "erp_bounds": [0.005, 0.10],
+    "max_age_days": 7,
+    "admitted_filing_provenances": ["SEC_EDGAR_COMPANYFACTS"],
+    "admitted_filing_provenances_说明": "只有三表来自这些官方底账的公司才计入反推；人工整理的档案（如“代码_中文名.pdf”）不计入，以免录入错误放大到整个市场的估值。将来接入东证官方披露后在此追加。"
+  }
+}

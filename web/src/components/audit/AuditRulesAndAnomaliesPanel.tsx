@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { AuditRuleResult, DataAnomalyItem } from '../../types/api'
-import { isLikelyTradableTicker } from '../../utils/format'
+import { formatNumber, isLikelyTradableTicker } from '../../utils/format'
 import { CheckIcon, DatabaseIcon, LayersIcon } from '../common'
 import { AUDIT_DIM_META } from './auditMeta'
 
@@ -117,7 +117,7 @@ export function AuditRulesAndAnomaliesPanel({
                       </span>
                     </td>
                     <td className="py-2 px-3 text-right font-mono text-[var(--text-secondary)]">
-                      {rule.checked_count.toLocaleString()}
+                      {formatNumber(rule.checked_count)}
                     </td>
                     <td className="py-2 px-3 text-right font-mono font-bold text-[var(--text-primary)]">
                       <span className={rule.pass_rate_pct >= 90 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}>

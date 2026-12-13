@@ -10,7 +10,6 @@
 
 import json
 import logging
-import os
 import platform
 import subprocess
 import sys
@@ -23,15 +22,16 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from financial_core.engines.event_radar_engine import StructuredEventSummary
+from financial_core.engines.event_radar_engine import StructuredEventSummary, VerificationStatus
 from financial_core.engines.sotp_event_penetration_engine import (
-    BusinessSegment,
     CompanySotpProfile,
     EnterpriseEventImpactResult,
     SotpEventPenetrationEngine,
 )
 
 logger = logging.getLogger("AlertDispatcher")
+
+VERIFIED_EVENT_STATUSES = (VerificationStatus.CONFIRMED_FACT.value, VerificationStatus.CORROBORATED_REPORT.value)
 
 # 实体名称到标准股票代码映射表
 COMPANY_TICKER_MAP = {
@@ -99,6 +99,15 @@ ACTION_ZH_MAP = {
 }
 
 
+def _has_verified_sotp_sources(impact: CompanySotpProfile | EnterpriseEventImpactResult) -> bool:
+    """仅使用与正式档案分析器一致的官方来源和本地摘要验核状态。"""
+    return (
+        impact.data_origin == "official"
+        and impact.evidence_status == "local_digest_verified_fact_review_required"
+        and bool(impact.source_refs)
+    )
+
+
 class AlertDispatcher:
     """突发重大事件多通道告警分发中枢."""
 
@@ -136,7 +145,7 @@ class AlertDispatcher:
         return {
             "alert_level_threshold": "P0_AND_P1",
             "cooldown_seconds": 300,
-            "auto_trigger_sotp": true,
+            "auto_trigger_sotp": True,
             "max_entities_to_penetrate": 3,
             "channels": {
                 "console": {"enabled": True, "show_sotp_summary": True, "use_color": True},
@@ -193,7 +202,10 @@ class AlertDispatcher:
         sotp_analyzer: Optional[Any] = None,
     ) -> List[EnterpriseEventImpactResult]:
         """自动联动 SOTP 引擎对受波及标的执行因果穿透测算."""
-        if not self.config.get("auto_trigger_sotp", True):
+        if sotp_analyzer is None or not self.config.get("auto_trigger_sotp", True):
+            return []
+        verification_status = event_dict.get("verification_status")
+        if verification_status not in VERIFIED_EVENT_STATUSES or not event_dict.get("requires_deep_analysis", True):
             return []
 
         entities = event_dict.get("involved_entities", [])
@@ -219,7 +231,7 @@ class AlertDispatcher:
             source_name=event_dict.get("source_name", "Alert_Monitor"),
             credibility_tier=event_dict.get("credibility_tier", "Tier3_Mainstream_Wire"),
             credibility_score=float(event_dict.get("credibility_score", 0.8)),
-            verification_status=event_dict.get("verification_status", "Corroborated_Report"),
+            verification_status=verification_status,
             verification_note=event_dict.get("verification_note", ""),
             evidence_path=event_dict.get("evidence_path"),
             evidence_sha256=event_dict.get("evidence_sha256"),
@@ -227,68 +239,15 @@ class AlertDispatcher:
         )
 
         results = []
-        if sotp_analyzer:
-            for t in target_tickers:
-                try:
-                    profile = sotp_analyzer.get_company_sotp_profile(t)
-                    if profile:
-                        res = self.sotp_engine.analyze_company_impact(profile, summary)
-                        results.append(res)
-                except Exception as e:
-                    logger.debug("SOTP 分析标的 %s 跳过: %s", t, e)
-
-        # 若未提供 analyzer 或全部失败，使用内置合成沙箱打样保证展示
-        if not results:
-            from scripts.test_support.sotp_fixtures import SYNTHETIC_PROFILES
-            for t in target_tickers:
-                if t in SYNTHETIC_PROFILES:
-                    raw_prof = SYNTHETIC_PROFILES[t]
-                    try:
-                        prof = self._build_profile_from_synthetic_dict(raw_prof, t)
-                        res = self.sotp_engine.analyze_company_impact(prof, summary)
-                        results.append(res)
-                    except Exception as e:
-                        logger.debug("合成档案分析标的 %s 异常: %s", t, e)
+        for ticker in target_tickers:
+            try:
+                profile = sotp_analyzer.get_company_sotp_profile(ticker)
+                if profile is not None and _has_verified_sotp_sources(profile):
+                    results.append(self.sotp_engine.analyze_company_impact(profile, summary))
+            except Exception as exc:
+                logger.debug("SOTP 分析标的 %s 跳过: %s", ticker, exc)
 
         return results
-
-    def _build_profile_from_synthetic_dict(self, d: Dict[str, Any], ticker: str) -> CompanySotpProfile:
-        """从合成字典安全构建严格平账的 CompanySotpProfile 对象."""
-        segments = []
-        for s in d.get("segments", []):
-            seg = BusinessSegment(
-                segment_id=s.get("segment_id", ""),
-                name_zh=s.get("name_zh", ""),
-                name_en=s.get("name_en", ""),
-                revenue=float(s.get("revenue", 0.0)),
-                revenue_weight=float(s.get("revenue_weight", 0.0)),
-                operating_margin=float(s.get("operating_margin", 0.0)),
-                operating_income=float(s.get("operating_income", 0.0)),
-                cost_pass_through_power=float(s.get("cost_pass_through_power", 0.5)),
-                inventory_buffer_days=float(s.get("inventory_buffer_days", 30.0)),
-                relevant_keywords=s.get("relevant_keywords", []),
-            )
-            segments.append(seg)
-
-        tot_rev = float(d.get("total_revenue", 0.0))
-        tot_op_inc = float(d.get("total_operating_income", 0.0))
-        sum_seg_inc = sum(s.operating_income for s in segments)
-        unalloc = tot_op_inc - sum_seg_inc
-
-        return CompanySotpProfile(
-            ticker=ticker,
-            company_name=d.get("company_name", ticker),
-            fiscal_year=d.get("fiscal_year", "FY2024"),
-            total_revenue=tot_rev,
-            total_operating_income=tot_op_inc,
-            effective_tax_rate=float(d.get("effective_tax_rate", 0.2)),
-            diluted_shares=float(d.get("diluted_shares", 1000.0)),
-            current_share_price=float(d.get("current_share_price", 100.0)),
-            segments=segments,
-            unallocated_operating_income=unalloc,
-            data_origin="synthetic",
-            evidence_status="unverified",
-        )
 
     def format_alert_card(
         self,
@@ -303,11 +262,16 @@ class AlertDispatcher:
         cat_zh = CATEGORY_ZH_MAP.get(cat_key, cat_key or "宏观突发重大事件")
         source_name = event_dict.get("source_name", "未知信源")
         cred_tier = event_dict.get("credibility_tier", "Tier3_Mainstream_Wire")
-        v_status = event_dict.get("verification_status", "Corroborated_Report")
+        v_status = event_dict.get("verification_status")
         micro_impact = event_dict.get("micro_physical_impact", "暂无具体微观描述")
         pub_at = event_dict.get("published_at", "")
 
-        is_rumor = (v_status == "Unverified_Rumor")
+        is_rumor = v_status == VerificationStatus.UNVERIFIED_RUMOR.value
+        is_verified = v_status in VERIFIED_EVENT_STATUSES
+        analysis_enabled = (
+            is_verified and event_dict.get("requires_deep_analysis", True)
+            and self.config.get("auto_trigger_sotp", True)
+        )
 
         lines = []
         lines.append("=" * 82)
@@ -319,19 +283,23 @@ class AlertDispatcher:
         lines.append(f"• 信源权威层级 : {source_name} ({cred_tier})")
         if is_rumor:
             lines.append("• 门禁核验状态 : [待核传闻] (传闻熔断机制已锁定，已前置掐断下游调仓计算)")
+        elif is_verified:
+            lines.append("• 门禁核验状态 : [权威信源准入] (官方已核实或信源已交叉印证)")
+        elif v_status == VerificationStatus.DEBUNKED.value:
+            lines.append("• 门禁核验状态 : [已辟谣]")
         else:
-            lines.append("• 门禁核验状态 : [权威信源准入] (官方已核实/主流证实，允许深度测算)")
+            lines.append("• 门禁核验状态 : [待核验]")
         lines.append(f"• 微观物理影响 : {micro_impact}")
         if pub_at:
             lines.append(f"• 消息发布时间 : {pub_at}")
 
         # SOTP 业务分部穿透呈现
-        if sotp_results:
+        verified_results = [result for result in sotp_results or () if _has_verified_sotp_sources(result)]
+        if verified_results and analysis_enabled:
             lines.append("-" * 82)
-            lines.append("【自动因果穿透 · 受波及核心标的商业受损测算】")
-            for res in sotp_results:
-                signal_key = getattr(res, "scenario_signal", None) or res.recommended_action
-                action_zh = ACTION_ZH_MAP.get(signal_key, ACTION_ZH_MAP.get(res.recommended_action, res.recommended_action))
+            lines.append("【业务分部情景测算 · 假设与影响待复核】")
+            for res in verified_results:
+                action_zh = ACTION_ZH_MAP.get(res.recommended_action, res.recommended_action)
                 lines.append(f"\n[核心标的]：{res.company_name} ({res.ticker})")
                 lines.append(f"  - 买方决策直觉 : {action_zh}")
 
@@ -345,10 +313,13 @@ class AlertDispatcher:
                             lines.append(f"    • 库存抵御缓冲 : 吸收因子 {seg.inventory_absorption_factor*100:.0f}%，有效平抑短期停产")
                             lines.append(f"    • 预计营业利润变动 : {seg.operating_income_impact:+.1f} 百万美元")
                             lines.append(f"    • 商业因果逻辑 : {seg.rationale}")
-                    lines.append(f"  - 全公司最终受损 : 本期每股收益变动 (ΔEPS): {res.eps_impact:+.3f} 美元 (营业利润变动: {res.ebit_impact_percentage*100:+.2f}%)")
+                    lines.append(f"  - 公司情景估计 : 每股收益变动 (ΔEPS): {res.eps_impact:+.3f} 美元 (营业利润变动: {res.ebit_impact_percentage*100:+.2f}%)")
         elif is_rumor:
             lines.append("-" * 82)
             lines.append("【传闻熔断保护激活】来自社交快讯等低权重信源，SOTP 深度计算已前置拦截，防范网络小道消息误导。")
+        elif analysis_enabled:
+            if self.match_entities_to_tickers(event_dict.get("involved_entities", [])):
+                lines.append("• 业务分部影响 : 暂无可发布的测算，待核对公司分部档案与行情。")
 
         lines.append("=" * 82)
         return "\n".join(lines)

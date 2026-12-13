@@ -4,6 +4,8 @@ import math
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from financial_reporting.valuation_anchor import implied_growth
+
 def compute_valuation_and_credit_models(
     facts: Dict[str, Any],
     calculate: Callable[[str, Dict[str, Any]], Dict[str, Any]],
@@ -23,18 +25,18 @@ def compute_valuation_and_credit_models(
     from financial_core.engines.merton_default_engine import MertonStructuralDefaultEngine
     from financial_core.engines.credit_risk_engine import CreditRiskAndSolvencyEngine
 
-    # [模型 1] 多阶段现金流折现估值走廊
-    if can_calc_capm and facts["fcf_m"] > 0:
+    anchor = facts.get("corridor_dcf_anchor")
+    # [模型 1] 多阶段现金流折现估值走廊（优先严格复用左侧 ValuationCorridor 同源 SSOT）
+    if can_calc_capm and anchor:
         t0 = time.perf_counter()
-        m1 = calculate("multistage_dcf", {
-            "cash_flow": facts["fcf_m"],
-            "growth_rates": growth_rates,
-            "discount_rate": base_wacc,
-            "terminal_growth": t_growth,
-            "shares": facts["shares_m"],
+        dcf_details = {
             "scope": "FCFF",
-            "net_debt": facts["net_debt_m"],
-        })
+            "forecast": anchor["forecast_m"],
+            "enterprise_value": anchor["enterprise_value_m"],
+            "equity_value": anchor["equity_value_m"],
+            "value_per_share": anchor["value_per_share"],
+            "ssot_aligned": True,
+        }
         models_results.append({
             "model_id": "multistage_dcf",
             "name_zh": "多阶段 FCFF 现金流折现估值走廊",
@@ -42,9 +44,15 @@ def compute_valuation_and_credit_models(
             "status": "CALCULATED_VERIFIED",
             "execution_ms": round((time.perf_counter() - t0) * 1000, 2),
             "theory_origin": "Damodaran (2012) 三阶段内生自由现金流贴现模型",
-            "output_summary": f"每股公允价值 {sym}{m1['result']['value_per_share']:.2f} · 企业价值 {sym}{m1['result']['enterprise_value']/1e3:.1f}B",
-            "details": m1["result"],
+            "output_summary": f"每股公允价值 {sym}{anchor['value_per_share']:.2f} · 企业价值 {sym}{anchor['enterprise_value_m']/1e3:.1f}B",
+            "details": dcf_details,
         })
+    elif can_calc_capm:
+        models_results.append(_pending_model_entry(
+            "multistage_dcf", "多阶段 FCFF 现金流折现估值走廊", "估值走廊模型群",
+            "Damodaran (2012) 三阶段内生自由现金流贴现模型",
+            "个股页暂无现金流折现估值（或该行业不适用），不另算一套公允价值", facts["missing_reasons"],
+        ))
     else:
         models_results.append(_pending_model_entry(
             "multistage_dcf", "多阶段 FCFF 现金流折现估值走廊", "估值走廊模型群",
@@ -52,23 +60,11 @@ def compute_valuation_and_credit_models(
             "待补全三表正自由现金流、最新报价或币种匹配无风险利率（不捏造估值）", facts["missing_reasons"],
         ))
 
-    # [模型 2] 市场反向推演 DCF (Reverse DCF Implied Growth)
-    if can_calc_capm and facts["fcf_m"] > 0:
+    # [模型 2] 市场反向推演 DCF：与个股页“股价隐含成长预期”同一次计算（valuation_anchor.implied_growth）
+    if can_calc_capm and anchor and anchor["owner_fcf_m"] > 0:
         t0 = time.perf_counter()
         try:
-            m2 = calculate("reverse_dcf", {
-                "target_price": facts["price"],
-                "cash_flow": facts["fcf_m"],
-                "years": 5,
-                "discount_rate": base_wacc,
-                "terminal_growth": t_growth,
-                "shares": facts["shares_m"],
-                "scope": "FCFF",
-                "net_debt": facts["net_debt_m"],
-                "lower": -0.3,
-                "upper": 0.6,
-            })
-            res2 = m2.get("result") or {}
+            res2 = implied_growth(float(facts["price"]), anchor, facts["shares_m"], facts["net_debt_m"])
             raw_ig = res2.get("implied_growth")
             if raw_ig is None or res2.get("status") == "outside_bounds":
                 lo_px = res2.get("lower_price")
@@ -107,7 +103,8 @@ def compute_valuation_and_credit_models(
         models_results.append(_pending_model_entry(
             "reverse_dcf", "反向 DCF 市场隐含预期差推演", "估值走廊模型群",
             "Mauboussin & Rappaport (2001) 预期反解与预期差检验",
-            "待补全三表正自由现金流、最新报价与无风险利率", facts["missing_reasons"],
+            ("个股页暂无现金流折现估值（或该行业不适用），不另算隐含增速" if can_calc_capm
+             else "待补全三表正自由现金流、最新报价与无风险利率"), facts["missing_reasons"],
         ))
 
     # [模型 3] EBO 剩余收益估值模型

@@ -7,6 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from scripts.test_support.fixtures import freeze_quote_clock
 from financial_reporting.strong_constrained_valuation import (
     CompanyFinancialFacts,
     MacroParameters,
@@ -16,6 +17,7 @@ from financial_reporting.strong_constrained_valuation import (
 
 class TestStronglyConstrainedValuation(unittest.TestCase):
     def setUp(self):
+        freeze_quote_clock(self)
         # 1. 样板企业 A: 现金充沛但尚未盈利的研发型导入期生物药企 (类似真实 RXRX)
         self.rxrx_facts = CompanyFinancialFacts(
             ticker="RXRX",
@@ -35,6 +37,7 @@ class TestStronglyConstrainedValuation(unittest.TestCase):
             free_cash_flow=-140.0,
             operating_cash_flow=-110.0,
             beta=1.35,
+            quote_timestamp="2026-10-16T14:00:00Z",
         )
 
         # 2. 样板企业 B: 高现金流垄断型 AI 算力龙头 (类似真实 NVDA)
@@ -56,6 +59,7 @@ class TestStronglyConstrainedValuation(unittest.TestCase):
             free_cash_flow=45000.0,
             operating_cash_flow=51000.0,
             beta=1.65,
+            quote_timestamp="2026-10-16T14:00:00Z",
         )
 
     def test_hard_asset_floors_rxrx(self):
@@ -221,6 +225,7 @@ class TestStronglyConstrainedValuation(unittest.TestCase):
         bubble_company = CompanyFinancialFacts(
             ticker="BUBBLE",
             currency="USD",
+            quote_timestamp="2026-10-16T14:00:00Z",
             current_price=500.0, # 极高价格
             shares=100.0,
             cash_and_equivalents=10.0,
@@ -265,17 +270,17 @@ class TestStronglyConstrainedValuation(unittest.TestCase):
         """
         # 当日新鲜行情 (1小时前)
         ok, msg = StronglyConstrainedValuationEngine.verify_quote_freshness(
-            quote_timestamp="2026-10-14T06:00:00Z",
-            current_time_iso="2026-10-14T07:00:00Z",
+            quote_timestamp="2026-10-14T14:00:00Z",
+            current_time_iso="2026-10-14T15:00:00Z",
             max_staleness_hours=24.0,
         )
         self.assertTrue(ok)
-        self.assertIn("当日最新行情", msg)
+        self.assertIn("盘中现价", msg)
 
         # 严重超期历史行情 (48小时前，必须阻断并报警)
         ok_stale, msg_stale = StronglyConstrainedValuationEngine.verify_quote_freshness(
-            quote_timestamp="2026-10-12T06:00:00Z",
-            current_time_iso="2026-10-14T07:00:00Z",
+            quote_timestamp="2026-10-12T14:00:00Z",
+            current_time_iso="2026-10-14T15:00:00Z",
             max_staleness_hours=24.0,
         )
         self.assertFalse(ok_stale)

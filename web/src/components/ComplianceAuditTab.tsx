@@ -8,7 +8,7 @@ import type {
   SettingsData,
 } from '../types/api'
 import { api } from '../services/api'
-import { formatDeviceTime } from '../utils/format'
+import { formatDeviceTime, formatMoney, formatNumber, formatPct } from '../utils/format'
 import { getErrorMessage, showToast } from '../utils/toast'
 import {
   CheckIcon,
@@ -19,12 +19,14 @@ import {
 } from './common'
 import { AuditDimensionsGrid } from './audit/AuditDimensionsGrid'
 import { AuditRulesAndAnomaliesPanel, type RemediationActionType } from './audit/AuditRulesAndAnomaliesPanel'
+import { LedgerScorecardStrip } from './audit/LedgerScorecardStrip'
 
 interface ComplianceAuditTabProps {
+  refreshKey?: number
   onNavigateToAnalytics?: (ticker: string) => void
 }
 
-export function ComplianceAuditTab({ onNavigateToAnalytics }: ComplianceAuditTabProps = {}) {
+export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: ComplianceAuditTabProps = {}) {
   const [settings, setSettings] = useState<SettingsData | null>(null)
   const [healthData, setHealthData] = useState<HealthData | null>(null)
   const [auditReport, setAuditReport] = useState<FullComplianceAuditReport | null>(null)
@@ -83,7 +85,7 @@ export function ComplianceAuditTab({ onNavigateToAnalytics }: ComplianceAuditTab
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [loadLedger])
+  }, [loadLedger, refreshKey])
 
   const [auditLoading, setAuditLoading] = useState(true)
 
@@ -128,7 +130,7 @@ export function ComplianceAuditTab({ onNavigateToAnalytics }: ComplianceAuditTab
       })
 
     return () => controller.abort()
-  }, [])
+  }, [refreshKey])
 
   const handleRunFullAudit = async () => {
     if (runningAudit) return
@@ -146,7 +148,7 @@ export function ComplianceAuditTab({ onNavigateToAnalytics }: ComplianceAuditTab
         showToast({
           type: 'success',
           title: '分数据合规质检审计完成',
-          message: `查验 ${res.data.total_records_checked.toLocaleString()} 条记录，综合健康评分: ${res.data.overall_health_score} 分`,
+          message: `查验 ${formatNumber(res.data.total_records_checked)} 条记录，综合健康评分: ${res.data.overall_health_score} 分`,
         })
       } else {
         showToast({
@@ -307,13 +309,18 @@ export function ComplianceAuditTab({ onNavigateToAnalytics }: ComplianceAuditTab
             </h1>
             <span
               className={`text-[11px] px-2.5 py-0.5 rounded-full font-bold flex items-center gap-1 border ${
-                corruptCount === 0
+                corruptCount === 0 && incompleteCount === 0
                   ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/35'
                   : 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/35'
               }`}
             >
               <CheckIcon className="w-3.5 h-3.5" />
-              {corruptCount === 0 ? '全盘数据零错乱 · 质检合格' : `存在 ${corruptCount} 项错乱需处置`}
+              {/* 标题与健康分同口径：只有既无错乱也无缺失才写“质检合格” */}
+              {corruptCount > 0
+                ? `存在 ${corruptCount} 项错乱需处置 · 健康分 ${overallHealth}`
+                : incompleteCount > 0
+                  ? `未发现错乱 · ${incompleteCount} 项缺失待补 · 健康分 ${overallHealth}`
+                  : `未发现错乱与缺失 · 健康分 ${overallHealth}`}
             </span>
           </div>
           <p className="text-xs text-[var(--text-secondary)]">
@@ -326,12 +333,26 @@ export function ComplianceAuditTab({ onNavigateToAnalytics }: ComplianceAuditTab
               </span>
               {healthData.http_metrics && (
                 <span className="px-2 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-secondary)]">
-                  HTTP吞吐 {healthData.http_metrics.requests_total} · 均耗 {healthData.http_metrics.avg_latency_ms}ms · 5XX {healthData.http_metrics.errors_5xx}
+                  请求 {healthData.http_metrics.requests_total} 次 · 中位耗时 {healthData.http_metrics.median_latency_ms ?? healthData.http_metrics.avg_latency_ms}ms · 95% 请求 ≤ {healthData.http_metrics.p95_latency_ms ?? '—'}ms · 服务端错误 {healthData.http_metrics.errors_5xx}
                 </span>
               )}
               <span className="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 font-semibold">
                 工作区SQLite {healthData.workspace_db_ok ? '在线' : '离线'} · 调度器 {healthData.scheduler_alive ? '活跃' : '待机'} · SSE {healthData.sse_subscribers ?? 0}
               </span>
+              {healthData.scheduler_heartbeat && (
+                <span
+                  className={`px-2 py-0.5 rounded border font-semibold ${
+                    healthData.scheduler_heartbeat.stale
+                      ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                      : 'bg-[var(--bg-card)] border-[var(--border-color)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {healthData.scheduler_heartbeat.last_beat_at
+                    ? `调度心跳 ${healthData.scheduler_heartbeat.age_minutes} 分钟前`
+                    : '调度心跳 无记录'}
+                  {healthData.scheduler_heartbeat.stale && ' · 定时采集已停止'}
+                </span>
+              )}
             </div>
           )}
         </div>
@@ -377,7 +398,7 @@ export function ComplianceAuditTab({ onNavigateToAnalytics }: ComplianceAuditTab
 
         <div className="ice-block rounded-xl p-4 shadow-2xs space-y-2 border-t-2 border-t-sky-500">
           <div className="text-[11px] text-[var(--text-muted)] font-medium">查验全盘数据底账总量</div>
-          <div className="text-2xl font-black font-mono text-sky-700 dark:text-sky-300">{totalChecked.toLocaleString()} 份</div>
+          <div className="text-2xl font-black font-mono text-sky-700 dark:text-sky-300">{formatNumber(totalChecked)} 份</div>
           <div className="space-y-1">
             <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
               <div className="bg-sky-500 h-full rounded-full" style={{ width: '100%' }} />
@@ -429,7 +450,9 @@ export function ComplianceAuditTab({ onNavigateToAnalytics }: ComplianceAuditTab
               <div className="bg-cyan-500 h-full rounded-full" style={{ width: '100%' }} />
             </div>
             <div className="flex justify-between items-center text-[10px] text-[var(--text-muted)] font-mono">
-              <span>{(ledger?.total_predictions ?? 0).toLocaleString()} 笔存证</span>
+              <span title="可核实：记账时附有行情出处、可回查当日基准价的记录。其余为早期记录，缺少出处，只保留不删除">
+                {formatNumber(ledger?.total_predictions)} 笔存证，其中可核实 {formatNumber(ledger?.verifiable_predictions)} 笔
+              </span>
               <span className="text-cyan-700 dark:text-cyan-300 font-bold">SHA-256 完整</span>
             </div>
           </div>
@@ -539,6 +562,8 @@ export function ComplianceAuditTab({ onNavigateToAnalytics }: ComplianceAuditTab
           </div>
         </div>
 
+        {ledgerData?.scorecard && <LedgerScorecardStrip scorecard={ledgerData.scorecard} />}
+
         <div className="overflow-x-auto rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)]">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
@@ -590,17 +615,17 @@ export function ComplianceAuditTab({ onNavigateToAnalytics }: ComplianceAuditTab
                           {entry.market}
                         </span>
                       </div>
-                      <div className="text-[10px] text-[var(--text-muted)] font-sans truncate max-w-[160px]" title={entry.rating || entry.tactical_action}>
-                        {entry.rating} · {entry.tactical_action}
+                      <div className="text-[10px] text-[var(--text-muted)] font-sans truncate max-w-[160px]" title={`${entry.rating} · ${entry.tactical_action}`}>
+                        {entry.rating_zh ?? entry.rating} · {entry.tactical_action}
                       </div>
                     </td>
                     <td className="py-2 px-3 text-right font-bold text-[var(--text-primary)]">
-                      {entry.baseline_price?.toFixed(2)}
+                      {formatMoney(entry.baseline_price, entry.market)}
                     </td>
                     <td className="py-2 px-3 text-right text-[11px] text-[var(--text-secondary)]">
-                      {entry.safe_entry_trigger?.toFixed(2)} / {entry.pessimistic_floor?.toFixed(2)} /{' '}
-                      <span className="font-bold text-[var(--text-primary)]">{entry.neutral_fair_value?.toFixed(2)}</span> /{' '}
-                      {entry.optimistic_target?.toFixed(2)}
+                      {formatMoney(entry.safe_entry_trigger, entry.market)} / {formatMoney(entry.pessimistic_floor, entry.market)} /{' '}
+                      <span className="font-bold text-[var(--text-primary)]">{formatMoney(entry.neutral_fair_value, entry.market)}</span> /{' '}
+                      {formatMoney(entry.optimistic_target, entry.market)}
                     </td>
                     <td className="py-2 px-3 text-center font-sans">
                       <span
@@ -611,7 +636,7 @@ export function ComplianceAuditTab({ onNavigateToAnalytics }: ComplianceAuditTab
                         }`}
                       >
                         {entry.status}
-                        {entry.realized_return_pct != null ? ` (${entry.realized_return_pct >= 0 ? '+' : ''}${entry.realized_return_pct.toFixed(1)}%)` : ''}
+                        {entry.realized_return_pct != null ? ` (${formatPct(entry.realized_return_pct, { digits: 1, signed: true })})` : ''}
                       </span>
                     </td>
                     <td className="py-2 px-3 text-right text-[10px] text-[var(--text-muted)]">
@@ -627,7 +652,7 @@ export function ComplianceAuditTab({ onNavigateToAnalytics }: ComplianceAuditTab
         {(ledgerData?.total_pages ?? 1) > 1 && (
           <div className="flex items-center justify-between text-xs font-mono text-[var(--text-secondary)]">
             <span>
-              第 {ledgerPage} / {ledgerData?.total_pages} 页 · 共 {(ledgerData?.total ?? 0).toLocaleString()} 笔存证
+              第 {ledgerPage} / {ledgerData?.total_pages} 页 · 共 {formatNumber(ledgerData?.total ?? 0)} 笔存证
             </span>
             <div className="flex items-center gap-1.5">
               <button

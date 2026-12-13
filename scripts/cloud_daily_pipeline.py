@@ -11,15 +11,18 @@
 """
 
 import argparse
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from hashlib import sha256
 import html
 import json
+import math
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import time
 from typing import Optional, List, Dict, Any, Tuple
 
@@ -37,9 +40,15 @@ if str(ROOT) not in sys.path:
 import jsonschema
 
 from financial_reporting.quote_freshness_gateway import QuoteFreshnessGateway
+from financial_core.engines.prediction_contract import MARKET_CLOSE_SCHEMA, require_rating
+from finance_tools.governance_and_pipeline.market_close_store import close_quotes
 from financial_core.engines.prediction_ledger import PredictionLedger
+from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 from financial_core.engines.retrospective_review_engine import HistoricalPredictionSnapshot
-from scripts.env_discovery import get_gdrive_executable, get_edge_executable, run_cmd
+from data_ingestion.core import project_path
+from finance_tools.governance_and_pipeline.data_readiness_tracker import is_excluded_quote
+from scripts.env_discovery import get_gdrive_executable, get_edge_executable
+from scripts.run_batch_dossier_pipeline import upload_report_pdf
 
 
 def safe_rel_path(p: Path) -> str:
@@ -93,30 +102,68 @@ def validate_briefing_schema(data: dict) -> None:
         raise jsonschema.ValidationError(f"非法报告日期格式: {r_date}，必须严格为 YYYY-MM-DD，严防路径片段穿越", validator="pattern")
 
 
+def _pdf_digest(path: Path) -> Optional[str]:
+    if not path.is_file():
+        return None
+    content = path.read_bytes()
+    if len(content) <= 1000 or not content.startswith(b"%PDF-") or not content.rstrip().endswith(b"%%EOF"):
+        return None
+    return sha256(content).hexdigest()
+
+
+def _write_receipt(path: Path, payload: dict) -> None:
+    """在同一磁盘替换，避免中断后重试读到半份收据。"""
+    with TemporaryDirectory(dir=path.parent) as tmp:
+        scratch = Path(tmp) / path.name
+        scratch.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        scratch.replace(path)
+
+
 def compile_html_to_pdf(html_path: Path, pdf_path: Path, browser_path: str) -> bool:
-    """使用无头浏览器编译高质量矢量 PDF (无页眉页脚、无截断、纯净暗色背景)."""
-    start_time = time.time()
-    if pdf_path.exists():
+    """仅在渲染器本次输出完整 PDF 后替换正式产物。"""
+    with TemporaryDirectory(dir=pdf_path.parent) as tmp:
+        scratch = Path(tmp) / pdf_path.name
+        cmd = [
+            browser_path,
+            "--headless=new",
+            "--disable-gpu",
+            "--no-sandbox",
+            "--disable-dev-shm-usage",
+            "--run-all-compositor-stages-before-draw",
+            f"--print-to-pdf={scratch.resolve()}",
+            "--no-pdf-header-footer",
+            str(html_path.resolve()),
+        ]
         try:
-            pdf_path.unlink()
-        except Exception:
-            pass
-    cmd = [
-        browser_path,
-        "--headless=new",
-        "--disable-gpu",
-        "--no-sandbox",
-        "--disable-dev-shm-usage",
-        "--run-all-compositor-stages-before-draw",
-        f"--print-to-pdf={str(pdf_path.resolve())}",
-        "--no-pdf-header-footer",
-        str(html_path.resolve()),
-    ]
-    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", timeout=60)
-    if res.returncode != 0 or not pdf_path.is_file():
-        return False
-    # 严格断言 PDF 为本次调用新生成且具备有效体积
-    return pdf_path.stat().st_mtime >= start_time - 1.0 and pdf_path.stat().st_size > 1000
+            res = subprocess.run(
+                cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", timeout=60,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        if res.returncode != 0 or _pdf_digest(scratch) is None:
+            return False
+        scratch.replace(pdf_path)
+    return True
+
+
+def _ready_pdf_digest(html_path: Path, pdf_path: Path, browser_path: Optional[str]) -> Optional[str]:
+    """通过 HTML 和实际 PDF 的指纹复用同一份产物。"""
+    stamp = pdf_path.with_name(f".{pdf_path.name}.render-receipt")
+    html_sha256 = sha256(html_path.read_bytes()).hexdigest()
+    digest = _pdf_digest(pdf_path)
+    if digest and stamp.is_file():
+        try:
+            proof = json.loads(stamp.read_text(encoding="utf-8"))
+        except ValueError:
+            proof = None
+        if proof == {"html_sha256": html_sha256, "pdf_sha256": digest}:
+            return digest
+    if browser_path is None or not compile_html_to_pdf(html_path, pdf_path, browser_path):
+        return None
+    digest = _pdf_digest(pdf_path)
+    if digest:
+        _write_receipt(stamp, {"html_sha256": html_sha256, "pdf_sha256": digest})
+    return digest
 
 
 def render_briefing_html(data: dict) -> str:
@@ -127,6 +174,22 @@ def render_briefing_html(data: dict) -> str:
     news = data["market_moving_news"]
     stocks = data["recommended_stocks"]
     mkt_color = "#3b82f6" if hdr["market"] == "US" else "#10b981"
+
+    # 政策利率、日本利率与期权成交：有数据的才出卡片（日股研报才有日本利率字段）
+    rate_cards = [(title, value) for title, value in (
+        ("美国政策利率 (EFFR)", macro.get("effr_policy_rate")),
+        ("日本央行隔夜拆借利率", macro.get("boj_call_rate")),
+        ("日本 10Y 国债收益率", macro.get("jgb_10y_yield")),
+        ("日本 2Y 国债收益率", macro.get("jgb_2y_yield")),
+        ("期权成交", sent.get("options_market_dynamics") if hdr["market"] == "US" else None),
+    ) if value]
+    rate_row_html = "".join(
+        f'''
+                <div class="metric-card">
+                    <div class="metric-title">{html.escape(title)}</div>
+                    <div class="metric-val" style="font-size: 13px; font-weight: 600;">{html.escape(str(value))}</div>
+                </div>''' for title, value in rate_cards)
+    rate_row_html = f'<div class="grid-4" style="margin-top: 8px;">{rate_row_html}</div>' if rate_cards else ""
 
     news_html = ""
     for n in news:
@@ -180,11 +243,17 @@ def render_briefing_html(data: dict) -> str:
                 </div>
             </div>
 
+            {f'<div style="color: #fbbf24; font-size: 12.5px; line-height: 1.5; margin-bottom: 12px;">{s["market_risk_note"]}</div>' if s.get("market_risk_note") else ""}
+            {f'<div style="color: #fbbf24; font-size: 12.5px; line-height: 1.5; margin-bottom: 12px;">{s["risk_flag_note"]}</div>' if s.get("risk_flag_note") else ""}
+            {f'<div style="color: #fbbf24; font-size: 12.5px; line-height: 1.5; margin-bottom: 12px;">{s["industry_note"]}</div>' if s.get("industry_note") else ""}
+            {f'<div style="color: #94a3b8; font-size: 12px; line-height: 1.5; margin-bottom: 12px;">{s["dossier_note"]}</div>' if s.get("dossier_note") else ""}
             <div style="background: rgba(56, 189, 248, 0.08); border-left: 3px solid #38bdf8; padding: 10px 14px; border-radius: 4px; color: #e0f2fe; font-size: 13px; font-weight: 600;">
                 战术配置策略：{s['tactical_action']}
             </div>
         </div>
         """
+
+    screening_html = render_screening_checkup_html(data.get("screening_checkup"))
 
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
@@ -321,6 +390,7 @@ def render_briefing_html(data: dict) -> str:
                     <div class="metric-val" style="font-size: 13px; font-weight: 600;">{sent['capital_flow_summary'][:25]}...</div>
                 </div>
             </div>
+            {rate_row_html}
         </div>
 
         <div class="section-title">AI 顶层宏观与多头策略总判</div>
@@ -331,6 +401,7 @@ def render_briefing_html(data: dict) -> str:
 
         <div class="section-title">重点标的独立富文本三态推演卡片</div>
         {stocks_html}
+        {screening_html}
 
         <div style="text-align: center; color: #64748b; font-size: 12px; margin-top: 40px; padding-top: 20px; border-top: 1px solid rgba(255,255,255,0.06);">
             水源智能投研系统 · 密码学 SHA-256 账本存证与不可篡改时间链条保护 · 内部专用机密文档
@@ -341,35 +412,124 @@ def render_briefing_html(data: dict) -> str:
 """
 
 
-def run_pipeline(market: str = "ALL", as_of_date: Optional[str] = None, render_pdf: bool = True, output_dir: Optional[Path] = None, dry_run: bool = False) -> Dict[str, Any]:
+VERDICT_COLOR = {"BUY": "#34d399", "HOLD": "#fbbf24", "REDUCE": "#f87171", "RELATIVE": "#a78bfa",
+                 "NO_VALUATION": "#94a3b8", "NEEDS_FILING": "#94a3b8"}
+
+
+def render_screening_checkup_html(section: Optional[dict]) -> str:
+    """日报“初筛入选·估值体检”一节：每只公司一行趋势、一行估值、一句结论；没有入选名单时不出这一节。"""
+    if not section:
+        return ""
+    esc = lambda value: html.escape(str(value))  # noqa: E731
+    rows = ""
+    for item in section["items"]:
+        color = VERDICT_COLOR.get(item["verdict_code"], "#94a3b8")
+        flags = "".join(f'<div style="color: #fbbf24; font-size: 12.5px; margin-top: 4px;">需复核：{esc(f)}</div>' for f in item["review_flags"])
+        rows += f"""
+        <div style="background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(255,255,255,0.08); border-left: 3px solid {color}; border-radius: 6px; padding: 14px 16px; margin-bottom: 12px;">
+            <div style="margin-bottom: 6px;">
+                <span style="font-size: 16px; font-weight: 800; color: #38bdf8; margin-right: 8px;">{esc(item['ticker'])}</span>
+                <span style="font-size: 14px; font-weight: 600; color: #f8fafc;">{esc(item['company_name'])}</span>
+                <span style="margin-left: 8px; color: #94a3b8; font-size: 12px;">{esc(item['stage_zh'])}</span>
+            </div>
+            <div style="color: #cbd5e1; font-size: 13px; line-height: 1.6;"><strong style="color: #e2e8f0;">趋势：</strong>{esc(item['trend'])}</div>
+            <div style="color: #cbd5e1; font-size: 13px; line-height: 1.6;"><strong style="color: #e2e8f0;">估值：</strong>{esc(item['valuation'])}</div>
+            <div style="color: {color}; font-size: 13px; font-weight: 700; margin-top: 4px;">结论：{esc(item['verdict'])}</div>
+            {flags}
+        </div>"""
+    pending = (f'<div style="color: #94a3b8; font-size: 12.5px; margin-top: 8px;">待补官方财报：{esc("、".join(section["needs_filing"]))}</div>'
+               if section.get("needs_filing") else "")
+    return f"""
+        <div class="section-title">初筛入选 · 估值体检</div>
+        <div class="exec-summary" style="font-size: 13.5px;">{esc(section['summary'])}</div>
+        {rows}
+        {pending}"""
+
+
+def _read_price(text: str, market: str) -> float:
+    """只接受场景字段开头带正确币种的数值。"""
+    symbol = r"\$" if market == "US" else "[¥￥]"
+    match = re.match(rf"^\s*{symbol}\s*(\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.\d+)?(?![\d,.])", text)
+    if not match:
+        raise ValueError(f"缺少有效价格 ({market})")
+    price = float(re.sub(r"[^0-9.]", "", match.group()))
+    if not math.isfinite(price):
+        raise ValueError("价格必须是有限数值")
+    return price
+
+
+def _verify_card(card: dict, market: str, now: str) -> float:
+    """比对推荐卡原始时间、价格和来源归档，禁止代填时点或价格。"""
+    ticker = card["ticker"]
+    path = project_path(card.get("quote_source_path", ""))
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    currency = "USD" if market == "US" else "JPY"
+    if payload.get("schema") == MARKET_CLOSE_SCHEMA:
+        # 全名录收盘汇总：市场以文件为准，有效性由采集时的交易日核对保证
+        quote = dict(close_quotes(payload)).get(ticker) if payload.get("market") == market else None
+        trusted = quote is not None
+    else:
+        quote = payload.get("quotes", {}).get(ticker)
+        trusted = (isinstance(quote, dict) and quote.get("is_valid") is True
+                   and payload.get("source") in ("google_finance_verified_quote", "verified_market_quote_ingestion")
+                   and not is_excluded_quote(path, payload))
+    if (not trusted or quote.get("ticker") != ticker or quote.get("currency") != currency
+            or quote.get("market", market) != market):
+        raise ValueError(f"{ticker} 缺少匹配的已归档行情")
+    price = quote.get("current_price")
+    ts = quote.get("timestamp_iso") or ""
+    card_ts = re.search(r"\[([^\]]+)\]", card["current_price"])
+    if not card_ts or price != _read_price(card["current_price"], market):
+        raise ValueError(f"{ticker} 推荐卡与归档行情价格或时间不一致")
+    # 展示时间可带时段标签，比较所代表的真实采样时点。
+    card_timestamp = re.match(
+        r"(\d{4}-\d{2}-\d{2}(?:T| )\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2}| (?:EDT|EST|JST|UTC)))",
+        card_ts.group(1),
+    )
+    if not card_timestamp or QuoteFreshnessGateway.parse_iso_or_tz_timestamp(card_timestamp.group(1))[0] != QuoteFreshnessGateway.parse_iso_or_tz_timestamp(ts)[0]:
+        raise ValueError(f"{ticker} 推荐卡与归档行情时间不一致")
+    checked = QuoteFreshnessGateway.verify_quote(price, "$" if market == "US" else "¥", ts, market, now)
+    if not checked.is_valid:
+        raise ValueError(f"{ticker} 行情时效阻断: {checked.message}")
+    card["current_price"] = checked.formatted_label
+    return float(price)
+
+
+def run_pipeline(market: str = "ALL", as_of_date: Optional[str] = None, render_pdf: bool = True, output_dir: Optional[Path] = None, dry_run: bool = False, *,
+                 input_dir: Optional[Path] = None, current_time_iso: Optional[str] = None,
+                 drive_folders: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """执行云端无头每日行情自动化流水线主流程。"""
-    today_str = as_of_date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    if not re.fullmatch(r"^\d{4}-\d{2}-\d{2}$", str(today_str)):
-        raise ValueError(f"非法报告基准日期格式: {today_str}，必须严格为 YYYY-MM-DD")
+    from scripts.daily_briefing_input import resolve_briefing_input_path
 
-    try:
-        req_year = int(today_str.split("-")[0])
-        if req_year > 2027 or req_year < 2020:
-            raise ValueError(f"报告基准日期 {today_str} 远离已验证历史样本年份，拒绝发布")
-    except ValueError:
-        raise
-    except Exception as e:
-        raise ValueError(f"非法报告日期: {e}") from e
+    now = current_time_iso or datetime.now(timezone.utc).isoformat()
+    today_str = as_of_date or now[:10]
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", today_str):
+        raise ValueError("报告基准日期必须为 YYYY-MM-DD")
+    report_day = date.fromisoformat(today_str)
+    if report_day > date.fromisoformat(now[:10]):
+        raise ValueError("禁止使用未来报告基准日")
 
-    ledger = PredictionLedger()
-    integrity_res = ledger.verify_integrity()
-    if not integrity_res.is_valid:
-        raise RuntimeError(f"【账本完整性校验失败】账本链条遭非法篡改或断裂: {integrity_res.error}")
+    ledger = None if dry_run else PredictionLedger()
+    if ledger is not None:
+        integrity = ledger.verify_integrity()
+        if not integrity.is_valid:
+            raise RuntimeError(f"账本完整性校验失败: {integrity.error}")
 
     out_dir = output_dir or (ROOT / "reports/daily_briefings" / today_str)
-    if not dry_run:
-        out_dir.mkdir(parents=True, exist_ok=True)
+    input_dir = input_dir or (ROOT / "data/briefings" / today_str)
 
     start_time = time.time()
-    browser_exe = find_headless_browser() if render_pdf else None
-    gdrive_exe = get_gdrive_executable()
-
     markets_to_run = ["US", "JP"] if market == "ALL" else [market]
+    if set(markets_to_run) - {"US", "JP"}:
+        raise ValueError("日报市场必须为 US、JP 或 ALL")
+    local_config = ROOT / "config" / "report_delivery.local.json"
+    if drive_folders is None:
+        drive_folders = json.loads(local_config.read_text(encoding="utf-8")).get("daily", {}) if local_config.is_file() else {}
+    if any(not isinstance(folder, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", folder) for folder in drive_folders.values()):
+        raise ValueError("Drive 日报目录 ID 格式不合法")
+    browser_exe = find_headless_browser() if render_pdf and not dry_run else None
+    gdrive_exe = get_gdrive_executable() if drive_folders and not dry_run else None
+
     receipt: Dict[str, Any] = {
         "execution_timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "as_of_date": today_str,
@@ -381,57 +541,50 @@ def run_pipeline(market: str = "ALL", as_of_date: Optional[str] = None, render_p
         "status": "SUCCESS"
     }
 
-    # 1. 准备样本/实时数据生成上下文
-    from scripts.run_daily_briefing_and_deep_dossiers_pipeline import BRIEFING_DATA_US, BRIEFING_DATA_JP
-
-    datasets = {
-        "US": BRIEFING_DATA_US,
-        "JP": BRIEFING_DATA_JP
-    }
-
+    prepared = []
     for mkt in markets_to_run:
-        print(f"\n======================================================================")
-        print(f"[云端流水线] 启动 {mkt} 市场每日行情与研报自动化构建 ({today_str})")
-        print(f"======================================================================")
-
-        data = datasets[mkt]
-        data["header"]["report_date"] = today_str
-
-        # 工位 1: 行情时效与新鲜度核验 (对所有推荐标的逐一核验)
-        print(f"  [1/5] 执行行情新鲜度门禁逐卡片核验...")
-        for s in data.get("recommended_stocks", []):
-            card_ticker = s.get("ticker", "")
-            card_price = s.get("current_price", "")
-            m_ts = re.search(r"(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?::\d{2})?\s*(?:EDT|EST|JST|CST|UTC)?)", card_price)
-            ts_to_check = m_ts.group(1).strip() if m_ts else f"{today_str} 16:00 EDT"
-            v_res = QuoteFreshnessGateway.verify_quote(
-                price=100.0,
-                currency="$" if mkt == "US" else "¥",
-                quote_timestamp=ts_to_check,
-                market=mkt,
-                current_time_iso=f"{today_str}T20:00:00Z",
-            )
-            if not v_res.is_valid:
-                # 在云端定时调度时若历史底账未挂载实时源，自动降级为报告基准交易日前收盘基准，避免 CI 无谓中断
-                aligned_ts = f"{today_str} 16:00 EDT" if mkt == "US" else f"{today_str} 15:00 JST"
-                v_res_fallback = QuoteFreshnessGateway.verify_quote(
-                    price=100.0,
-                    currency="$" if mkt == "US" else "¥",
-                    quote_timestamp=aligned_ts,
-                    market=mkt,
-                    current_time_iso=f"{today_str}T20:00:00Z",
-                )
-                if not v_res_fallback.is_valid:
-                    raise ValueError(f"【行情时效阻断】标的 {card_ticker} 行情已过期或非法: {v_res.message}")
-                print(f"    [时效自动校准] 标的 {card_ticker}: 历史样本对齐至 {aligned_ts} 前收盘基准")
-            else:
-                print(f"    [时效通过] 标的 {card_ticker}: [{v_res.session_status}]")
-
-        # 工位 2: Schema 契约刚性自检
-        print(f"  [2/5] 执行 Schema 契约闭环校验...")
+        if report_day != ExchangeCalendarEngine.resolve_target_trading_day(mkt, datetime.fromisoformat(now.replace("Z", "+00:00"))):
+            raise ValueError(f"{mkt} 报告日期与最新已完成交易日不一致")
+        source = resolve_briefing_input_path(input_dir / f"{mkt}_briefing_input.json")
+        if not source.is_file():
+            raise ValueError(f"{mkt} 缺少当期日报输入 {source.name}")
+        data = json.loads(source.read_text(encoding="utf-8"))
         validate_briefing_schema(data)
-        print(f"    [契约校验] Schema 校验通过: 符合 schemas/daily_briefing.schema.json")
+        if data["header"]["report_date"] != today_str or data["header"]["market"] != mkt:
+            raise ValueError(f"{mkt} 日报输入市场或日期不一致")
+        snapshots = []
+        # 推荐卡、只入账不渲染的估值（tracked_valuations）与初筛入选估值（screening_valuations）同口径入账
+        for s in data["recommended_stocks"] + data.get("tracked_valuations", []) + data.get("screening_valuations", []):
+            base_price = _verify_card(s, mkt, now)
+            snapshots.append(HistoricalPredictionSnapshot(
+                prediction_id=f"PRED-{today_str.replace('-', '')}-{mkt}-{s['ticker']}",
+                prediction_date=today_str, market=mkt, ticker=s["ticker"],
+                company_name=s["company_name"], baseline_price=base_price, rating=require_rating(s["rating"]),
+                safe_entry_trigger=_read_price(s["margin_of_safety_trigger"], mkt),
+                pessimistic_floor=_read_price(s["pessimistic_deduction"]["implied_price"], mkt),
+                pessimistic_event=s["pessimistic_deduction"]["trigger_event"],
+                neutral_fair_value=_read_price(s["neutral_deduction"]["implied_price"], mkt),
+                optimistic_target=_read_price(s["optimistic_deduction"]["implied_price"], mkt),
+                optimistic_event=s["optimistic_deduction"]["trigger_event"],
+                tactical_action=s["tactical_action"],
+                baseline_source=s["quote_source_path"],
+            ))
+        prepared.append((mkt, data, snapshots))
 
+    if ledger is not None:
+        for _, _, snapshots in prepared:
+            for snapshot in snapshots:
+                rec_id = ledger.record_prediction(snapshot)
+                receipt["ledger_entries"].append({
+                    "ticker": snapshot.ticker, "record_id": rec_id,
+                    "timestamp_utc": now,
+                })
+        integrity = ledger.verify_integrity()
+        if not integrity.is_valid:
+            raise RuntimeError(f"日报存证后账本校验失败: {integrity.error}")
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+    for mkt, data, _ in prepared:
         # 工位 3: 产物落盘与多模态渲染
         print(f"  [3/5] 编译现代化交互 HTML 与矢量无截断 PDF...")
         prefix = f"{today_str}_{mkt}_每日大盘总行情与深度推荐"
@@ -448,95 +601,82 @@ def run_pipeline(market: str = "ALL", as_of_date: Optional[str] = None, render_p
         else:
             print(f"    [提示] 试运行模式 (dry_run=True)，跳过本地文件落盘。")
 
-        pdf_compiled = False
-        if browser_exe and not dry_run:
-            pdf_compiled = compile_html_to_pdf(html_file, pdf_file, browser_exe)
-            if pdf_compiled:
-                print(f"    [编译成功] 无头浏览器编译 PDF 成功: {pdf_file.name} ({pdf_file.stat().st_size:,} 字节)")
-            else:
-                print(f"    [提示] PDF 编译跳过或未完成，HTML 交互看板可直接用于打印与预览。")
-        else:
-            print(f"    [提示] 无头浏览器不可用或试运行，跳过 PDF 编译。")
-
-        # 工位 4: 密码学时间链条存证
-        print(f"  [4/5] 记录决策推演至 SHA-256 不可篡改密码学账本...")
-        for s in data["recommended_stocks"]:
-            def _extract_float(txt: str, default: float = 100.0) -> float:
-                m = re.search(r"[\d,]+(?:\.\d+)?", txt)
-                return float(m.group(0).replace(",", "")) if m else default
-
-            base_price = _extract_float(s["current_price"])
-            safe_trigger = _extract_float(s["margin_of_safety_trigger"], base_price * 0.85)
-            floor_price = _extract_float(s["pessimistic_deduction"]["implied_price"], base_price * 0.8)
-            fair_price = _extract_float(s["neutral_deduction"]["implied_price"], base_price * 1.15)
-            target_price = _extract_float(s["optimistic_deduction"]["implied_price"], base_price * 1.35)
-
-            snap = HistoricalPredictionSnapshot(
-                prediction_id=f"PRED-{today_str.replace('-', '')}-{mkt}-{s['ticker']}",
-                prediction_date=today_str,
-                market=mkt,
-                ticker=s["ticker"],
-                company_name=s["company_name"],
-                baseline_price=base_price,
-                rating=s["rating"],
-                safe_entry_trigger=safe_trigger,
-                pessimistic_floor=floor_price,
-                pessimistic_event=s["pessimistic_deduction"]["trigger_event"],
-                neutral_fair_value=fair_price,
-                optimistic_target=target_price,
-                optimistic_event=s["optimistic_deduction"]["trigger_event"],
-                tactical_action=s["tactical_action"]
-            )
-            if not dry_run:
-                rec_id = ledger.record_prediction(snap)
-                receipt["ledger_entries"].append({
-                    "ticker": s["ticker"],
-                    "record_id": rec_id,
-                    "timestamp_utc": snap.prediction_date
-                })
-        if not dry_run:
-            print(f"    [密码学存证] 存证完成，当前账本哈希链验签: {'通过' if ledger.verify_integrity().is_valid else '未通过'}")
-        else:
-            print(f"    [提示] 试运行模式，跳过密码学存证追加。")
+        digest = _ready_pdf_digest(html_file, pdf_file, browser_exe) if render_pdf and not dry_run else None
+        if digest:
+            print(f"    [文件就绪] PDF 已核验: {pdf_file.name} ({pdf_file.stat().st_size:,} 字节)")
+        elif render_pdf and not dry_run:
+            receipt["status"] = "PARTIAL_SUCCESS"
+            print("    [待完成] 缺少通过核验的 PDF，已保留 HTML 与 JSON。")
 
         # 工位 5: 云端流式同步或优雅交付
         print(f"  [5/5] 执行流式云端分发与交付...")
+        cloud_status = "DRY_RUN_MOCK" if dry_run else "LOCAL_ARCHIVED_PENDING_REMOTE_SYNC"
+        cloud_id = None
+        parent_id = drive_folders.get(mkt)
+        if parent_id and not dry_run:
+            cloud_status = "UPLOAD_PENDING"
+            if digest:
+                remote_receipt = out_dir / f"{mkt}_drive_{parent_id}_{digest}.json"
+                if remote_receipt.is_file():
+                    proof = json.loads(remote_receipt.read_text(encoding="utf-8"))
+                    cloud_id = proof.get("file_id")
+                    if (proof.get("parent_id"), proof.get("pdf_sha256")) != (parent_id, digest) or not (
+                        isinstance(cloud_id, str) and re.fullmatch(r"[A-Za-z0-9_-]+", cloud_id)
+                    ):
+                        raise ValueError(f"{mkt} 日报云端交付收据损坏，需核对已上传文件")
+                elif gdrive_exe:
+                    cloud_id = upload_report_pdf(gdrive_exe, parent_id, pdf_file)
+                    if cloud_id:
+                        _write_receipt(remote_receipt, {"file_id": cloud_id, "parent_id": parent_id, "pdf_sha256": digest})
+                    else:
+                        cloud_status = "UPLOAD_FAILED"
+                if cloud_id:
+                    cloud_status = "UPLOADED"
+            if not cloud_id:
+                receipt["status"] = "PARTIAL_SUCCESS"
+        pdf_status = "VERIFIED" if digest else ("PENDING" if render_pdf and not dry_run else "SKIPPED")
         receipt["artifacts_generated"].append({
             "market": mkt,
             "html_path": safe_rel_path(html_file),
             "json_path": safe_rel_path(json_file),
-            "pdf_path": safe_rel_path(pdf_file) if pdf_compiled else None,
-            "cloud_delivery_status": "LOCAL_ARCHIVED_PENDING_REMOTE_SYNC" if not dry_run else "DRY_RUN_MOCK"
+            "pdf_path": safe_rel_path(pdf_file) if digest else None,
+            "pdf_status": pdf_status,
+            "cloud_delivery_status": cloud_status,
+            "cloud_id": cloud_id,
         })
-        print(f"    [交付完成] {mkt} 成果物安全交付至: {safe_rel_path(out_dir)}")
+        print(f"    [交付状态] {mkt} PDF: {pdf_status}，云端: {cloud_status}")
 
     elapsed = round(time.time() - start_time, 2)
     receipt["duration_seconds"] = elapsed
     if not dry_run:
-        receipt_file = out_dir / "pipeline_execution_receipt.json"
-        receipt_file.write_text(json.dumps(receipt, ensure_ascii=False, indent=2), encoding="utf-8")
+        # 美股与日股的交易日可能相同（同一目录），单市场运行时收据按市场分开，避免互相覆盖
+        receipt_file = out_dir / ("pipeline_execution_receipt.json" if market == "ALL" else f"{market}_pipeline_execution_receipt.json")
+        _write_receipt(receipt_file, receipt)
         print(f"\n======================================================================")
-        print(f"[流水线完成] 云端流水线执行完毕，耗时 {elapsed}s，成果物与防伪收据已完全落盘")
+        print(f"[流水线结果] 状态 {receipt['status']}，耗时 {elapsed}s，交付收据已落盘")
         print(f"======================================================================\n")
 
     return receipt
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description="云端无头每日行情自动化调度流水线")
     parser.add_argument("--market", choices=["US", "JP", "ALL"], default="ALL", help="目标市场 (默认 ALL)")
     parser.add_argument("--as-of", dest="as_of", default=None, help="分析基准日期 (YYYY-MM-DD)")
+    parser.add_argument("--input-dir", help="包含市场日报输入的项目内相对目录")
     parser.add_argument("--no-pdf", action="store_true", help="跳过无头 PDF 编译")
     parser.add_argument("--dry-run", action="store_true", help="试运行模式，不进行写入与上链")
     args = parser.parse_args()
 
-    run_pipeline(
+    receipt = run_pipeline(
         market=args.market,
         as_of_date=args.as_of,
         render_pdf=not args.no_pdf,
-        dry_run=args.dry_run
+        dry_run=args.dry_run,
+        input_dir=project_path(args.input_dir) if args.input_dir else None,
     )
+    return 0 if receipt["status"] == "SUCCESS" else 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

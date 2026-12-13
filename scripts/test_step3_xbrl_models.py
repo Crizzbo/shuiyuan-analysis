@@ -11,8 +11,10 @@ from financial_reporting.comprehensive_finance_suite import (
     run_all_25_financial_models,
 )
 from financial_reporting.watersource_terminal_service import WatersourceTerminalService
+from scripts.test_support.frozen_clock import pinned_to_quote_archive
 
 
+@pinned_to_quote_archive
 class TestStep3XbrlAndModels(unittest.TestCase):
     """Verify multi-year XBRL extraction, 25-model quant guards, and ETF/filing hydration."""
 
@@ -44,7 +46,7 @@ class TestStep3XbrlAndModels(unittest.TestCase):
     def test_suite_25_models_xbrl_precision_and_reit_gate(self) -> None:
         res = run_all_25_financial_models("NVDA")
         self.assertEqual(res.get("engine_version"), SUITE_ENGINE_VERSION)
-        self.assertEqual(SUITE_ENGINE_VERSION, "2026.11.28-xbrl9")
+        self.assertEqual(SUITE_ENGINE_VERSION, "2026.11.29-xbrl10")
         models = {m["model_id"]: m for m in res.get("models", [])}
 
         # Non-REIT gate
@@ -92,7 +94,7 @@ class TestStep3XbrlAndModels(unittest.TestCase):
         self.assertEqual(status, 200)
         wacc = val["data"]["capital_cost_wacc"]
         self.assertEqual(wacc["tax_basis"], "XBRL_EFFECTIVE")
-        self.assertIn(wacc["growth_basis"], ("XBRL_HISTORICAL_CAGR", "USER_CUSTOM", "CURATED_TIER_FALLBACK"))
+        self.assertIn(wacc["growth_basis"], ("OFFICIAL_BASE_RATES", "XBRL_HISTORICAL_CAGR", "USER_CUSTOM", "CURATED_TIER_FALLBACK"))
 
 
 if __name__ == "__main__":

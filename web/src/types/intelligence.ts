@@ -40,6 +40,7 @@ export interface TerminalNewsItem {
   published_at: string | null
   source: string
   category?: string
+  category_zh?: string
   severity?: string
   involved_entities?: string[]
   micro_physical_impact?: string
@@ -171,6 +172,20 @@ export interface LedgerEntryItem {
   realized_return_pct?: number | null
   excess_alpha_pct?: number | null
   corridor_hit?: number | null
+  rating_zh?: string
+}
+
+/** 复盘成绩：只统计买入价能对上当日归档收盘价的记录 */
+export interface LedgerScorecard {
+  total_reviews: number
+  verified_reviews: number
+  excluded: { reason: string; reason_zh: string; count: number }[]
+  win_rate_pct: number | null
+  excess_alpha_mean_pct: number | null
+  excess_alpha_median_pct: number | null
+  corridor_hit_rate_pct: number | null
+  verified_by_rating: Record<string, number>
+  baseline_tolerance_pct: number
 }
 
 export interface LedgerEntriesData {
@@ -182,6 +197,7 @@ export interface LedgerEntriesData {
   ledger_valid: boolean
   ledger_error?: string | null
   stats: Record<string, unknown>
+  scorecard?: LedgerScorecard
 }
 
 export interface LogFileContentData {

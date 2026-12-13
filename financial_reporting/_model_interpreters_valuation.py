@@ -21,10 +21,11 @@ def _interpret_multistage_dcf(d: Dict[str, Any], ticker: str) -> Dict[str, Any]:
     sym = f.get("currency_symbol", "$")
     v_share = float(d.get("value_per_share") or 0.0)
     ev = float(d.get("enterprise_value") or 0.0)
-    fcf_m = f.get("fcf_m")
-    wacc_val = f.get("base_wacc")
-    t_growth = f.get("terminal_growth", 0.025)
-    g_list = f.get("growth_rates") or []
+    anchor = f.get("corridor_dcf_anchor") or {}
+    fcf_m = anchor.get("owner_fcf_m") if anchor else f.get("fcf_m")
+    wacc_val = anchor.get("discount_rate") if anchor else f.get("base_wacc")
+    t_growth = anchor.get("terminal_growth") if anchor else f.get("terminal_growth", 0.025)
+    g_list = anchor.get("growth_rates") or f.get("growth_rates") or []
     net_debt_m = f.get("net_debt_m")
     rf_rate = f.get("rf_rate")
     growth_str = " -> ".join(f"{g*100:.1f}%" for g in g_list) if g_list else "动态梯级收敛"

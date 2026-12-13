@@ -4,17 +4,30 @@ from __future__ import annotations
 
 import json
 import math
+from pathlib import Path
 from statistics import fmean
-from typing import Any, Dict, List, Optional
+import threading
+import time
+from typing import Any, Dict, List, Optional, Tuple
 
 from financial_core.engines.filing_mapper import OfficialFilingMapper
 from financial_core.engines.multi_asset_screening_engine import AssetClassClassifier
+from finance_tools.governance_and_pipeline.company_names import company_aliases, company_identity
 from finance_tools.governance_and_pipeline.financial_analysis_gateway import FinancialAnalysisGateway
 from financial_reporting.ai_research_agent import AIEngineAdapter, AIResearchAgent
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 
 from financial_core.engines.sepa_buy_signal_engine import extract_vcp_contractions
-from ._common import TICKER_ZH_FALLBACK, _safe_read_json, _utc_now_iso, resolve_empirical_risk_profile
+from financial_reporting.screener_valuation_indexer import (
+    build_screener_valuation_index,
+    load_screener_valuation_index,
+)
+from ._common import _safe_read_json, _utc_now_iso, resolve_empirical_risk_profile, universe_counts
+from ._quotes_ohlcv_mixin import _archive_content_sig
+
+# 全市场名录同一时间只建一次：重启后首建要解析上千份 SEC 底账（冷盘可达一分钟），
+# 启动预热与用户请求同时到达时，后到的排队取刚建好的结果，不再重复解析
+_UNIVERSE_BUILD_LOCK = threading.Lock()
 
 
 
@@ -26,32 +39,84 @@ def _extract_real_contractions(bars: List[Dict[str, Any]]) -> List[Dict[str, Any
 class _CompanyScreenerMixin:
     """全资产池候选索引、相关事件流与多资产 ETF/商品穿透画像 Mixin."""
 
-    def _get_full_universe_index(self) -> List[Dict[str, Any]]:
+    def _compute_universe_cache_sig(self) -> Tuple[Any, ...]:
+        raw_dir = self.data_dir / "google-finance" / "raw"
+        sec_p = self.data_dir / "pipeline_state" / "sec_collection_progress.json"
+        qual_p = self.data_dir / "screening" / "qualified_candidates.json"
+        q_db = self.root / ".cache" / "terminal" / "queue.sqlite3"
+
+        def _mt(p: Path) -> int:
+            try:
+                return p.stat().st_mtime_ns
+            except OSError:
+                return 0
+
+        # 调度库按日线归档内容判断（任务状态写入不算变化）；60 秒过期另由 _cached_universe 控制
+        return (_mt(raw_dir), _mt(sec_p), _mt(qual_p), _archive_content_sig(q_db))
+
+    def _cached_universe(self, sig_now: Tuple[Any, ...]) -> Optional[List[Dict[str, Any]]]:
+        """签名一致且建成不到 60 秒（行情时效文字随时间变化）的名录；否则 None。"""
         with self._lock:
-            if getattr(self, "_universe_cache", None) is not None:
-                return self._universe_cache
+            cached = getattr(self, "_universe_cache", None)
+            cached_meta = getattr(self, "_universe_cache_meta", None)
+            if cached is not None and cached_meta is not None and cached_meta[0] == sig_now                     and (time.monotonic() - cached_meta[1]) < 60.0:
+                return cached
+        return None
+
+    def _get_full_universe_index(self) -> List[Dict[str, Any]]:
+        cached = self._cached_universe(self._compute_universe_cache_sig())
+        if cached is not None:
+            return cached
+        with _UNIVERSE_BUILD_LOCK:
+            sig_now = self._compute_universe_cache_sig()
+            cached = self._cached_universe(sig_now)  # 排队期间别人可能已建好
+            if cached is not None:
+                return cached
+            return self._build_full_universe_index(sig_now)
+
+    def _build_full_universe_index(self, sig_now: Tuple[Any, ...]) -> List[Dict[str, Any]]:
+        def _resolve_usdjpy_fx(qmap: Dict[str, Any]) -> float:
+            q_fx = qmap.get("USDJPY") or {}
+            px = q_fx.get("price") or q_fx.get("raw_price") or q_fx.get("previous_close")
+            if isinstance(px, (int, float)) and not isinstance(px, bool) and math.isfinite(px) and float(px) > 50.0:
+                return float(px)
+            return 155.0
 
         quotes_map, _ = self._read_latest_raw_quotes()
-        sec_prog = _safe_read_json(self.data_dir / "pipeline_state" / "sec_collection_progress.json", {})
-        sec_records = sec_prog.get("records", {}) if isinstance(sec_prog, dict) else {}
+        ohlcv_index = self._load_ohlcv_archive_index() if hasattr(self, "_load_ohlcv_archive_index") else {}
+        fx_usdjpy = _resolve_usdjpy_fx(quotes_map)
         qualified_snap = _safe_read_json(self.data_dir / "screening" / "qualified_candidates.json", {})
-        sepa_meta_map: Dict[str, Dict[str, Any]] = {}
+        sepa_meta_map: Dict[Tuple[str, str], Dict[str, Any]] = {}
         for row in qualified_snap.get("watchlist_candidates", []) or []:
             rtk = str(row.get("ticker") or "").strip().upper()
             if rtk:
-                sepa_meta_map[rtk] = {**row, "_stage": "WATCHLIST"}
+                sepa_meta_map[(row.get("market") or ("JP" if rtk.isdigit() else "US"), rtk)] = {**row, "_stage": "WATCHLIST"}
         for row in qualified_snap.get("pivot_ready_candidates", []) or []:
             rtk = str(row.get("ticker") or "").strip().upper()
             if rtk:
-                sepa_meta_map[rtk] = {**row, "_stage": "PIVOT_READY"}
+                sepa_meta_map[(row.get("market") or ("JP" if rtk.isdigit() else "US"), rtk)] = {**row, "_stage": "PIVOT_READY"}
 
-        def _enrich_candidate_sepa(tk_key: str, q_obj: Optional[Dict[str, Any]], has_f: bool) -> Dict[str, Any]:
-            meta = sepa_meta_map.get(tk_key) or {}
+        def _enrich_candidate_sepa(tk_key: str, mkt: str, q_obj: Optional[Dict[str, Any]], has_f: bool) -> Dict[str, Any]:
+            meta = sepa_meta_map.get((mkt, tk_key)) or {}
             px = q_obj["price"] if (q_obj and q_obj.get("is_valid") and q_obj.get("price")) else None
             scr_px = meta.get("latest_price")
             has_q = q_obj is not None and bool(q_obj.get("is_valid"))
             if px is None and isinstance(scr_px, (int, float)) and scr_px > 0:
                 px = float(scr_px)
+            archived_fallback = False
+            archived_chg: Optional[float] = None
+            if px is None and has_f:
+                ohlcv_entry = ohlcv_index.get(tk_key)
+                if ohlcv_entry and ohlcv_entry[0] == "daily_archive" and ohlcv_entry[1]:
+                    bars = ohlcv_entry[1]
+                    last_c = bars[-1].get("close")
+                    if isinstance(last_c, (int, float)) and math.isfinite(last_c) and last_c > 0:
+                        px = float(last_c)
+                        archived_fallback = True
+                        if len(bars) >= 2:
+                            prev_c = bars[-2].get("close")
+                            if isinstance(prev_c, (int, float)) and prev_c > 0 and 0.5 <= (px / prev_c) <= 2.0:
+                                archived_chg = round(((px - prev_c) / prev_c) * 100.0, 2)
             piv = meta.get("pivot_price")
             dist_piv: Optional[float] = None
             if isinstance(px, (int, float)) and px > 0 and isinstance(piv, (int, float)) and piv > 0:
@@ -61,22 +126,33 @@ class _CompanyScreenerMixin:
                 "行情已就绪 · 财报已归档" if (has_q and has_f)
                 else ("行情已就绪" if has_q else (
                     "初筛就绪 · 财报已归档" if (meta and has_f)
-                    else ("OHLCV 初筛就绪" if meta else ("财报已归档" if has_f else "待补数据"))
+                    else ("财报已归档 · 日线归档" if (archived_fallback and has_f)
+                    else ("OHLCV 初筛就绪" if meta else ("财报已归档" if has_f else "待补数据")))
                 ))
             )
-            raw_chg = q_obj.get("change_percent") if q_obj else meta.get("change_pct")
+            raw_chg = (q_obj.get("change_percent") if q_obj else meta.get("change_pct"))
+            if raw_chg is None and archived_chg is not None:
+                raw_chg = archived_chg
             chg_val = float(raw_chg) if isinstance(raw_chg, (int, float)) and not isinstance(raw_chg, bool) and math.isfinite(raw_chg) else None
+            unit_lot = 100 if mkt == "JP" else 1
+            jpy_per_share = (float(px) if mkt == "JP" else float(px) * fx_usdjpy) if (isinstance(px, (int, float)) and px > 0) else None
+            min_entry_jpy = round(jpy_per_share * unit_lot, 0) if jpy_per_share is not None else None
             return {
                 "latest_price": px,
                 "change_percent": chg_val,
-                "data_status": q_obj["data_status"] if q_obj else ("ARCHIVED_DAILY" if meta else "NO_QUOTE"),
+                "data_status": q_obj["data_status"] if q_obj else ("ARCHIVED_DAILY" if (meta or archived_fallback) else "NO_QUOTE"),
                 "has_quote": has_q or bool(px),
                 "sepa_stage": meta.get("_stage", "NONE"),
+                "sepa_input_last_date": meta.get("input_last_date"),
+                "sepa_screening_run_id": qualified_snap.get("screening_run_id"),
                 "vcp_code": meta.get("vcp_code"),
                 "rs_rank": meta.get("rs_rank"),
                 "pivot_price": round(float(piv), 2) if isinstance(piv, (int, float)) and piv > 0 else None,
                 "dist_to_pivot_pct": dist_piv,
                 "dryup_ratio": meta.get("dryup_ratio"),
+                "avg_vol_50d": meta.get("avg_vol_50d"),
+                "unit_lot_shares": unit_lot,
+                "min_entry_cost_jpy": min_entry_jpy,
                 "readiness_status": readiness,
             }
 
@@ -84,7 +160,7 @@ class _CompanyScreenerMixin:
             "NVDA": 1, "AAPL": 2, "MSFT": 3, "AMD": 4, "AVGO": 5, "GOOGL": 6, "META": 7,
             "TSM": 8, "PLTR": 9, "STX": 10, "IREN": 11,
             "SPY": 12, "QQQ": 13, "DIA": 14, "IWM": 15, "SMH": 16, "XLK": 17, "TLT": 18,
-            "GLD": 19, "IAU": 20, "SLV": 21, "NEM": 22, "GOLD": 23, "GDX": 24,
+            "GLD": 19, "IAU": 20, "SLV": 21, "NEM": 22, "B": 23, "GDX": 24,
             "SCHD": 25, "VIG": 26, "LLY": 27,
             "8035": 28, "6857": 29, "9984": 30, "1306": 31, "7203": 32, "6501": 33, "7974": 34,
         }
@@ -103,9 +179,10 @@ class _CompanyScreenerMixin:
                         continue
                     seen_tickers.add(tk)
                     q = quotes_map.get(tk)
-                    name = TICKER_ZH_FALLBACK.get(tk) or v.get("title") or tk
-                    has_filing = tk in sec_records or UnifiedDataCollectionGateway.load_verified_batch_dossier(tk) is not None
-                    asset_cat = AssetClassClassifier.classify(ticker=tk, company_name=name).value
+                    identity = company_identity(tk, "US")
+                    name = identity["display_name"]
+                    has_filing = UnifiedDataCollectionGateway.official_filing_path(tk) is not None
+                    asset_cat = AssetClassClassifier.classify(ticker=tk, company_name=identity["official_name"] or name).value
                     items.append({
                         "ticker": tk,
                         "market": "US",
@@ -114,8 +191,9 @@ class _CompanyScreenerMixin:
                         "source_tag": "SEC EDGAR 官方备案",
                         "currency": "USD",
                         "has_sec_filing": has_filing,
+                        "has_manual_dossier": UnifiedDataCollectionGateway.is_manual_dossier(tk),
                         "priority": priority_order.get(tk, 100),
-                        **_enrich_candidate_sepa(tk, q, has_filing),
+                        **_enrich_candidate_sepa(tk, "US", q, has_filing),
                     })
             except Exception:
                 pass
@@ -131,9 +209,10 @@ class _CompanyScreenerMixin:
                         continue
                     seen_tickers.add(code)
                     q = quotes_map.get(code)
-                    name = TICKER_ZH_FALLBACK.get(code) or item.get("name") or f"东证上市公司 {code}"
-                    has_filing = UnifiedDataCollectionGateway.load_verified_batch_dossier(code) is not None
-                    asset_cat = AssetClassClassifier.classify(ticker=code, company_name=name).value
+                    identity = company_identity(code, "JP")
+                    name = identity["display_name"]
+                    has_filing = UnifiedDataCollectionGateway.official_filing_path(code) is not None
+                    asset_cat = AssetClassClassifier.classify(ticker=code, company_name=identity["official_name"] or name).value
                     items.append({
                         "ticker": code,
                         "market": "JP",
@@ -142,8 +221,9 @@ class _CompanyScreenerMixin:
                         "source_tag": "东证交易所 (JPX) 挂牌",
                         "currency": "JPY",
                         "has_sec_filing": has_filing,
+                        "has_manual_dossier": UnifiedDataCollectionGateway.is_manual_dossier(code),
                         "priority": priority_order.get(code, 100),
-                        **_enrich_candidate_sepa(code, q, has_filing),
+                        **_enrich_candidate_sepa(code, "JP", q, has_filing),
                     })
             except Exception:
                 pass
@@ -159,9 +239,10 @@ class _CompanyScreenerMixin:
             clean_tk = q_tk.replace("TYO:", "")
             mkt = "JP" if is_jp else "US"
             curr = "JPY" if is_jp else "USD"
-            name = TICKER_ZH_FALLBACK.get(clean_tk) or TICKER_ZH_FALLBACK.get(q_tk) or q.get("name") or clean_tk
-            has_filing = UnifiedDataCollectionGateway.load_verified_batch_dossier(clean_tk) is not None
-            asset_cat = AssetClassClassifier.classify(ticker=clean_tk, company_name=name).value
+            identity = company_identity(clean_tk, mkt)
+            name = identity["display_name"]
+            has_filing = UnifiedDataCollectionGateway.official_filing_path(clean_tk) is not None
+            asset_cat = AssetClassClassifier.classify(ticker=clean_tk, company_name=identity["official_name"] or name).value
             items.append({
                 "ticker": clean_tk,
                 "market": mkt,
@@ -170,15 +251,39 @@ class _CompanyScreenerMixin:
                 "source_tag": "官方行情与优先资产池",
                 "currency": curr,
                 "has_sec_filing": has_filing,
+                "has_manual_dossier": UnifiedDataCollectionGateway.is_manual_dossier(clean_tk),
                 "priority": priority_order.get(clean_tk, 50),
-                **_enrich_candidate_sepa(clean_tk, q, has_filing),
+                **_enrich_candidate_sepa(clean_tk, mkt, q, has_filing),
             })
 
         # 排序：优先核心旗舰（NVDA, AAPL 等），其余按代码字典序稳定排列
         items.sort(key=lambda x: (x["priority"], x["ticker"]))
         with self._lock:
             self._universe_cache = items
+            self._universe_cache_meta = (sig_now, time.monotonic())
+            self._universe_by_ticker = {it["ticker"]: it for it in items}
+            self._universe_fx_usdjpy = fx_usdjpy
         return items
+
+    def _get_universe_entry(self, ticker: str) -> Optional[Dict[str, Any]]:
+        """O(1) 获取全量索引中的单一标的元数据与 SEPA 初筛记录."""
+        items = self._get_full_universe_index()
+        by_tk = getattr(self, "_universe_by_ticker", None)
+        if by_tk is None or len(by_tk) != len(items):
+            by_tk = {it["ticker"]: it for it in items}
+            with self._lock:
+                self._universe_by_ticker = by_tk
+        return by_tk.get((ticker or "").strip().upper())
+
+    def refresh_screener_valuation_index(self, target_tickers: Optional[List[str]] = None) -> Tuple[int, Dict[str, Any]]:
+        """重建/增量刷新全市场 SEPA 与核心标的 SSOT 估值、ROIC 与安全边际筛选索引."""
+        stats = build_screener_valuation_index(self, target_tickers=target_tickers)
+        return 200, self._envelope(
+            stats,
+            as_of=_utc_now_iso(),
+            source="ScreenerValuationIndexer (SSOT Valuation + SEC EDGAR + AI Synthesis)",
+            status="FRESH",
+        )
 
     def get_analytics_candidates(
         self,
@@ -190,10 +295,15 @@ class _CompanyScreenerMixin:
         q: Optional[str] = None,
         sepa_stage: str = "ALL",
         filings_only: bool = False,
+        value_only: bool = False,
+        q_yoy_only: bool = False,
         tickers: Optional[List[str]] = None,
         sort_by: str = "default",
+        max_budget_jpy: Optional[float] = None,
+        include_odd_lot: bool = False,
     ) -> Dict[str, Any]:
         all_items = self._get_full_universe_index()
+        fx_usdjpy = float(getattr(self, "_universe_fx_usdjpy", 155.0) or 155.0)
         m = (market or "ALL").strip().upper()
         cat = (asset_category or "ALL").strip()
         kw = (q or "").strip().lower()
@@ -201,6 +311,15 @@ class _CompanyScreenerMixin:
         ticker_set = {t.strip().upper() for t in tickers if t and t.strip()} if tickers else None
         effective_page_size = page_size or limit or 20
         effective_page = max(1, page)
+        budget_limit = float(max_budget_jpy) if (isinstance(max_budget_jpy, (int, float)) and not isinstance(max_budget_jpy, bool) and math.isfinite(max_budget_jpy) and max_budget_jpy > 0) else None
+
+        def _effective_cost_jpy(item: Dict[str, Any]) -> Optional[float]:
+            px = item.get("latest_price")
+            if not isinstance(px, (int, float)) or px <= 0:
+                return None
+            lot = 1 if (include_odd_lot or item.get("market") != "JP") else int(item.get("unit_lot_shares") or 100)
+            per_share_jpy = float(px) if item.get("market") == "JP" else float(px) * fx_usdjpy
+            return round(per_share_jpy * lot, 0)
 
         filtered = all_items
         if m in ("US", "JP"):
@@ -217,14 +336,93 @@ class _CompanyScreenerMixin:
             filtered = [x for x in filtered if x.get("has_sec_filing")]
         if ticker_set is not None:
             filtered = [x for x in filtered if x["ticker"] in ticker_set]
+        if budget_limit is not None:
+            filtered = [
+                x for x in filtered
+                if (c_jpy := _effective_cost_jpy(x)) is not None and c_jpy <= budget_limit
+            ]
         if kw:
             filtered = [
                 x for x in filtered
                 if kw in x["ticker"].lower() or kw in x["company_name"].lower()
             ]
 
+        val_idx = load_screener_valuation_index(self.data_dir)
+        def _merge_val_with_live_price(item: Dict[str, Any], rec: Dict[str, Any]) -> Dict[str, Any]:
+            merged = {**item, **rec}
+            fv = merged.get("fair_value")
+            px = item.get("latest_price")
+            if isinstance(fv, (int, float)) and fv > 0 and isinstance(px, (int, float)) and px > 0:
+                merged["margin_of_safety_pct"] = round(((float(fv) - float(px)) / float(fv)) * 100.0, 1)
+            return merged
+
+        if val_idx:
+            filtered = [
+                _merge_val_with_live_price(x, val_idx[x["ticker"]]) if x["ticker"] in val_idx else x
+                for x in filtered
+            ]
+
+        def _is_value_quality(item: Dict[str, Any]) -> bool:
+            return bool(
+                item.get("valuation_status") == "OK"
+                and item.get("filing_verified") is True  # 财报未经官方来源核实的估值不进价值优选
+                and isinstance(item.get("margin_of_safety_pct"), (int, float))
+                and float(item["margin_of_safety_pct"]) > 0.0
+                and item.get("fundamental_rating") in ("买入", "审慎增持")
+                and (item.get("roic_minus_wacc_pct") is None or float(item["roic_minus_wacc_pct"]) > 0.0)
+            )
+
+        if value_only:
+            filtered = [x for x in filtered if _is_value_quality(x)]
+        if q_yoy_only:
+            filtered = [
+                x for x in filtered
+                if x.get("valuation_status") != "VALUATION_NOT_APPLICABLE_NON_CORPORATE"
+                and isinstance(x.get("latest_quarter_yoy_pct"), (int, float))
+                and float(x["latest_quarter_yoy_pct"]) >= 10.0
+            ]
+
         if sort_by == "ticker_asc":
             filtered = sorted(filtered, key=lambda x: x["ticker"])
+        elif sort_by == "q_yoy_desc":
+            filtered = sorted(
+                filtered,
+                key=lambda x: (
+                    x.get("latest_quarter_yoy_pct") is None,
+                    -(float(x.get("latest_quarter_yoy_pct") or -999.0)),
+                    -(float(x.get("rs_rank") or 0.0)),
+                    x["ticker"],
+                ),
+            )
+        elif sort_by == "value_quality":
+            def _vq_sort_key(item: Dict[str, Any]) -> Tuple[int, int, float, float, str]:
+                s_rank = 0 if item.get("sepa_stage") == "PIVOT_READY" else (1 if item.get("sepa_stage") == "WATCHLIST" else 2)
+                vq_rank = 0 if _is_value_quality(item) else (1 if item.get("valuation_status") == "OK" else 2)
+                mos = float(item.get("margin_of_safety_pct") or -999.0)
+                rs = float(item.get("rs_rank") or 0.0)
+                return (s_rank, vq_rank, -mos, -rs, item["ticker"])
+
+            filtered = sorted(filtered, key=_vq_sort_key)
+        elif sort_by == "mos_desc":
+            filtered = sorted(
+                filtered,
+                key=lambda x: (
+                    x.get("valuation_status") != "OK" or x.get("margin_of_safety_pct") is None,
+                    -(float(x.get("margin_of_safety_pct") or -999.0)),
+                    -(float(x.get("rs_rank") or 0.0)),
+                    x["ticker"],
+                ),
+            )
+        elif sort_by == "roic_desc":
+            filtered = sorted(
+                filtered,
+                key=lambda x: (
+                    x.get("roic_pct") is None,
+                    -(float(x.get("roic_pct") or -999.0)),
+                    -(float(x.get("rs_rank") or 0.0)),
+                    x["ticker"],
+                ),
+            )
         elif sort_by == "filing_first":
             filtered = sorted(filtered, key=lambda x: (not bool(x.get("has_sec_filing")), not bool(x.get("has_quote")), x["priority"], x["ticker"]))
         elif sort_by == "quote_first":
@@ -241,6 +439,29 @@ class _CompanyScreenerMixin:
                     x["ticker"],
                 ),
             )
+        elif sort_by == "affordable_vcp":
+            def _affordable_vcp_key(item: Dict[str, Any]) -> Tuple[int, int, int, int, float, float, str]:
+                stage_rank = 0 if item.get("sepa_stage") == "PIVOT_READY" else (1 if item.get("sepa_stage") == "WATCHLIST" else 2)
+                d = item.get("dist_to_pivot_pct")
+                in_sweet_spot = 0 if (isinstance(d, (int, float)) and -6.0 <= float(d) <= 3.5) else 1
+                px_v = float(item.get("latest_price") or 0.0)
+                av_v = float(item.get("avg_vol_50d") or 0.0)
+                adv_val = px_v * av_v
+                min_liq = 5_000_000.0 if item.get("market") == "JP" else 2_000_000.0
+                liq_tier = 0 if adv_val >= min_liq else 1
+                dry = float(item.get("dryup_ratio")) if isinstance(item.get("dryup_ratio"), (int, float)) else 9.9
+                rs = float(item.get("rs_rank") or 0.0)
+                return (
+                    stage_rank,
+                    liq_tier,
+                    in_sweet_spot,
+                    0 if item.get("has_sec_filing") else 1,
+                    round(dry, 3),
+                    -rs,
+                    item["ticker"],
+                )
+
+            filtered = sorted(filtered, key=_affordable_vcp_key)
         elif sort_by == "sepa_pivot_near":
             def _pivot_rank_key(item: Dict[str, Any]) -> Tuple[int, float, float, str]:
                 d = item.get("dist_to_pivot_pct")
@@ -259,13 +480,38 @@ class _CompanyScreenerMixin:
         total_pages = max(1, math.ceil(total / effective_page_size)) if total > 0 else 1
         effective_page = min(effective_page, total_pages)
         start_idx = (effective_page - 1) * effective_page_size
-        paged_candidates = filtered[start_idx : start_idx + effective_page_size]
+        raw_page = filtered[start_idx : start_idx + effective_page_size]
+        paged_candidates = []
+        for item in raw_page:
+            row_copy = dict(item)
+            eff_lot = 1 if (include_odd_lot or row_copy.get("market") != "JP") else int(row_copy.get("unit_lot_shares") or 100)
+            eff_cost = _effective_cost_jpy(row_copy)
+            row_copy["effective_lot_shares"] = eff_lot
+            row_copy["min_entry_cost_jpy"] = eff_cost
+            if budget_limit is not None and eff_cost and eff_cost > 0:
+                row_copy["affordable_shares"] = int(math.floor(budget_limit / eff_cost)) * eff_lot
+            else:
+                row_copy["affordable_shares"] = None
+            paged_candidates.append(row_copy)
 
         tier0_count = sum(1 for x in all_items if x["priority"] < 50)
         ready_count = sum(1 for x in all_items if x["has_quote"])
         sepa_pivot_count = sum(1 for x in all_items if x.get("sepa_stage") == "PIVOT_READY")
         sepa_watchlist_count = sum(1 for x in all_items if x.get("sepa_stage") == "WATCHLIST")
         filings_ready_count = sum(1 for x in all_items if x.get("has_sec_filing"))
+        live_px_by_tk = {x["ticker"]: x.get("latest_price") for x in all_items}
+        value_quality_count = sum(
+            1
+            for tk, rec in (val_idx or {}).items()
+            if _is_value_quality(_merge_val_with_live_price({"latest_price": live_px_by_tk.get(tk)}, rec))
+        )
+        q_yoy_accelerated_count = sum(
+            1
+            for rec in (val_idx or {}).values()
+            if rec.get("valuation_status") != "VALUATION_NOT_APPLICABLE_NON_CORPORATE"
+            and isinstance(rec.get("latest_quarter_yoy_pct"), (int, float))
+            and float(rec["latest_quarter_yoy_pct"]) >= 10.0
+        )
 
         cat_breakdown = {
             "Growth_Equity": sum(1 for x in all_items if x.get("asset_category") == "Growth_Equity"),
@@ -278,18 +524,29 @@ class _CompanyScreenerMixin:
             {
                 "total": total,
                 "universe_total": len(all_items),
+                # 列表 = 标的池底账的上市股票 + 行情库里另外收录的基金与商品，两部分分开给出，避免各页总数对不上
+                "universe_listed_total": universe_counts(self.data_dir)["total_tickers"],
+                "universe_extra_assets": max(0, len(all_items) - universe_counts(self.data_dir)["total_tickers"]),
                 "page": effective_page,
                 "page_size": effective_page_size,
                 "total_pages": total_pages,
                 "market": m,
                 "asset_category": cat,
                 "sepa_stage": sepa_f,
+                "value_only": value_only,
+                "q_yoy_only": q_yoy_only,
+                "fx_usdjpy": round(fx_usdjpy, 3),
+                "max_budget_jpy": budget_limit,
+                "include_odd_lot": include_odd_lot,
                 "total_qualified_count": total,
                 "tier0_pivot_ready_count": tier0_count,
                 "tier1_watchlist_count": ready_count,
                 "sepa_pivot_count": sepa_pivot_count,
                 "sepa_watchlist_count": sepa_watchlist_count,
                 "filings_ready_count": filings_ready_count,
+                "value_quality_count": value_quality_count,
+                "q_yoy_accelerated_count": q_yoy_accelerated_count,
+                "value_index_size": len(val_idx or {}),
                 "asset_category_breakdown": cat_breakdown,
                 "candidates": paged_candidates,
             },
@@ -305,26 +562,10 @@ class _CompanyScreenerMixin:
         if not db_path.exists():
             return {"total_events_count": 0, "recent_events": [], "sotp_impact": None}
 
-        # 构建搜索别名集合
-        aliases = {clean_t}
+        # 搜索别名：代码、调用方给的名字，再加名称表简称、官方登记名与检索补充词
+        aliases = {clean_t, *company_aliases(clean_t)}
         if company_name and company_name.strip():
             aliases.add(company_name.strip())
-        cn_aliases = {
-            "NVDA": ["英伟达", "NVIDIA", "BLACKWELL"],
-            "TSM": ["台积电", "TSMC"],
-            "MSFT": ["微软", "MICROSOFT", "AZURE"],
-            "AAPL": ["苹果", "APPLE", "IPHONE"],
-            "GOOGL": ["谷歌", "GOOGLE", "ALPHABET"],
-            "AMZN": ["亚马逊", "AMAZON", "AWS"],
-            "META": ["META", "FACEBOOK"],
-            "AMD": ["超微半导体", "AMD"],
-            "INTC": ["英特尔", "INTEL"],
-            "8035": ["东京电子", "TOKYO ELECTRON"],
-            "6758": ["索尼", "SONY"],
-            "7203": ["丰田", "TOYOTA"],
-        }
-        for alias in cn_aliases.get(clean_t, []):
-            aliases.add(alias)
 
         # 单一事实来源 (SSOT)：直接复用已有的规范化雷达事件检索流水线，杜绝重复SQL查询与二次转换
         radar_data = self._read_radar_events_and_cycles(limit=1000)
@@ -336,9 +577,9 @@ class _CompanyScreenerMixin:
             entities = [str(x).strip().upper() for x in (ev.get("involved_entities") or []) if str(x).strip()]
             entities_set = set(entities)
             entities_str = " ".join(entities)
+            # 只按涉及主体与原标题匹配；摘要是派生文字，不参与匹配
             title_str = ev.get("title") or ""
-            impact_str = ev.get("micro_physical_impact") or ""
-            haystack = f"{entities_str} {title_str} {impact_str}"
+            haystack = f"{entities_str} {title_str}"
             haystack_lower = haystack.lower()
 
             hit = clean_t in entities_set
@@ -349,8 +590,10 @@ class _CompanyScreenerMixin:
                     a_clean = a.strip()
                     if len(a_clean) < 2 and a_clean.upper() != clean_t:
                         continue
-                    # 严格单词/代码边界匹配，杜绝 "1306" 误命中 SEC CIK "0001661306"
-                    if re.search(rf"(?<![A-Za-z0-9]){re.escape(a_clean)}(?![A-Za-z0-9])", haystack, re.IGNORECASE):
+                    # 短纯字母代码 (如 ALL/IT/NOW) 强制大小写精确匹配，防止小写英文词 ("all-female") 误触发
+                    is_short_word_ticker = a_clean == clean_t and len(a_clean) <= 4 and a_clean.isalpha()
+                    flags = 0 if is_short_word_ticker else re.IGNORECASE
+                    if re.search(rf"(?<![A-Za-z0-9]){re.escape(a_clean)}(?![A-Za-z0-9])", haystack, flags):
                         hit = True
                         break
             if hit:
@@ -402,145 +645,14 @@ class _CompanyScreenerMixin:
 
         cat_val = asset_cat.value if hasattr(asset_cat, "value") else str(asset_cat)
         qmap = quotes_map or {}
+        static_cfg = _safe_read_json(
+            Path(__file__).resolve().parents[2] / "config" / "multi_asset_static_profiles.json",
+            {},
+        )
+        static_cfg = static_cfg if isinstance(static_cfg, dict) else {}
 
-        # 1. ETF 穿透档案 (Broad_Or_Sector_ETF)
         if asset_cat == AssetCategory.BROAD_OR_SECTOR_ETF:
-            etf_db = {
-                "SPY": {
-                    "benchmark_index": "标普500指数 (S&P 500 Index)",
-                    "expense_ratio_pct": 0.09,
-                    "tracking_error_bps": 1.8,
-                    "aum_billions": 585.2,
-                    "holdings_count": 503,
-                    "top_holdings": [
-                        {"ticker": "NVDA", "name": "英伟达", "weight_pct": 7.4},
-                        {"ticker": "MSFT", "name": "微软", "weight_pct": 6.8},
-                        {"ticker": "AAPL", "name": "苹果", "weight_pct": 6.5},
-                        {"ticker": "AMZN", "name": "亚马逊", "weight_pct": 3.9},
-                        {"ticker": "META", "name": "Meta", "weight_pct": 2.7},
-                        {"ticker": "GOOGL", "name": "谷歌", "weight_pct": 2.3},
-                        {"ticker": "BRK.B", "name": "伯克希尔B", "weight_pct": 1.9},
-                        {"ticker": "LLY", "name": "礼来", "weight_pct": 1.6},
-                        {"ticker": "AVGO", "name": "博通", "weight_pct": 1.5},
-                        {"ticker": "TSLA", "name": "特斯拉", "weight_pct": 1.4},
-                    ],
-                    "style_factors": {
-                        "market_cap_style": "大盘核心混合型 (Large-Cap Blend)",
-                        "beta_to_sp500": 1.00,
-                        "dividend_yield_pct": 1.25,
-                        "interest_rate_duration_years": 0.0,
-                    },
-                    "rate_cut_sensitivity": "偏多 (基准降息提振核心蓝筹整体估值与流动性溢价)",
-                    "rebalance_frequency": "季度再平衡 (Quarterly)",
-                    "data_basis": "CURATED_PROSPECTUS_BASELINE",
-                },
-                "QQQ": {
-                    "benchmark_index": "纳斯达克100指数 (Nasdaq-100 Index)",
-                    "expense_ratio_pct": 0.20,
-                    "tracking_error_bps": 3.2,
-                    "aum_billions": 310.5,
-                    "holdings_count": 101,
-                    "top_holdings": [
-                        {"ticker": "NVDA", "name": "英伟达", "weight_pct": 9.1},
-                        {"ticker": "AAPL", "name": "苹果", "weight_pct": 8.4},
-                        {"ticker": "MSFT", "name": "微软", "weight_pct": 7.9},
-                        {"ticker": "AMZN", "name": "亚马逊", "weight_pct": 5.2},
-                        {"ticker": "META", "name": "Meta", "weight_pct": 4.8},
-                        {"ticker": "AVGO", "name": "博通", "weight_pct": 4.6},
-                        {"ticker": "GOOGL", "name": "谷歌", "weight_pct": 3.1},
-                        {"ticker": "TSLA", "name": "特斯拉", "weight_pct": 2.8},
-                        {"ticker": "COST", "name": "开市客", "weight_pct": 2.4},
-                        {"ticker": "NFLX", "name": "奈飞", "weight_pct": 2.1},
-                    ],
-                    "style_factors": {
-                        "market_cap_style": "大盘科技动量成长型 (Large-Cap Tech Growth)",
-                        "beta_to_sp500": 1.18,
-                        "dividend_yield_pct": 0.58,
-                        "interest_rate_duration_years": 0.0,
-                    },
-                    "rate_cut_sensitivity": "极高弹性 (科技长久期远期自由现金流对贴现率高度敏感)",
-                    "rebalance_frequency": "年度/季度动态再平衡",
-                    "data_basis": "CURATED_PROSPECTUS_BASELINE",
-                },
-                "SMH": {
-                    "benchmark_index": "MVIS 费城半导体 25 指数",
-                    "expense_ratio_pct": 0.35,
-                    "tracking_error_bps": 4.5,
-                    "aum_billions": 24.8,
-                    "holdings_count": 25,
-                    "top_holdings": [
-                        {"ticker": "NVDA", "name": "英伟达", "weight_pct": 20.5},
-                        {"ticker": "TSM", "name": "台积电 ADR", "weight_pct": 13.2},
-                        {"ticker": "AVGO", "name": "博通", "weight_pct": 7.8},
-                        {"ticker": "ASML", "name": "阿斯麦", "weight_pct": 5.4},
-                        {"ticker": "AMD", "name": "超微半导体", "weight_pct": 5.1},
-                        {"ticker": "QCOM", "name": "高通", "weight_pct": 4.8},
-                        {"ticker": "TXN", "name": "德州仪器", "weight_pct": 4.3},
-                        {"ticker": "AMAT", "name": "应用材料", "weight_pct": 4.1},
-                        {"ticker": "MU", "name": "美光科技", "weight_pct": 3.9},
-                        {"ticker": "ADI", "name": "亚德诺", "weight_pct": 3.5},
-                    ],
-                    "style_factors": {
-                        "market_cap_style": "前沿芯片先进制程与算力垄断",
-                        "beta_to_sp500": 1.45,
-                        "dividend_yield_pct": 0.45,
-                        "interest_rate_duration_years": 0.0,
-                    },
-                    "rate_cut_sensitivity": "超高弹性 (半导体超级资本开支与宽松流动性双轮共振)",
-                    "rebalance_frequency": "半年度再平衡 (Semi-Annually)",
-                    "data_basis": "CURATED_PROSPECTUS_BASELINE",
-                },
-                "SCHD": {
-                    "benchmark_index": "道琼斯美国红利100指数 (Dow Jones U.S. Dividend 100)",
-                    "expense_ratio_pct": 0.06,
-                    "tracking_error_bps": 2.1,
-                    "aum_billions": 58.4,
-                    "holdings_count": 104,
-                    "top_holdings": [
-                        {"ticker": "LMT", "name": "洛克希德马丁", "weight_pct": 4.4},
-                        {"ticker": "AVGO", "name": "博通", "weight_pct": 4.1},
-                        {"ticker": "ABBV", "name": "艾伯维", "weight_pct": 4.0},
-                        {"ticker": "CSCO", "name": "思科", "weight_pct": 3.9},
-                        {"ticker": "HD", "name": "家得宝", "weight_pct": 3.8},
-                        {"ticker": "MRK", "name": "默沙东", "weight_pct": 3.7},
-                        {"ticker": "AMGN", "name": "安进", "weight_pct": 3.6},
-                        {"ticker": "CVX", "name": "雪佛龙", "weight_pct": 3.5},
-                        {"ticker": "PEP", "name": "百事可乐", "weight_pct": 3.4},
-                        {"ticker": "TXN", "name": "德州仪器", "weight_pct": 3.3},
-                    ],
-                    "style_factors": {
-                        "market_cap_style": "高自由现金流造血与高质量防御红利",
-                        "beta_to_sp500": 0.78,
-                        "dividend_yield_pct": 3.42,
-                        "interest_rate_duration_years": 0.0,
-                    },
-                    "rate_cut_sensitivity": "防御稳健 (降息周期中具备极强债券替代吸引力与抗震屏障)",
-                    "rebalance_frequency": "年度严格筛选 + 季度调整",
-                    "data_basis": "CURATED_PROSPECTUS_BASELINE",
-                },
-                "TLT": {
-                    "benchmark_index": "ICE 美国20+年期国债指数 (U.S. Treasury 20+ Year)",
-                    "expense_ratio_pct": 0.15,
-                    "tracking_error_bps": 3.0,
-                    "aum_billions": 52.1,
-                    "holdings_count": 42,
-                    "top_holdings": [
-                        {"ticker": "US-T-4.25", "name": "美债 4.25% 2054", "weight_pct": 12.4},
-                        {"ticker": "US-T-4.00", "name": "美债 4.00% 2053", "weight_pct": 11.8},
-                        {"ticker": "US-T-3.875", "name": "美债 3.875% 2053", "weight_pct": 9.5},
-                        {"ticker": "US-T-4.375", "name": "美债 4.375% 2054", "weight_pct": 8.2},
-                    ],
-                    "style_factors": {
-                        "market_cap_style": "超长久期无风险主权利率债",
-                        "beta_to_sp500": -0.25,
-                        "dividend_yield_pct": 4.12,
-                        "interest_rate_duration_years": 16.8,
-                    },
-                    "rate_cut_sensitivity": "极致正向凸性 (久期 16.8 年，基准利率每下行 100bps，净值上涨约 16.8%)",
-                    "rebalance_frequency": "月度再平衡 (Monthly)",
-                    "data_basis": "CURATED_PROSPECTUS_BASELINE",
-                },
-            }
+            etf_db = static_cfg.get("etf_db") or {}
             verified_etfs_doc = _safe_read_json(self.data_dir / "multi_asset" / "etf_profiles_verified.json", {})
             verified_etf_prof = (
                 (verified_etfs_doc.get("profiles") or {}).get(clean_ticker)
@@ -575,7 +687,6 @@ class _CompanyScreenerMixin:
                 "dividend_profile": None,
             }
 
-        # 2. 黄金与贵金属大宗商品 (Gold_And_Commodity)
         if asset_cat == AssetCategory.GOLD_AND_COMMODITY:
             tnx_q = qmap.get("^TNX") or {}
             live_tnx = tnx_q.get("price") if (tnx_q.get("is_valid") and isinstance(tnx_q.get("price"), (int, float)) and tnx_q["price"] > 0) else None
@@ -583,145 +694,44 @@ class _CompanyScreenerMixin:
             slv_q = qmap.get("SLV") or {}
             gld_px = gld_q.get("price") if (gld_q.get("is_valid") and isinstance(gld_q.get("price"), (int, float)) and gld_q["price"] > 0) else None
             slv_px = slv_q.get("price") if (slv_q.get("is_valid") and isinstance(slv_q.get("price"), (int, float)) and slv_q["price"] > 0) else None
-            # GLD ≈ 0.093 oz 黄金, SLV ≈ 0.91 oz 白银 -> 估算现货金银比 ≈ (GLD / 0.093) / (SLV / 0.91)
             live_gs_ratio = (
                 round((float(gld_px) / 0.093) / (float(slv_px) / 0.91), 1)
                 if (gld_px and slv_px and slv_px > 0)
                 else None
             )
-
-            comm_db = {
-                "GLD": {
-                    "asset_sub_type": "实物黄金信托 (Physical Gold Trust)",
-                    "backing_type": "100% 伦敦合格交割实物金条 (Allocated Gold Bullion)",
-                    "real_yield_10y_tips_pct": 1.82,
-                    "real_yield_elasticity": -0.85,
-                    "central_bank_buying_trend": "全球主权央行去美元化储备配置，近14个季度累计净增持 > 2,800吨（静态公开统计）",
-                    "physical_premium_pct": 1.25,
-                    "gold_silver_ratio": live_gs_ratio,
-                    "live_10y_nominal_yield_pct": round(float(live_tnx), 2) if live_tnx else None,
-                    "aisc_cost_per_oz": None,
-                    "vault_location": "汇丰银行伦敦地下金库 (HSBC Bank plc, London)",
-                    "inflation_hedge_rating": "Tier-0 主权货币对冲资产与抗通胀锚",
-                    "data_basis": "LIVE_MACRO_LINKED" if (live_gs_ratio or live_tnx) else "CURATED_MACRO_BASELINE",
-                },
-                "IAU": {
-                    "asset_sub_type": "超低费率实物黄金信托 (iShares Gold Trust)",
-                    "backing_type": "100% 摩根大通金库保管实物金条",
-                    "real_yield_10y_tips_pct": 1.82,
-                    "real_yield_elasticity": -0.85,
-                    "central_bank_buying_trend": "主权基金与长线养老金黄金定投储备底仓（公开托管披露）",
-                    "physical_premium_pct": 1.18,
-                    "gold_silver_ratio": live_gs_ratio,
-                    "live_10y_nominal_yield_pct": round(float(live_tnx), 2) if live_tnx else None,
-                    "aisc_cost_per_oz": None,
-                    "vault_location": "伦敦与纽约高安全金库 (JPMorgan Vaults)",
-                    "inflation_hedge_rating": "Tier-0 低摩擦实物黄金对冲工具",
-                    "data_basis": "LIVE_MACRO_LINKED" if (live_gs_ratio or live_tnx) else "CURATED_MACRO_BASELINE",
-                },
-                "SLV": {
-                    "asset_sub_type": "实物白银信托 (iShares Silver Trust)",
-                    "backing_type": "100% 伦敦金银市场协会实物白银 (LBMA Good Delivery)",
-                    "real_yield_10y_tips_pct": 1.82,
-                    "real_yield_elasticity": -1.25,
-                    "central_bank_buying_trend": "全球光伏银浆硬需求与电气化工业刚需拉动",
-                    "physical_premium_pct": 2.10,
-                    "gold_silver_ratio": live_gs_ratio,
-                    "live_10y_nominal_yield_pct": round(float(live_tnx), 2) if live_tnx else None,
-                    "aisc_cost_per_oz": None,
-                    "vault_location": "摩根大通伦敦金库",
-                    "inflation_hedge_rating": "货币对冲与工业硬刚需双重弹性放大器",
-                    "data_basis": "LIVE_MACRO_LINKED" if (live_gs_ratio or live_tnx) else "CURATED_MACRO_BASELINE",
-                },
-                "NEM": {
-                    "asset_sub_type": "全球特级金矿运营商 (Newmont Corporation)",
-                    "backing_type": "内华达黄金、Boddington、Cadia 等全球长寿金铜矿山",
-                    "real_yield_10y_tips_pct": 1.82,
-                    "real_yield_elasticity": -1.80,
-                    "central_bank_buying_trend": "金价高位运行拉动矿业采矿利润与自由现金流弹性",
+            comm_db = static_cfg.get("comm_db") or {}
+            raw_comm = comm_db.get(clean_ticker)
+            comm_basis = "LIVE_MACRO_LINKED" if (live_gs_ratio or live_tnx) else (
+                "CURATED_MACRO_BASELINE" if raw_comm else "UNVERIFIED_UNFETCHED"
+            )
+            comm_prof = {
+                **(raw_comm or {
+                    "asset_sub_type": f"{company_name} 贵金属与资源关联资产",
+                    "backing_type": "待补采托管报告或矿山储量年报",
+                    "real_yield_10y_tips_pct": None,
+                    "real_yield_elasticity": None,
+                    "central_bank_buying_trend": "需结合最新央行购金月度公报与美债实际利率轨迹跟踪",
                     "physical_premium_pct": None,
-                    "gold_silver_ratio": live_gs_ratio,
-                    "live_10y_nominal_yield_pct": round(float(live_tnx), 2) if live_tnx else None,
-                    "aisc_cost_per_oz": 1380.0,
-                    "vault_location": "全球已探明与在产黄金储量公开年报披露",
-                    "inflation_hedge_rating": "高经营杠杆金矿股权资产",
-                    "data_basis": "LIVE_MACRO_LINKED" if (live_gs_ratio or live_tnx) else "CURATED_MACRO_BASELINE",
-                },
-            }
-            comm_prof = comm_db.get(clean_ticker) or {
-                "asset_sub_type": f"{company_name} 贵金属与资源关联资产",
-                "backing_type": "待补采托管报告或矿山储量年报",
-                "real_yield_10y_tips_pct": None,
-                "real_yield_elasticity": None,
-                "central_bank_buying_trend": "需结合最新央行购金月度公报与美债实际利率轨迹跟踪",
-                "physical_premium_pct": None,
+                    "aisc_cost_per_oz": None,
+                    "vault_location": "待核验托管行披露",
+                    "inflation_hedge_rating": "贵金属通胀对冲资产（细分参数待归档）",
+                }),
                 "gold_silver_ratio": live_gs_ratio,
                 "live_10y_nominal_yield_pct": round(float(live_tnx), 2) if live_tnx else None,
-                "aisc_cost_per_oz": None,
-                "vault_location": "待核验托管行披露",
-                "inflation_hedge_rating": "贵金属通胀对冲资产（细分参数待归档）",
-                "data_basis": "LIVE_MACRO_LINKED" if (live_gs_ratio or live_tnx) else "UNVERIFIED_UNFETCHED",
+                "data_basis": comm_basis,
             }
-            basis = comm_prof.get("data_basis")
             return {
                 "asset_category": cat_val,
                 "category_name_zh": "黄金与特级贵金属资产体系",
-                "data_basis": basis,
-                "data_basis_zh": "实时 ^TNX/金银比价联动 + 公开托管基准" if basis == "LIVE_MACRO_LINKED" else "公开托管基准 / 细分参数待补采",
+                "data_basis": comm_basis,
+                "data_basis_zh": "实时 ^TNX/金银比价联动 + 公开托管基准" if comm_basis == "LIVE_MACRO_LINKED" else "公开托管基准 / 细分参数待补采",
                 "etf_profile": None,
                 "commodity_profile": comm_prof,
                 "dividend_profile": None,
             }
 
-        # 3. 高股息防御与公用事业 (Dividend_And_Defensive)
         if asset_cat == AssetCategory.DIVIDEND_AND_DEFENSIVE:
-            div_db = {
-                "SCHD": {
-                    "dividend_yield_pct": 3.42,
-                    "payout_ratio_pct": 41.5,
-                    "consecutive_dividend_growth_years": 12,
-                    "free_cash_flow_coverage_ratio": 2.8,
-                    "downside_volatility_pct": 8.5,
-                    "defensive_moat_type": "严选连续10年增息、高ROE及强自由现金流造血的100只美股核心蓝筹",
-                    "data_basis": "CURATED_PROSPECTUS_BASELINE",
-                },
-                "VIG": {
-                    "dividend_yield_pct": 1.78,
-                    "payout_ratio_pct": 38.0,
-                    "consecutive_dividend_growth_years": 18,
-                    "free_cash_flow_coverage_ratio": 3.2,
-                    "downside_volatility_pct": 9.1,
-                    "defensive_moat_type": "聚焦持续提息的高质量成长型蓝筹 (如微软、苹果、Visa、强生)",
-                    "data_basis": "CURATED_PROSPECTUS_BASELINE",
-                },
-                "7203": {
-                    "dividend_yield_pct": 3.10,
-                    "payout_ratio_pct": 28.5,
-                    "consecutive_dividend_growth_years": 10,
-                    "free_cash_flow_coverage_ratio": 3.5,
-                    "downside_volatility_pct": 12.1,
-                    "defensive_moat_type": "精益生产与全球混动 HEV 垄断级造血，在手净现金充足，回购与分红双轮驱动",
-                    "data_basis": "CURATED_PROSPECTUS_BASELINE",
-                },
-                "6501": {
-                    "dividend_yield_pct": 2.40,
-                    "payout_ratio_pct": 32.0,
-                    "consecutive_dividend_growth_years": 8,
-                    "free_cash_flow_coverage_ratio": 2.6,
-                    "downside_volatility_pct": 14.5,
-                    "defensive_moat_type": "变压器电网与数据中心电力设备进入超级景气周期，现金牛业务护城河坚实",
-                    "data_basis": "CURATED_PROSPECTUS_BASELINE",
-                },
-                "LLY": {
-                    "dividend_yield_pct": 0.65,
-                    "payout_ratio_pct": 65.0,
-                    "consecutive_dividend_growth_years": 11,
-                    "free_cash_flow_coverage_ratio": 2.1,
-                    "downside_volatility_pct": 15.2,
-                    "defensive_moat_type": "GLP-1 替尔泊肽代谢减重与多奈单抗专利壁垒，长期自由现金流造血确定性极高",
-                    "data_basis": "CURATED_PROSPECTUS_BASELINE",
-                },
-            }
+            div_db = static_cfg.get("div_db") or {}
             div_prof = div_db.get(clean_ticker) or {
                 "dividend_yield_pct": None,
                 "payout_ratio_pct": None,

@@ -17,18 +17,28 @@ import re
 import sys
 import time
 from typing import Any, Dict, List, Optional, Tuple, Union
-import urllib.request
-import urllib.error
 
 from .filing_mapper import (
     OfficialFilingMapper,
     BalanceSheetIdentityError,
     IncompleteFilingFactError,
 )
+from . import sec_xbrl_tags as _tags
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CACHE_DIR = ROOT / "data" / "official_filings" / "sec"
-DEFAULT_USER_AGENT = "ShuiyuanResearch/1.0 (investment-research@shuiyuan.local)"
+# 财报来源标记：三表取自 SEC 官方 XBRL 底账（companyfacts）。人工整理的批量档案没有此标记。
+OFFICIAL_SEC_PROVENANCE = "SEC_EDGAR_COMPANYFACTS"
+# deprecated（2026-12-03）：原值为虚构联系邮箱，不符合 SEC 访问规范；在线拉取已停用，仅保留参数签名兼容。
+DEFAULT_USER_AGENT = ""
+
+
+class SecOnlineAccessDisabledError(RuntimeError):
+    """零配置政策（2026-12-03 用户确认）：不在线访问 SEC EDGAR。
+
+    SEC 要求自动化访问声明真实联系身份，属于“身份配置”，与零配置政策冲突。
+    已归档在 data/official_filings/sec/ 的原件仍可只读解析；缺原件的标的转入 AI 浏览器补数。
+    """
 
 
 @dataclass
@@ -79,6 +89,7 @@ class SecExtractedFinancialFacts:
     prior_fiscal_year_end: Optional[str] = None
     revenue_prior: Optional[float] = None
     gross_profit_prior: Optional[float] = None
+    cost_of_revenue_basis: Optional[str] = None  # None 为常规口径；COGS_BASIS_EXCL_DA 为不含折旧摊销
     operating_income_prior: Optional[float] = None
     net_income_prior: Optional[float] = None
     total_assets_prior: Optional[float] = None
@@ -91,175 +102,62 @@ class SecExtractedFinancialFacts:
     total_debt_prior: Optional[float] = None
     revenue_cagr_3y: Optional[float] = None
     fcf_cagr_3y: Optional[float] = None
+    intangible_capex: Optional[float] = None
+    operating_income_basis: str = "REPORTED"  # REPORTED：年报单列；PRETAX_PLUS_INTEREST：未单列，按税前利润 + 利息费用推算
+
+
+def effective_tax_rate(tax_expense: Optional[float], pretax_income: Optional[float]) -> Optional[float]:
+    """实际税率 = 所得税 / 税前利润；税前亏损或税额异常（超过税前利润六成）时不给，结果限在 5%~45%。"""
+    if tax_expense is None or pretax_income is None or pretax_income <= 0 or not 0.0 <= tax_expense <= pretax_income * 0.60:
+        return None
+    return round(max(0.05, min(0.45, tax_expense / pretax_income)), 4)
 
 
 class OfficialSecEdgarCollector:
     """官方 SEC EDGAR 财务事实采集与三表对齐提取引擎."""
 
-    REVENUE_TAGS = (
-        "Revenues",
-        "RevenuesNetOfInterestExpense",
-        "RevenueFromContractWithCustomerExcludingAssessedTax",
-        "RevenueFromContractWithCustomerIncludingAssessedTax",
-        "SalesRevenueNet",
-        "SalesRevenueGoodsNet",
-        "TotalRevenuesAndOtherIncome",
-        "Revenue",
-        "RevenueFromContractsWithCustomers",
-        "RevenueFromSaleOfGoods",
-        "RevenueAndOperatingIncome",
-        "OperatingRevenue",
-        "InterestAndDividendIncomeOperating",
-        "InterestIncomeExpenseNet",
-        "InterestIncomeOperating",
-    )
+    REVENUE_TAGS = _tags.REVENUE_TAGS
+    OPERATING_EXPENSES_TAGS = _tags.OPERATING_EXPENSES_TAGS
+    COGS_TAGS = _tags.COGS_TAGS
+    OP_INCOME_TAGS = _tags.OP_INCOME_TAGS
+    NET_INCOME_TAGS = _tags.NET_INCOME_TAGS
+    CFO_TAGS = _tags.CFO_TAGS
+    CAPEX_TAGS = _tags.CAPEX_TAGS
+    INTANGIBLE_CAPEX_TAGS = _tags.INTANGIBLE_CAPEX_TAGS
+    CASH_TAGS = _tags.CASH_TAGS
+    TOTAL_DEBT_TAGS = _tags.TOTAL_DEBT_TAGS
+    SHARES_TAGS = _tags.SHARES_TAGS
+    INVENTORY_TAGS = _tags.INVENTORY_TAGS
+    TAX_EXPENSE_TAGS = _tags.TAX_EXPENSE_TAGS
+    PRETAX_INCOME_TAGS = _tags.PRETAX_INCOME_TAGS
+    INTEREST_EXPENSE_TAGS = _tags.INTEREST_EXPENSE_TAGS
+    SHORT_TERM_DEBT_TAGS = _tags.SHORT_TERM_DEBT_TAGS
+    LONG_TERM_DEBT_TAGS = _tags.LONG_TERM_DEBT_TAGS
+    DEPRECIATION_TAGS = _tags.DEPRECIATION_TAGS
+    AR_TAGS = _tags.AR_TAGS
+    CURRENT_ASSETS_TAGS = _tags.CURRENT_ASSETS_TAGS
+    CURRENT_LIAB_TAGS = _tags.CURRENT_LIAB_TAGS
+    RETAINED_EARNINGS_TAGS = _tags.RETAINED_EARNINGS_TAGS
+    PPE_NET_TAGS = _tags.PPE_NET_TAGS
+    SGA_TAGS = _tags.SGA_TAGS
+    SBC_TAGS = _tags.SBC_TAGS
 
-    OPERATING_EXPENSES_TAGS = (
-        "CostsAndExpenses",
-        "OperatingExpenses",
-        "OperatingCostsAndExpenses",
-        "CostAndExpenses",
-        "TotalOperatingExpenses",
-    )
+    @classmethod
+    def _fetch_sec_json(
+        cls,
+        url: str,
+        user_agent: str = DEFAULT_USER_AGENT,
+        timeout: float = 15.0,
+        cik_label: str = "",
+    ) -> Dict[str, Any]:
+        """deprecated（2026-12-03）：零配置政策下停用在线请求，直接抛出 SecOnlineAccessDisabledError。
 
-    COGS_TAGS = (
-        "CostOfGoodsAndServicesSold",
-        "CostOfRevenue",
-        "CostOfGoodsSold",
-        "CostOfSales",
-    )
-
-    OP_INCOME_TAGS = (
-        "OperatingIncomeLoss",
-        "ProfitLossFromOperatingActivities",
-        "OperatingProfit",
-        "OperatingIncome",
-        "ProfitLossBeforeTax",
-    )
-
-    NET_INCOME_TAGS = (
-        "NetIncomeLoss",
-        "ProfitLoss",
-        "ProfitLossAttributableToOwnersOfParent",
-        "ProfitLossFromContinuingOperations",
-    )
-
-    CFO_TAGS = (
-        "NetCashProvidedByUsedInOperatingActivities",
-        "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
-        "CashFlowsFromUsedInOperatingActivities",
-    )
-
-    CAPEX_TAGS = (
-        "PaymentsToAcquirePropertyPlantAndEquipment",
-        "PaymentsToAcquireProductiveAssets",
-        "PaymentsToAcquirePropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAsset",
-        "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",
-        "PurchaseOfPropertyPlantAndEquipmentAndIntangibleAssets",
-    )
-
-    CASH_TAGS = (
-        "CashAndCashEquivalentsAtCarryingValue",
-        "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
-        "CashAndCashEquivalents",
-        "Cash",
-    )
-
-    TOTAL_DEBT_TAGS = (
-        "LongTermDebtAndFinanceLeaseObligationsIncludingCurrentMaturities",
-        "DebtAndFinanceLeaseObligations",
-        "LongTermDebtNoncurrent",
-        "Borrowings",
-        "NoncurrentBorrowings",
-        "CurrentBorrowings",
-    )
-
-    SHARES_TAGS = (
-        "WeightedAverageNumberOfDilutedSharesOutstanding",
-        "WeightedAverageNumberOfSharesOutstandingBasic",
-        "EntityCommonStockSharesOutstanding",
-        "WeightedAverageShares",
-        "AdjustedWeightedAverageShares",
-    )
-
-    INVENTORY_TAGS = (
-        "InventoryNet",
-        "Inventories",
-        "InventoryFinishedGoodsNetOfReserves",
-    )
-
-    TAX_EXPENSE_TAGS = (
-        "IncomeTaxExpenseBenefit",
-        "IncomeTaxExpense",
-    )
-
-    PRETAX_INCOME_TAGS = (
-        "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
-        "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments",
-        "IncomeLossFromContinuingOperationsBeforeIncomeTaxesDomestic",
-        "ProfitLossBeforeTax",
-    )
-
-    INTEREST_EXPENSE_TAGS = (
-        "InterestExpense",
-        "InterestExpenseDebt",
-        "InterestAndDebtExpense",
-    )
-
-    SHORT_TERM_DEBT_TAGS = (
-        "DebtCurrent",
-        "ShortTermBorrowings",
-        "LongTermDebtCurrent",
-        "CurrentBorrowings",
-    )
-
-    LONG_TERM_DEBT_TAGS = (
-        "LongTermDebtNoncurrent",
-        "LongTermDebt",
-        "NoncurrentBorrowings",
-    )
-
-    DEPRECIATION_TAGS = (
-        "DepreciationDepletionAndAmortization",
-        "DepreciationAndAmortization",
-        "Depreciation",
-    )
-
-    AR_TAGS = (
-        "AccountsReceivableNetCurrent",
-        "ReceivablesNetCurrent",
-        "AccountsReceivableNet",
-    )
-
-    CURRENT_ASSETS_TAGS = (
-        "AssetsCurrent",
-        "CurrentAssets",
-    )
-
-    CURRENT_LIAB_TAGS = (
-        "LiabilitiesCurrent",
-        "CurrentLiabilities",
-    )
-
-    RETAINED_EARNINGS_TAGS = (
-        "RetainedEarningsAccumulatedDeficit",
-        "RetainedEarnings",
-    )
-
-    PPE_NET_TAGS = (
-        "PropertyPlantAndEquipmentNet",
-        "PropertyPlantAndEquipment",
-    )
-
-    SGA_TAGS = (
-        "SellingGeneralAndAdministrativeExpense",
-        "GeneralAndAdministrativeExpense",
-    )
-
-    SBC_TAGS = (
-        "AllocatedShareBasedCompensationExpense",
-        "ShareBasedCompensation",
-    )
+        原实现（urllib 直连 data.sec.gov + gzip 解压）见 Git 历史提交 7c635ad9。
+        """
+        raise SecOnlineAccessDisabledError(
+            f"零配置政策：已停用 SEC 在线拉取（CIK={cik_label or '-'}）。"
+            "请经 AI 浏览器下载官方原件并导入 data/official_filings/sec/ 后再解析。"
+        )
 
     @classmethod
     def fetch_company_facts_by_cik(
@@ -281,37 +179,147 @@ class OfficialSecEdgarCollector:
 
         if local_path.exists() and not force_refresh:
             try:
-                data = json.loads(local_path.read_text(encoding="utf-8"))
-                return data
+                return json.loads(local_path.read_text(encoding="utf-8"))
             except Exception:
                 pass
 
         url = f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik_str}.json"
-        req = urllib.request.Request(
-            url,
-            headers={
-                "User-Agent": user_agent,
-                "Accept-Encoding": "gzip, deflate",
-                "Host": "data.sec.gov",
-            },
-        )
+        data = cls._fetch_sec_json(url, user_agent=user_agent, timeout=timeout, cik_label=cik_str)
+        local_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        return data
 
+    @classmethod
+    def fetch_company_submission_metadata(
+        cls,
+        cik: Union[int, str],
+        user_agent: str = DEFAULT_USER_AGENT,
+        timeout: float = 15.0,
+    ) -> Dict[str, Any]:
+        """按 CIK 获取 SEC 官方 Submissions 注册元数据（权威 SIC 行业分类、交易所与财年末）."""
+        cik_str = str(cik).strip().zfill(10)
+        url = f"https://data.sec.gov/submissions/CIK{cik_str}.json"
+        sub = cls._fetch_sec_json(url, user_agent=user_agent, timeout=timeout, cik_label=cik_str)
+        return {
+            "cik": cik_str,
+            "sic": str(sub.get("sic") or "").strip(),
+            "sic_desc": str(sub.get("sicDescription") or "").strip(),
+            "exchanges": list(sub.get("exchanges") or []),
+            "fye": str(sub.get("fiscalYearEnd") or "").strip(),
+            "entity_type": str(sub.get("entityType") or "").strip(),
+            "name": str(sub.get("name") or "").strip(),
+        }
+
+    @staticmethod
+    def _collect_annual_series(
+        tag_list: Tuple[str, ...],
+        namespaces: List[Dict[str, Any]],
+        prefer_currency: Optional[str] = None,
+    ) -> Dict[str, Tuple[float, Dict[str, Any]]]:
+        """提取所有年报表格项的截至日期序列 (涵盖 US-GAAP 与 IFRS 国际准则；流量项优先满一年口径)."""
+        res: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+        pref_u = prefer_currency.upper() if prefer_currency else None
+        for ns in namespaces:
+            if not ns:
+                continue
+            for tag in tag_list:
+                if tag not in ns:
+                    continue
+                units = ns[tag].get("units", {})
+                if pref_u and pref_u in units:
+                    iter_units = [pref_u]
+                else:
+                    iter_units = list(units.keys())
+                for u in iter_units:
+                    for it in units[u]:
+                        is_annual_standard = it.get("form") in ("10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A")
+                        is_annual_6k = it.get("form") in ("6-K", "6-K/A") and it.get("fp") == "FY"
+                        if is_annual_standard or is_annual_6k:
+                            end_dt = it.get("end")
+                            val = it.get("val")
+                            if end_dt and val is not None and isinstance(val, (int, float)):
+                                item = dict(it)
+                                item["_unit"] = u
+                                dur_days = None
+                                st_dt = it.get("start")
+                                if st_dt:
+                                    try:
+                                        dur_days = (datetime.fromisoformat(end_dt[:10]) - datetime.fromisoformat(st_dt[:10])).days
+                                    except ValueError:
+                                        dur_days = None
+                                item["_is_full_year"] = True if (dur_days is None or dur_days >= 300) else False
+                                prev = res.get(end_dt)
+                                if prev is None:
+                                    res[end_dt] = (float(val), item)
+                                else:
+                                    prev_fy = prev[1].get("_is_full_year", True)
+                                    cur_fy = item["_is_full_year"]
+                                    if (cur_fy and not prev_fy) or (
+                                        cur_fy == prev_fy and it.get("filed", "") > prev[1].get("filed", "")
+                                    ):
+                                        res[end_dt] = (float(val), item)
+        return res
+
+    @staticmethod
+    def _match_series_val(
+        series: Dict[str, Tuple[float, Dict[str, Any]]],
+        end_date: str,
+        strict: bool = False,
+        max_fallback_days: int = 400,
+    ) -> Optional[float]:
+        """按结账日匹配年报科目（strict 允许 <=25 天，兜底严禁跨超 400 天旧账以免 XBRL 陈旧串期）."""
+        if not end_date or not series:
+            return None
+        if end_date in series:
+            return series[end_date][0]
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                import gzip
-                raw_bytes = resp.read()
-                if resp.info().get("Content-Encoding") == "gzip" or raw_bytes[:2] == b"\x1f\x8b":
-                    raw_bytes = gzip.decompress(raw_bytes)
-                text = raw_bytes.decode("utf-8", errors="replace")
-                data = json.loads(text)
-                local_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-                return data
-        except urllib.error.HTTPError as e:
-            if e.code == 404:
-                raise FileNotFoundError(f"SEC EDGAR 未找到 CIK={cik_str} 的 CompanyFacts (404 Not Found)")
-            raise RuntimeError(f"SEC EDGAR 请求失败 (HTTP {e.code}): {e.reason}")
-        except Exception as e:
-            raise RuntimeError(f"获取 SEC CIK={cik_str} 失败: {str(e)}")
+            end_dt_obj = datetime.fromisoformat(end_date[:10])
+            nearest: List[Tuple[int, float]] = []
+            for d, (v, _) in series.items():
+                delta = abs((datetime.fromisoformat(d[:10]) - end_dt_obj).days)
+                if delta <= 25:
+                    return v
+                nearest.append((delta, v))
+            if not strict and nearest:
+                nearest.sort(key=lambda x: x[0])
+                if nearest[0][0] <= max_fallback_days:
+                    return nearest[0][1]
+        except ValueError:
+            pass
+        return None
+
+    @staticmethod
+    def _derive_shares_by_period_ratio(namespaces: List[Dict[str, Any]], best_end: str) -> float:
+        """双层架构公司当非维度股本缺档时，依同区间 (start,end) 净利润/EPS 或独立单季/年度分红比例精确反推稀释股本."""
+        try:
+            best_dt = datetime.fromisoformat(best_end[:10])
+        except ValueError:
+            return 0.0
+        for num_tag, den_tag, min_den in (
+            ("NetIncomeLoss", "EarningsPerShareDiluted", 0.05),
+            ("ProfitLoss", "DilutedEarningsLossPerShare", 0.05),
+            ("DividendsCommonStock", "CommonStockDividendsPerShareDeclared", 0.05),
+        ):
+            for ns in namespaces:
+                if not ns or num_tag not in ns or den_tag not in ns:
+                    continue
+                nums = {(it.get("start"), it.get("end")): float(it["val"]) for u in ns[num_tag].get("units", {}).values() for it in u if str(it.get("form", "")).startswith(("10-", "20-", "40-", "6-")) and isinstance(it.get("val"), (int, float)) and it.get("end")}
+                dens = {(it.get("start"), it.get("end")): float(it["val"]) for u in ns[den_tag].get("units", {}).values() for it in u if str(it.get("form", "")).startswith(("10-", "20-", "40-", "6-")) and isinstance(it.get("val"), (int, float)) and it.get("end")}
+                cands: List[Tuple[int, int, float]] = []
+                for k, dv in dens.items():
+                    if k not in nums or abs(dv) < min_den or nums[k] * dv <= 0 or not k[0]:
+                        continue
+                    try:
+                        dur = (datetime.fromisoformat(str(k[1])[:10]) - datetime.fromisoformat(str(k[0])[:10])).days
+                        delta = abs((datetime.fromisoformat(str(k[1])[:10]) - best_dt).days)
+                    except ValueError:
+                        continue
+                    # 优先独立单季 (55..118 天，防分红年表累计与单季 DPS 错位) 或 完整财年 (330..380 天)
+                    tier = 0 if (55 <= dur <= 118) else (1 if (330 <= dur <= 380 and num_tag in ("NetIncomeLoss", "ProfitLoss")) else 2)
+                    if tier < 2 and delta <= 400 and 1_000_000.0 <= nums[k] / dv <= 100_000_000_000.0:
+                        cands.append((tier, delta, nums[k] / dv))
+                if cands:
+                    return round(sorted(cands, key=lambda x: (x[0], x[1]))[0][2], 0)
+        return 0.0
 
     @classmethod
     def extract_aligned_financial_facts(
@@ -328,70 +336,20 @@ class OfficialSecEdgarCollector:
         ifrs = facts.get("ifrs-full", {})
         dei = facts.get("dei", {})
 
-        # 1. 提取所有年报表格项的截至日期 (涵盖 US-GAAP 与 IFRS 国际准则；流量项优先满一年口径)
-        def get_all_series(tag_list: Tuple[str, ...], custom_ns: Optional[Dict[str, Any]] = None) -> Dict[str, Tuple[float, Dict[str, Any]]]:
+        def get_all_series(
+            tag_list: Tuple[str, ...],
+            custom_ns: Optional[Dict[str, Any]] = None,
+            prefer_ccy: Optional[str] = None,
+        ) -> Dict[str, Tuple[float, Dict[str, Any]]]:
             namespaces = [custom_ns] if custom_ns is not None else [us_gaap, ifrs]
-            res: Dict[str, Tuple[float, Dict[str, Any]]] = {}
-            for ns in namespaces:
-                if not ns:
-                    continue
-                for tag in tag_list:
-                    if tag not in ns:
-                        continue
-                    units = ns[tag].get("units", {})
-                    for u in units:
-                        for it in units[u]:
-                            is_annual_standard = it.get("form") in ("10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A")
-                            is_annual_6k = it.get("form") in ("6-K", "6-K/A") and it.get("fp") == "FY"
-                            if is_annual_standard or is_annual_6k:
-                                end_dt = it.get("end")
-                                val = it.get("val")
-                                if end_dt and val is not None and isinstance(val, (int, float)):
-                                    item = dict(it)
-                                    item["_unit"] = u
-                                    dur_days = None
-                                    st_dt = it.get("start")
-                                    if st_dt:
-                                        try:
-                                            dur_days = (datetime.fromisoformat(end_dt[:10]) - datetime.fromisoformat(st_dt[:10])).days
-                                        except ValueError:
-                                            dur_days = None
-                                    item["_is_full_year"] = True if (dur_days is None or dur_days >= 300) else False
-                                    prev = res.get(end_dt)
-                                    if prev is None:
-                                        res[end_dt] = (float(val), item)
-                                    else:
-                                        prev_fy = prev[1].get("_is_full_year", True)
-                                        cur_fy = item["_is_full_year"]
-                                        if (cur_fy and not prev_fy) or (
-                                            cur_fy == prev_fy and it.get("filed", "") > prev[1].get("filed", "")
-                                        ):
-                                            res[end_dt] = (float(val), item)
-            return res
+            return cls._collect_annual_series(tag_list, namespaces, prefer_currency=prefer_ccy)
 
-        assets_series = get_all_series(("Assets", "TotalAssets"))
-        liab_series = get_all_series(("Liabilities", "TotalLiabilities", "NoncurrentLiabilitiesAndCurrentLiabilities"))
-        equity_total_series = get_all_series((
-            "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
-            "Equity",
-            "TotalEquity",
-        ))
-        equity_parent_series = get_all_series((
-            "StockholdersEquity",
-            "CommonStockholdersEquity",
-            "EquityAttributableToOwnersOfParent",
-        ))
-        temp_equity_series = get_all_series((
-            "TemporaryEquityCarryingAmountIncludingPortionAttributableToNoncontrollingInterests",
-            "TemporaryEquityCarryingAmountAttributableToParent",
-            "RedeemableNoncontrollingInterestEquityCarryingAmount",
-        ))
-        liab_and_equity_series = get_all_series((
-            "LiabilitiesAndStockholdersEquity",
-            "EquityAndLiabilities",
-            "TotalEquityAndLiabilities",
-            "LiabilitiesAndEquity",
-        ))
+        assets_series = get_all_series(_tags.ASSETS_TAGS)
+        liab_series = get_all_series(_tags.LIABILITIES_TAGS)
+        equity_total_series = get_all_series(_tags.EQUITY_TOTAL_TAGS)
+        equity_parent_series = get_all_series(_tags.EQUITY_PARENT_TAGS)
+        temp_equity_series = get_all_series(_tags.TEMP_EQUITY_TAGS)
+        liab_and_equity_series = get_all_series(_tags.LIABILITIES_AND_EQUITY_TAGS)
 
         if not assets_series:
             raise IncompleteFilingFactError(f"标的 [{ticker or entity_name}] SEC 底账缺少 Assets 科目")
@@ -463,39 +421,34 @@ class OfficialSecEdgarCollector:
         fy = int(best_meta.get("fy", best_end[:4]))
         form_name = best_meta.get("form", "10-K")
         accn = best_meta.get("accn", "")
+        raw_unit = str(best_meta.get("_unit", "USD")).upper()
+        primary_ccy = raw_unit if (len(raw_unit) == 3 and raw_unit.isalpha() and raw_unit not in ("PURE", "SHARES")) else "USD"
 
-        # 3. 提取对应年份的流量科目
-        def _series_val_for_date(series: Dict[str, Tuple[float, Dict[str, Any]]], end_date: str, strict: bool = False) -> Optional[float]:
-            if end_date in series:
-                return series[end_date][0]
-            try:
-                end_dt_obj = datetime.fromisoformat(end_date[:10])
-                for d, (v, _) in series.items():
-                    if abs((datetime.fromisoformat(d[:10]) - end_dt_obj).days) <= 25:
-                        return v
-            except ValueError:
-                pass
-            if not strict and series:
-                latest_d = sorted(series.keys(), reverse=True)[0]
-                return series[latest_d][0]
-            return None
+        # 提取同币种一致的流量、现金流与稀释股本科目
+        _series_val_for_date = cls._match_series_val
 
         def get_best_flow_for_date(tag_list: Tuple[str, ...], end_date: str) -> float:
-            val = _series_val_for_date(get_all_series(tag_list), end_date, strict=False)
+            val = _series_val_for_date(get_all_series(tag_list, prefer_ccy=primary_ccy), end_date, strict=False)
             return float(val) if val is not None else 0.0
 
         def get_optional_for_date(tag_list: Tuple[str, ...], end_date: str) -> Optional[float]:
-            return _series_val_for_date(get_all_series(tag_list), end_date, strict=True)
+            return _series_val_for_date(get_all_series(tag_list, prefer_ccy=primary_ccy), end_date, strict=True)
 
-        rev_series = get_all_series(cls.REVENUE_TAGS)
-        cogs_series = get_all_series(cls.COGS_TAGS)
-        op_inc_series = get_all_series(cls.OP_INCOME_TAGS)
-        net_inc_series = get_all_series(cls.NET_INCOME_TAGS)
-        cfo_series = get_all_series(cls.CFO_TAGS)
-        capex_series = get_all_series(cls.CAPEX_TAGS)
+        rev_series = get_all_series(cls.REVENUE_TAGS, prefer_ccy=primary_ccy)
+        cogs_series = get_all_series(cls.COGS_TAGS, prefer_ccy=primary_ccy)
+        op_inc_series = get_all_series(cls.OP_INCOME_TAGS, prefer_ccy=primary_ccy)
+        net_inc_series = get_all_series(cls.NET_INCOME_TAGS, prefer_ccy=primary_ccy)
+        cfo_series = get_all_series(cls.CFO_TAGS, prefer_ccy=primary_ccy)
+        capex_series = get_all_series(cls.CAPEX_TAGS, prefer_ccy=primary_ccy)
 
         rev_val = _series_val_for_date(rev_series, best_end, strict=False) or 0.0
         cogs_val = _series_val_for_date(cogs_series, best_end, strict=False) or 0.0
+        cogs_basis: Optional[str] = None
+        if cogs_val <= 0:
+            excl_da_series = get_all_series(_tags.COGS_EXCL_DA_TAGS, prefer_ccy=primary_ccy)
+            excl_da_val = _series_val_for_date(excl_da_series, best_end, strict=False) or 0.0
+            if excl_da_val > 0:
+                cogs_series, cogs_val, cogs_basis = excl_da_series, excl_da_val, _tags.COGS_BASIS_EXCL_DA
         op_inc_val = _series_val_for_date(op_inc_series, best_end, strict=False) or 0.0
         net_inc_val = _series_val_for_date(net_inc_series, best_end, strict=False) or 0.0
 
@@ -506,35 +459,54 @@ class OfficialSecEdgarCollector:
                 rev_val = op_exp_val + op_inc_val
         cfo_val = _series_val_for_date(cfo_series, best_end, strict=False) or 0.0
         capex_val = abs(_series_val_for_date(capex_series, best_end, strict=False) or 0.0)
-        cash_val = get_best_flow_for_date(cls.CASH_TAGS, best_end)
+        cash_series = {d: v for d, v in get_all_series(cls.CASH_TAGS).items() if tot_a <= 0 or 0.0 <= v[0] <= tot_a * 1.05}
+        cash_val = _series_val_for_date(cash_series, best_end, strict=False) or 0.0
         debt_val = get_best_flow_for_date(cls.TOTAL_DEBT_TAGS, best_end)
         inv_val = get_best_flow_for_date(cls.INVENTORY_TAGS, best_end)
 
-        # 稀释股数
-        shares_series = get_all_series(cls.SHARES_TAGS, dei) or get_all_series(cls.SHARES_TAGS, us_gaap)
-        shares_val = 0.0
-        if best_end in shares_series:
-            shares_val = shares_series[best_end][0]
-        elif shares_series:
-            shares_val = sorted(shares_series.values(), key=lambda x: x[1].get("end", ""))[-1][0]
-        if shares_val <= 0.0 and abs(net_inc_val) > 0:
-            shares_val = 100_000_000.0
+        # 稀释股数：合并 ifrs-full、dei 与 us-gaap，严限 <=400 天内匹配；若维度拆分缺档则通过同区间分红/EPS精确反推，末位兜底最近期 10-Q/6-K 股本
+        shares_merged = {
+            **get_all_series(cls.SHARES_TAGS, ifrs),
+            **get_all_series(cls.SHARES_TAGS, dei),
+            **get_all_series(cls.SHARES_TAGS, us_gaap),
+        }
+        shares_val = _series_val_for_date(shares_merged, best_end, strict=False) or 0.0
+        if shares_val <= 0.0:
+            shares_val = cls._derive_shares_by_period_ratio([us_gaap, ifrs], best_end)
+        if shares_val <= 0.0:
+            q_shares: Dict[str, Tuple[int, float, Dict[str, Any]]] = {}
+            valid_forms = ("10-Q", "10-Q/A", "6-K", "6-K/A", "20-F", "20-F/A", "40-F", "40-F/A", "10-K", "10-K/A")
+            for ns in (us_gaap, ifrs, dei):
+                for tag_rank, tag in enumerate(cls.SHARES_TAGS):
+                    for it in (ns.get(tag) or {}).get("units", {}).get("shares", []):
+                        end_dt = it.get("end")
+                        v = it.get("val")
+                        if end_dt and isinstance(v, (int, float)) and v > 0 and it.get("form") in valid_forms:
+                            prev_q = q_shares.get(end_dt)
+                            if prev_q is None or tag_rank < prev_q[0] or (
+                                tag_rank == prev_q[0] and str(it.get("filed", "")) > str(prev_q[2].get("filed", ""))
+                            ):
+                                q_shares[end_dt] = (tag_rank, float(v), it)
+            shares_val = _series_val_for_date({d: (val, meta) for d, (_, val, meta) in q_shares.items()}, best_end, strict=False) or 0.0
 
-        if gross_profit := rev_val - cogs_val if cogs_val > 0 else rev_val * 0.4:
-            pass
+        gross_profit = (rev_val - cogs_val) if cogs_val > 0 else 0.0
 
         fcf_val = cfo_val - capex_val if cfo_val != 0.0 else op_inc_val * 0.8 - capex_val
 
         # 4. 扩展提取当前年份真实税率、利息费用、债务期限拆分、营运资本与 SBC 等明细
         tax_exp = get_optional_for_date(cls.TAX_EXPENSE_TAGS, best_end)
         pretax_inc = get_optional_for_date(cls.PRETAX_INCOME_TAGS, best_end)
-        eff_tax: Optional[float] = None
-        if tax_exp is not None and pretax_inc is not None and pretax_inc > 0 and 0.0 <= tax_exp <= pretax_inc * 0.60:
-            eff_tax = round(max(0.05, min(0.45, tax_exp / pretax_inc)), 4)
+        eff_tax = effective_tax_rate(tax_exp, pretax_inc)
 
         interest_exp = get_optional_for_date(cls.INTEREST_EXPENSE_TAGS, best_end)
         if interest_exp is not None:
             interest_exp = abs(interest_exp)
+
+        # 部分公司（如金矿）年报不单列营业利润：不当作 0，按税前利润 + 利息费用推算并注明口径
+        op_inc_basis = "REPORTED"
+        if _series_val_for_date(op_inc_series, best_end, strict=False) is None and pretax_inc is not None:
+            op_inc_val = float(pretax_inc) + float(interest_exp or 0.0)
+            op_inc_basis = "PRETAX_PLUS_INTEREST"
 
         st_debt = get_optional_for_date(cls.SHORT_TERM_DEBT_TAGS, best_end)
         lt_debt = get_optional_for_date(cls.LONG_TERM_DEBT_TAGS, best_end)
@@ -550,6 +522,8 @@ class OfficialSecEdgarCollector:
         ppe_val = get_optional_for_date(cls.PPE_NET_TAGS, best_end)
         sga_val = get_optional_for_date(cls.SGA_TAGS, best_end)
         sbc_val = get_optional_for_date(cls.SBC_TAGS, best_end)
+        raw_intang_cap = get_optional_for_date(cls.INTANGIBLE_CAPEX_TAGS, best_end)
+        intangible_capex_val = abs(raw_intang_cap) if raw_intang_cap is not None else None
 
         # 5. 上一财年同期对比三表科目（供 Beneish M-Score 8 因子同比计算）
         prior_end: Optional[str] = None
@@ -628,6 +602,7 @@ class OfficialSecEdgarCollector:
             revenue=rev_val,
             cost_of_revenue=cogs_val,
             gross_profit=gross_profit,
+            cost_of_revenue_basis=cogs_basis,
             operating_income=op_inc_val,
             net_income=net_inc_val,
             operating_cash_flow=cfo_val,
@@ -671,7 +646,25 @@ class OfficialSecEdgarCollector:
             total_debt_prior=debt_prior,
             revenue_cagr_3y=rev_cagr_3y,
             fcf_cagr_3y=fcf_cagr_3y,
+            intangible_capex=intangible_capex_val,
+            operating_income_basis=op_inc_basis,
         )
+
+    @classmethod
+    def extract_multi_year_history(
+        cls,
+        companyfacts: Dict[str, Any],
+        max_years: int = 4,
+    ) -> List[Dict[str, Any]]:
+        """委托 sec_history_extractor 抽取近 3-4 年连续财报历史走势."""
+        from .sec_history_extractor import extract_multi_year_history as _extract_hist
+        return _extract_hist(cls, companyfacts, max_years=max_years)
+
+    @classmethod
+    def extract_latest_quarterly_pulse(cls, companyfacts: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """委托 sec_history_extractor 抽取最新独立单季 10-Q 脉冲."""
+        from .sec_history_extractor import extract_latest_quarterly_pulse as _extract_qp
+        return _extract_qp(cls, companyfacts)
 
     @classmethod
     def convert_to_dossier_patch(cls, facts: SecExtractedFinancialFacts) -> Dict[str, Any]:
@@ -679,13 +672,19 @@ class OfficialSecEdgarCollector:
         raw_tbl: Dict[str, Any] = {
             "period": facts.fiscal_year_end,
             "source": facts.source_filing,
+            "provenance": OFFICIAL_SEC_PROVENANCE,
+            "reporting_currency": facts.currency,
+            "currency": facts.currency,
             "total_assets": facts.total_assets,
             "total_liabilities": facts.total_liabilities,
             "stockholders_equity": facts.stockholders_equity,
             "revenue": facts.revenue,
             "cost_of_revenue": facts.cost_of_revenue if facts.cost_of_revenue > 0 else None,
-            "gross_profit": facts.gross_profit,
+            # 营业成本未披露时毛利同样未披露（不记成 0，否则会被当成 0% 毛利率）
+            "gross_profit": facts.gross_profit if facts.cost_of_revenue > 0 else None,
+            "cost_of_revenue_basis": facts.cost_of_revenue_basis,
             "operating_income": facts.operating_income,
+            "operating_income_basis": facts.operating_income_basis,
             "net_income": facts.net_income,
             "operating_cash_flow": facts.operating_cash_flow,
             "capex": facts.capex,
@@ -728,6 +727,7 @@ class OfficialSecEdgarCollector:
             ("total_debt_prior", facts.total_debt_prior),
             ("revenue_cagr_3y", facts.revenue_cagr_3y),
             ("fcf_cagr_3y", facts.fcf_cagr_3y),
+            ("intangible_capex", facts.intangible_capex),
         )
         for k, v in optional_fields:
             if v is not None:
@@ -738,7 +738,7 @@ class OfficialSecEdgarCollector:
                 "ticker": facts.ticker,
                 "company_name": facts.company_name,
                 "market": "US",
-                "financial_unit": "usd",
+                "financial_unit": str(facts.currency or "USD").lower(),
                 "revenue_2026": facts.revenue,
                 "reported_revenue": facts.revenue,
                 "operating_income_2026": facts.operating_income,

@@ -21,6 +21,7 @@ import { BatchQuotesWorkbench, type BatchQuotesResultState } from './collection/
 import { KlineCalibrationPanel } from './collection/KlineCalibrationPanel'
 import { FilingsReplenishmentPanel } from './collection/FilingsReplenishmentPanel'
 import { DatabaseIcon, LayersIcon, ZapIcon } from './common'
+import { formatNumber } from '../utils/format'
 
 interface CollectionTabProps {
   pipelineStatus?: PipelineStatusData | null
@@ -152,13 +153,13 @@ export function CollectionTab({
     setRunningBatchCollect(true)
     setRunningFullUniverse(true)
     setBatchProgress(15)
-    const totUni = (usUniverseCount + jpUniverseCount).toLocaleString()
+    const totUni = formatNumber(usUniverseCount + jpUniverseCount)
     const mktName =
       market === 'ALL'
         ? `美日全量 (${totUni} 家)`
         : market === 'US'
-        ? `美股全量 (${usUniverseCount.toLocaleString()} 家)`
-        : `日股全量 (${jpUniverseCount.toLocaleString()} 家)`
+        ? `美股全量 (${formatNumber(usUniverseCount)} 家)`
+        : `日股全量 (${formatNumber(jpUniverseCount)} 家)`
     showToast({
       type: 'info',
       title: `默认一键跑完全盘: ${mktName}`,
@@ -183,10 +184,11 @@ export function CollectionTab({
           market_session_note: `全盘流式覆盖完成: 处理 ${streamData.successful_shards}/${streamData.total_shards} 分片，入账 ${streamData.total_tickers_collected} 只标的`,
           items: [],
         })
+        const doneMsg = `已入账 ${formatNumber(streamData.total_tickers_collected)} 条报价`
         showToast({
           type: 'success',
           title: '全盘万家标的抽取成功',
-          message: res.data.message || `已成功入账 ${streamData.total_tickers_collected} 条权威报价`,
+          message: res.data.message || doneMsg,
         })
         void loadData()
         onCollectionComplete?.()
@@ -486,7 +488,11 @@ export function CollectionTab({
         </div>
       </div>
 
-      <MacroMicroOrchestratorCard pipelineStatus={pipelineStatus} onSyncComplete={onCollectionComplete} />
+      <MacroMicroOrchestratorCard
+        pipelineStatus={pipelineStatus}
+        onSyncComplete={onCollectionComplete}
+        universeTotal={overview?.data_type_inventory?.universe?.total}
+      />
 
       <DataInventoryOverview
         overview={overview}

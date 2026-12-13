@@ -3,14 +3,16 @@ import type { PipelineStatusData } from '../../types/api'
 import { api } from '../../services/api'
 import { getErrorMessage, showToast } from '../../utils/toast'
 import { CheckIcon, GlobeIcon, RocketIcon, ZapIcon } from '../common'
+import { formatNumber } from '../../utils/format'
 
 interface MacroMicroOrchestratorCardProps {
   pipelineStatus?: PipelineStatusData | null
   onSyncComplete?: () => void
+  universeTotal?: number
 }
 
 const STAGES = [
-  { id: 'macro', label: '1. 宏观流动性', sub: 'TNX / VIX / DXY' },
+  { id: 'macro', label: '1. 宏观流动性', sub: '美债利率 / 恐慌指数 / 美元指数' },
   { id: 'quotes', label: '2. 全盘现价快照', sub: '时效验真与价格锚' },
   { id: 'radar', label: '3. 突发事件雷达', sub: '因果提炼与P0/P1' },
   { id: 'kline', label: '4. 日线时序对账', sub: '250日时序平账' },
@@ -18,13 +20,13 @@ const STAGES = [
   { id: 'valuation', label: '6. SEPA与DCF估值', sub: '动态利率估值走廊' },
 ]
 
-export function MacroMicroOrchestratorCard({ pipelineStatus, onSyncComplete }: MacroMicroOrchestratorCardProps) {
+export function MacroMicroOrchestratorCard({ pipelineStatus, onSyncComplete, universeTotal }: MacroMicroOrchestratorCardProps) {
   const [selectedMarket, setSelectedMarket] = useState<'ALL' | 'US' | 'JP'>('ALL')
   const [isStarting, setIsStarting] = useState(false)
 
   const isRunning = pipelineStatus?.is_running ?? false
   const progressPct = pipelineStatus?.progress_pct ?? 0
-  const currentStage = pipelineStatus?.current_stage || '等待启动宏微观全流程同步'
+  const currentStage = pipelineStatus?.current_stage || '未启动'
   const isSuccess = pipelineStatus?.pipeline_state === 'SUCCESS'
 
   const onSyncCompleteRef = useRef(onSyncComplete)
@@ -140,7 +142,7 @@ export function MacroMicroOrchestratorCard({ pipelineStatus, onSyncComplete }: M
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
-              {mkt === 'ALL' ? '美日全盘 (14,897家)' : mkt === 'US' ? '美股全量' : '日股全量'}
+              {mkt === 'ALL' ? (universeTotal ? `美日全盘 (${formatNumber(universeTotal)} 只)` : '美日全盘') : mkt === 'US' ? '美股全量' : '日股全量'}
             </button>
           ))}
         </div>

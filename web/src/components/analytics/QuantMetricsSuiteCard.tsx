@@ -7,6 +7,7 @@ import {
   ChevronDownIcon,
   ChevronUpIcon,
 } from '../common'
+import { formatNumber } from '../../utils/format'
 
 interface QuantMetricsSuiteCardProps {
   suite24Data: ComprehensiveFinanceSuiteData | null
@@ -32,7 +33,7 @@ export function QuantMetricsSuiteCard({
 
   // 提取核心量化指标与底账平账状态用于文字与状态卡动态反映
   const allModels = suite24Data?.models || []
-  const modelsMap = allModels.reduce<Record<string, any>>((acc, m) => {
+  const modelsMap = allModels.reduce<Record<string, ComprehensiveFinanceSuiteData['models'][number]>>((acc, m) => {
     acc[m.model_id] = m
     return acc
   }, {})
@@ -145,7 +146,7 @@ export function QuantMetricsSuiteCard({
                     </span>
                   </div>
                   <div className="text-xs text-[var(--text-muted)] mt-0.5">
-                    覆盖估值定价、资本效率、偿债信用、现金流造血与市场动力学 25 项核心量化指标
+                    覆盖估值定价、资本效率、偿债信用、现金流与市场动力学 25 项核心量化指标
                   </div>
                 </div>
               </div>
@@ -169,21 +170,21 @@ export function QuantMetricsSuiteCard({
                   id: 'coverage',
                   title: '分析指标覆盖',
                   value: `${suite24Data.total_models} 项指标`,
-                  sub: '多维度交叉核算',
+                  sub: `${calculatedTotal} 项已算出读数`,
                   valColor: 'text-[var(--text-primary)]',
                   role: '指标完整度',
-                  detail: '覆盖估值定价、资本成本、偿债预警、财报质量、流动性与现金流造血。',
-                  param_reflection: '多维度核心财务与估值指标交叉验证，提供综合分析依据。',
+                  detail: '覆盖估值定价、资本成本、偿债预警、财报质量、流动性与现金流。',
+                  param_reflection: `共 ${suite24Data.total_models} 项，其中 ${calculatedTotal} 项已用官方财报或日线算出读数，其余缺数据或不适用，逐项状态见“计算模型边界”。`,
                 },
                 {
                   id: 'latency',
                   title: '数据测算响应',
-                  value: `${suite24Data.total_execution_ms.toFixed(1)} ms`,
-                  sub: '本地实时计算',
+                  value: `${formatNumber(suite24Data.total_execution_ms, { digits: 1 })} ms`,
+                  sub: '本机计算耗时',
                   valColor: 'text-[var(--text-primary)]',
                   role: '计算性能',
-                  detail: '由底层量化计算引擎执行完成，无远程请求延迟。',
-                  param_reflection: '毫秒级本地实时响应，确保分析数据时效性。',
+                  detail: '由底层量化计算引擎在本机算出，不发起网络请求。',
+                  param_reflection: `本次在本机计算共耗时 ${formatNumber(suite24Data.total_execution_ms, { digits: 1 })} 毫秒。耗时只说明计算快慢，与行情、财报是否最新无关，数据日期以页面标注为准。`,
                 },
                 {
                   id: 'boundary',
@@ -274,11 +275,11 @@ export function QuantMetricsSuiteCard({
                   </div>
                   <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
                     {mReverseDcf?.output_summary ? `${mReverseDcf.output_summary}。` : ''}
-                    {mDcf?.executive_takeaway || '暂缺完整三表现金流或非公司实体，已诚实隔离 DCF 定价推演。'}
+                    {mDcf?.executive_takeaway || '暂不可用'}
                   </p>
                 </div>
 
-                {/* 2. 资本效率与杜邦造血 */}
+                {/* 2. 资本效率与杜邦拆解 */}
                 <div className="p-3.5 rounded-xl bg-[var(--surface-color)] border border-[var(--border-color)]/70 space-y-2">
                   <div className="flex items-center justify-between font-bold text-[var(--text-primary)]">
                     <span className="flex items-center gap-1.5">
@@ -291,7 +292,7 @@ export function QuantMetricsSuiteCard({
                   </div>
                   <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
                     {mWacc?.output_summary ? `${mWacc.output_summary}。` : ''}
-                    {mDupont?.executive_takeaway || '当前无经审计企业股东权益与净利底账，已隔离杜邦 ROE 拆解。'}
+                    {mDupont?.executive_takeaway || '暂不可用'}
                   </p>
                 </div>
 
@@ -325,7 +326,7 @@ export function QuantMetricsSuiteCard({
                   </div>
                   <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
                     {mBuffett?.output_summary ? `${mBuffett.output_summary}。` : ''}
-                    {mBuffett?.executive_takeaway || '待完整企业净利润、资本开支与自由现金流归档后评估股东真实现金盈余。'}
+                    {mBuffett?.executive_takeaway || '暂不可用'}
                   </p>
                 </div>
               </div>
@@ -369,7 +370,7 @@ export function QuantMetricsSuiteCard({
                       { key: '微观流动性与波动率群', label: '流动性与波动率 (2)' },
                       { key: '资产配置与衍生品群', label: '资产配置与衍生品 (4)' },
                       { key: '趋势选股与形态收敛群', label: '形态选股与突破 (1)' },
-                      { key: '商业质量与所有者收益群', label: '所有者造血与商业质量 (1)' },
+                      { key: '商业质量与所有者收益群', label: '所有者收益与商业质量 (1)' },
                     ].map(cat => (
                       <button
                         key={cat.key}
@@ -452,16 +453,18 @@ export function QuantMetricsSuiteCard({
                                     </div>
                                   )}
 
-                                  <div className="text-[11px] text-[var(--text-secondary)] leading-relaxed bg-[var(--bg-card)]/80 p-2 rounded-lg border border-[var(--border-color)]/60 space-y-1">
-                                    <span className="text-[10px] font-bold text-[var(--text-primary)] block">【核心参数反映情况】：</span>
-                                    <p>{m.core_param_reflection || '指标各输入参数均经严格官方财报映射与时序清洗，当前读数在基准情景下反映企业正常稳态营运。'}</p>
-                                  </div>
+                                  {m.core_param_reflection && (
+                                    <div className="text-[11px] text-[var(--text-secondary)] leading-relaxed bg-[var(--bg-card)]/80 p-2 rounded-lg border border-[var(--border-color)]/60 space-y-1">
+                                      <span className="text-[10px] font-bold text-[var(--text-primary)] block">【核心参数反映情况】：</span>
+                                      <p>{m.core_param_reflection}</p>
+                                    </div>
+                                  )}
                                 </InfoTooltip>
                               </div>
 
                               <div className="flex items-center gap-1.5 shrink-0">
                                 <span className="text-[10px] px-1.5 py-0.2 rounded font-mono text-[var(--text-muted)] bg-[var(--surface-color)] border border-[var(--border-color)]">
-                                  {m.execution_ms.toFixed(1)} ms
+                                  {formatNumber(m.execution_ms, { digits: 1 })} ms
                                 </span>
                                 <span
                                   className={`flex items-center gap-0.5 text-[10px] px-1.5 py-0.2 rounded font-semibold border ${

@@ -3,6 +3,7 @@ import type {
   IndicatorItem,
   KpiItem,
   MarketQuoteItem,
+  QuoteFreshness,
   SepaBreadthData,
 } from './common'
 import type { LogItem, PipelineStatusData } from './collection'
@@ -29,6 +30,7 @@ export interface TaskSchedulerRun {
   created_at: string
   started_at: string | null
   finished_at: string | null
+  error?: string | null
   result?: {
     message?: string
     items?: unknown[]
@@ -147,6 +149,7 @@ export interface BenchmarkIndexItem {
   is_up: boolean
   data_status: string
   data_status_zh: string
+  freshness?: QuoteFreshness | null
   role: string
   detail: string
   param_reflection?: string
@@ -172,6 +175,52 @@ export interface MacroGaugeItem {
   param_reflection?: string
   data_status: string
   data_status_zh: string
+  freshness?: QuoteFreshness | null
+}
+
+export interface MacroMultiAssetItem {
+  ticker: string
+  name_zh: string
+  group: string
+  role: string
+  market: 'US' | 'JP' | string
+  currency: string
+  symbol: string
+  price: number | null
+  formatted_price: string
+  change_pct: number | null
+  change_pct_str: string
+  momentum_20d_pct: number | null
+  above_ma50?: boolean | null
+  is_up: boolean
+  data_status: string
+  data_status_zh: string
+  freshness?: QuoteFreshness | null
+  sparkline_data?: number[]
+}
+
+export interface HolisticPillarItem {
+  id: string
+  name_zh: string
+  responsibility_zh: string
+  status: 'FAVORABLE' | 'NEUTRAL' | 'CAUTION' | 'ADVERSE' | 'UNAVAILABLE' | string
+  tone: 'good' | 'accent' | 'warning' | 'critical' | 'info' | string
+  score: number
+  summary_zh: string
+}
+
+export interface HolisticMarketSynthesis {
+  overall_stance: string
+  overall_stance_zh: string
+  stance_tone: 'good' | 'accent' | 'warning' | 'critical' | string
+  composite_score: number
+  recommended_strategy_model: string
+  suggested_equity_exposure_pct: number
+  stop_loss_policy_zh: string
+  executive_thesis_zh: string
+  divergences: string[]
+  pillars: HolisticPillarItem[]
+  action_checklist_zh: string[]
 }
 
 export interface DashboardSummaryData {
@@ -181,7 +230,9 @@ export interface DashboardSummaryData {
   task_scheduler?: TaskSchedulerInfo | null
   trading_sessions?: TradingSessionsData
   market_regime?: MarketRegimeData
+  holistic_synthesis?: HolisticMarketSynthesis
   benchmark_indices?: BenchmarkIndexItem[]
+  macro_multi_assets?: MacroMultiAssetItem[]
   macro_gauges?: MacroGaugeItem[]
   kpis: KpiItem[]
   markets: {
@@ -239,17 +290,26 @@ export interface MarketStatisticsData {
       pct: number
       tone: 'up' | 'down' | 'neutral'
     }>
+    distribution_shape?: { label: string; quartile_skew: number; sample_count: number } | null
   }
   ma_penetration: {
-    above_20d_pct: number
-    above_50d_pct: number
-    above_150d_pct: number
-    above_200d_pct: number
+    above_20d_pct: number | null
+    above_50d_pct: number | null
+    above_150d_pct: number | null
+    above_200d_pct: number | null
+    /** 后端按读数落档生成（config/market_breadth_params.json），页面只显示 */
+    tiers?: BreadthTier[]
     high_low: {
       new_52w_highs: number
       new_52w_lows: number
       net_expansion: number
       regime: string
+      status_code?: string
+      tone?: BreadthTone
+      eligible_count?: number
+      role?: string
+      definition_zh?: string
+      reflection_zh?: string
     }
   }
   sectors: Array<{
@@ -324,6 +384,8 @@ export interface WatchlistMonitorItem {
   asset_category?: string
   is_non_corporate?: boolean
   price: number | null
+  quote_timestamp?: string | null
+  freshness?: QuoteFreshness | null
   change_percent: number | null
   data_status: string
   session_type: string
@@ -335,10 +397,22 @@ export interface WatchlistMonitorItem {
   ma50?: number | null
   above_ma50?: boolean | null
   vol_ratio?: number | null
+  fair_value?: number | null
+  margin_of_safety_pct?: number | null
+  roic_pct?: number | null
+  fundamental_rating?: string | null
+  valuation_mode?: string | null
+  valuation_status?: string | null
+  /** 列表页估值索引：估值时间（UTC）、三表是否官方来源、财报会计期；STALE_RULES 表示按旧规则算出、等待重算 */
+  valued_at?: string | null
+  filing_verified?: boolean | null
+  period_end?: string | null
+  valuation_buy_zone?: boolean
   alert_above?: number | null
   alert_below?: number | null
   alert_triggered?: boolean
   alert_tag:
+    | 'DUAL_RESONANCE_TRIGGER'
     | 'PRICE_ALERT_ABOVE'
     | 'PRICE_ALERT_BELOW'
     | 'PIVOT_BUY_ZONE'
@@ -410,3 +484,19 @@ export interface EventsData {
 }
 
 // 6. 采集中心
+
+export type BreadthTone = 'positive' | 'neutral' | 'negative' | 'hot'
+
+export interface BreadthTier {
+  id: string
+  window: number
+  title: string
+  role: string
+  definition_zh: string
+  pct: number | null
+  eligible_count: number
+  status: string
+  tone: BreadthTone
+  status_zh: string
+  reflection_zh: string
+}

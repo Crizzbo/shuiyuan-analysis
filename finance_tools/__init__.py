@@ -220,6 +220,7 @@ from .events_and_verification.event_radar_collector import (
     NetworkHealthWatchdog,
     RadarProgressManager,
     RadarDatabaseManager,
+    DistillationSummarizer,
     MockModelSummarizer,
 )
 from .macro_and_ripple.sotp_event_analyzer import (
@@ -280,6 +281,7 @@ __all__ = [
     "NetworkHealthWatchdog",
     "RadarProgressManager",
     "RadarDatabaseManager",
+    "DistillationSummarizer",
     "MockModelSummarizer",
     "SotpEventAnalyzer",
 ]

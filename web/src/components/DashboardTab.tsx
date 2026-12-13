@@ -6,8 +6,10 @@ import type { AnalyticsFilterPreset } from '../App'
 import { TradingSessionBar } from './dashboard/TradingSessionBar'
 import { WatchlistMonitorCard } from './dashboard/WatchlistMonitorCard'
 import { MacroCompassCard } from './dashboard/MacroCompassCard'
+import { MacroMultiAssetMatrixCard } from './dashboard/MacroMultiAssetMatrixCard'
 import { MarketBreadthAndSectorsCard } from './dashboard/MarketBreadthAndSectorsCard'
 import { SepaFunnelAndSentimentCard } from './dashboard/SepaFunnelAndSentimentCard'
+import { SepaValueBreakoutBoard } from './dashboard/SepaValueBreakoutBoard'
 
 interface DashboardTabProps {
   onNavigateTab: (tabId: string) => void
@@ -69,7 +71,7 @@ const DEFAULT_MARKET_STATS: MarketStatisticsData = {
   },
   capital_and_sentiment: {
     fear_greed_score: null,
-    fear_greed_gauge: '待同步 VIX',
+    fear_greed_gauge: '暂无可靠来源',
     put_call_ratio: null,
     put_call_signal: '待接入期权/PCR数据源',
     institutional_net_inflow_str: '—',
@@ -158,7 +160,7 @@ export function DashboardTab({
         showToast({
           type: 'error',
           title: '提交采集失败',
-          message: res.error?.message || '未能完成事件雷达脉冲采集',
+          message: res.error?.message || '事件采集未完成',
         })
       }
     } catch (err) {
@@ -219,6 +221,7 @@ export function DashboardTab({
     is_up: b.is_up,
     data_status: b.data_status,
     data_status_zh: b.data_status_zh,
+    freshness: b.freshness,
     sparkline_data: b.sparkline_data,
     sparkline_dates: b.sparkline_dates,
     sparkline_basis: b.sparkline_basis,
@@ -233,7 +236,7 @@ export function DashboardTab({
       formatted_price: b.formatted_price,
       is_valid: b.price !== null && b.price > 0,
       data_status: b.data_status,
-      timestamp_formatted: b.data_status_zh,
+      timestamp_formatted: b.freshness?.text_zh ?? b.data_status_zh,
     } as MarketQuoteItem,
   }))
 
@@ -250,6 +253,7 @@ export function DashboardTab({
     param_reflection: g.param_reflection,
     data_status: g.data_status,
     data_status_zh: g.data_status_zh,
+    freshness: g.freshness,
   }))
 
   return (
@@ -275,18 +279,28 @@ export function DashboardTab({
         onToggleWatchlist={onToggleWatchlist}
       />
 
+      {/* 全市场 SEPA 突破与基本面低估共振优选榜 */}
+      <SepaValueBreakoutBoard
+        refreshKey={refreshKey}
+        onSelectTicker={onSelectTicker}
+        onNavigateAnalyticsPreset={onNavigateAnalyticsPreset}
+      />
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <div className="lg:col-span-8 space-y-5">
           <MacroCompassCard
             benchmarkDate={data?.trading_sessions?.benchmark_date || readiness?.latest_date_str}
             benchmarkNote={data?.trading_sessions?.benchmark_note}
             marketRegime={data?.market_regime}
+            holisticSynthesis={data?.holistic_synthesis}
             benchmarkIndices={benchmarkIndices}
             macroGauges={macroGauges}
-            usAD={stats.advance_decline.us}
-            jpAD={stats.advance_decline.jp}
-            ma={stats.ma_penetration}
             onNavigateTab={onNavigateTab}
+            onSelectTicker={onSelectTicker}
+          />
+
+          <MacroMultiAssetMatrixCard
+            items={data?.macro_multi_assets}
             onSelectTicker={onSelectTicker}
           />
 
@@ -294,6 +308,7 @@ export function DashboardTab({
             usAD={stats.advance_decline.us}
             jpAD={stats.advance_decline.jp}
             histogram={stats.advance_decline.histogram}
+            distributionShape={stats.advance_decline.distribution_shape}
             sectors={stats.sectors}
             ma={stats.ma_penetration}
             onSelectTicker={onSelectTicker}

@@ -23,8 +23,15 @@ except ImportError:
     openpyxl = None
 
 ROOT = Path(__file__).resolve().parents[2]
+PRODUCTION_DATA_ROOT = ROOT / "data"
 
 from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
+from finance_tools.governance_and_pipeline.data_readiness_tracker import is_excluded_quote
+
+
+def is_production_data_root(data_root: Path) -> bool:
+    """data_root 是否就是项目正式数据目录 data/：演练与测试一律不得写入。"""
+    return Path(data_root).resolve() == PRODUCTION_DATA_ROOT.resolve()
 
 
 class QuotePrecisionError(ValueError):
@@ -172,8 +179,13 @@ class MarketQuoteVerifier:
         change: Optional[float] = None,
         change_percent: Optional[float] = None,
         volume: Optional[float] = None,
+        extended_hours_price: Optional[float] = None,
     ) -> VerifiedQuote:
-        """核验并增量归档最新行情快照至本地二级来源 (绝不篡改已有历史文件)。"""
+        """核验并增量归档最新行情快照至本地二级来源 (绝不篡改已有历史文件)。
+
+        price 必须是常规交易时段价格（盘中实时价或收盘价）；盘前盘后成交价只能放在
+        extended_hours_price，单独标注，不参与估值与收盘比较。
+        """
         ticker_clean = ticker.strip().upper()
         formatted_price = self.verify_price_precision(price, currency)
 
@@ -232,6 +244,9 @@ class MarketQuoteVerifier:
                     **({"change": round(float(change), 4)} if isinstance(change, (int, float)) and math.isfinite(change) else {}),
                     **({"change_percent": round(float(change_percent), 2)} if isinstance(change_percent, (int, float)) and math.isfinite(change_percent) else {}),
                     **({"volume": int(volume)} if isinstance(volume, (int, float)) and math.isfinite(volume) and volume > 0 else {}),
+                    **({"extended_hours_price": round(float(extended_hours_price), 4),
+                        "extended_hours_note": "盘前盘后成交价，非常规时段收盘价，仅供参考"}
+                       if isinstance(extended_hours_price, (int, float)) and math.isfinite(extended_hours_price) and extended_hours_price > 0 else {}),
                 }
             },
         }
@@ -298,6 +313,8 @@ class MarketQuoteVerifier:
                             continue
 
                 data = json.loads(q_file.read_text(encoding="utf-8"))
+                if isinstance(data, dict) and is_excluded_quote(q_file, data):
+                    continue  # 演示与演练写入的假价，按时点回看时也不能取用
                 price: Optional[float] = None
                 currency: str = default_curr
                 ts_iso: str = ""

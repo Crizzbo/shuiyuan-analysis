@@ -14,13 +14,14 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from financial_core.pipeline.information_pipeline_board_engine import MACRO_INDICATORS_TEMPLATE_SPECS
+from finance_tools.governance_and_pipeline.company_names import display_name
 from finance_tools.governance_and_pipeline.data_readiness_tracker import is_excluded_quote
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
+from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels
 
 from ._common import (
     JP_CORE_EQUITIES,
     JP_INDEX_TICKERS,
-    TICKER_ZH_FALLBACK,
     US_INDEX_TICKERS,
     _safe_read_json,
     _utc_now_iso,
@@ -48,8 +49,6 @@ class TerminalQuotesMixin(_QuotesOhlcvMixin, _QuotesMacroMixin):
             filtered = [q for q in all_items if q["market"] == m_filter]
         else:
             filtered = all_items
-
-        index_names = {"RUT": "罗素2000指数", "^N225": "日经225指数", "IWM": "罗素2000 ETF"}
 
         # 仅按需提取 ~12 个大盘指数符号的日线收盘基线（O(1) 命中缓存，避免序列化全市场 5,700+ 只标的）
         ohlcv_index = self._load_ohlcv_archive_index()
@@ -85,7 +84,7 @@ class TerminalQuotesMixin(_QuotesOhlcvMixin, _QuotesMacroMixin):
                     res.append({
                         "ticker": clean_ticker,
                         "market": market,
-                        "company_name": index_names.get(clean_ticker) or TICKER_ZH_FALLBACK.get(clean_ticker, clean_ticker),
+                        "company_name": display_name(clean_ticker, market),
                         "price": close_val,
                         "currency": cur,
                         "formatted_price": fmt_price,
@@ -103,7 +102,7 @@ class TerminalQuotesMixin(_QuotesOhlcvMixin, _QuotesMacroMixin):
                     res.append({
                         "ticker": clean_ticker,
                         "market": market,
-                        "company_name": index_names.get(clean_ticker) or TICKER_ZH_FALLBACK.get(clean_ticker, clean_ticker),
+                        "company_name": display_name(clean_ticker, market),
                         "price": None,
                         "currency": "USD" if market == "US" else "JPY",
                         "formatted_price": "—",
@@ -248,18 +247,15 @@ class TerminalQuotesMixin(_QuotesOhlcvMixin, _QuotesMacroMixin):
 
             price = None
             prev_close = None
-            company_name = TICKER_ZH_FALLBACK.get(ticker, ticker)
+            company_name = display_name(ticker, market)
             volume: Any = "—"
 
             if live_q and isinstance(live_q.get("latest_price"), (int, float)) and math.isfinite(live_q["latest_price"]) and live_q["latest_price"] > 0:
                 price = float(live_q["latest_price"])
                 prev_close = live_q.get("previous_close")
-                if existing_q and existing_q.get("company_name"):
-                    company_name = existing_q["company_name"]
             elif existing_q and existing_q.get("price") is not None and existing_q.get("is_valid"):
                 price = float(existing_q["price"])
                 prev_close = existing_q.get("previous_close")
-                company_name = existing_q.get("company_name", company_name)
                 volume = str(existing_q.get("volume", "—"))
 
             if price is None or not math.isfinite(price) or price <= 0:
@@ -347,6 +343,14 @@ class TerminalQuotesMixin(_QuotesOhlcvMixin, _QuotesMacroMixin):
                     "status": "failed",
                     "message": str(e),
                 })
+
+        # 时效标签按 config/quote_freshness_labels.json 生成；未入账的行只标状态（核验失败 / 已过期 / 暂无行情），
+        # 不附日期：其 timestamp_iso 是本次采集的交易时段时间，不是某笔行情的成交时间
+        labels = load_freshness_labels()
+        for item in collected_items:
+            item["freshness"] = freshness_label(item.get("data_status"),
+                                                item.get("timestamp_iso") if item.get("is_valid") else None,
+                                                item.get("market"), labels)
 
         now_iso = _utc_now_iso()
         res_payload = {

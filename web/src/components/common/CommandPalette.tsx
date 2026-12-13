@@ -14,6 +14,7 @@ import {
   RefreshIcon,
   BookOpenIcon,
 } from './Icons'
+import { formatMoney } from '../../utils/format'
 
 export interface CommandPaletteProps {
   isOpen: boolean
@@ -555,7 +556,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                         {item.price !== null && (
                           <div className="text-right font-mono">
                             <span className="text-xs font-bold text-[var(--text-primary)]">
-                              {item.price.toFixed(2)}
+                              {formatMoney(item.price, item.market)}
                             </span>
                             <span className="text-[10px] text-[var(--text-muted)] ml-1">
                               {item.currency}

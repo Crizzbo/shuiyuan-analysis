@@ -28,7 +28,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 
-SUITE_ENGINE_VERSION = "2026.11.28-xbrl9"
+SUITE_ENGINE_VERSION = "2026.11.29-xbrl10"
 
 
 def _utc_now_iso() -> str:
@@ -82,20 +82,42 @@ def _non_corporate_model_entry(
     }
 
 
+def quote_basis_fingerprint(quotes_map: Dict[str, Any], ticker: str) -> Dict[str, Any]:
+    """核算所依据的报价状态（时效判定、交易时段、价格、来源批次）。
+
+    报价是否有效由时效门禁按“当前时间”判定：同一份行情，周五盘中算作有效，
+    到周一可能已过期。核算结果落盘时记下这份状态，读取缓存时按当前时间重新判定，
+    不一致即重算，避免把旧时段的“有效报价”结论当作当前结论展示。
+    """
+    quote = quotes_map.get(ticker) or {}
+    return {
+        "data_status": quote.get("data_status"),
+        "session_type": quote.get("session_type"),
+        "is_valid": bool(quote.get("is_valid")),
+        "price": quote.get("price"),
+        "source_file": quote.get("source_file"),
+    }
+
+
 def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict[str, Any]:
     """从官方底账、行情数据源与历史日线中穿透提取企业真实财务与量价事实 (零虚假补数)."""
     import re
     from finance_tools.governance_and_pipeline.service import calculate
-    from financial_core.engines.filing_mapper import OfficialFilingMapper
+    from financial_core.engines.company_facts_normalizer import build_normalized_company_facts
     from financial_core.engines.multi_asset_screening_engine import AssetClassClassifier
     from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
-    from financial_reporting.terminal_mixins._common import TICKER_ZH_FALLBACK, resolve_empirical_risk_profile
+    from finance_tools.governance_and_pipeline.company_names import company_identity
+    from financial_reporting.terminal_mixins._common import (
+        resolve_empirical_risk_profile,
+        resolve_verified_archive_quote_fallback,
+    )
+    from financial_reporting.valuation_anchor import capital_inputs, corridor_anchor
     from financial_reporting.watersource_terminal_service import WatersourceTerminalService
 
     clean_ticker = (ticker or "NVDA").strip().upper()
     is_valid_ticker = bool(
         re.fullmatch(r"[A-Z0-9.\-\^]{1,12}", clean_ticker)
-        and clean_ticker not in ("UNKNOWN", "UNKNOWN_CO", "US_JP_UNIVERSE", "ALL", "NONE")
+        and clean_ticker not in ("UNKNOWN", "UNKNOWN_CO", "US_JP_UNIVERSE", "NONE")
     )
     is_jp = clean_ticker.isdigit() or clean_ticker in ("1306", "^N225", "^N225VI")
     currency_symbol = "¥" if is_jp else "$"
@@ -108,7 +130,7 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
     currency_symbol = "¥" if is_jp else "$"
 
     price: Optional[float] = None
-    raw_p = quote.get("price") if quote.get("is_valid") and quote.get("price") else quote.get("raw_price")
+    raw_p = quote.get("price") if (quote.get("is_valid") and quote.get("price")) else None
     if raw_p is not None:
         try:
             cand_p = float(raw_p)
@@ -116,6 +138,11 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
                 price = cand_p
         except (TypeError, ValueError):
             price = None
+    expected_currency = "JPY" if is_jp else "USD"
+    if (price is None or price <= 0) and is_valid_ticker and bool(quotes_map):
+        arch_q = resolve_verified_archive_quote_fallback(svc, clean_ticker, market, expected_currency, quotes_map)
+        if arch_q:
+            price = float(arch_q["price"])
     has_real_price = is_valid_ticker and price is not None and price > 0
 
     ohlcv_entry = svc._load_single_ticker_ohlcv(clean_ticker)
@@ -131,34 +158,29 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
     raw_table = (dossier or {}).get("raw_financials_table") or {}
     overview = (dossier or {}).get("overview") or {}
 
-    def _parse_opt(key: str, *aliases: str) -> Optional[float]:
-        for k in (key, *aliases):
-            if raw_table.get(k) is not None:
-                try:
-                    val = OfficialFilingMapper.parse_optional_financial_number(raw_table.get(k), k)
-                    if val is not None:
-                        return float(val)
-                except Exception:
-                    continue
-        return None
+    try:
+        from finance_tools.governance_and_pipeline.financial_analysis_gateway import FinancialAnalysisGateway
+        ind_rep = FinancialAnalysisGateway.get_instance().analyze_industry(clean_ticker)
+        industry_id = str(getattr(ind_rep, "industry_id", "") or overview.get("industry_id") or "")
+    except Exception:
+        industry_id = str(overview.get("industry_id") or "")
 
-    rev = _parse_opt("revenue", "operating_revenue")
-    gross_profit = _parse_opt("gross_profit")
-    op_inc = _parse_opt("operating_income")
-    net_inc = _parse_opt("net_income")
-    ocf = _parse_opt("operating_cash_flow")
-    capex = _parse_opt("capex")
-    fcf = _parse_opt("free_cash_flow")
-    if fcf is None and ocf is not None and capex is not None:
-        fcf = ocf - abs(capex)
-    assets = _parse_opt("total_assets")
-    equity = _parse_opt("stockholders_equity", "equity", "total_equity")
-    liabilities = _parse_opt("total_liabilities")
-    if liabilities is None and is_jp and assets is not None and equity is not None and assets >= equity:
-        liabilities = assets - equity
-    cash = _parse_opt("cash", "cash_and_equivalents")
-    debt = _parse_opt("total_debt")
-    shares = _parse_opt("shares")
+    nf = build_normalized_company_facts(
+        ticker=clean_ticker,
+        market=market,
+        display_currency=expected_currency,
+        raw_table=raw_table,
+        dossier=dossier,
+        cur_price=float(price) if (price and float(price) > 0) else None,
+        quotes_map=quotes_map,
+        data_dir=svc.data_dir,
+        is_financial_industry=(industry_id in ("banks", "insurance")),
+    )
+    rev, gross_profit, op_inc, net_inc = nf.revenue, nf.gross_profit, nf.operating_income, nf.net_income
+    ocf, capex, fcf = nf.operating_cash_flow, nf.capex, nf.free_cash_flow
+    assets, equity, liabilities = nf.total_assets, nf.stockholders_equity, nf.total_liabilities
+    cash, debt, shares = nf.cash, nf.total_debt, nf.diluted_shares
+    raw_table = nf.normalized_table
 
     missing_reasons: List[str] = []
     if not is_valid_ticker:
@@ -172,8 +194,12 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
     if fcf is None or shares is None or shares <= 0:
         missing_reasons.append("自由现金流或稀释总股本")
 
+    if nf.adr_currency_blocked:
+        missing_reasons.append(f"SEC 20-F/40-F 财报原币种 [{nf.adr_currency_blocked}] 与交易币种 [{expected_currency}] 不一致，已拦截混合测算")
+
     has_real_filings = (
         is_valid_ticker
+        and not nf.adr_currency_blocked
         and rev is not None and op_inc is not None and net_inc is not None and fcf is not None
         and assets is not None and assets > 0 and equity is not None and liabilities is not None
         and cash is not None and debt is not None and shares is not None and shares > 0
@@ -188,29 +214,36 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
 
     vix_q = quotes_map.get("^VIX") or {}
     raw_vix = float(vix_q.get("price") or vix_q.get("raw_price") or 20.0)
-    macro_erp = 0.055 if raw_vix >= 25.0 else 0.050
-    comp_name_resolved = TICKER_ZH_FALLBACK.get(clean_ticker) or quote.get("company_name") or overview.get("company_name") or clean_ticker
-    is_non_corp = AssetClassClassifier.is_non_corporate_instrument(clean_ticker, comp_name_resolved)
+    identity = company_identity(clean_ticker, market)
+    comp_name_resolved = identity["display_name"]
+    is_non_corp = AssetClassClassifier.is_non_corporate_instrument(clean_ticker, identity["official_name"] or comp_name_resolved)
     emp_risk = resolve_empirical_risk_profile(svc, clean_ticker, market, preloaded_bars=ohlcv_bars)
-    fallback_beta = 1.45 if clean_ticker in ("NVDA", "AMD", "PLTR", "TSLA") else 1.20 if clean_ticker in ("AAPL", "MSFT", "GOOGL", "META", "AVGO", "TSM", "8035", "6857") else 1.10
-    beta = float(emp_risk["empirical_beta"]) if emp_risk.get("empirical_beta") is not None else fallback_beta
-    beta_basis = str(emp_risk.get("beta_basis") or "CURATED_HEURISTIC")
+    # 贝塔与风险溢价与个股估值同一取值规则（行业收缩贝塔；中性用市场隐含风险溢价）
+    from financial_reporting.market_calibration import resolve_cost_of_capital_choice
+
+    choice = resolve_cost_of_capital_choice(
+        svc, ticker=clean_ticker, market=market, industry_id=industry_id, quote=quote, raw_vix=raw_vix,
+        preloaded_bars=ohlcv_bars,
+    )
+    beta, beta_basis, macro_erp = choice.beta, choice.beta_basis, choice.base_erp
+    # 个股页展示的那一份估值（当日快照优先）：有则无风险利率、贝塔与资本成本全部取自它，与估值区间同一口径
+    display_valuation = None
+    if has_real_filings and has_real_price and not is_non_corp and hasattr(svc, "resolve_display_valuation"):
+        display_valuation, _, _ = svc.resolve_display_valuation(clean_ticker, quotes_map=quotes_map, as_of_iso=None, market=market)
+    page_capital = capital_inputs(display_valuation)
+    if page_capital:
+        rf_rate = page_capital["risk_free_rate"]
+        if isinstance(page_capital["beta"], (int, float)):
+            beta = float(page_capital["beta"])
     realized_vol_pct = emp_risk.get("realized_vol_60d_pct")
 
-    try:
-        from finance_tools.governance_and_pipeline.financial_analysis_gateway import FinancialAnalysisGateway
-        ind_rep = FinancialAnalysisGateway.get_instance().analyze_industry(clean_ticker)
-        industry_id = str(getattr(ind_rep, "industry_id", "") or overview.get("industry_id") or "")
-    except Exception:
-        industry_id = str(overview.get("industry_id") or "")
-
-    raw_eff_tax = _parse_opt("effective_tax_rate")
+    raw_eff_tax = nf.effective_tax_rate
     tax_rate = round(max(0.05, min(0.45, raw_eff_tax)), 4) if raw_eff_tax is not None else (0.30 if is_jp else 0.21)
     tax_basis = "XBRL_EFFECTIVE" if raw_eff_tax is not None else "STATUTORY_FALLBACK"
     terminal_growth = 0.015 if is_jp else 0.025
 
-    raw_rev_cagr = _parse_opt("revenue_cagr_3y")
-    raw_fcf_cagr = _parse_opt("fcf_cagr_3y")
+    raw_rev_cagr = nf.revenue_cagr_3y
+    raw_fcf_cagr = nf.fcf_cagr_3y
     blended_cagr: Optional[float] = None
     if raw_rev_cagr is not None and raw_fcf_cagr is not None:
         blended_cagr = 0.6 * raw_rev_cagr + 0.4 * raw_fcf_cagr
@@ -237,8 +270,7 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
 
     scale = 1e6 if (has_real_filings and shares > 1e6 and abs(rev) > 1e6) else 1.0
     rev_m = (rev / scale) if rev is not None else 0.0
-    cogs_raw = _parse_opt("cost_of_revenue")
-    cogs_m = (cogs_raw / scale) if cogs_raw is not None else 0.0
+    cogs_m = (nf.cost_of_revenue / scale) if nf.cost_of_revenue is not None else 0.0
     gross_profit_m = (gross_profit / scale) if gross_profit is not None else 0.0
     op_inc_m = (op_inc / scale) if op_inc is not None else 0.0
     net_inc_m = (net_inc / scale) if net_inc is not None else 0.0
@@ -256,45 +288,45 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
     else:
         capex_m = 0.0
 
-    def _opt_m(key: str, *aliases: str) -> Optional[float]:
-        v = _parse_opt(key, *aliases)
-        return (v / scale) if v is not None else None
-
-    raw_ar = _parse_opt("accounts_receivable")
-    raw_dep = _parse_opt("depreciation")
-    ar_m = (raw_ar / scale) if raw_ar is not None else 0.0
-    dep_m = (raw_dep / scale) if raw_dep is not None else 0.0
+    ex_f = nf.extra_fields
+    ar_m = (ex_f["accounts_receivable"] / scale) if ex_f.get("accounts_receivable") is not None else 0.0
+    dep_m = (nf.depreciation / scale) if nf.depreciation is not None else 0.0
     net_debt_m = debt_m - cash_m
     market_cap_m = (price * shares_m) if (has_real_price and shares_m > 0) else 0.0
 
-    interest_exp_m = _opt_m("interest_expense")
-    st_debt_m = _opt_m("short_term_debt")
-    lt_debt_m = _opt_m("long_term_debt")
-    ca_m = _opt_m("current_assets")
-    cl_m = _opt_m("current_liabilities")
-    wc_m = _opt_m("working_capital")
-    if wc_m is None and ca_m is not None and cl_m is not None:
-        wc_m = ca_m - cl_m
-    re_m = _opt_m("retained_earnings")
-    ppe_m = _opt_m("ppe_net")
-    sga_m = _opt_m("sga_expense")
-    sbc_m = _opt_m("stock_based_compensation")
+    def _scaled(val: Optional[float]) -> Optional[float]:
+        return (val / scale) if val is not None else None
 
-    rev_prior_m = _opt_m("revenue_prior")
-    gp_prior_m = _opt_m("gross_profit_prior")
-    assets_prior_m = _opt_m("total_assets_prior")
-    ar_prior_m = _opt_m("accounts_receivable_prior")
-    dep_prior_m = _opt_m("depreciation_prior")
-    sga_prior_m = _opt_m("sga_expense_prior")
-    ca_prior_m = _opt_m("current_assets_prior")
-    cl_prior_m = _opt_m("current_liabilities_prior")
-    ppe_prior_m = _opt_m("ppe_net_prior")
-    debt_prior_m = _opt_m("total_debt_prior")
+    interest_exp_m = _scaled(nf.interest_expense)
+    st_debt_m = _scaled(nf.short_term_debt)
+    lt_debt_m = _scaled(nf.long_term_debt)
+    ca_m = _scaled(ex_f.get("current_assets"))
+    cl_m = _scaled(ex_f.get("current_liabilities"))
+    wc_m = _scaled(ex_f.get("working_capital"))
+    re_m = _scaled(ex_f.get("retained_earnings"))
+    ppe_m = _scaled(ex_f.get("ppe_net"))
+    sga_m = _scaled(ex_f.get("sga_expense"))
+    sbc_m = _scaled(nf.stock_based_compensation)
+
+    rev_prior_m = _scaled(ex_f.get("revenue_prior"))
+    gp_prior_m = _scaled(ex_f.get("gross_profit_prior"))
+    assets_prior_m = _scaled(ex_f.get("total_assets_prior"))
+    ar_prior_m = _scaled(ex_f.get("accounts_receivable_prior"))
+    dep_prior_m = _scaled(ex_f.get("depreciation_prior"))
+    sga_prior_m = _scaled(ex_f.get("sga_expense_prior"))
+    ca_prior_m = _scaled(ex_f.get("current_assets_prior"))
+    cl_prior_m = _scaled(ex_f.get("current_liabilities_prior"))
+    ppe_prior_m = _scaled(ex_f.get("ppe_net_prior"))
+    debt_prior_m = _scaled(ex_f.get("total_debt_prior"))
 
     base_wacc: Optional[float] = None
     wacc_detail: Dict[str, Any] = {}
     cost_of_debt_basis = "HEURISTIC_SPREAD"
-    if has_real_filings and has_real_price and rf_rate is not None and market_cap_m > 0:
+    if page_capital:
+        wacc_detail = page_capital["wacc_detail"]
+        cost_of_debt_basis = wacc_detail.get("cost_of_debt_basis") or cost_of_debt_basis
+        base_wacc = wacc_detail["value"]
+    elif has_real_filings and has_real_price and rf_rate is not None and market_cap_m > 0:
         try:
             mr = round(rf_rate + macro_erp, 5)
             if interest_exp_m is not None and interest_exp_m >= 0 and debt_m > 0:
@@ -322,6 +354,8 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
         except Exception:
             base_wacc = None
 
+    corridor_dcf_anchor = corridor_anchor(display_valuation, scale)
+
     return {
         "ticker": clean_ticker,
         "company_name": comp_name_resolved,
@@ -329,6 +363,7 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
         "is_valid_ticker": is_valid_ticker,
         "is_non_corporate": is_non_corp,
         "has_real_price": has_real_price,
+        "quote_basis": quote_basis_fingerprint(quotes_map, clean_ticker),
         "has_real_filings": has_real_filings,
         "has_real_ohlcv": has_real_ohlcv,
         "missing_reasons": missing_reasons,
@@ -388,7 +423,14 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
         "scale": scale,
         "market_cap_m": market_cap_m,
         "ohlcv_bars": ohlcv_bars,
+        "ohlcv_tier": ohlcv_entry[0] if ohlcv_entry else None,
+        "corridor_dcf_anchor": corridor_dcf_anchor,
     }
+
+
+def suite_cache_dir(data_dir: Path) -> Path:
+    """25 模型核算结果的落盘目录（读写同一入口，测试可替换为临时目录）。"""
+    return Path(data_dir) / "indicators"
 
 
 def run_all_25_financial_models(ticker: str = "NVDA", svc: Optional[Any] = None) -> Dict[str, Any]:
@@ -403,7 +445,6 @@ def run_all_25_financial_models(ticker: str = "NVDA", svc: Optional[Any] = None)
     can_calc_capm = can_calc_filings and facts["base_wacc"] is not None
 
     from finance_tools.governance_and_pipeline.service import calculate
-    from finance_tools.governance_and_pipeline.service import calculate
     from ._suite_models_valuation import compute_valuation_and_credit_models
     from ._suite_models_quant import compute_quant_and_timing_models
 
@@ -415,6 +456,21 @@ def run_all_25_financial_models(ticker: str = "NVDA", svc: Optional[Any] = None)
         _pending_model_entry, _non_corporate_model_entry, _utc_now_iso,
     )
     models_results = models_part1 + models_part2
+    if facts.get("is_non_corporate"):
+        _non_corp_corp_only_ids = {
+            "multistage_dcf", "reverse_dcf", "residual_income", "wacc",
+            "fixed_dcf", "nav", "multiple_valuation", "three_statement_identity",
+            "buffett_owner_earnings", "reit_bridge", "cashflow_irr", "dated_cashflow_xirr",
+            "monte_carlo_var",
+        }
+        models_results = [
+            _non_corporate_model_entry(
+                m["model_id"], m["name_zh"], m["category"], m.get("theory_origin", ""), ticker=clean_ticker
+            )
+            if (m.get("status") == "REQUIRES_FILING_DATA" and m.get("model_id") in _non_corp_corp_only_ids)
+            else m
+            for m in models_results
+        ]
 
     total_time_ms = round((time.perf_counter() - start_time) * 1000, 2)
     as_of = _utc_now_iso()
@@ -441,6 +497,7 @@ def run_all_25_financial_models(ticker: str = "NVDA", svc: Optional[Any] = None)
         "suite_status": suite_status,
         "as_of": as_of,
         "ticker": clean_ticker,
+        "quote_basis": facts["quote_basis"],
         "total_models": len(models_results),
         "executed_count": len(models_results),
         "verified_count": verified_count,
@@ -460,11 +517,12 @@ def run_all_25_financial_models(ticker: str = "NVDA", svc: Optional[Any] = None)
     # 持久化到数据总账 (SSOT)，严格禁止为非股票实体或非合法代码写入落盘缓存
     if facts["is_valid_ticker"]:
         try:
-            out_file = ROOT / "data" / "indicators" / f"finance_calc_{clean_ticker}.json"
+            cache_dir = suite_cache_dir(getattr(svc, "data_dir", None) or ROOT / "data")
+            out_file = cache_dir / f"finance_calc_{clean_ticker}.json"
             out_file.parent.mkdir(parents=True, exist_ok=True)
             out_file.write_text(json.dumps(suite_summary, ensure_ascii=False, indent=2), encoding="utf-8")
 
-            main_file = ROOT / "data" / "indicators" / "finance_calc_latest.json"
+            main_file = cache_dir / "finance_calc_latest.json"
             main_file.write_text(json.dumps(suite_summary, ensure_ascii=False, indent=2), encoding="utf-8")
         except Exception:
             pass

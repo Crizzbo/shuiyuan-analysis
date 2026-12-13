@@ -29,7 +29,6 @@ import json
 import math
 from pathlib import Path
 import random
-import re
 import sys
 import time
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
@@ -292,15 +291,6 @@ class _ConcurrentSheetsStreamMixin:
                     name = ov.get("company_name", clean_t)
                     ind_zh = ov.get("industry_name_zh", "")
 
-                    # 尝试从 DCF 中解析基准公允价
-                    dcf_str = entry.get("long_term_outlook", {}).get("dcf_valuation_matrix", {}).get("base_fair_value", "")
-                    price = 100.0
-                    m = re.search(r"[\$¥]?\s*(\d+(?:\.\d+)?)", dcf_str)
-                    if m:
-                        price = float(m.group(1))
-                    elif mkt == "JP" or clean_t.isdigit():
-                        price = 2500.0
-
                     universe[clean_t] = {
                         "ticker": clean_t,
                         "name": name,
@@ -308,7 +298,8 @@ class _ConcurrentSheetsStreamMixin:
                         "market": mkt,
                         "category": f"chunk_{chunk_num:03d}",
                         "industry": ind_zh,
-                        "price": price,
+                        # 资产条目不带参考价：原先把 DCF 公允价或写死的 100 / 2500 当作 price，价格只来自实采行情
+                        "price": None,
                         "currency": "USD" if mkt == "US" else "JPY",
                     }
                 return universe
@@ -676,7 +667,11 @@ def main():
 
     args = parser.parse_args()
 
-    collector = ConcurrentSheetsQuoteCollector(max_workers=args.workers)
+    # 演练写到项目内演练目录（已被 git 忽略），绝不写正式行情目录
+    rehearsal_root = PROJECT_ROOT / ".cache" / "rehearsal" / "data" if args.dry_run else None
+    collector = ConcurrentSheetsQuoteCollector(max_workers=args.workers, data_root=rehearsal_root)
+    if rehearsal_root is not None:
+        print(f"[演练] 仿真行情写入 {rehearsal_root.relative_to(PROJECT_ROOT).as_posix()}，不进入正式行情目录")
 
     if args.full_universe:
         print("\n" + "=" * 90)

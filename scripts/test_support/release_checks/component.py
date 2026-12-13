@@ -40,11 +40,12 @@ def concurrent_prediction_chain_remains_valid(work):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
     ledger = new_ledger(work)
+    snapshot = prediction(work)
     barrier = Barrier(6)
 
     def record(index):
         barrier.wait(timeout=10)
-        return ledger.record_prediction(replace(prediction(), prediction_id=f"AUDIT-{index}"))
+        return ledger.record_prediction(replace(snapshot, prediction_id=f"AUDIT-{index}"))
 
     with ThreadPoolExecutor(max_workers=6) as pool:
         digests = list(pool.map(record, range(6)))
@@ -116,7 +117,7 @@ def archive_respects_stale(work):
 @check("L01", "ledger", "P0", "financial_core/engines/prediction_ledger.py", 'CT-04')
 def hashes_protect_payload(work):
     ledger = new_ledger(work)
-    ledger.record_prediction(prediction())
+    ledger.record_prediction(prediction(work))
     require(ledger.verify_integrity().is_valid, "完整样本账本未通过验签")
     with closing(sqlite3.connect(ledger.db_path)) as db, db:
         db.execute("UPDATE predictions SET tactical_action = ?", ("篡改",))
@@ -131,7 +132,7 @@ def documented_ledger_command_rejects_tampering(work):
     match = re.search(r'python -c "([^"]*verify_integrity[^"]*)"', text)
     require(match is not None, "SPEC-12 缺少可执行验签命令")
     ledger = new_ledger(work)
-    ledger.record_prediction(prediction())
+    ledger.record_prediction(prediction(work))
     for expected_exit in (0, 1):
         if expected_exit:
             with closing(sqlite3.connect(ledger.db_path)) as db, db:
@@ -149,14 +150,15 @@ def documented_ledger_command_rejects_tampering(work):
 @check("L02", "ledger", "P0", "financial_core/engines/prediction_ledger.py", 'CT-04')
 def idempotence_conflict(work):
     ledger = new_ledger(work)
-    snapshot = prediction()
+    snapshot = prediction(work)
     digest = ledger.record_prediction(snapshot)
     require(ledger.record_prediction(snapshot) == digest, "相同载荷重试没有返回同一哈希")
     try:
-        revised = ledger.record_prediction(replace(snapshot, baseline_price=101))
-    except (ValueError, sqlite3.IntegrityError):
-        return "相同载荷可重试，冲突载荷被拒绝"
-    return require(revised != digest, "同一预测 ID 的不同载荷静默返回旧哈希")
+        ledger.record_prediction(replace(snapshot, tactical_action="调整后的交易行动"))
+    except ValueError as error:
+        return require("幂等冲突" in str(error), f"触发了与幂等冲突无关的拒绝：{error}",
+                       "相同载荷可重试，冲突载荷被拒绝")
+    raise AssertionError("同一预测 ID 的不同载荷未被拒绝")
 
 
 
@@ -164,7 +166,7 @@ def idempotence_conflict(work):
 def outcomes_are_audited(work):
     from financial_core.engines.retrospective_review_engine import ActualMarketOutcome
     ledger = new_ledger(work)
-    snapshot = prediction()
+    snapshot = prediction(work)
     ledger.record_prediction(snapshot)
     ledger.record_outcome(snapshot.prediction_id, ActualMarketOutcome(
         outcome_date="2026-10-19", current_price=110, quote_timestamp="2026-10-19T20:00:00Z",
@@ -252,7 +254,7 @@ def batch_workers_keep_both_results(work):
         worker_a.record_ticker_completed("batch_001", "AUDIT-A", {"market": "US"})
         worker_b.record_ticker_completed("batch_002", "AUDIT-B", {"market": "US"})
     persisted = UniversePipelineStateManager(path).data["tickers"]
-    return require(set(persisted) == {"AUDIT-A", "AUDIT-B"}, f"两次提交后进度仅保留 {sorted(persisted)}")
+    return require(set(persisted) == {"US:AUDIT-A", "US:AUDIT-B"}, f"两次提交后进度仅保留 {sorted(persisted)}")
 
 
 
@@ -264,7 +266,7 @@ def real_atomic_checkpoint(work):
     state.record_ticker_completed("batch_001", "AUDIT-A", {"market": "US"})
     state.record_ticker_completed("batch_002", "AUDIT-B", {"market": "US"})
     reloaded = UniversePipelineStateManager(path)
-    return require(set(reloaded.data["tickers"]) == {"AUDIT-A", "AUDIT-B"}, "原子保存后记录未完整恢复",
+    return require(set(reloaded.data["tickers"]) == {"US:AUDIT-A", "US:AUDIT-B"}, "原子保存后记录未完整恢复",
                    "两次真实原子保存均可恢复")
 
 

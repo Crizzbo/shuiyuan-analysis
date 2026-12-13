@@ -22,10 +22,11 @@
    - 严格由数学期望与下行风险计算赔率 b，输出严格的错误边际买点与 1/4 凯利仓位上限 (<=15%)。
 """
 
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from dataclasses import dataclass
 import math
 from typing import Any, Dict, List, Optional, Tuple
+
+from .quote_freshness_gateway import QuoteFreshnessGateway
 
 
 @dataclass(frozen=True)
@@ -48,7 +49,7 @@ class CompanyFinancialFacts:
     free_cash_flow: float           # 自由现金流 FCF (百万)
     operating_cash_flow: float      # 经营现金流 (百万)
     beta: float = 1.0
-    quote_timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    quote_timestamp: str = ""
     market_session: str = "regular_trading" # "pre_market", "regular_trading", "after_hours", "previous_close"
 
 
@@ -171,30 +172,20 @@ class StronglyConstrainedValuationEngine:
         cls,
         quote_timestamp: str,
         current_time_iso: Optional[str] = None,
-        max_staleness_hours: float = 24.0,
+        max_staleness_hours: Optional[float] = 24.0,
+        *,
+        market: str = "US",
+        price: float = 1.0,
+        currency: str = "USD",
     ) -> Tuple[bool, str]:
-        """【时效硬约束】核验行情时间戳是否属于当日新鲜数据，杜绝过时旧价格冒充当前实时市价。"""
-        if current_time_iso:
-            now_dt = datetime.fromisoformat(current_time_iso.replace("Z", "+00:00"))
-        else:
-            now_dt = datetime.now(timezone.utc)
-        if now_dt.tzinfo is None:
-            now_dt = now_dt.replace(tzinfo=timezone.utc)
+        """复用同一个时效与交易时段网关。"""
         try:
-            q_dt = datetime.fromisoformat(quote_timestamp.replace("Z", "+00:00"))
-            if q_dt.tzinfo is None:
-                q_dt = q_dt.replace(tzinfo=timezone.utc)
-        except Exception:
-            return False, f"行情时间戳格式非法: {quote_timestamp}"
-
-        age_hours = (now_dt - q_dt).total_seconds() / 3600.0
-        if age_hours > max_staleness_hours:
-            return False, f"【严重超期阻断】行情数据已滞后 {age_hours:.1f} 小时，属于过时历史数据，严禁冒充盘中实时市价！"
-
-        if q_dt.date() == now_dt.date():
-            return True, f"当日最新行情 (采样于 {age_hours:.1f} 小时前)"
-        else:
-            return True, f"前一交易日收盘基准行情 (采样于 {age_hours:.1f} 小时前)"
+            result = QuoteFreshnessGateway.verify_quote(
+                price, currency, quote_timestamp, market, current_time_iso, max_staleness_hours,
+            )
+        except ValueError as err:
+            return False, str(err)
+        return result.is_valid, result.message
 
     @classmethod
     def calculate_hard_asset_floors(cls, f: CompanyFinancialFacts) -> Tuple[float, float, float, float]:
@@ -293,8 +284,12 @@ class StronglyConstrainedValuationEngine:
         f = facts
 
         # 0. 行情时效性与当日新鲜度强制门禁核验 (Quote Freshness Gate)
-        is_fresh, freshness_msg = cls.verify_quote_freshness(f.quote_timestamp, current_time_iso=current_time_iso)
-        if not is_fresh:
+        is_valid, freshness_msg = cls.verify_quote_freshness(
+            f.quote_timestamp, current_time_iso, None,
+            market="JP" if f.currency.upper() in ("JPY", "¥") else "US",
+            price=f.current_price, currency=f.currency,
+        )
+        if not is_valid:
             raise ValueError(f"【行情时效硬约束阻断】标的 {f.ticker} " + freshness_msg)
 
         # 1. 资产底线刚性约束

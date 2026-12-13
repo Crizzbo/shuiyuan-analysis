@@ -5,6 +5,7 @@
 """
 
 from .event_radar_engine import (
+    EVENT_CATEGORY_ZH,
     EventCategory,
     EventRadarEngine,
     EventSeverity,
@@ -25,6 +26,7 @@ from .sotp_event_penetration_engine import (
 __all__ = [
     "EventSeverity",
     "EventCategory",
+    "EVENT_CATEGORY_ZH",
     "SourceCredibilityTier",
     "VerificationStatus",
     "RawNewsItem",

@@ -12,7 +12,7 @@
    - 100% 物理消除表情符号，转为严谨通俗的商业语言与投资直觉；
    - 强制前置执行行情时效核验 (QuoteFreshnessGateway)，超 24 小时显式标明“前一交易日收盘基准”；
    - 资产负债表刚性平账自检 (Assets = Liabilities + Equity，容差 <= 0.1%)；
-   - 筛选“价值洼地击球区”与“高估泡沫排雷标的”，通过 PredictionLedger 记录 SHA-256 不可篡改审计链条。
+   - 筛选“价值洼地击球区”与“高估泡沫排雷标的”（批量模型扫描，不写入预测账本）。
 """
 
 from dataclasses import dataclass, field
@@ -29,8 +29,6 @@ from financial_core.engines.industry_taxonomy_bridge import IndustryTaxonomyBrid
 from financial_core.engines.world_financial_equilibrium_engine import WorldFinancialEquilibriumEngine
 from financial_core.engines.firm_value_added_bridge_engine import FirmFinancialFact
 from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
-from financial_core.engines.prediction_ledger import PredictionLedger
-from financial_core.engines.retrospective_review_engine import HistoricalPredictionSnapshot
 from .data_collection_gateway import UnifiedDataCollectionGateway
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -70,10 +68,9 @@ class MicroFirmEnrichedValuation:
 class MacroMicroSystemicOrchestrator:
     """宏观微观大贯通总控编排器."""
 
-    def __init__(self, ledger: Optional[PredictionLedger] = None):
+    def __init__(self):
         self.bridge = IndustryTaxonomyBridge()
         self.equilibrium_engine = WorldFinancialEquilibriumEngine()
-        self.ledger = ledger or PredictionLedger()
 
     def load_and_prepare_universe(self) -> List[Tuple[FirmFinancialFact, IndustryMappingRecord, Dict[str, Any]]]:
         """加载全量已核验官方底账公司，完成三表平账核验与宏微观行业分类桥接.
@@ -135,7 +132,6 @@ class MacroMicroSystemicOrchestrator:
     def run_systemic_pipeline(
         self,
         as_of_date: Optional[str] = None,
-        record_to_ledger: bool = True,
     ) -> Dict[str, Any]:
         """执行端到端宏观微观大贯通计算全流程.
 
@@ -263,33 +259,7 @@ class MacroMicroSystemicOrchestrator:
         quality_core_compounders = [f for f in enriched_firms if f.implied_roic_pct >= 20.0 and f.margin_of_safety_pct >= -10.0]
         quality_core_compounders.sort(key=lambda x: -x.implied_roic_pct)
 
-        # 6. 不可篡改密码学账本持久化
-        ledger_hashes = []
-        if record_to_ledger:
-            for f in enriched_firms[:20]:  # 重点对前 20 大系统重要性与核心标的做密码学存证
-                snap = HistoricalPredictionSnapshot(
-                    prediction_id=f"MM-SYS-{f.ticker}-{current_date}-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S%f')}",
-                    prediction_date=current_date,
-                    market=f.market,
-                    ticker=f.ticker,
-                    company_name=f.company_name,
-                    baseline_price=f.current_price,
-                    rating="BUY" if f.margin_of_safety_pct > 20 else ("SELL" if f.margin_of_safety_pct < -25 else "HOLD"),
-                    safe_entry_trigger=round(f.current_price * 0.90, 2),
-                    pessimistic_floor=round((f.pessimistic_floor_value_billion / max(0.01, f.market_cap_billion)) * f.current_price, 2),
-                    pessimistic_event=f.risk_notes,
-                    neutral_fair_value=round((f.two_stage_fair_value_billion / max(0.01, f.market_cap_billion)) * f.current_price, 2),
-                    optimistic_target=round((f.base_fair_value_billion / max(0.01, f.market_cap_billion)) * f.current_price * 1.25, 2),
-                    optimistic_event=f.catalyst_events,
-                    tactical_action=f.institutional_verdict,
-                    kelly_fraction=round(max(0.0, min(0.25, f.margin_of_safety_pct / 200.0)), 4),
-                    options_warning="宏微观大贯通基准定价闭环锁定"
-                )
-                try:
-                    h = self.ledger.record_prediction(snap)
-                    ledger_hashes.append({"ticker": f.ticker, "hash": h})
-                except Exception:
-                    pass
+        # 本编排器是批量模型扫描，不是投资建议；不写入预测账本（唯一写入口为定时收盘日报）。
 
         return {
             "meta": {
@@ -305,5 +275,4 @@ class MacroMicroSystemicOrchestrator:
             "undervalued_batting_zone": undervalued_batting_zone,
             "overvalued_bubble_mines": overvalued_bubble_mines,
             "quality_core_compounders": quality_core_compounders,
-            "ledger_hashes": ledger_hashes,
         }

@@ -253,6 +253,7 @@ class DataLifecycleEngine:
     # 严格禁止提交至 GitHub 云端的本地数据路径与后缀特征
     FORBIDDEN_DATA_PREFIXES: Tuple[str, ...] = (
         "data/",
+        "data_sources/",
         "data_max/",
         "reports/",
         "scratch/",
@@ -782,7 +783,7 @@ class DataLifecycleEngine:
 
         for raw_p in repo_relative_paths:
             checked_count += 1
-            norm_p = raw_p.replace("\\", "/").lstrip("./")
+            norm_p = raw_p.replace("\\", "/").removeprefix("./")
             lower_p = norm_p.lower()
 
             # 1. 路径前缀硬拦截 (data/, data_max/, reports/, .cache/, scratch/)

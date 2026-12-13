@@ -180,6 +180,8 @@ export interface SettingsData {
     integrity_valid: boolean
     integrity_error: string | null
     total_predictions: number
+    /** 附有行情出处、可回查当日基准价的记录数 */
+    verifiable_predictions: number
     total_outcomes: number
     total_reviews: number
     unique_tickers: number
@@ -195,8 +197,8 @@ export interface SettingsData {
 }
 
 export interface DataTypeInventoryMap {
-  universe: { total: number; us_count: number; jp_count: number; label: string; unit: string }
-  filings: { total: number; covered_companies: number; pending_replenishment: number; label: string; unit: string }
+  universe: { total: number; us_count: number; jp_count: number; us_companies?: number; label: string; unit: string }
+  filings: { total: number; covered_companies: number; universe_companies?: number; coverage_pct?: number; pending_replenishment: number; label: string; unit: string }
   quotes: { total: number; active_pool: number; precision_pass_rate_pct: number; label: string; unit: string }
   screening: { total_chunks: number; us_chunks: number; jp_chunks: number; results: number; label: string; unit: string }
   macro: { total_series: number; label: string; unit: string }

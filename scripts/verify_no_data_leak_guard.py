@@ -32,30 +32,33 @@ from finance_tools.governance_and_pipeline.data_lifecycle_manager import DataLif
 
 def _git_lines(args: List[str]) -> List[str]:
     res = subprocess.run(
-        ["git", *args],
+        ["git", *args, "-z"],
         cwd=str(PROJECT_ROOT),
         capture_output=True,
         text=True,
         encoding="utf-8",
-        errors="replace",
+        errors="strict",
     )
     if res.returncode != 0:
-        return []
-    return [line.strip() for line in res.stdout.splitlines() if line.strip()]
+        raise RuntimeError(f"Git 路径扫描失败 (退出码 {res.returncode})")
+    return [path for path in res.stdout.split("\0") if path]
 
 
-def run_leak_guard(staged_only: bool = False) -> int:
+def run_leak_guard(staged_only: bool = False, *, summary_only: bool = False) -> int:
     """执行 Git 路径防数据泄露检查."""
     engine = DataLifecycleEngine()
 
-    if staged_only:
-        paths_to_check = _git_lines(["diff", "--cached", "--name-only", "--diff-filter=ACMR"])
-        scope_label = "当前待提交暂存区 (Staged Changes)"
-    else:
-        tracked = _git_lines(["ls-files"])
-        staged = _git_lines(["diff", "--cached", "--name-only", "--diff-filter=ACMR"])
-        paths_to_check = sorted(set(tracked) | set(staged))
-        scope_label = "全量已追踪文件 + 暂存区 (Tracked & Staged)"
+    try:
+        if staged_only:
+            paths_to_check = _git_lines(["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=ACMT"])
+            scope_label = "当前待提交暂存区"
+        else:
+            # 索引包含已跟踪内容与本次暂存后的最终路径，无需再次合并 diff。
+            paths_to_check = sorted(set(_git_lines(["ls-files", "--cached"])))
+            scope_label = "全量 Git 索引（包含暂存路径）"
+    except (OSError, RuntimeError, UnicodeError) as error:
+        print(f"[拦截失败] 无法核验 Git 索引：{error}", file=sys.stderr)
+        return 2
 
     result = engine.check_paths_for_data_leak(paths_to_check)
 
@@ -68,9 +71,10 @@ def run_leak_guard(staged_only: bool = False) -> int:
         return 0
 
     print(f"[拦截失败] {result.summary_message}")
-    for vp in result.violating_paths:
-        print(f"  ❌ 违禁路径: {vp} -> {result.violation_reasons.get(vp)}")
-    print("请执行 `git reset HEAD <file>` 撤回数据文件并确认 .gitignore 规则有效。")
+    if not summary_only:
+        for path in result.violating_paths:
+            print(f"  ❌ 违禁路径: {path} -> {result.violation_reasons[path]}")
+    print("新增路径应撤回暂存。已追踪的历史路径需另行整理 Git 索引。")
     print("=" * 72)
     return 1
 
@@ -103,12 +107,13 @@ def install_pre_commit_hook() -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="GitHub 云端仓库防数据泄露检查守卫")
     parser.add_argument("--staged-only", action="store_true", help="仅检查本次 git commit 暂存区文件")
+    parser.add_argument("--summary-only", action="store_true", help="仅输出数量和状态，适用于共享日志")
     parser.add_argument("--install-hook", action="store_true", help="将本守卫安装到本地 .git/hooks/pre-commit")
     args = parser.parse_args()
 
     if args.install_hook:
         return install_pre_commit_hook()
-    return run_leak_guard(staged_only=args.staged_only)
+    return run_leak_guard(staged_only=args.staged_only, summary_only=args.summary_only)
 
 
 if __name__ == "__main__":

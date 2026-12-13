@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import sys
+from typing import Optional
 
 if hasattr(sys.stdout, "reconfigure"):
     try:
@@ -34,6 +35,7 @@ from financial_core.engines.retrospective_review_engine import (
     HistoricalPredictionSnapshot,
     ActualMarketOutcome,
 )
+from financial_core.engines.prediction_contract import baseline_matches_reference
 from financial_core.engines.prediction_ledger import PredictionLedger
 from financial_reporting.quote_freshness_gateway import QuoteFreshnessGateway
 
@@ -597,13 +599,17 @@ def _lookup_benchmark_period_return(bars: list, start_date: str, end_date: str) 
     return round(((c1 - c0) / c0) * 100.0, 2)
 
 
-def reconcile_mature_ledger_predictions(min_age_days: int = 1) -> dict:
-    """使用本地全量真实 OHLCV 收盘底账结清已满期且价格同量纲的 ACTIVE 预测条目."""
+def reconcile_mature_ledger_predictions(min_age_days: int = 1, ledger: Optional[PredictionLedger] = None) -> dict:
+    """使用本地全量真实 OHLCV 收盘底账结清已满期且价格同量纲的旧 ACTIVE 预测条目.
+
+    只处理没有买入价出处的旧记录；有出处的预测（2026-12 起每日研报入账）只由
+    scripts/settle_predictions.py 按交易日到期对账，这里不碰。ledger 留空为正式账本。
+    """
     import sqlite3
     from datetime import timedelta
     from financial_reporting.watersource_terminal_service import WatersourceTerminalService
 
-    ledger = PredictionLedger()
+    ledger = ledger or PredictionLedger()
     engine = RetrospectiveReviewEngine()
     svc = WatersourceTerminalService()
     ohlcv = svc._load_ohlcv_archive_index()
@@ -618,6 +624,7 @@ def reconcile_mature_ledger_predictions(min_age_days: int = 1) -> dict:
             WHERE status = 'ACTIVE'
               AND prediction_id NOT LIKE 'MM-%'
               AND prediction_id NOT LIKE 'PRED-TEST-%'
+              AND baseline_source = ''
             ORDER BY id ASC
             """
         ).fetchall()
@@ -625,6 +632,7 @@ def reconcile_mature_ledger_predictions(min_age_days: int = 1) -> dict:
     reconciled = 0
     skipped_unsettled = 0
     skipped_scale_mismatch = 0
+    skipped_baseline_mismatch = 0
     for row in rows:
         pred = ledger._row_to_prediction(row)
         p_dt = str(pred.prediction_date)[:10]
@@ -655,7 +663,11 @@ def reconcile_mature_ledger_predictions(min_age_days: int = 1) -> dict:
 
         b0_close = float(before[-1]["close"])
         out_px = round(float(out_bar["close"]), 4)
-        if not (0.65 <= (b0_close / pred.baseline_price) <= 1.55 and 0.40 <= (out_px / pred.baseline_price) <= 2.50):
+        # 买入价须与预测当日归档收盘价一致（与复盘成绩统计同一口径），否则不复盘、不计成绩
+        if not baseline_matches_reference(pred.baseline_price, b0_close):
+            skipped_baseline_mismatch += 1
+            continue
+        if not 0.40 <= (out_px / pred.baseline_price) <= 2.50:  # 期间疑似拆并股，价格不同量纲
             skipped_scale_mismatch += 1
             continue
 
@@ -690,6 +702,7 @@ def reconcile_mature_ledger_predictions(min_age_days: int = 1) -> dict:
         "reconciled_count": reconciled,
         "skipped_unsettled": skipped_unsettled,
         "skipped_scale_mismatch": skipped_scale_mismatch,
+        "skipped_baseline_mismatch": skipped_baseline_mismatch,
         "integrity_valid": bool(integrity.is_valid),
         "integrity_error": integrity.error,
         "ledger_stats": stats,

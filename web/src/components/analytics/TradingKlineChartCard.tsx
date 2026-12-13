@@ -1,10 +1,10 @@
 import React, { useMemo, useState } from 'react'
 import type { OhlcvBarItem, TraderPositionContext, TradingExecutionPlanData } from '../../types/api'
+import { formatMoney, formatMultiple, formatPct, formatVolume, roundTo } from '../../utils/format'
 
 interface TradingKlineChartCardProps {
   ticker: string
   market: string
-  sym: string
   ohlcvProbe?: {
     status: string
     ohlcv_bars?: OhlcvBarItem[]
@@ -45,23 +45,9 @@ const RANGE_COUNT: Record<RangeKey, number> = {
   '1Y': 250,
 }
 
-function fmtPx(v: number | null | undefined, sym: string, isJp: boolean): string {
-  if (v == null || !Number.isFinite(v)) return '—'
-  return isJp ? `${sym}${Math.round(v).toLocaleString()}` : `${sym}${v.toFixed(2)}`
-}
-
-function fmtVol(v: number | null | undefined): string {
-  if (v == null || !Number.isFinite(v) || v <= 0) return '—'
-  if (v >= 1e8) return `${(v / 1e8).toFixed(2)}亿`
-  if (v >= 1e6) return `${(v / 1e6).toFixed(2)}M`
-  if (v >= 1e4) return `${(v / 1e4).toFixed(1)}万`
-  return Math.round(v).toLocaleString()
-}
-
 export const TradingKlineChartCard: React.FC<TradingKlineChartCardProps> = ({
   ticker,
   market,
-  sym,
   ohlcvProbe,
   executionPlan,
   traderContext,
@@ -72,7 +58,6 @@ export const TradingKlineChartCard: React.FC<TradingKlineChartCardProps> = ({
   const [showTradeLevels, setShowTradeLevels] = useState(true)
   const [hoverIdx, setHoverIdx] = useState<number | null>(null)
 
-  const isJp = market === 'JP'
   const visibleBars = useMemo(() => {
     const cnt = RANGE_COUNT[rangeKey]
     return allBars.length <= cnt ? allBars : allBars.slice(-cnt)
@@ -125,7 +110,7 @@ export const TradingKlineChartCard: React.FC<TradingKlineChartCardProps> = ({
         const val = b[key]
         if (typeof val === 'number' && Number.isFinite(val)) {
           const cmd = d ? 'L' : 'M'
-          d += `${cmd} ${toX(i).toFixed(1)} ${toY(val).toFixed(1)} `
+          d += `${cmd} ${roundTo(toX(i), 1)} ${roundTo(toY(val), 1)} `
         }
       })
       return d.trim()
@@ -136,7 +121,7 @@ export const TradingKlineChartCard: React.FC<TradingKlineChartCardProps> = ({
       visibleBars.forEach((b, i) => {
         if (typeof b.vol_ma50 === 'number' && Number.isFinite(b.vol_ma50) && b.vol_ma50 > 0) {
           const cmd = d ? 'L' : 'M'
-          d += `${cmd} ${toX(i).toFixed(1)} ${toVolY(b.vol_ma50).toFixed(1)} `
+          d += `${cmd} ${roundTo(toX(i), 1)} ${roundTo(toVolY(b.vol_ma50), 1)} `
         }
       })
       return d.trim()
@@ -211,7 +196,7 @@ export const TradingKlineChartCard: React.FC<TradingKlineChartCardProps> = ({
       ma150Path: buildMaPath('ma150'),
       ma200Path: buildMaPath('ma200'),
       volMaPath,
-      closeLinePath: visibleBars.map((b, i) => `${i === 0 ? 'M' : 'L'} ${toX(i).toFixed(1)} ${toY(b.close).toFixed(1)}`).join(' '),
+      closeLinePath: visibleBars.map((b, i) => `${i === 0 ? 'M' : 'L'} ${roundTo(toX(i), 1)} ${roundTo(toY(b.close), 1)}`).join(' '),
       gridTicks,
       refLines,
     }
@@ -296,16 +281,16 @@ export const TradingKlineChartCard: React.FC<TradingKlineChartCardProps> = ({
         <div className="rounded-xl px-3.5 py-2 bg-[var(--bg-card)]/90 border border-[var(--border-color)] flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] font-mono">
           <div className="flex flex-wrap items-center gap-3">
             <span className="font-bold text-[var(--text-primary)]">{activeBar.date}</span>
-            <span>开 <strong className="text-[var(--text-primary)]">{fmtPx(activeBar.open, sym, isJp)}</strong></span>
-            <span>高 <strong className="text-rose-600 dark:text-rose-400">{fmtPx(activeBar.high, sym, isJp)}</strong></span>
-            <span>低 <strong className="text-blue-600 dark:text-sky-400">{fmtPx(activeBar.low, sym, isJp)}</strong></span>
-            <span>收 <strong className="text-[var(--text-primary)]">{fmtPx(activeBar.close, sym, isJp)}</strong></span>
+            <span>开 <strong className="text-[var(--text-primary)]">{formatMoney(activeBar.open, market)}</strong></span>
+            <span>高 <strong className="text-rose-600 dark:text-rose-400">{formatMoney(activeBar.high, market)}</strong></span>
+            <span>低 <strong className="text-blue-600 dark:text-sky-400">{formatMoney(activeBar.low, market)}</strong></span>
+            <span>收 <strong className="text-[var(--text-primary)]">{formatMoney(activeBar.close, market)}</strong></span>
             {activeChgPct !== null && (
               <span className={activeChgPct >= 0 ? 'text-rose-600 dark:text-rose-400 font-bold' : 'text-blue-600 dark:text-sky-400 font-bold'}>
-                {activeChgPct >= 0 ? '+' : ''}{activeChgPct.toFixed(2)}%
+                {formatPct(activeChgPct, { digits: 2, signed: true })}
               </span>
             )}
-            <span>量 <strong>{fmtVol(activeBar.volume)}</strong></span>
+            <span>量 <strong>{formatVolume(activeBar.volume)}</strong></span>
             {activeBar.vol_ratio != null && (
               <span
                 className={`px-1.5 py-0.2 rounded text-[10px] font-bold ${
@@ -316,16 +301,16 @@ export const TradingKlineChartCard: React.FC<TradingKlineChartCardProps> = ({
                       : 'text-[var(--text-muted)]'
                 }`}
               >
-                量比 {activeBar.vol_ratio.toFixed(2)}x
+                量比 {formatMultiple(activeBar.vol_ratio, { digits: 2 })}
               </span>
             )}
           </div>
           {showMAs && (
             <div className="flex flex-wrap items-center gap-2.5 text-[10px]">
-              <span className="text-amber-600 dark:text-amber-400">MA20 {fmtPx(activeBar.ma20, sym, isJp)}</span>
-              <span className="text-sky-600 dark:text-sky-400">MA50 {fmtPx(activeBar.ma50, sym, isJp)}</span>
-              <span className="text-purple-600 dark:text-purple-400">MA150 {fmtPx(activeBar.ma150, sym, isJp)}</span>
-              <span className="text-rose-600 dark:text-rose-400">MA200 {fmtPx(activeBar.ma200, sym, isJp)}</span>
+              <span className="text-amber-600 dark:text-amber-400">MA20 {formatMoney(activeBar.ma20, market)}</span>
+              <span className="text-sky-600 dark:text-sky-400">MA50 {formatMoney(activeBar.ma50, market)}</span>
+              <span className="text-purple-600 dark:text-purple-400">MA150 {formatMoney(activeBar.ma150, market)}</span>
+              <span className="text-rose-600 dark:text-rose-400">MA200 {formatMoney(activeBar.ma200, market)}</span>
             </div>
           )}
         </div>
@@ -374,7 +359,7 @@ export const TradingKlineChartCard: React.FC<TradingKlineChartCardProps> = ({
                     fontFamily="ui-monospace, SFMono-Regular, monospace"
                     className="fill-slate-500 dark:fill-slate-400"
                   >
-                    {fmtPx(gt.priceVal, sym, isJp)}
+                    {formatMoney(gt.priceVal, market)}
                   </text>
                 )}
               </g>
@@ -424,7 +409,7 @@ export const TradingKlineChartCard: React.FC<TradingKlineChartCardProps> = ({
                     fontFamily="ui-monospace, SFMono-Regular, monospace"
                     fill="#ffffff"
                   >
-                    {fmtPx(rl.price, sym, isJp)}
+                    {formatMoney(rl.price, market)}
                   </text>
                 </g>
               )
@@ -584,7 +569,7 @@ export const TradingKlineChartCard: React.FC<TradingKlineChartCardProps> = ({
               <span className="text-rose-600 dark:text-rose-400">━ SEPA 止损底线</span>
               {traderContext?.open_positions?.[0] && (
                 <span className="text-indigo-600 dark:text-indigo-400 font-semibold">
-                  ━ 实盘成本 {fmtPx(traderContext.open_positions[0].entry_price, sym, isJp)} · 持仓止损 {fmtPx(traderContext.open_positions[0].stop_price, sym, isJp)}
+                  ━ 实盘成本 {formatMoney(traderContext.open_positions[0].entry_price, market)} · 持仓止损 {formatMoney(traderContext.open_positions[0].stop_price, market)}
                   {traderContext.open_positions[0].r_multiple != null
                     ? ` (${traderContext.open_positions[0].r_multiple >= 0 ? '+' : ''}${traderContext.open_positions[0].r_multiple}R)`
                     : ''}
@@ -596,7 +581,7 @@ export const TradingKlineChartCard: React.FC<TradingKlineChartCardProps> = ({
             <span>｜ 量柱：红绿标注放量 (≥1.5x) / 地量 (≤0.55x) · 黄虚线 MA50 均量</span>
           )}
         </div>
-        <span className="font-mono">{ohlcvProbe?.archive_period || `${visibleBars.length} 交易日`}</span>
+        <span className="font-mono">{ohlcvProbe?.archive_period || <>{visibleBars.length} 交易日</>}</span>
       </div>
     </div>
   )

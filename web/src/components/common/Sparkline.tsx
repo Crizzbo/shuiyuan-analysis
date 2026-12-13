@@ -1,4 +1,5 @@
 import React, { useId, useMemo, useState } from 'react'
+import { formatPrice } from '../../utils/format'
 
 export interface SparklineProps {
   data: number[]
@@ -89,7 +90,7 @@ export const Sparkline: React.FC<SparklineProps> = ({
     >
       <title>
         {activePt
-          ? `${activePt.date ? `${activePt.date}: ` : ''}${currencySymbol}${activePt.val.toLocaleString()} (区间 ${currencySymbol}${points.min.toLocaleString()} ~ ${currencySymbol}${points.max.toLocaleString()}, 共 ${cleanData.length} 点)`
+          ? `${activePt.date ? `${activePt.date}: ` : ''}${formatPrice(activePt.val, currencySymbol)} (区间 ${formatPrice(points.min, currencySymbol)} ~ ${formatPrice(points.max, currencySymbol)}, 共 ${cleanData.length} 点)`
           : ''}
       </title>
       <defs>

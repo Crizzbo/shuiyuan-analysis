@@ -83,11 +83,11 @@ def american_option_no_dividend_convergence(_):
 
 
 @check("L05", "ledger", "P0", "financial_core/engines/prediction_ledger.py", "UT-13")
-def hash_covers_material_event_fields(_):
+def hash_covers_material_event_fields(work):
     from dataclasses import replace
     from financial_core.engines.prediction_ledger import PredictionLedger
     from .common import prediction
-    snapshot = prediction()
+    snapshot = prediction(work)
     base = PredictionLedger._compute_hash("0" * 64, snapshot)
     fields = {"pessimistic_event": "不同的下行触发器", "optimistic_event": "不同的上行触发器",
               "tactical_action": "不同的交易行动"}

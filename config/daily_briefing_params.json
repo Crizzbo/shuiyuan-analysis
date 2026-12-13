@@ -1,0 +1,71 @@
+{
+  "version": "2026-12-06.3",
+  "说明": "每日研报自动生成与预测账本对账的规则参数（scripts/daily_briefing_input.py、scripts/settle_predictions.py 读取）。改动请同步升级 version。",
+  "red_flags": {
+    "说明": "2026-12-06.2 起（方案 A）：违约距离落入财务困境级或濒临违约级（违约距离模型自身判级，低于 1.5），或财务造假筛查超过可疑线且连续两年财报下亮了 core_dimensions 中至少一项，不进推荐卡（仍入账）；造假筛查超线但无核心异常项（多为营收高增长推高分数）或只有单期财报，只在卡片上提示。core_dimensions：DSRI 应收账款增速远超营收、TATA 利润远高于经营现金流、AQI 非流动资产比例膨胀（成本资本化）。",
+    "core_dimensions": ["DSRI", "TATA", "AQI"],
+    "basis_zh": "阈值取公开文献标准，未经本项目历史样本校准"
+  },
+  "industry_deviation": {
+    "说明": "2026-12-06.3 起：毛利率比行业常态下沿低 gross_margin_gap_points 个百分点以上、或库存周转天数超过行业警戒线时，推荐卡与初筛体检“需复核”写明，只提示、不拦截、不影响估值。周期行业毛利、矿山工艺库存与营业成本未披露的不提示（公司页对比的状态字段已区分，见估值参数 cyclical 节）。",
+    "gross_margin_gap_points": 5.0,
+    "basis_zh": "行业常态带取自本项目行业知识库，未经统计校准"
+  },
+  "cards": {
+    "说明": "推荐卡：核心名单中当日有收盘价、当日生成估值快照、财报来自官方年报（与市场校准同一准入名单）且营收与营业利润均有披露、现价不高于安全买入价 10% 的公司，按安全边际从高到低最多取 5 只；不足则如实少出。安全买入价 = 中性公允价打 (1 - safe_entry_margin) 折，但不低于悲观底价。",
+    "max_cards": 5,
+    "safe_entry_margin": 0.25,
+    "near_entry_tolerance": 0.10,
+    "exclude_declining_levered": true
+  },
+  "screening_intake": {
+    "说明": "初筛入选的估值体检（2026-12-06.1 起，scripts/screening_intake.py）：当日初筛（日线截至当日）中买点就绪的公司全部入选，观察池只取相对强度不低于 min_rs_rank 的公司、按现价离突破价由近到远排（离得越近越接近可操作的买点），合计不超过 max_names；核心名单内的公司已在推荐卡与账本中，不重复；基金不做公司估值。美股只取纽交所/纳斯达克挂牌的公司；股价与 50 日平均成交额（股价 × 50 日均量，当地货币）须达到门槛。收盘后流水线在日线并入后先跑当日初筛，再为有官方财报的入选公司生成估值快照，在日报“初筛入选·估值体检”一节说明趋势与估值是否一致；有三情景价格的记入预测账本并标为初筛入选，到期对账时单独统计；没有官方财报的列入浏览器补数清单。营业利润率低于 review_low_margin_pct 的现金流折现结果提示人工复核（常见于一次性减值年份）。",
+    "max_names": 10,
+    "max_watchlist": 8,
+    "min_rs_rank": 80,
+    "us_listed_exchanges": ["NYSE", "Nasdaq"],
+    "min_price": {"US": 5.0, "JP": 300.0},
+    "min_avg_daily_turnover": {"US": 20000000, "JP": 300000000},
+    "excluded_asset_categories": ["Broad_Or_Sector_ETF"],
+    "review_low_margin_pct": 3.0,
+    "verdicts": {
+      "BUY": "趋势与估值同时支持：现价不高于安全买入价",
+      "HOLD": "趋势强、估值不便宜：现价在安全买入价与乐观情景之间，等回调再按价值买入",
+      "REDUCE": "趋势强，但现价已超出乐观情景：只适合按趋势短线交易，不宜按价值买入",
+      "RELATIVE": "亏损或现金流为负，给不出价格区间：只能按趋势与仓位纪律处理",
+      "NO_VALUATION": "只有趋势信号，估值暂缺",
+      "NEEDS_FILING": "只有趋势信号，缺官方财报，补齐后再估值"
+    }
+  },
+  "rating_by_corridor": {
+    "说明": "账本评级按现价落在估值区间的哪一段（2026-12-05.3 起；此前按相对中性价的安全边际，现价一高于历史中位水平即判减持，好公司几乎全被判减持）：不高于安全买入价为 BUY；高于安全买入价但不高于乐观价为 HOLD；高于乐观价（连乐观情景都撑不住）为 REDUCE。",
+    "at_or_below_safe_entry": "BUY",
+    "up_to_optimistic": "HOLD",
+    "above_optimistic": "REDUCE"
+  },
+  "vix_levels": {
+    "说明": "VIX 通俗分档（上限不含）。",
+    "tiers": [[15.0, "平静"], [20.0, "正常"], [30.0, "偏紧张"]],
+    "otherwise": "恐慌"
+  },
+  "news": {
+    "说明": "当日要闻：事件雷达中已核实、且来自本市场央行、监管机构与政府公报的事件（排除公司例行申报），按严重度与发布时间取最近若干条。美股研报只取美国机构，日股研报只取日本机构。",
+    "lookback_hours": 36,
+    "max_items": 5,
+    "source_hosts": {
+      "US": ["www.federalreserve.gov", "www.federalregister.gov", "www.sec.gov", "home.treasury.gov", "www.bls.gov", "www.bea.gov"],
+      "JP": ["www.boj.or.jp", "www.mof.go.jp", "www.fsa.go.jp", "www.jpx.co.jp"]
+    },
+    "exclude_title_markers": ["(Filer)", "(Subject)", "(Reporting)"]
+  },
+  "benchmarks": {
+    "说明": "对账基准：美股标普 500 基金，日股东证指数基金。",
+    "US": "SPY",
+    "JP": "1306"
+  },
+  "settlement": {
+    "说明": "每条预测在第 N 个交易日按日线归档对账一次；到期日前后 10 天内没有成交价的不对账、保持在途。",
+    "horizon_trading_days": 20,
+    "max_price_staleness_days": 10
+  }
+}

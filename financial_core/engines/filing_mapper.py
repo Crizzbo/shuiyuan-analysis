@@ -351,7 +351,7 @@ class OfficialFilingMapper(_FilingMapperExtractorsMixin):
         if isinstance(val, (int, float)):
             return float(val) if not math.isnan(val) else 0.0
 
-        s = str(val).strip()
+        s = re.sub(r"(\d),(\d{2}\.\d)", r"\1\2", str(val).strip())
         if not s or s.upper() in ["N/A", "NONE", "NULL", "-"]:
             return 0.0
 

@@ -11,7 +11,7 @@ from pathlib import Path
 import time
 from typing import Any, Dict, List, Set, Tuple
 
-from finance_tools.governance_and_pipeline.data_readiness_tracker import is_excluded_quote
+from finance_tools.governance_and_pipeline.data_readiness_tracker import excluded_quote_stamps, is_excluded_quote
 
 from .common import (
     AuditRuleResult,
@@ -35,13 +35,14 @@ class AuditQuotesMixin:
         latest_by_ticker: Dict[str, Tuple[str, Path]] = {}
         unmatched_files: List[Path] = []
 
+        excluded_stamps = excluded_quote_stamps()
         if raw_dir.is_dir():
             try:
                 with os.scandir(raw_dir) as it:
                     for entry in it:
                         if not entry.is_file() or not entry.name.endswith(".json") or entry.name.startswith("."):
                             continue
-                        if entry.name.startswith("20261113T060000_"):
+                        if entry.name[:15] in excluded_stamps:
                             try:
                                 p = Path(entry.path)
                                 if is_excluded_quote(p, json.loads(p.read_text(encoding="utf-8"))):

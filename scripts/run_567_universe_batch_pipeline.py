@@ -19,12 +19,15 @@
 """
 
 import argparse
+from contextlib import closing
 from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import sqlite3
 import sys
 import time
+from uuid import uuid4
 from typing import Dict, List, Any, Optional, Tuple
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -66,77 +69,58 @@ class UniversePipelineStateManager:
 
     def __init__(self, state_file_path: Path):
         self.state_file = state_file_path
-        self.state_file.parent.mkdir(parents=True, exist_ok=True)
         self.data: Dict[str, Any] = self._load()
 
     def _load(self) -> Dict[str, Any]:
-        if self.state_file.exists():
-            try:
-                content = self.state_file.read_text(encoding="utf-8")
-                return json.loads(content)
-            except Exception:
-                pass
-        return {
-            "version": "1.0.0",
-            "pipeline_mode": "OFFLINE_DAILY_CLOSE_SNAPSHOT",
-            "created_at": datetime.now(timezone.utc).isoformat(),
-            "last_updated": datetime.now(timezone.utc).isoformat(),
-            "summary": {
-                "total_targets": 0,
-                "completed_count": 0,
-                "failed_count": 0,
-                "pending_count": 0,
-            },
-            "chunks": {},
-            "tickers": {},
-        }
+        if not self.state_file.exists():
+            return {"version": "1.0.0", "pipeline_mode": "OFFLINE_DAILY_CLOSE_SNAPSHOT",
+                    "summary": {}, "chunks": {}, "tickers": {}}
+        data = json.loads(self.state_file.read_text(encoding="utf-8"))
+        scoped = {}
+        for key, row in data.get("tickers", {}).items():
+            market = row.get("market") or (key.split(":", 1)[0] if ":" in key else None)
+            ticker = key.split(":", 1)[-1]
+            scoped_key = f"{market}:{ticker}" if market else ticker
+            if row.get("timestamp", "") >= scoped.get(scoped_key, {}).get("timestamp", ""):
+                scoped[scoped_key] = row
+        data["tickers"] = scoped
+        return data
 
     def save(self) -> None:
-        """原子化落盘，合并磁盘已存记录，防止断电、多Worker并发或异常退出导致进度覆盖损坏."""
-        if self.state_file.exists():
-            try:
-                disk_content = self.state_file.read_text(encoding="utf-8")
-                if disk_content.strip():
-                    disk_data = json.loads(disk_content)
-                    # 合并 tickers: 保留磁盘已存但在当前内存中不存在的条目
-                    for k, v in disk_data.get("tickers", {}).items():
-                        if k not in self.data.get("tickers", {}):
-                            self.data.setdefault("tickers", {})[k] = v
-                    # 合并 chunks
-                    for c_id, c_data in disk_data.get("chunks", {}).items():
-                        cur_chunk = self.data.setdefault("chunks", {}).setdefault(
-                            c_id, {"completed_tickers": [], "failed_tickers": {}}
-                        )
-                        for ct in c_data.get("completed_tickers", []):
-                            if ct not in cur_chunk["completed_tickers"]:
-                                cur_chunk["completed_tickers"].append(ct)
-                        for ft, err in c_data.get("failed_tickers", {}).items():
-                            if ft not in cur_chunk["failed_tickers"]:
-                                cur_chunk["failed_tickers"][ft] = err
-            except Exception:
-                pass
-        self._update_counts()
-        self.data["last_updated"] = datetime.now(timezone.utc).isoformat()
-        temp_file = self.state_file.with_suffix(".tmp")
-        temp_file.write_text(json.dumps(self.data, indent=2, ensure_ascii=False), encoding="utf-8")
-        temp_file.replace(self.state_file)
+        """在跨进程写锁下合并按标的更新，再原子替换进度快照。"""
+        self.state_file.parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(self.state_file.with_suffix(".lock.sqlite3"), timeout=30)) as lock, lock:
+            lock.execute("BEGIN IMMEDIATE")
+            disk = self._load()
+            for key, row in disk["tickers"].items():
+                current = self.data["tickers"].get(key)
+                if current is None or row.get("timestamp", "") > current.get("timestamp", ""):
+                    self.data["tickers"][key] = row
+            self.data["summary"]["total_targets"] = max(
+                self.data["summary"].get("total_targets", 0), disk["summary"].get("total_targets", 0),
+            )
+            chunks = {}
+            for key, row in self.data["tickers"].items():
+                chunk = chunks.setdefault(row.get("chunk_id", ""), {"completed_tickers": [], "failed_tickers": {}})
+                if row["status"] == "COMPLETED":
+                    chunk["completed_tickers"].append(key)
+                elif row["status"] == "FAILED":
+                    chunk["failed_tickers"][key] = row["error"]
+            self.data["chunks"] = chunks
+            self._update_counts()
+            self.data["last_updated"] = datetime.now(timezone.utc).isoformat()
+            tmp = self.state_file.with_name(f".{uuid4().hex}.tmp")
+            tmp.write_text(json.dumps(self.data, indent=2, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(self.state_file)
 
     def get_ticker_info(self, ticker: str, market: Optional[str] = None) -> Optional[Dict[str, Any]]:
         tickers = self.data.get("tickers", {})
         if market:
-            scoped = f"{market}:{ticker}"
-            if scoped in tickers:
-                return tickers[scoped]
+            return tickers.get(f"{market}:{ticker}")
         if ticker in tickers:
-            rec = tickers[ticker]
-            if market and rec.get("market") and rec.get("market") != market:
-                return None
-            return rec
-        if market:
-            for k, v in tickers.items():
-                if v.get("ticker") == ticker and v.get("market") == market:
-                    return v
-        return None
+            return tickers[ticker]
+        matches = [record for key, record in tickers.items() if key.endswith(f":{ticker}")]
+        return matches[0] if len(matches) == 1 else None
 
     def is_ticker_completed(self, ticker: str, market: Optional[str] = None) -> bool:
         t_info = self.get_ticker_info(ticker, market=market)
@@ -146,50 +130,19 @@ class UniversePipelineStateManager:
         rec = dict(result_summary)
         rec.pop("status", None)
         market = rec.get("market")
-        target_key = ticker
-
-        tickers_map = self.data.setdefault("tickers", {})
-        if ticker in tickers_map:
-            existing = tickers_map[ticker]
-            existing_mkt = existing.get("market")
-            if market and existing_mkt and existing_mkt != market:
-                # 跨市场同代码碰撞隔离: 迁移原记录为前缀键，当前记录亦采用前缀键
-                old_scoped = f"{existing_mkt}:{ticker}"
-                tickers_map[old_scoped] = existing
-                del tickers_map[ticker]
-                target_key = f"{market}:{ticker}"
-        elif market:
-            # 若已存在带市场前缀键的历史记录
-            other_scoped = [k for k in tickers_map if k.endswith(f":{ticker}")]
-            if other_scoped:
-                target_key = f"{market}:{ticker}"
-
-        tickers_map[target_key] = {
-            "status": "COMPLETED",
-            "chunk_id": chunk_id,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            **rec,
+        target_key = f"{market}:{ticker}" if market else ticker
+        self.data["tickers"][target_key] = {
+            "status": "COMPLETED", "chunk_id": chunk_id,
+            "timestamp": datetime.now(timezone.utc).isoformat(), **rec,
         }
-        chunk_rec = self.data.setdefault("chunks", {}).setdefault(chunk_id, {"completed_tickers": [], "failed_tickers": {}})
-        if ticker not in chunk_rec["completed_tickers"]:
-            chunk_rec["completed_tickers"].append(ticker)
-        if ticker in chunk_rec["failed_tickers"]:
-            chunk_rec["failed_tickers"].pop(ticker, None)
-        self._update_counts()
         self.save()
 
-    def record_ticker_failed(self, chunk_id: str, ticker: str, error_msg: str) -> None:
-        self.data.setdefault("tickers", {})[ticker] = {
-            "status": "FAILED",
-            "chunk_id": chunk_id,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "error": error_msg,
+    def record_ticker_failed(self, chunk_id: str, ticker: str, error_msg: str, *, market: Optional[str] = None) -> None:
+        key = f"{market}:{ticker}" if market else ticker
+        self.data["tickers"][key] = {
+            "status": "FAILED", "chunk_id": chunk_id, "market": market,
+            "timestamp": datetime.now(timezone.utc).isoformat(), "error": error_msg,
         }
-        chunk_rec = self.data.setdefault("chunks", {}).setdefault(chunk_id, {"completed_tickers": [], "failed_tickers": {}})
-        if ticker in chunk_rec["completed_tickers"]:
-            chunk_rec["completed_tickers"].remove(ticker)
-        chunk_rec["failed_tickers"][ticker] = error_msg
-        self._update_counts()
         self.save()
 
     def _update_counts(self) -> None:
@@ -364,7 +317,6 @@ class BatchUniversePipelineRunner:
                 "stockholders_equity_2026": rec.stockholders_equity,
                 "stockholders_equity": rec.stockholders_equity,
                 "equity": rec.stockholders_equity,
-                "shares_outstanding": 100_000_000.0,
                 "current_price": price_val,
                 "quote_status": quote_status,
                 "quote_timestamp": quote_ts,
@@ -687,9 +639,10 @@ class BatchUniversePipelineRunner:
                 except Exception as e:
                     total_failed += 1
                     err_str = str(e)
-                    self.state_mgr.record_ticker_failed(batch_name, ticker, err_str)
+                    if not dry_run:
+                        self.state_mgr.record_ticker_failed(batch_name, ticker, err_str, market=market)
                     # 当财报底账缺失或不平账时，自动登记入 AI 浏览器补数清单
-                    if "官方权威财报底账" in err_str or "不成立" in err_str or "缺少" in err_str or "缺失" in err_str:
+                    if not dry_run and any(reason in err_str for reason in ("官方权威财报底账", "不成立", "缺少", "缺失")):
                         try:
                             UnifiedDataCollectionGateway.generate_replenishment_gap_manifest([
                                 {
@@ -708,7 +661,7 @@ class BatchUniversePipelineRunner:
 
         elapsed = time.time() - start_time
         summary_res = {
-            "status": "COMPLETED",
+            "status": "PARTIAL_FAILURE" if total_failed else ("DRY_RUN" if dry_run else "COMPLETED"),
             "elapsed_seconds": round(elapsed, 2),
             "chunks_count": len(batches),
             "processed_count": total_processed,
@@ -758,7 +711,7 @@ def main():
         output_excel=not args.no_excel,
     )
 
-    runner.run_pipeline(
+    result = runner.run_pipeline(
         batch_id=target_batch,
         batch_range=c_range,
         run_all=args.all,
@@ -770,5 +723,8 @@ def main():
     )
 
 
+    return 0 if result["status"] in ("COMPLETED", "DRY_RUN") else 1
+
+
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

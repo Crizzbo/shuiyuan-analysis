@@ -36,6 +36,7 @@ from financial_core.engines.monte_carlo_engine import (
     MonteCarloDCFInput,
     MonteCarloValuationResult,
 )
+from financial_core.engines.prediction_contract import require_rating
 from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from finance_tools.market_quote_verifier import (
     MarketQuoteVerifier,
@@ -65,6 +66,7 @@ class Stage1QuoteResult:
     timestamp_formatted: str
     session_type: str
     staleness_status: str
+    source_file: str = ""  # 报价所在归档行情文件（项目内相对路径）；为空则研判不入预测账本
 
 
 @dataclass(frozen=True)
@@ -167,6 +169,7 @@ class CanyonLinearPipeline:
                 timestamp_formatted=vq.timestamp_formatted,
                 session_type=vq.session_type,
                 staleness_status="FRESH_VERIFIED" if "FRESH" in vq.timestamp_formatted else "BASELINE",
+                source_file=vq.source_file,
             )
         except Exception:
             pass
@@ -473,7 +476,7 @@ class CanyonLinearPipeline:
             ticker=quote.ticker,
             company_name=quote.company_name,
             baseline_price=quote.current_price,
-            rating=strike.zone_status,
+            rating=require_rating(strike.zone_status),
             safe_entry_trigger=strike.strike_price,
             pessimistic_floor=valuation.pessimistic_floor_price,
             pessimistic_event=valuation.pessimistic_trigger_event,
@@ -487,9 +490,11 @@ class CanyonLinearPipeline:
             liquidity_profile=f"宏观流动性压力分 {macro.stress_score:.1%}",
             counterparty_type="机构大资金与ETF被动抛压",
             second_order_thesis="等待市场流动性出清后胜负手企业价值修复",
+            baseline_source=quote.source_file,
         )
 
-        pred_hash = self.ledger.record_prediction(snapshot)
+        # 只有引用了归档行情文件的报价才入预测账本（总索引备用价等无出处报价只出卡、不入账）
+        pred_hash = self.ledger.record_prediction(snapshot) if quote.source_file else ""
 
         card_md = f"""### [决策研判] Canyon 标的深度决策研判卡 — {quote.ticker} ({quote.company_name})
 
@@ -519,8 +524,8 @@ class CanyonLinearPipeline:
    - 投资研判结论：**{strike.tactical_verdict}**
 
 6. **不可篡改密码学链条验证**：
-   - 链上存证哈希 (SHA-256)：`{pred_hash}`
-   - 账本状态：已前置锁定防篡改时间戳，不可回溯修饰，全面支撑 T+N 法证复盘对账。
+   - 链上存证哈希 (SHA-256)：`{pred_hash or '未入账'}`
+   - 账本状态：{'已前置锁定防篡改时间戳，不可回溯修饰，全面支撑 T+N 法证复盘对账。' if pred_hash else '报价未引用归档行情文件，本次研判不入预测账本、不参与复盘。'}
 """
         return pred_hash, card_md
 

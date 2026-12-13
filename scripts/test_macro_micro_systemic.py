@@ -86,11 +86,10 @@ class TestMacroMicroSystemicIntegration(unittest.TestCase):
            - 验证行星最终吸收守恒公理 (Planetary Absorption Conservation Law): 宏观增加值产出与各行业投入产出完全守恒。
            - 验证微观企业全息两阶段 DCF 折现估值、悲观底线估值与前收盘价时效标注。
            - 验证三大买方分类清单: 价值洼地击球区 (undervalued)、高估泡沫排雷池 (overvalued)、高ROIC复利底仓池 (quality)。
-           - 验证 PredictionLedger SHA-256 密码学时间链条全量入库存证。
+           - 验证批量模型扫描不写入预测账本（不再向正式账本写入测试记录）。
 
         2. 正常函数业务边界与参数契约:
            - as_of_date: ISO 格式日期字符串 (如 '2026-10-18')。
-           - record_to_ledger: 布尔值，控制是否存入密码学账本。
            - 评估标的数必须 > 300 家。
 
         3. 测试数据与模拟场景说明:
@@ -101,12 +100,11 @@ class TestMacroMicroSystemicIntegration(unittest.TestCase):
            - 断言 total_verified_firms_evaluated > 300。
            - 断言 micro 估值输出中两阶段公允价值与底价均 > 0。
            - 断言三大清单长度均 > 0。
-           - 断言 ledger_hashes 长度 > 0。
+           - 断言输出中不含账本存证字段。
         """
         # 运行流水线
         res = self.orchestrator.run_systemic_pipeline(
             as_of_date="2026-10-18",
-            record_to_ledger=True,
         )
 
         meta = res["meta"]
@@ -135,9 +133,8 @@ class TestMacroMicroSystemicIntegration(unittest.TestCase):
         self.assertGreater(len(overvalued), 0, "应筛选出严重高估透支或现金流失血的排雷标的")
         self.assertGreater(len(quality), 0, "应筛选出高 ROIC 卓越复利底仓标的")
 
-        # 检验密码学账本存证
-        ledger_hashes = res["ledger_hashes"]
-        self.assertGreater(len(ledger_hashes), 0, "密码学账本存证链条为空！")
+        # 批量模型扫描不得写入预测账本
+        self.assertNotIn("ledger_hashes", res)
 
     def test_03_excel_macro_micro_builder_and_zero_emoji(self):
         """【FT-SYSTEMIC-03: 买方机构级4-Sheet多维Excel研报构建与零Emoji合规断言】
@@ -167,7 +164,6 @@ class TestMacroMicroSystemicIntegration(unittest.TestCase):
         # 构造微型 pipeline 数据以加速测试
         res = self.orchestrator.run_systemic_pipeline(
             as_of_date="2026-10-18",
-            record_to_ledger=False,
         )
 
         with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp:

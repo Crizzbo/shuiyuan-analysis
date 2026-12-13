@@ -16,9 +16,10 @@ from typing import Any, Dict, List, Optional, Tuple
 import uuid
 
 from financial_core.engines.data_lifecycle_engine import LifecyclePolicyConfig
+from financial_core.engines.prediction_contract import RATING_LABELS_ZH, build_review_scorecard, normalize_rating
 from financial_core.engines.prediction_ledger import PredictionLedger
 
-from ._common import ROOT, _safe_read_json, _utc_now_iso
+from ._common import ROOT, _safe_read_json, _utc_now_iso, universe_counts
 
 
 
@@ -116,7 +117,7 @@ class _PipelineAuditMixin:
         # 真实动态底账盘点与合规治理审计
         filings_list = list((self.data_dir / "official_filings").rglob("*.json")) if (self.data_dir / "official_filings").is_dir() else []
         total_filings = len(filings_list)
-        unique_filing_tickers = len(set(p.stem.split("_")[0] for p in filings_list))
+        uc = universe_counts(self.data_dir)
 
         radar_stats = {
             "total_events": 0, "confirmed_facts": 0, "corroborated_reports": 0,
@@ -238,8 +239,11 @@ class _PipelineAuditMixin:
                     },
                 },
                 "data_type_inventory": {
-                    "universe": {"total": 14892, "us_count": 10445, "jp_count": 4447, "label": "标的池索引底账", "unit": "家"},
-                    "filings": {"total": total_filings, "covered_companies": unique_filing_tickers, "pending_replenishment": 0, "label": "官方财报原档", "unit": "份"},
+                    "universe": {"total": uc["total_tickers"], "us_count": uc["us_tickers"], "jp_count": uc["jp_companies"],
+                                 "us_companies": uc["us_companies"], "label": "标的池索引底账", "unit": "只"},
+                    "filings": {"total": total_filings, "covered_companies": uc["us_filings_covered"],
+                                "universe_companies": uc["us_companies"], "coverage_pct": uc["us_filings_coverage_pct"],
+                                "pending_replenishment": 0, "label": "官方财报原档", "unit": "份"},
                     "quotes": {"total": total_snapshots, "active_pool": len(latest_quotes), "precision_pass_rate_pct": fresh_rate, "label": "市场行情快照", "unit": "份"},
                     "screening": {"total_chunks": total_chunks, "us_chunks": int(total_chunks * 0.7), "jp_chunks": int(total_chunks * 0.3), "results": total_chunks, "label": "全市场初筛切片", "unit": "组"},
                     "macro": {"total_series": 10, "label": "宏观与基准利率", "unit": "组"},
@@ -670,7 +674,7 @@ class _PipelineAuditMixin:
             suffix = target_file.suffix.lower()
             if suffix in (".pdf", ".zip"):
                 from data_ingestion.core import Archive
-                from scripts.import_browser_source import import_document
+                from data_ingestion.browser_source import import_document
                 receipt = {
                     "id": f"MANUAL-{ticker}-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}",
                     "entity_id": ticker,
@@ -718,6 +722,19 @@ class _PipelineAuditMixin:
         out_path.write_text(json.dumps({"ticker": ticker, "market": market, "raw_financials_table": facts_payload, "verified_at": _utc_now_iso()}, ensure_ascii=False, indent=2), encoding="utf-8")
         self.update_collection_item_status({"target": "replenishment", "ticker": ticker, "market": market, "status": "VERIFIED"})
         return 200, self._envelope({"ticker": ticker, "saved_path": f"data/official_filings/manual/{ticker}_verified_filing.json", "balance_sheet_status": ingested.get("balance_sheet_status")}, as_of=_utc_now_iso(), source="UnifiedDataCollectionGateway", status="VERIFIED")
+
+    def ledger_reference_close(self):
+        """返回 (代码, 市场, 日期) -> 当日或之前最近一根归档日线收盘价 的查询函数，供复盘核对买入价。"""
+        index = self._load_ohlcv_archive_index()
+
+        def reference_close(ticker: str, market: str, day: str) -> Optional[float]:
+            tk = str(ticker or "").strip().upper()
+            entry = index.get(tk) or (index.get(f"{tk}.T") if market == "JP" else None)
+            closes = [b.get("close") for b in (entry[1] if entry else []) if str(b.get("date", ""))[:10] <= day[:10]]
+            closes = [float(c) for c in closes if c]
+            return closes[-1] if closes else None
+
+        return reference_close
 
     def get_ledger_entries(
         self,
@@ -775,6 +792,7 @@ class _PipelineAuditMixin:
                     for r in conn.execute(sql, [*params, ps, offset]).fetchall():
                         d = dict(r)
                         d["hash_short"] = (d.get("hash") or "")[:14]
+                        d["rating_zh"] = RATING_LABELS_ZH.get(normalize_rating(d.get("rating")) or "", "未定档")
                         rows.append(d)
             except Exception:
                 pass
@@ -789,6 +807,7 @@ class _PipelineAuditMixin:
                 "ledger_valid": ledger_valid,
                 "ledger_error": ledger_err,
                 "stats": stats,
+                "scorecard": build_review_scorecard(ledger.get_review_rows(), self.ledger_reference_close()),
             },
             as_of=_utc_now_iso(),
             source="PredictionLedger.sqlite3",

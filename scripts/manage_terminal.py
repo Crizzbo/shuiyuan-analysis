@@ -353,6 +353,113 @@ def status_terminal(port: int = DEFAULT_PORT, host: str = DEFAULT_HOST) -> None:
     print("======================================================================")
 
 
+# ---------------------------------------------------------------------------
+# 系统定时任务（Windows 任务计划）：东京 07:00 / 16:00 各运行一轮到期与补偿任务后退出
+# ---------------------------------------------------------------------------
+SCHEDULE_TASK_NAME = "WaterSource-ScheduledCycle"
+SCHEDULE_TOKYO_TIMES = ("07:00", "16:00")  # 美股收盘后 / 日股收盘后（东京时间）
+CYCLE_SCRIPT = PROJECT_ROOT / "scripts" / "run_scheduled_cycle.py"
+
+
+def _background_python() -> Path:
+    """当前解释器对应的无窗口版本（pythonw），避免定时运行时弹出命令行窗口。"""
+    exe = Path(sys.executable)
+    windowless = exe.with_name("pythonw.exe")
+    return windowless if windowless.is_file() else exe
+
+
+def build_schedule_xml(python_exe: Path, wake: bool, start_date: str) -> str:
+    """生成任务计划定义：两个每日触发点（带 +09:00 时区，不受本机时区影响），错过后开机补跑。"""
+    from xml.sax.saxutils import escape
+
+    triggers = "".join(
+        f"""
+    <CalendarTrigger>
+      <StartBoundary>{start_date}T{hhmm}:00+09:00</StartBoundary>
+      <Enabled>true</Enabled>
+      <ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>
+    </CalendarTrigger>"""
+        for hhmm in SCHEDULE_TOKYO_TIMES
+    )
+    return f"""<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>水源分析：东京 07:00 / 16:00 运行一轮到期与补偿采集任务后退出（网页服务运行时自动让路）</Description>
+  </RegistrationInfo>
+  <Triggers>{triggers}
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>true</RunOnlyIfNetworkAvailable>
+    <WakeToRun>{'true' if wake else 'false'}</WakeToRun>
+    <ExecutionTimeLimit>PT4H</ExecutionTimeLimit>
+    <Enabled>true</Enabled>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>{escape(str(python_exe))}</Command>
+      <Arguments>"{escape(str(CYCLE_SCRIPT))}"</Arguments>
+      <WorkingDirectory>{escape(str(PROJECT_ROOT))}</WorkingDirectory>
+    </Exec>
+  </Actions>
+</Task>
+"""
+
+
+def _schtasks(*args: str) -> subprocess.CompletedProcess:
+    """调用 Windows 任务计划命令行。其输出用系统控制台代码页，而非 UTF-8；个别字段无法解码时替换显示，不得让查询崩溃。"""
+    return subprocess.run(["schtasks", *args], capture_output=True, text=True, encoding="oem", errors="replace")
+
+
+def schedule_install(wake: bool, dry_run: bool) -> bool:
+    xml = build_schedule_xml(_background_python(), wake, time.strftime("%Y-%m-%d"))
+    if dry_run:
+        print(xml)
+        return True
+    if sys.platform != "win32":
+        print("[跳过] 系统定时任务仅支持 Windows 任务计划。")
+        return False
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    xml_path = CACHE_DIR / "scheduled_cycle_task.xml"
+    xml_path.write_text(xml, encoding="utf-16")
+    res = _schtasks("/Create", "/TN", SCHEDULE_TASK_NAME, "/XML", str(xml_path), "/F")
+    print((res.stdout or res.stderr).strip())
+    if res.returncode == 0:
+        print(f"[已注册] {SCHEDULE_TASK_NAME}：每天东京 {' / '.join(SCHEDULE_TOKYO_TIMES)} 运行，"
+              f"错过后开机补跑{'，可唤醒电脑' if wake else ''}。")
+    return res.returncode == 0
+
+
+def schedule_remove() -> bool:
+    res = _schtasks("/Delete", "/TN", SCHEDULE_TASK_NAME, "/F")
+    print((res.stdout or res.stderr).strip())
+    return res.returncode == 0
+
+
+def schedule_status() -> None:
+    res = _schtasks("/Query", "/TN", SCHEDULE_TASK_NAME, "/V", "/FO", "LIST")
+    print((res.stdout or res.stderr).strip() or "未注册系统定时任务")
+    sys.path.insert(0, str(PROJECT_ROOT))
+    from scripts.terminal_scheduler import TerminalScheduler
+
+    beat = TerminalScheduler(CACHE_DIR, None, scheduled=False).heartbeat_status()
+    if beat["last_beat_at"]:
+        mode = "网页服务" if beat["mode"] == "service" else "系统定时任务"
+        print(f"- 最近调度心跳: {beat['last_beat_at']}（{mode}，{beat['age_minutes']} 分钟前）"
+              f"{' ⚠ 已超时，调度可能已停止' if beat['stale'] else ''}")
+    else:
+        print("- 最近调度心跳: 无记录")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="水源分析终端统一进程管理中枢")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -379,6 +486,13 @@ def main() -> None:
     p_status = subparsers.add_parser("status", help="巡检终端服务运行状态")
     p_status.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"目标端口 (默认 {DEFAULT_PORT})")
     p_status.add_argument("--host", type=str, default=DEFAULT_HOST, help=f"目标地址 (默认 {DEFAULT_HOST})")
+
+    # 系统定时任务
+    p_sched = subparsers.add_parser("schedule-install", help="注册 Windows 定时任务：东京 07:00/16:00 运行一轮采集")
+    p_sched.add_argument("--wake", action="store_true", help="允许唤醒睡眠中的电脑执行")
+    p_sched.add_argument("--dry-run", action="store_true", help="只打印任务定义，不注册")
+    subparsers.add_parser("schedule-remove", help="删除 Windows 定时任务")
+    subparsers.add_parser("schedule-status", help="查看定时任务与最近调度心跳")
 
     args = parser.parse_args()
 
@@ -407,6 +521,13 @@ def main() -> None:
         sys.exit(0 if ok else 1)
     elif args.command == "status":
         status_terminal(port=args.port, host=args.host)
+        sys.exit(0)
+    elif args.command == "schedule-install":
+        sys.exit(0 if schedule_install(wake=args.wake, dry_run=args.dry_run) else 1)
+    elif args.command == "schedule-remove":
+        sys.exit(0 if schedule_remove() else 1)
+    elif args.command == "schedule-status":
+        schedule_status()
         sys.exit(0)
 
 

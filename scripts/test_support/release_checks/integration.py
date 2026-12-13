@@ -27,9 +27,11 @@ def batch_transports(work, upload_exit=0):
         return CompletedProcess(command, upload_exit, '{"id":"fixture-file"}', "")
 
     with patch.object(batch, "ROOT", work), patch.object(batch.subprocess, "run", side_effect=transport):
-        batch.process_single_batch("fixture", [dossier_sample("US"), dossier_sample("JP")],
-                                   edge_exe="fixture-edge", gdrive_exe="fixture-drive")
+        result = batch.process_single_batch("fixture", [dossier_sample("US"), dossier_sample("JP")],
+                                           edge_exe="fixture-edge", gdrive_exe="fixture-drive",
+                                           drive_folders={"US": "fixture-us", "JP": "fixture-jp"})
     receipt = load(work / "data/audits/unified_batch_receipts/fixture_receipt.json")
+    require(result["success"] == (upload_exit == 0), "逐件失败未传播到批次状态")
     return order, receipt["receipts"]
 
 
@@ -68,7 +70,7 @@ def expansion_cannot_complete_without_phase1_eligibility(work):
 @check("I08", "governance", "P0", "scripts/import_browser_source.py", "IT-10")
 def browser_download_receipt_roundtrip(work):
     from data_ingestion.core import Archive
-    from scripts import import_browser_source as importer
+    from data_ingestion import browser_source as importer
     raw = b"%PDF-1.4\nsynthetic receipt fixture"
     download = work / "filing.pdf"
     download.write_bytes(raw)
@@ -133,7 +135,7 @@ def unknown_valuation_model_is_blocked(_):
 def outcome_cannot_precede_prediction(work):
     from financial_core.engines.retrospective_review_engine import ActualMarketOutcome
     ledger = new_ledger(work)
-    snapshot = prediction()
+    snapshot = prediction(work)
     ledger.record_prediction(snapshot)
     outcome = ActualMarketOutcome(outcome_date="2026-10-15", current_price=100,
                                   quote_timestamp="2026-10-15T20:00:00Z",
@@ -199,7 +201,7 @@ def stale_daily_publish(work):
 @check("R03", "report", "P0", "scripts/cloud_daily_pipeline.py", 'IT-05')
 def invalid_ledger_blocks_publish(work):
     ledger = new_ledger(work)
-    ledger.record_prediction(prediction())
+    ledger.record_prediction(prediction(work))
     with closing(sqlite3.connect(ledger.db_path)) as db, db:
         db.execute("UPDATE predictions SET baseline_price = 999")
     require(not ledger.verify_integrity().is_valid, "篡改样本应触发真实哈希错误")

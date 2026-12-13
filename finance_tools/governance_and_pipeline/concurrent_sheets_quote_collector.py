@@ -48,8 +48,10 @@ from finance_tools.governance_and_pipeline.market_quote_verifier import (
     QuotePrecisionError,
     QuoteVerificationError,
     VerifiedQuote,
+    is_production_data_root,
 )
 from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
+from finance_tools.governance_and_pipeline.company_names import display_name
 from finance_tools.governance_and_pipeline.universe_definitions import (
     BASKET_DEFINITIONS,
     REPLENISHMENT_UNIVERSE,
@@ -236,10 +238,9 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
 
         for row_idx, item in enumerate(shard.tickers, start=2):
             full_sym = item.get("full_symbol", item.get("ticker"))
-            name_zh = item.get("name_zh", item.get("name", item.get("ticker")))
             row_cells = [
                 full_sym,                                # Col A: Ticker
-                name_zh,                                 # Col B: Company Name
+                display_name(item.get("ticker") or full_sym, item.get("market")),  # Col B: Company Name
                 f'=GOOGLEFINANCE($A{row_idx}, "price")',      # Col C: Price
                 f'=GOOGLEFINANCE($A{row_idx}, "change")',     # Col D: Change
                 f'=GOOGLEFINANCE($A{row_idx}, "changepct")',  # Col E: Change %
@@ -332,7 +333,10 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
         shard: SheetShard,
         simulated_prices: Optional[Dict[str, float]] = None,
     ) -> Dict[str, Any]:
-        """纯本地权威基准价仿真执行 (零网络依赖，用于并发验证与离线归档)."""
+        """纯本地仿真执行（零网络依赖，只用于并发验证）：价格取 simulated_prices，未给时为固定占位值。
+
+        资产名单已不登记参考价（2026-12-06），仿真结果只允许写入临时或演练目录，见 collect_all 的守卫。
+        """
         now_utc = datetime.now(timezone.utc)
         results = []
         for item in shard.tickers:
@@ -350,7 +354,7 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
             results.append({
                 "ticker": t,
                 "full_symbol": item.get("full_symbol", f"NASDAQ:{t}"),
-                "company_name": item.get("name_zh", t),
+                "company_name": display_name(t, mkt),
                 "price": price,
                 "currency": curr,
                 "market": mkt,
@@ -423,6 +427,31 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
         except Exception:
             return None
 
+    # 数据源收盘价定稿需要时间（实测东证收盘集合竞价约 15:30 后十几分钟才出现在公开接口）
+    CLOSE_SETTLE_MINUTES = 30
+
+    @staticmethod
+    def daily_bar_quote_time(market: str, bar_date: str, now_utc: datetime) -> str:
+        """日线价格对应的真实行情时刻：收盘定稿后为该交易日的常规收盘时刻；盘中或收盘后未定稿时取采集时刻。
+
+        不再用“推断出的当前时段”时间戳，避免把前一交易日收盘价标成今天、把盘后价或未定稿价格标成收盘价。
+        """
+        close_utc = ConcurrentSheetsQuoteCollector.session_close_utc(market, bar_date)
+        settled = now_utc >= close_utc + timedelta(minutes=ConcurrentSheetsQuoteCollector.CLOSE_SETTLE_MINUTES)
+        return (close_utc if settled else now_utc).isoformat().replace("+00:00", "Z")
+
+    @staticmethod
+    def session_close_utc(market: str, day_iso: str) -> datetime:
+        """该交易日常规收盘时刻（UTC，按交易所日历含提前收盘日）。"""
+        from datetime import date as _date
+
+        from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
+
+        day = _date.fromisoformat(day_iso)
+        hhmm = ExchangeCalendarEngine.regular_close_clock(market, day)
+        tz = ExchangeCalendarEngine.get_market_tz(market)
+        return datetime(day.year, day.month, day.day, hhmm // 100, hhmm % 100, tzinfo=tz).astimezone(timezone.utc)
+
     def _fetch_via_yahoo_spark_batch(
         self,
         shard: SheetShard,
@@ -434,8 +463,6 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
 
         targets = items_subset if items_subset is not None else shard.tickers
         now_utc = datetime.now(timezone.utc)
-        us_session = QuoteFreshnessGateway.resolve_latest_market_session("US", now_utc)
-        jp_session = QuoteFreshnessGateway.resolve_latest_market_session("JP", now_utc)
 
         yahoo_map: Dict[str, List[Dict[str, Any]]] = {}
         unmapped_items: List[Dict[str, Any]] = []
@@ -462,7 +489,7 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
             results.append({
                 "ticker": t,
                 "full_symbol": item.get("full_symbol", t),
-                "company_name": item.get("name_zh") or item.get("company_name") or t,
+                "company_name": display_name(t, mkt),
                 "price": None,
                 "currency": item.get("currency", "JPY" if mkt == "JP" else "USD"),
                 "market": mkt,
@@ -476,7 +503,7 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
                 t = str(item.get("ticker", "")).strip().upper()
                 mkt = item.get("market", "JP" if (t.isdigit() or t.endswith(".T") or t in ("^N225", "^N225VI", "1306", "USDJPY")) else "US")
                 curr = item.get("currency", "JPY" if mkt == "JP" else "USD")
-                comp_name = item.get("name_zh") or item.get("company_name") or t
+                comp_name = display_name(t, mkt)
                 if not quote_info or not quote_info.get("latest_price"):
                     results.append({
                         "ticker": t,
@@ -489,7 +516,7 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
                         "na_reason": "NO_PUBLIC_QUOTE",
                     })
                     continue
-                session = jp_session if mkt == "JP" else us_session
+                # 价格为常规时段日线（盘中实时/收盘后收盘价），时间取该日线的真实收盘时刻
                 price_val = float(quote_info["latest_price"])
                 prev_val = quote_info.get("previous_close")
                 chg_val = quote_info.get("change", 0.0)
@@ -505,7 +532,8 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
                     "change": chg_val,
                     "changepct": chg_pct_val,
                     "volume": 0,
-                    "tradetime": session.timestamp_iso,
+                    "tradetime": self.daily_bar_quote_time(mkt, quote_info["last_date"], now_utc),
+                    "extended_hours_price": quote_info.get("extended_hours_price"),
                     "datadelay": 0,
                     "is_na": False,
                 })
@@ -565,7 +593,7 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
             meta = meta_by_ticker.get(ticker, {})
             mkt = meta.get("market", "JP" if (ticker.isdigit() or raw_sym.startswith("TYO:")) else "US")
             curr = str(r[10]).strip().upper() if len(r) > 10 and not str(r[10]).startswith("#") else meta.get("currency", "USD" if mkt == "US" else "JPY")
-            comp_name = str(r[1]).strip() if len(r) > 1 else meta.get("name_zh", ticker)
+            comp_name = display_name(ticker, mkt)  # 表格 B 列是旧表遗留的名字，不读
 
             raw_price = str(r[2]).strip()
             # 严格遵守反虚假数据准则：#N/A / LOADING 等异常单元格严禁填入静态虚构价格，明确标为不可用
@@ -674,6 +702,9 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
         收集到的行情均由 MarketQuoteVerifier 和 QuoteFreshnessGateway 门禁验真，
         并规范化只追加写入 data/google-finance/raw/。
         """
+        if dry_run and is_production_data_root(self.data_root):
+            # 演练价格是仿真值，只能写临时或演练目录；命令行 --dry-run 会改用 .cache/rehearsal/data
+            raise ValueError("演练模式不能写入正式行情目录 data/google-finance/raw，请指定临时数据目录")
         start_time = time.time()
         target_shards = shards or self.create_shards()
         workers = max_workers or self.max_workers
@@ -746,6 +777,7 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
                     change=rec.get("change"),
                     change_percent=rec.get("changepct"),
                     volume=rec.get("volume"),
+                    extended_hours_price=rec.get("extended_hours_price"),
                 )
                 successful_tickers += 1
             except Exception as e:

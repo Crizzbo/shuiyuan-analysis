@@ -34,7 +34,6 @@ from financial_reporting.excel_macro_micro_builder import ExcelMacroMicroReportB
 def main():
     parser = argparse.ArgumentParser(description="宏微观大贯通全盘计算流水线与 Excel 导出")
     parser.add_argument("--as-of-date", type=str, default=None, help="估值基准日期 (YYYY-MM-DD)")
-    parser.add_argument("--no-ledger", action="store_true", help="跳过密码学账本存证")
     parser.add_argument("--output-excel", type=str, default=None, help="自定义 Excel 导出路径")
     parser.add_argument("--output-json", type=str, default=None, help="自定义 JSON 快照导出路径")
     args = parser.parse_args()
@@ -51,7 +50,6 @@ def main():
     print("[1/4] 正在加载全量官方已核验标的并执行资产负债表刚性平账自检...")
     pipeline_res = orchestrator.run_systemic_pipeline(
         as_of_date=as_of_date,
-        record_to_ledger=not args.no_ledger,
     )
 
     meta = pipeline_res["meta"]
@@ -97,7 +95,6 @@ def main():
             "undervalued_count": len(pipeline_res["undervalued_batting_zone"]),
             "overvalued_count": len(pipeline_res["overvalued_bubble_mines"]),
             "quality_compounders_count": len(pipeline_res["quality_core_compounders"]),
-            "ledger_recorded_count": len(pipeline_res["ledger_hashes"]),
         },
         "top_undervalued_batting_zone": [
             {

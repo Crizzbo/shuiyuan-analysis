@@ -12,7 +12,10 @@ export interface CandidateItem {
   currency: string
   data_status: string
   has_quote?: boolean
+  /** 三表有官方底账（目前只有 SEC）；人工整理档案不算 */
   has_sec_filing: boolean
+  /** 有人工整理的公司档案（未与原件核对） */
+  has_manual_dossier?: boolean
   sepa_stage?: 'PIVOT_READY' | 'WATCHLIST' | 'NONE' | string
   readiness_status?: string
   priority?: number
@@ -21,25 +24,72 @@ export interface CandidateItem {
   pivot_price?: number | null
   dist_to_pivot_pct?: number | null
   dryup_ratio?: number | null
+  avg_vol_50d?: number | null
+  unit_lot_shares?: number
+  effective_lot_shares?: number
+  min_entry_cost_jpy?: number | null
+  affordable_shares?: number | null
   asset_category?: string
   multi_asset_action?: string
+  valuation_status?: string | null
+  /** 列表页估值索引：估值时间（UTC）、三表是否官方来源、财报会计期；STALE_RULES 表示按旧规则算出、等待重算 */
+  valued_at?: string | null
+  filing_verified?: boolean | null
+  period_end?: string | null
+  industry_id?: string | null
+  industry_name_zh?: string | null
+  sec_sic?: string | null
+  fair_value?: number | null
+  margin_of_safety_pct?: number | null
+  valuation_mode?: 'DCF' | 'REIT_FFO' | 'RESIDUAL_INCOME' | 'RELATIVE_MULTIPLES' | string | null
+  valuation_model?: string | null
+  ev_to_ebit?: number | null
+  ev_to_sales?: number | null
+  ev_to_fcf?: number | null
+  p_to_e?: number | null
+  p_to_b?: number | null
+  p_to_sales?: number | null
+  p_to_fcf?: number | null
+  fcf_yield_pct?: number | null
+  roic_pct?: number | null
+  roic_minus_wacc_pct?: number | null
+  nopat_to_assets_pct?: number | null
+  roic_distorted_by_buyback?: boolean
+  sbc_adjusted?: boolean
+  gross_margin_pct?: number | null
+  operating_margin_pct?: number | null
+  latest_quarter_frame?: string | null
+  latest_quarter_yoy_pct?: number | null
+  latest_quarter_op_margin_pct?: number | null
+  fundamental_rating?: string | null
+  fundamental_stance?: string | null
 }
 
 export interface CandidatesData {
   total?: number
   universe_total?: number
+  universe_listed_total?: number
+  universe_extra_assets?: number
   page?: number
   page_size?: number
   total_pages?: number
+  fx_usdjpy?: number
+  max_budget_jpy?: number | null
+  include_odd_lot?: boolean
   total_qualified_count: number
   tier0_pivot_ready_count: number
   tier1_watchlist_count: number
   sepa_pivot_count?: number
   sepa_watchlist_count?: number
   filings_ready_count?: number
+  value_quality_count?: number
+  q_yoy_accelerated_count?: number
+  value_index_size?: number
   market: string
   asset_category?: string
   sepa_stage?: string
+  value_only?: boolean
+  q_yoy_only?: boolean
   asset_category_breakdown?: Record<string, number>
   candidates: CandidateItem[]
 }
@@ -97,6 +147,19 @@ export interface MultiAssetProfile {
   dividend_profile?: DividendProfile | null
 }
 
+export interface IndustryPeerItem {
+  ticker: string
+  company_name: string
+  market: string
+  currency: string
+  latest_price?: number | null
+  change_percent?: number | null
+  rs_rank?: number | null
+  sepa_stage?: string | null
+  dist_to_pivot_pct?: number | null
+  has_sec_filing?: boolean
+}
+
 export interface CompanyAnalysisData {
   ticker: string
   market: 'US' | 'JP' | string
@@ -111,12 +174,14 @@ export interface CompanyAnalysisData {
     industry_id: string
     industry_name_zh: string
     sector_name_zh: string
+    macro_sector_id?: string
     macro_sector_name_zh: string
     description: string
     key_drivers: string[]
     accounting_focus: string[]
     moat_types: string[]
     risk_factors: string[]
+    representative_tickers?: string[]
     causal_sensitivities?: {
       industry_catalysts: string[]
       industry_risks: string[]
@@ -124,36 +189,79 @@ export interface CompanyAnalysisData {
       leading_pessimistic_trigger: string
       valuation_route: string
     }
+    economic_structure?: {
+      typical_cogs_ratio: number
+      typical_markup_ratio: number
+      capex_intensity: string
+      operating_leverage_exposure: string
+      typical_gross_margin_range_pct: number[]
+    } | null
+    supply_chain_dynamics?: {
+      upstream_bottlenecks: string[]
+      downstream_profile: string
+      pricing_power_verdict: string
+    } | null
+    financial_guardrails?: {
+      dio_healthy_days: number
+      dio_warning_days: number
+      rd_capitalization_max_allowed_pct: number
+      top_customer_concentration_redline_pct: number
+      debt_covenant_buffer_minimum_pct: number
+    } | null
+    forensic_audit_rules?: {
+      red_flag_rules: string[]
+      channel_and_revenue_checks: string[]
+    } | null
+    causal_scenarios?: {
+      leading_bull_triggers: string[]
+      leading_bear_defenses: string[]
+      core_catalyst_dimensions: string[]
+    } | null
+    sec_sic?: string | null
+    sec_sic_desc?: string | null
+    company_vs_industry?: {
+      actual_gross_margin_pct?: number | null
+      gross_margin_verdict?: string | null
+      gross_margin_status?: 'ABOVE' | 'WITHIN' | 'BELOW' | 'CYCLICAL' | 'UNDISCLOSED' | 'NOT_APPLICABLE' | null
+      industry_gross_margin_range_pct?: [number, number] | null
+      cost_of_revenue_basis?: string | null
+      actual_dio_days?: number | null
+      dio_verdict?: string | null
+      dio_status?: 'HEALTHY' | 'SLOW' | 'WARNING' | 'PROCESS_INVENTORY' | null
+      industry_dio_warning_days?: number | null
+    } | null
   }
+  industry_peers?: IndustryPeerItem[]
+  /** 人工整理档案缺的项为空，页面写“未覆盖”，不代写 */
   ai_qualitative_analysis: {
-    business_model: string
-    revenue_mix: string
-    winner_factor: string
-    market_share_and_crn: string
-    tam_and_cagr: string
+    business_model?: string | null
+    revenue_mix?: string | null
+    winner_factor?: string | null
+    market_share_and_crn?: string | null
+    tam_and_cagr?: string | null
     moat_analysis: {
-      network_effects: string
-      switching_costs: string
-      cost_advantage_and_scale: string
-      intangible_assets: string
-      reinvestment_efficiency: string
+      network_effects?: string
+      switching_costs?: string
+      cost_advantage_and_scale?: string
+      intangible_assets?: string
+      reinvestment_efficiency?: string
     }
     supply_chain_analysis: {
-      upstream_suppliers: {
-        core_suppliers: string
-        supplier_concentration: string
-        supply_chain_risks: string
+      upstream_suppliers?: {
+        core_suppliers?: string
+        supplier_concentration?: string
+        supply_chain_risks?: string
       }
-      downstream_customers: {
-        customer_structure: string
-        top5_customer_concentration: string
-        default_and_churn_risks: string
+      downstream_customers?: {
+        customer_structure?: string
+        top5_customer_concentration?: string
+        default_and_churn_risks?: string
       }
     }
     financial_statement_deep_dive: {
-      profitability_quality: string
-      net_cash_status: string
-      inventory_cycle_position: string
+      profitability_quality?: string
+      net_cash_status?: string
+      inventory_cycle_position?: string
     }
     catalysts: string[]
     kill_switch_risks: string[]
@@ -161,6 +269,15 @@ export interface CompanyAnalysisData {
     stance: string
     tactical_action: string
     analysis_mode: string
+    /** 文字来自人工整理的公司档案（未与公告原件核对）时出现 */
+    source_notice?: { kind: string; file_name: string | null; text: string } | null
+    /** 精选档案文字引用的财年早于最新已审计年报时出现 */
+    basis_notice?: {
+      cited_fiscal_year: number
+      latest_fiscal_year: number
+      latest_period_end: string | null
+      text: string
+    }
   }
   three_state_scenario_corridor: {
     pessimistic_floor: {
@@ -201,6 +318,8 @@ export interface CompanyAnalysisData {
     financial_audit: {
       has_audited_statement: boolean
       source_filing?: string
+      /** 三表来自官方底账（目前只有 SEC）；为 false 表示人工整理、未与原件核对 */
+      filing_verified?: boolean
       period?: string
       currency?: string
       balance_sheet_balanced: boolean
@@ -208,6 +327,32 @@ export interface CompanyAnalysisData {
       balance_sheet_abs_diff?: number
       balance_sheet_rel_pct?: number
       scheduled_calculation?: { roa: number; period: string; source_filing: string; source_path: string; input_sha256: string } | null
+      latest_quarter?: {
+        frame: string
+        period_end: string
+        form: string
+        revenue: number
+        revenue_yoy_pct?: number | null
+        operating_income?: number | null
+        operating_margin_pct?: number | null
+        net_income?: number | null
+      } | null
+      historical_series?: Array<{
+        fiscal_year: number
+        period_end: string
+        form: string
+        revenue: number
+        gross_margin_pct?: number | null
+        operating_margin_pct?: number | null
+        net_income?: number | null
+        free_cash_flow?: number | null
+        fcf_margin_pct?: number | null
+        diluted_shares?: number | null
+        roic_pct?: number | null
+        revenue_yoy_pct?: number | null
+        fcf_yoy_pct?: number | null
+        shares_yoy_pct?: number | null
+      }>
     }
     credit_kmv_probe: {
       status: string
@@ -235,7 +380,9 @@ export interface CompanyAnalysisData {
         contractions?: Array<{ drop_pct: number; duration_days: number }>
         vcp_contraction_footprint?: string
         signal?: string
-        stage?: string
+        trend_stage?: string
+        trend_stage_zh?: string
+        hard_stop_loss_price?: number
         [key: string]: unknown
       }
       recent_closes?: number[]
@@ -287,7 +434,7 @@ export interface CompanyAnalysisData {
     inventory_dio_probe?: {
       status?: string
       inventory_val?: number
-      estimated_dio_days?: number
+      estimated_dio_days?: number | null
       inventory_to_revenue_pct?: number
       dio_health?: string
       note?: string
@@ -295,6 +442,10 @@ export interface CompanyAnalysisData {
   }
   automated_valuation?: AutomatedValuationData | null
   automated_valuation_issue?: string | null
+  /** 估值来源：当日分析快照（收盘后生成、只读）或实时试算 */
+  valuation_source?:
+    | { kind: 'SNAPSHOT'; trading_date: string; generated_at: string; valuation_params_version: string; snapshot_file: string }
+    | { kind: 'LIVE'; stale_snapshot_date?: string | null }
   events_analysis?: {
     ticker: string
     matched_count?: number
@@ -303,6 +454,7 @@ export interface CompanyAnalysisData {
       event_id: string
       title: string
       category: string
+      category_zh?: string
       severity: string
       published_at: string
       published_date?: string
@@ -362,6 +514,13 @@ export interface PositionSizingPlan {
     trigger_price: number
     shares: number
   }>
+  holistic_regime_budget?: {
+    overall_stance?: string
+    overall_stance_zh?: string
+    recommended_strategy_model?: string
+    suggested_equity_exposure_pct: number
+    regime_equity_cap_amount: number
+  }
 }
 
 export interface TradingExecutionPlanData {
@@ -448,16 +607,59 @@ export interface SotpImpactData {
 }
 
 
+export interface ValuationForecastRow {
+  year: number
+  cash_flow?: number
+  opening_book?: number
+  net_income?: number
+  residual_income?: number
+  closing_book?: number
+  present_value: number
+}
+
 export interface ValuationScenarioItem {
   value_per_share: number
   equity_value?: number
-  enterprise_value?: number
+  enterprise_value?: number | null
   discount_rate_pct: number
+  /** 永续阶段（企业成熟后）折现率；剩余收益模型为 null */
+  terminal_discount_rate_pct?: number | null
   terminal_growth_pct: number
   growth_rates_pct: number[]
-  forecast?: Array<{ year: number; cash_flow: number; present_value: number }>
+  forecast?: ValuationForecastRow[]
+  label: string
+  scenario_status?: string
+  scenario_tag?: string
+  description: string
+}
+
+/** 市场估值回落参考价：经营按中性情景不变，折现按长期常规风险溢价（与三情景分开列示；未做市场校准时为空） */
+export interface MarketNormalizedValue {
+  value_per_share: number
+  discount_rate_pct: number
+  terminal_discount_rate_pct?: number | null
+  terminal_growth_pct: number
   label: string
   description: string
+}
+
+export interface ValuationCorridor {
+  conservative_floor: ValuationScenarioItem
+  base_fair_value: ValuationScenarioItem
+  optimistic_target: ValuationScenarioItem
+  current_price: number
+  margin_of_safety_pct: number
+  verdict_grade: string
+  valuation_verdict: string
+  market_normalized_value?: MarketNormalizedValue | null
+  /** 反推现价要求的未来 5 年现金流增速，并放到三种情景之间说明 */
+  market_implied_growth?: {
+    cash_flow_growth_5y_pct: number | null
+    solve_status: 'SOLVED' | 'ABOVE_RANGE' | 'BELOW_RANGE' | string
+    band: string
+    scenario_equivalent_growth_pct: Record<string, number | null>
+    text: string
+  } | null
 }
 
 export interface AutomatedValuationData {
@@ -466,20 +668,31 @@ export interface AutomatedValuationData {
   market: string
   currency: string
   currency_symbol: string
+  valuation_mode?: 'DCF' | 'REIT_FFO' | 'RESIDUAL_INCOME' | 'RELATIVE_MULTIPLES' | string
+  valuation_model?: string
+  valuation_model_zh?: string
+  relative_valuation_note?: string
   current_price: number
   quote_timestamp: string
   underlying_facts: {
     source_filing: string
+    /** 三表来源标记与是否为认可的官方来源（人工整理资料为 UNVERIFIED / false） */
+    filing_provenance?: string
+    filing_verified?: boolean
     period_end: string
     free_cash_flow: number
     free_cash_flow_formatted: string
+    ffo?: number
+    ffo_per_share?: number
+    p_to_ffo?: number
+    implied_cap_rate_pct?: number
     diluted_shares: number
     shares_formatted: string
     cash: number
     cash_formatted: string
-    total_debt: number
+    total_debt: number | null
     debt_formatted: string
-    net_debt: number
+    net_debt: number | null
     net_cash_status: string
     total_assets: number
     total_liabilities: number
@@ -495,15 +708,7 @@ export interface AutomatedValuationData {
     market_equity: number
     market_debt: number
   }
-  valuation_corridor: {
-    conservative_floor: ValuationScenarioItem
-    base_fair_value: ValuationScenarioItem
-    optimistic_target: ValuationScenarioItem
-    current_price: number
-    margin_of_safety_pct: number
-    verdict_grade: string
-    valuation_verdict: string
-  }
+  valuation_corridor?: ValuationCorridor | null
   capital_cost_wacc: {
     wacc_pct: number
     cost_of_equity_pct: number
@@ -515,6 +720,16 @@ export interface AutomatedValuationData {
     beta_basis_zh?: string
     realized_vol_60d_pct?: number | null
     tax_rate_pct: number
+    /** 中性价使用的股权风险溢价及来源：市场隐含（MARKET_IMPLIED）或长期常规（LONG_RUN） */
+    equity_risk_premium_pct?: number
+    erp_basis?: 'MARKET_IMPLIED' | 'LONG_RUN'
+    erp_basis_zh?: string
+    long_run_equity_risk_premium_pct?: number
+    long_run_wacc_pct?: number
+    terminal_discount_rate_pct?: number
+    /** 按长期常规回报衡量，全市场整体偏贵的幅度（%） */
+    market_premium_over_long_run_pct?: number | null
+    market_calibration_file?: string | null
   }
   profitability_ratios: {
     roe_pct?: number
@@ -523,10 +738,32 @@ export interface AutomatedValuationData {
     operating_margin_pct?: number
     fcf_conversion_pct?: number
   }
+  valuation_multiples?: {
+    enterprise_value?: number | null
+    ev_to_ebit?: number | null
+    ev_to_sales?: number | null
+    ev_to_fcf?: number | null
+    p_to_e?: number | null
+    p_to_b?: number | null
+    p_to_sales?: number | null
+    p_to_fcf?: number | null
+    fcf_yield_pct?: number | null
+    roic_pct?: number | null
+    roic_minus_wacc_pct?: number | null
+    nopat_to_assets_pct?: number | null
+    roic_distorted_by_buyback?: boolean
+    net_debt_to_ebit?: number | null
+    p_to_ffo?: number | null
+    implied_cap_rate_pct?: number | null
+    intangible_capex_adjusted?: boolean
+    sbc_adjusted?: boolean
+    stock_based_compensation?: number | null
+  }
+  valuation_diagnostics?: string[]
   calculation_provenance: {
-    method_version: string
-    input_sha256: string
-    implementation_path: string
+    method_version: string | null
+    input_sha256: string | null
+    implementation_path: string | null
   }
 }
 

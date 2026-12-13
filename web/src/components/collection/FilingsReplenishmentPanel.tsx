@@ -166,7 +166,7 @@ export function FilingsReplenishmentPanel({
         showToast({
           type: 'error',
           title: '导入核验未通过',
-          message: res.error?.message || '请检查相对路径或资产负债平账校验',
+          message: res.error?.message || '导入未通过核验',
         })
       }
     } catch (err) {

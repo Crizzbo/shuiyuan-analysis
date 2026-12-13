@@ -7,6 +7,7 @@
 """
 
 from .event_radar import (
+    EVENT_CATEGORY_ZH,
     EventCategory,
     EventRadarEngine,
     EventSeverity,
@@ -19,6 +20,7 @@ from .event_radar import (
 
 __all__ = [
     "EventCategory",
+    "EVENT_CATEGORY_ZH",
     "EventRadarEngine",
     "EventSeverity",
     "RawNewsItem",

@@ -57,7 +57,7 @@ def run_stage_architecture() -> bool:
     if res.returncode != 0:
         print("\n[CI 失败] Stage 1 架构完整性巡检未通过！")
         return False
-    print("[CI 通过] Stage 1 架构完整性与 Git/pstack 隔离防御 100% 合规。")
+    print("[CI 通过] Stage 1 架构巡检及 pstack 隔离。")
     return True
 
 
