@@ -9,6 +9,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT))
 
 from validate_industry_contracts import validate, validate_all, ROOT, load
+from scripts.test_support.fixtures import require_local_files  # noqa: E402
 
 def check_manual():
     guide = load(ROOT/'schemas/industry-field-guide.json')
@@ -94,6 +95,8 @@ class IndustryContractsTests(unittest.TestCase):
         4. 预期断言与结果验证:
            - validate_all() 顺利执行无报错。
         """
+        # 行业契约引用的参考资料副本只在日常使用的检出里
+        require_local_files("knowledge/sources/cat_reference/marks_notes.txt")
         validate_all()
 
     def test_field_guide_manual_alignment(self):

@@ -6,6 +6,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from scripts.validate_knowledge_structure import local_file
+from scripts.test_support.fixtures import require_local_files
 
 class RepresentativeArchivesTests(unittest.TestCase):
     """41行业代表企业档案事实血缘、覆盖完备度与研究放行边界回归测试类。"""
@@ -36,6 +37,7 @@ class RepresentativeArchivesTests(unittest.TestCase):
            - companies_count == 41。
            - 集合恒等、字段一致、立场为空、断言物理文件存在。
         """
+        require_local_files("knowledge/companies/representatives-20261012/index.json")  # 公司档案只在日常使用的检出里
         read = lambda p: json.loads((ROOT / p).read_text(encoding="utf8"))
         plan = read("config/google-finance-industry-plan.json")
         for version_dir in (

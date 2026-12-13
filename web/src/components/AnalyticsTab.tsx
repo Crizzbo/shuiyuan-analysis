@@ -251,6 +251,8 @@ export function AnalyticsTab({
             ) : null
           ) : (
           <>
+          {/* @deprecated 2026-12-13：以下为原版个股页（及其 analytics/ 下的卡片、useCompanyAnalytics 里的估值调参与对比）。
+              个股页默认显示上面的个股分析；原版只在用户切回时加载，不再增加新内容，确认停用后整体清理。 */}
           <div className="ice-panel flex flex-wrap items-center justify-between gap-3 p-2.5 rounded-xl shadow-xs sticky top-[49px] z-30">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[11px] text-[var(--text-muted)] font-medium mr-1">工作台导航:</span>

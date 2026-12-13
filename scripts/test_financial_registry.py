@@ -8,6 +8,7 @@ def deny(*a,**kw):raise AssertionError('正式事实测试禁止网络')
 socket.socket.connect=deny;socket.create_connection=deny
 from financial_reporting.registry import read_as_of,verify_payload,registered_metric_batch,initialize,register
 from financial_reporting.pipeline import digest
+from scripts.test_support.fixtures import require_local_files  # noqa: E402
 from data_store import LocalStore,canonical
 from validate_research import structural,load
 from finance_tools.metric_pipeline import run_batch
@@ -66,10 +67,12 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(len(batch['facts']),2)
         self.assertIn('operating_margin',json.dumps(result))
     def test_repeated_registration_is_idempotent(self):
+        require_local_files('examples/financial/nintendo-2026.json')
         r=register('examples/financial/nintendo-2026.json')
         self.assertTrue(r['idempotent'])
         self.assertEqual(r['registered_fact_count'],30)
     def test_failed_dts_blocks_registration(self):
+        require_local_files('examples/financial/intu-2026.json')
         rows=read_as_of('US:INTU:CIK896878','2026-10-11T23:59:59+09:00')
         report=json.loads((ROOT/rows[0]['report_ref']['path']).read_text(encoding='utf-8'))
         report['report_id']='test-failed-dts'

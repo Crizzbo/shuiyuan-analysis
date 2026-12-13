@@ -14,10 +14,12 @@ socket.socket.connect=deny
 socket.create_connection=deny
 from financial_reporting.pipeline import run, numeric, period_of, pdf_row, reconcile, validate, local, metric_batch
 from finance_tools.metric_pipeline import run_batch
+from scripts.test_support.fixtures import require_local_files  # noqa: E402
 
 class ReportingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        require_local_files(*(f'examples/financial/{name}-2026.json' for name in ['intu','sony','nintendo']))
         cls.plans=[json.loads((ROOT/f'examples/financial/{name}-2026.json').read_text(encoding='utf-8')) for name in ['intu','sony']]
         cls.reports=[run(p) for p in cls.plans]
         cls.nintendo=run(json.loads((ROOT/'examples/financial/nintendo-2026.json').read_text(encoding='utf-8')))

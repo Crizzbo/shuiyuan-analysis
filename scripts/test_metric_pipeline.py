@@ -19,6 +19,7 @@ def deny_network(*args, **kwargs):
 socket.socket.connect = deny_network
 socket.create_connection = deny_network
 from finance_tools.metric_pipeline import run_batch, BINDINGS
+from scripts.test_support.fixtures import require_local_files  # noqa: E402
 
 
 class MetricTests(unittest.TestCase):
@@ -95,6 +96,7 @@ class MetricTests(unittest.TestCase):
            - is_synthetic 为 False。
            - 所有 row.status == 'blocked'，row.value is None。
         """
+        require_local_files("examples/intu-metric-batch.blocked.json")
         batch = json.loads((ROOT / "examples/intu-metric-batch.blocked.json").read_text(encoding="utf-8"))
         report = run_batch(batch)
         self.assertFalse(report["is_synthetic"])

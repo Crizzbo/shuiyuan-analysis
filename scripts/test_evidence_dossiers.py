@@ -11,6 +11,7 @@ sys.path.insert(0,str(ROOT))
 from financial_reporting.evidence_dossiers import build_company_dossier,validate_dossier
 from financial_reporting.deep_schema_generator import build_deep_dossier_data
 from financial_reporting.generic_metrics import GenericFinancialMetrics
+from scripts.test_support.fixtures import require_local_files  # noqa: E402
 
 class Tests(unittest.TestCase):
     def test_unknown_company_missing_not_default(self):
@@ -211,6 +212,7 @@ class Tests(unittest.TestCase):
            - index['companies_count'] == len(index['companies'])。
            - 每份档案的 symbol 与 ticker 后缀对齐，证据校验通过。
         """
+        require_local_files('knowledge/companies/companies.json')
         from jsonschema import validate
         index=json.loads((ROOT/'knowledge/companies/companies.json').read_text(encoding='utf8'))
         schema=json.loads((ROOT/'schemas/company-archive.schema.json').read_text(encoding='utf8'))

@@ -27,6 +27,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from finance_tools.event_radar_collector import RadarDatabaseManager, RawNewsItem
 from financial_core.engines.event_radar_engine import StructuredEventSummary
 from scripts.serve_radar_dashboard import RadarDashboardHandler
+from scripts.test_support.fixtures import require_local_files
 
 
 class MockSocket:
@@ -117,14 +118,17 @@ class TestRadarDashboardServer(unittest.TestCase):
         return status_code, headers, body_bytes
 
     def test_get_dashboard_html(self):
-        """测试 GET / 静态大屏 HTML 返回与拓扑视图标记."""
+        """测试 GET / 原样托管看板文件。
+
+        看板文件由生成器产出，页面内容归生成器的用例管；这里只验证服务把托管的文件原样返回。
+        原先断言的页面内文字（“Causal Chain Topology”“verification_receipts”）已不在看板里，改为与托管文件逐字节比对。
+        """
+        require_local_files("reports/event_radar_dashboard.html")  # 看板文件是本机生成物，不在版本库里
         status, headers, body = self._execute_request("GET", "/")
         self.assertEqual(status, 200)
         self.assertIn("text/html", headers.get("content-type", ""))
-        html = body.decode("utf-8")
-        self.assertIn("突发事件雷达监控看板", html)
-        self.assertIn("Causal Chain Topology", html)
-        self.assertIn("verification_receipts", html)
+        self.assertEqual(body, (PROJECT_ROOT / "reports/event_radar_dashboard.html").read_bytes())
+        self.assertIn("突发事件雷达监控看板", body.decode("utf-8"))
 
     def test_get_api_stream(self):
         """测试 GET /api/stream 交易室推流探针接口."""

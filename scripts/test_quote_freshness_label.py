@@ -16,6 +16,7 @@ from __future__ import annotations
 from pathlib import Path
 import sys
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,7 +25,7 @@ if str(ROOT) not in sys.path:
 
 from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels  # noqa: E402
 from financial_reporting.watersource_terminal_service import WatersourceTerminalService  # noqa: E402
-from scripts.test_support.fixtures import project_temp  # noqa: E402
+from scripts.test_support.fixtures import freeze_quote_clock, project_temp  # noqa: E402
 from scripts.test_terminal_refresh_performance import write_quote  # noqa: E402
 
 LABELS = load_freshness_labels()
@@ -100,6 +101,8 @@ class TestCompanyQuoteFreshness(unittest.TestCase):
         raw = root / "data" / "google-finance" / "raw"
         raw.mkdir(parents=True)
         write_quote(raw, "20261204T210000", "NVDA", 140.0)
+        # 行情是 12 月 4 日（周五）收盘价；把时钟固定在紧接着的周六，时效判断不随运行日期变化
+        freeze_quote_clock(self, datetime(2026, 12, 5, 2, 0, tzinfo=timezone.utc))
         self.svc = WatersourceTerminalService(project_root=root, auto_seed_board=False)
 
     def quote(self, ticker):
