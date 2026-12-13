@@ -193,7 +193,7 @@ export function AnalyticsTab({
             searchQuery={analytics.searchQuery}
             currentPage={analytics.currentPage}
             loadingCandidates={analytics.loadingCandidates}
-            recollectingTicker={analytics.recollectingTicker}
+            isRecollecting={analytics.isRecollecting}
             onMarketChange={analytics.setMarketFilter}
             onAssetCategoryChange={analytics.setAssetCategoryFilter}
             onSepaStageChange={analytics.setSepaStageFilter}
@@ -246,7 +246,7 @@ export function AnalyticsTab({
               <StockAnalysisView
                 ticker={selectedTicker}
                 refreshKey={`${refreshKey ?? 0}-${analytics.dataVersion}`}
-                collecting={analytics.recollectingTicker}
+                collecting={analytics.isRecollecting(selectedTicker)}
                 onCollect={(tk) => void analytics.handleRecollectStock(tk)}
               />
             ) : null
@@ -375,11 +375,11 @@ export function AnalyticsTab({
                 </button>
                 <button
                   type="button"
-                  disabled={analytics.recollectingTicker}
+                  disabled={analytics.isRecollecting(selectedTicker)}
                   onClick={() => void analytics.handleRecollectStock(selectedTicker)}
                   className="px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 transition-all flex items-center gap-1.5 shadow-xs"
                 >
-                  {analytics.recollectingTicker ? (
+                  {analytics.isRecollecting(selectedTicker) ? (
                     <>
                       <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
                       <span>正在调度拉取中...</span>
@@ -402,7 +402,7 @@ export function AnalyticsTab({
                 curPrice={curPrice}
                 sym={sym}
                 activeValuation={activeValuation}
-                recollectingTicker={analytics.recollectingTicker}
+                recollectingTicker={analytics.isRecollecting(analysis.ticker)}
                 onRecollectStock={analytics.handleRecollectStock}
                 isWatched={watchlist.includes(analysis.ticker)}
                 onToggleWatchlist={onToggleWatchlist}

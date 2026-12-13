@@ -100,7 +100,14 @@ export function useCompanyAnalytics({
   useEffect(() => {
     customizingRef.current = Boolean(overrideValuation) || showSensitivity
   }, [overrideValuation, showSensitivity])
-  const [recollectingTicker, setRecollectingTicker] = useState(false)
+  // 正在更新数据的股票（按代码各记各的）：一只在更新时，其他股票的更新按钮照常可用
+  const [updatingTickers, setUpdatingTickers] = useState<ReadonlySet<string>>(() => new Set())
+  const updatingRef = useRef(new Set<string>())
+  // 更新结束时页面正在看的股票（用户可能已经切走），只在仍是同一只时刷新
+  const selectedTickerRef = useRef(selectedTicker)
+  useEffect(() => {
+    selectedTickerRef.current = selectedTicker
+  }, [selectedTicker])
   // 每次补数完成加一，新版个股页据此重新读取
   const [dataVersion, setDataVersion] = useState(0)
 
@@ -304,22 +311,30 @@ export function useCompanyAnalytics({
     return () => controller.abort()
   }, [selectedTicker, refreshKey, detailEnabled, loadAnalysis, loadSuite24])
 
+  const isRecollecting = useCallback(
+    (ticker: string) => updatingTickers.has(ticker.trim().toUpperCase()),
+    [updatingTickers]
+  )
+
   const handleRecollectStock = async (tickerToRun: string) => {
     const symbol = tickerToRun.trim().toUpperCase()
-    if (!symbol || recollectingTicker) return
-    setRecollectingTicker(true)
+    if (!symbol || updatingRef.current.has(symbol)) return
+    updatingRef.current.add(symbol)
+    setUpdatingTickers(new Set(updatingRef.current))
     try {
       if (!(await collectStockData(symbol))) return
-      setSelectedTicker(symbol)
-      setDataVersion((n) => n + 1)
-      const reloads = [loadCandidates(currentPage)]
-      if (detailEnabled) {
-        setLoadingAnalysis(true)
-        reloads.push(loadAnalysis(symbol))
+      // 不跳转：列表照常重读；只有页面仍停在这只股票上时才刷新它的分析
+      setSearchTrigger((n) => n + 1)
+      if (selectedTickerRef.current === symbol) {
+        setDataVersion((n) => n + 1)
+        if (detailEnabled) {
+          setLoadingAnalysis(true)
+          await loadAnalysis(symbol)
+        }
       }
-      await Promise.all(reloads)
     } finally {
-      setRecollectingTicker(false)
+      updatingRef.current.delete(symbol)
+      setUpdatingTickers(new Set(updatingRef.current))
     }
   }
 
@@ -414,7 +429,7 @@ export function useCompanyAnalytics({
     customRiskFreeRate,
     tuning,
     overrideValuation,
-    recollectingTicker,
+    isRecollecting,
     dataVersion,
     setMarketFilter: (m: 'ALL' | 'US' | 'JP') => {
       setMarketFilter(m)

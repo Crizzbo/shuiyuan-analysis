@@ -23,7 +23,8 @@ interface CandidateListSidebarProps {
   searchQuery: string
   currentPage: number
   loadingCandidates: boolean
-  recollectingTicker: boolean
+  /** 这只股票是否正在更新数据（按代码判断，不影响其他股票的按钮） */
+  isRecollecting: (ticker: string) => boolean
   onMarketChange: (m: 'ALL' | 'US' | 'JP') => void
   onAssetCategoryChange: (cat: string) => void
   onSepaStageChange: (stage: 'ALL' | 'PIVOT_READY' | 'WATCHLIST' | 'STAGE2') => void
@@ -68,7 +69,7 @@ export function CandidateListSidebar({
   searchQuery,
   currentPage,
   loadingCandidates,
-  recollectingTicker,
+  isRecollecting,
   onMarketChange,
   onAssetCategoryChange,
   onSepaStageChange,
@@ -295,7 +296,7 @@ export function CandidateListSidebar({
             <span className="text-[var(--text-muted)] truncate">目标: {searchQuery.trim().toUpperCase()}</span>
             <button
               type="button"
-              disabled={recollectingTicker}
+              disabled={isRecollecting(searchQuery)}
               onClick={() => void onRecollectStock(searchQuery.trim().toUpperCase())}
               className="px-2 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 hover:bg-sky-100 font-medium cursor-pointer border border-sky-200 dark:border-sky-800 shrink-0"
             >
