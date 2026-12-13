@@ -56,7 +56,6 @@ interface BatchQuotesWorkbenchProps {
   selectedMarket: 'ALL' | 'US' | 'JP'
   runningBatchCollect: boolean
   runningFullUniverse: boolean
-  batchProgress: number | null
   batchResult: BatchQuotesResultState | null
   filteredQuotes: BatchQuoteCollectedItem[]
   quoteFilter: 'ALL' | 'US' | 'JP' | 'UP_ONLY'
@@ -79,7 +78,6 @@ export function BatchQuotesWorkbench({
   selectedMarket,
   runningBatchCollect,
   runningFullUniverse,
-  batchProgress,
   batchResult,
   filteredQuotes,
   quoteFilter,
@@ -220,12 +218,13 @@ export function BatchQuotesWorkbench({
       </div>
 
       {/* 采集进度条 */}
-      {runningBatchCollect && batchProgress !== null && (
-        <div className="space-y-1">
+      {/* 后台做完才返回结果，没有逐批进度可读：只显示“进行中”，不显示百分比 */}
+      {(runningBatchCollect || runningFullUniverse) && (
+        <div className="space-y-1" role="status">
           <div className="w-full bg-sky-100 dark:bg-sky-950/60 rounded-full h-2 overflow-hidden">
-            <div className="bg-sky-600 h-2 rounded-full transition-all duration-300" style={{ width: `${batchProgress}%` }} />
+            <div className="bg-sky-600/70 h-2 w-full rounded-full animate-pulse" />
           </div>
-          <div className="text-xs text-sky-700 dark:text-sky-300 text-right font-mono">处理进度: {batchProgress}%</div>
+          <div className="text-xs text-sky-700 dark:text-sky-300 text-right">进行中，完成后在下方显示结果</div>
         </div>
       )}
 

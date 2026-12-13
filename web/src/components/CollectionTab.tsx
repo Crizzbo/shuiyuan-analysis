@@ -19,7 +19,7 @@ import { TaskChainCard } from './collection/TaskChainCard'
 import { BatchQuotesWorkbench, type BatchQuotesResultState } from './collection/BatchQuotesWorkbench'
 import { KlineCalibrationPanel } from './collection/KlineCalibrationPanel'
 import { FilingsReplenishmentPanel } from './collection/FilingsReplenishmentPanel'
-import { DatabaseIcon, LayersIcon, LoadErrorNotice, ZapIcon } from './common'
+import { ConfirmDialog, DatabaseIcon, LayersIcon, LoadErrorNotice, ZapIcon } from './common'
 import { formatNumber } from '../utils/format'
 
 const REPLENISHMENT_STATUS_ZH: Record<string, string> = {
@@ -56,7 +56,8 @@ export function CollectionTab({
 
   const [batchTickersInput, setBatchTickersInput] = useState('')
   const [runningBatchCollect, setRunningBatchCollect] = useState(false)
-  const [batchProgress, setBatchProgress] = useState<number | null>(null)
+  // 输入框为空时点主按钮会采集整个名单，先弹确认框
+  const [confirmFullRun, setConfirmFullRun] = useState(false)
   const [batchResult, setBatchResult] = useState<BatchQuotesResultState | null>(null)
   const [quoteFilter, setQuoteFilter] = useState<'ALL' | 'US' | 'JP' | 'UP_ONLY'>('ALL')
 
@@ -177,7 +178,6 @@ export function CollectionTab({
   const handleFullUniverseCollect = async (market: 'ALL' | 'US' | 'JP' = selectedFullUniverseMarket) => {
     setRunningBatchCollect(true)
     setRunningFullUniverse(true)
-    setBatchProgress(15)
     const totUni = formatNumber(usUniverseCount + jpUniverseCount)
     const mktName =
       market === 'ALL'
@@ -190,13 +190,9 @@ export function CollectionTab({
       title: `默认一键跑完全盘: ${mktName}`,
       message: '正在按每批 50 只分批更新报价，每批完成就保存…',
     })
-    const timer = window.setInterval(() => {
-      setBatchProgress((prev) => (prev === null || prev >= 90 ? prev : prev + 15))
-    }, 400)
+    // 后台整批跑完才返回，没有逐批进度可读，页面只显示“进行中”，不按时间编造百分比
     try {
       const res = await api.streamCollectFullUniverse(market, 50, undefined, false)
-      window.clearInterval(timer)
-      setBatchProgress(100)
       if (res.ok && res.data?.data) {
         const streamData = res.data.data
         setStreamResult(streamData)
@@ -225,36 +221,29 @@ export function CollectionTab({
         })
       }
     } catch (err) {
-      window.clearInterval(timer)
       showToast({ type: 'error', title: '全市场报价更新没有完成', message: getErrorMessage(err) })
     } finally {
-      window.setTimeout(() => {
-        setRunningBatchCollect(false)
-        setRunningFullUniverse(false)
-        setBatchProgress(null)
-      }, 500)
+      setRunningBatchCollect(false)
+      setRunningFullUniverse(false)
     }
   }
 
+  const closeFullRunConfirm = useCallback(() => setConfirmFullRun(false), [])
+
   const handleBatchCollect = async () => {
     if (parsedTickerList.length === 0) {
-      await handleFullUniverseCollect(selectedFullUniverseMarket)
+      // 没填代码 = 采集整个名单，耗时长，先让用户确认
+      setConfirmFullRun(true)
       return
     }
     setRunningBatchCollect(true)
-    setBatchProgress(15)
     showToast({
       type: 'info',
       title: `启动指定行情报价同步 (${parsedTickerList.length} 只标的)`,
       message: '正在拉取最新报价，并核对报价是否过期…',
     })
-    const timer = window.setInterval(() => {
-      setBatchProgress((prev) => (prev === null || prev >= 85 ? prev : prev + 25))
-    }, 200)
     try {
       const res = await api.batchCollectQuotes(parsedTickerList, true)
-      window.clearInterval(timer)
-      setBatchProgress(100)
       if (res.ok && res.data) {
         setBatchResult(res.data)
         showToast({
@@ -268,13 +257,9 @@ export function CollectionTab({
         showToast({ type: 'error', title: '批量采集失败', message: res.error?.message || '服务端异常' })
       }
     } catch (err) {
-      window.clearInterval(timer)
       showToast({ type: 'error', title: '采集网络异常', message: getErrorMessage(err) })
     } finally {
-      window.setTimeout(() => {
-        setRunningBatchCollect(false)
-        setBatchProgress(null)
-      }, 300)
+      setRunningBatchCollect(false)
     }
   }
 
@@ -429,8 +414,30 @@ export function CollectionTab({
 
   const tasks = schedulerInfo?.tasks || []
 
+  const fullRunCount =
+    selectedFullUniverseMarket === 'ALL'
+      ? usUniverseCount + jpUniverseCount
+      : selectedFullUniverseMarket === 'US'
+        ? usUniverseCount
+        : jpUniverseCount
+  const fullRunScope = { ALL: '美股和日股', US: '美股', JP: '日股' }[selectedFullUniverseMarket]
+  const fullRunMessage = `没有填写股票代码，将采集${fullRunScope}的整个名单${
+    fullRunCount > 0 ? `，约 ${formatNumber(fullRunCount)} 家` : '（名单家数还没有读到）'
+  }，每批 50 只分批更新报价，耗时较长。确定开始吗？只想更新几只股票的话，请先在输入框里填写代码。`
+
   return (
     <div className="p-4 md:p-6 max-w-[1600px] mx-auto space-y-6">
+      <ConfirmDialog
+        open={confirmFullRun}
+        title="采集整个名单？"
+        message={fullRunMessage}
+        confirmLabel="开始采集整个名单"
+        onCancel={closeFullRunConfirm}
+        onConfirm={() => {
+          setConfirmFullRun(false)
+          void handleFullUniverseCollect(selectedFullUniverseMarket)
+        }}
+      />
       <LoadErrorNotice
         message={collectionError}
         subject="采集中心"
@@ -551,7 +558,6 @@ export function CollectionTab({
             selectedMarket={selectedFullUniverseMarket}
             runningBatchCollect={runningBatchCollect}
             runningFullUniverse={runningFullUniverse}
-            batchProgress={batchProgress}
             batchResult={batchResult}
             filteredQuotes={filteredCollectedQuotes}
             quoteFilter={quoteFilter}

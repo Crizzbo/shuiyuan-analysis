@@ -13,6 +13,7 @@ export * from './InfoTooltip';
 export * from './ErrorBoundary';
 export * from './ValuationIndexPill';
 export * from './ConfirmButton';
+export * from './ConfirmDialog';
 export * from './FreshnessBadge';
 
 
