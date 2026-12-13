@@ -47,6 +47,16 @@ COGS_BASIS_EXCL_DA = "EXCLUDING_DEPRECIATION_AND_AMORTIZATION"
 # 公司只列示毛利、不单列营业成本时，营业成本按恒等式“营业收入 − 毛利”得出（同一报告期、同一币种）
 GROSS_PROFIT_TAGS: Tuple[str, ...] = ("GrossProfit",)
 COGS_BASIS_FROM_GROSS_PROFIT = "REVENUE_MINUS_GROSS_PROFIT"
+# 出租型公司（如公寓房地产信托）的租金收入单列在租赁准则科目下，不在客户合同收入里
+CONTRACT_REVENUE_TAGS: Tuple[str, ...] = (
+    "RevenueFromContractWithCustomerExcludingAssessedTax",
+    "RevenueFromContractWithCustomerIncludingAssessedTax",
+)
+LESSOR_LEASE_INCOME_TAGS: Tuple[str, ...] = (
+    "OperatingLeaseLeaseIncome",
+    "OperatingLeasesIncomeStatementLeaseRevenue",
+)
+REVENUE_BASIS_CONTRACT_PLUS_LEASE = "CONTRACT_REVENUE_PLUS_LEASE_INCOME"
 
 OP_INCOME_TAGS: Tuple[str, ...] = (
     "OperatingIncomeLoss",

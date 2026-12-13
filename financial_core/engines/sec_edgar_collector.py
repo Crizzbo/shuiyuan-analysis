@@ -91,6 +91,7 @@ class SecExtractedFinancialFacts:
     revenue_prior: Optional[float] = None
     gross_profit_prior: Optional[float] = None
     cost_of_revenue_basis: Optional[str] = None  # None 为常规口径；COGS_BASIS_EXCL_DA 为不含折旧摊销
+    revenue_basis: Optional[str] = None  # None 为常规口径；REVENUE_BASIS_CONTRACT_PLUS_LEASE 为合同收入加租赁收入
     operating_income_prior: Optional[float] = None
     net_income_prior: Optional[float] = None
     total_assets_prior: Optional[float] = None
@@ -291,6 +292,51 @@ class OfficialSecEdgarCollector:
         return None
 
     @staticmethod
+    def _match_series_meta(
+        series: Dict[str, Tuple[float, Dict[str, Any]]],
+        end_date: str,
+    ) -> Optional[Dict[str, Any]]:
+        """按结账日（相差不超过 25 天）取年报科目的原始条目，取不到返回 None."""
+        if not end_date or not series:
+            return None
+        if end_date in series:
+            return series[end_date][1]
+        try:
+            end_dt_obj = datetime.fromisoformat(end_date[:10])
+            for d, (_, meta) in series.items():
+                if abs((datetime.fromisoformat(d[:10]) - end_dt_obj).days) <= 25:
+                    return meta
+        except ValueError:
+            pass
+        return None
+
+    @classmethod
+    def _lessor_revenue_parts(
+        cls,
+        get_all_series: Any,
+        primary_ccy: str,
+        best_end: str,
+        rev_val: float,
+    ) -> Tuple[Optional[float], float]:
+        """出租型公司营收拆分：没有总营收科目、所取营收就是同期客户合同收入，且同期租赁收入比它还大时，
+        返回 (租赁收入, 合同收入)；否则返回 (None, 0)。只认同一财年的全年数。"""
+        def full_year_strict(tags: Tuple[str, ...]) -> Optional[float]:
+            series = get_all_series(tags, prefer_ccy=primary_ccy)
+            full_year = {d: vm for d, vm in series.items() if vm[1].get("_is_full_year", True)}
+            return cls._match_series_val(full_year, best_end, strict=True)
+
+        total_tags = tuple(t for t in cls.REVENUE_TAGS if t not in _tags.CONTRACT_REVENUE_TAGS)
+        if full_year_strict(total_tags) is not None:
+            return None, 0.0
+        contract_val = full_year_strict(_tags.CONTRACT_REVENUE_TAGS)
+        if contract_val is None or abs(contract_val - rev_val) > 0.5:
+            return None, 0.0
+        lease_val = full_year_strict(_tags.LESSOR_LEASE_INCOME_TAGS)
+        if lease_val is None or lease_val <= contract_val:
+            return None, 0.0
+        return float(lease_val), float(contract_val)
+
+    @staticmethod
     def _derive_shares_by_period_ratio(namespaces: List[Dict[str, Any]], best_end: str) -> float:
         """双层架构公司当非维度股本缺档时，依同区间 (start,end) 净利润/EPS 或独立单季/年度分红比例精确反推稀释股本."""
         try:
@@ -444,12 +490,32 @@ class OfficialSecEdgarCollector:
         cfo_series = get_all_series(cls.CFO_TAGS, prefer_ccy=primary_ccy)
         capex_series = get_all_series(cls.CAPEX_TAGS, prefer_ccy=primary_ccy)
 
+        fin_basis = load_valuation_params()["financial_basis"]
         rev_val = _series_val_for_date(rev_series, best_end, strict=False) or 0.0
-        cogs_val = _series_val_for_date(cogs_series, best_end, strict=False) or 0.0
+        revenue_basis: Optional[str] = None
+        if fin_basis["lessor_revenue_adds_lease_income"] and rev_val > 0.0:
+            lease_val, contract_val = cls._lessor_revenue_parts(
+                get_all_series, primary_ccy, best_end, rev_val)
+            if lease_val is not None:
+                rev_val = contract_val + lease_val
+                revenue_basis = _tags.REVENUE_BASIS_CONTRACT_PLUS_LEASE
+        # 营业收入取到本财年的数时，营业成本只认与它同一期间的数：满一年，或与营业收入起止日相同
+        # （不借相邻年份或年报附带的单季数；个别公司全年数的起始日申报有误，营收与成本同错时仍算同一期间）
+        rev_meta = cls._match_series_meta(rev_series, best_end)
+        same_period_cost = bool(fin_basis["cost_of_revenue_same_period_only"]) and rev_meta is not None
+
+        def _cost_val(series: Dict[str, Tuple[float, Dict[str, Any]]]) -> float:
+            if same_period_cost:
+                same_period = {d: vm for d, vm in series.items()
+                               if vm[1].get("_is_full_year", True) or vm[1].get("start") == rev_meta.get("start")}
+                return _series_val_for_date(same_period, best_end, strict=True) or 0.0
+            return _series_val_for_date(series, best_end, strict=False) or 0.0
+
+        cogs_val = _cost_val(cogs_series)
         cogs_basis: Optional[str] = None
         if cogs_val <= 0:
             excl_da_series = get_all_series(_tags.COGS_EXCL_DA_TAGS, prefer_ccy=primary_ccy)
-            excl_da_val = _series_val_for_date(excl_da_series, best_end, strict=False) or 0.0
+            excl_da_val = _cost_val(excl_da_series)
             if excl_da_val > 0:
                 cogs_series, cogs_val, cogs_basis = excl_da_series, excl_da_val, _tags.COGS_BASIS_EXCL_DA
         if cogs_val <= 0:
@@ -642,6 +708,7 @@ class OfficialSecEdgarCollector:
             cost_of_revenue=cogs_val,
             gross_profit=gross_profit,
             cost_of_revenue_basis=cogs_basis,
+            revenue_basis=revenue_basis,
             operating_income=op_inc_val,
             net_income=net_inc_val,
             operating_cash_flow=cfo_val,
@@ -725,6 +792,7 @@ class OfficialSecEdgarCollector:
             # 营业成本未披露时毛利同样未披露（不记成 0，否则会被当成 0% 毛利率）
             "gross_profit": facts.gross_profit if facts.cost_of_revenue > 0 else None,
             "cost_of_revenue_basis": facts.cost_of_revenue_basis,
+            "revenue_basis": facts.revenue_basis,
             "operating_income": facts.operating_income,
             "operating_income_basis": facts.operating_income_basis,
             "net_income": facts.net_income,
