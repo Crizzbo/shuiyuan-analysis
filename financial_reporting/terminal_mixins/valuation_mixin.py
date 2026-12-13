@@ -452,10 +452,23 @@ class TerminalValuationMixin:
                             f"股权风险溢价额外上调 +{tier['add'] * 100:.1f}%"
                         )
                     break
-        # 贝塔（向行业收缩）与双轨风险溢价：与模型套件共用同一取值规则
+        raw_eff_tax = nf.effective_tax_rate
+        if adj_tax_rate is not None:
+            tax_rate = adj_tax_rate
+            tax_basis = "USER_CUSTOM"
+        elif raw_eff_tax is not None:
+            tax_lo, tax_hi = coc["effective_tax_rate_bounds"]
+            tax_rate = round(max(tax_lo, min(tax_hi, raw_eff_tax)), 4)
+            tax_basis = "XBRL_EFFECTIVE"
+        else:
+            tax_rate = coc["statutory_tax_rate"][market]
+            tax_basis = "STATUTORY_FALLBACK"
+        # 贝塔（向行业收缩，并按本公司负债换算杠杆）与双轨风险溢价：与模型套件共用同一取值规则
         choice = resolve_cost_of_capital_choice(
             self, ticker=clean_ticker, market=market, industry_id=resolved_ind.industry_id, quote=quote_info,
             raw_vix=raw_vix, small_cap_add=small_cap_add, adj_beta=adj_beta,
+            debt_to_equity=max(0.0, debt or 0.0) / (cur_price * shares) if cur_price * shares > 0 else None,
+            tax_rate=tax_rate,
         )
         valuation_diagnostics.extend(choice.notices)
         beta, beta_basis, beta_basis_zh = choice.beta, choice.beta_basis, choice.beta_basis_zh
@@ -488,17 +501,6 @@ class TerminalValuationMixin:
             diagnostics=valuation_diagnostics,
         )
 
-        raw_eff_tax = nf.effective_tax_rate
-        if adj_tax_rate is not None:
-            tax_rate = adj_tax_rate
-            tax_basis = "USER_CUSTOM"
-        elif raw_eff_tax is not None:
-            tax_lo, tax_hi = coc["effective_tax_rate_bounds"]
-            tax_rate = round(max(tax_lo, min(tax_hi, raw_eff_tax)), 4)
-            tax_basis = "XBRL_EFFECTIVE"
-        else:
-            tax_rate = coc["statutory_tax_rate"][market]
-            tax_basis = "STATUTORY_FALLBACK"
 
         raw_int_exp = nf.interest_expense
         # 债务成本随杠杆抬高：报表利息率与“按利息覆盖倍数查得的信用利差”取较高者（financial_core/engines/cost_of_debt.py）
@@ -525,7 +527,7 @@ class TerminalValuationMixin:
                 "tax_rate": tax_rate,
             })
 
-        mature_beta = coc["mature_beta"]
+        mature_beta = choice.mature_beta if choice.mature_beta is not None else coc["mature_beta"]
         try:
             wacc_calc = _wacc(beta, base_erp)  # 中性：本股贝塔 × 市场隐含风险溢价
             long_run_calc = _wacc(beta, long_run_erp_total)  # 市场估值回落参考价用

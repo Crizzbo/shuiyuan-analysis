@@ -223,9 +223,15 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
     is_non_corp = AssetClassClassifier.is_non_corporate_instrument(clean_ticker, identity["official_name"] or comp_name_resolved)
     emp_risk = resolve_empirical_risk_profile(svc, clean_ticker, market, preloaded_bars=ohlcv_bars)
     # 贝塔与风险溢价与个股估值同一取值规则（行业收缩贝塔；中性用市场隐含风险溢价）
+    raw_eff_tax = nf.effective_tax_rate
+    tax_rate = round(max(0.05, min(0.45, raw_eff_tax)), 4) if raw_eff_tax is not None else (0.30 if is_jp else 0.21)
+    tax_basis = "XBRL_EFFECTIVE" if raw_eff_tax is not None else "STATUTORY_FALLBACK"
+    pre_market_cap = (price or 0.0) * (shares or 0.0)
     choice = resolve_cost_of_capital_choice(
         svc, ticker=clean_ticker, market=market, industry_id=industry_id, quote=quote, raw_vix=raw_vix,
         preloaded_bars=ohlcv_bars,
+        debt_to_equity=max(0.0, debt or 0.0) / pre_market_cap if pre_market_cap > 0 else None,
+        tax_rate=tax_rate,
     )
     beta, beta_basis, macro_erp = choice.beta, choice.beta_basis, choice.base_erp
     # 个股页展示的那一份估值（当日快照优先）：有则无风险利率、贝塔与资本成本全部取自它，与估值区间同一口径
@@ -239,9 +245,6 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
             beta = float(page_capital["beta"])
     realized_vol_pct = emp_risk.get("realized_vol_60d_pct")
 
-    raw_eff_tax = nf.effective_tax_rate
-    tax_rate = round(max(0.05, min(0.45, raw_eff_tax)), 4) if raw_eff_tax is not None else (0.30 if is_jp else 0.21)
-    tax_basis = "XBRL_EFFECTIVE" if raw_eff_tax is not None else "STATUTORY_FALLBACK"
     terminal_growth = 0.015 if is_jp else 0.025
 
     raw_rev_cagr = nf.revenue_cagr_3y

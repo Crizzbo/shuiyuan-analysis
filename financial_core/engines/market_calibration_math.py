@@ -34,6 +34,8 @@ class BetaPrior:
     variance: float
     members: int
     scope: str  # "INDUSTRY" 或 "MARKET"
+    # 行业成员有息负债/市值的中位数：行业平均贝塔是在这个负债水平下测出来的（2026-12-14.5 起用于重新加杠杆）
+    debt_to_equity: Optional[float] = None
 
 
 def ols_beta(asset_returns: Sequence[float], market_returns: Sequence[float]) -> Optional[BetaEstimate]:
@@ -56,11 +58,14 @@ def ols_beta(asset_returns: Sequence[float], market_returns: Sequence[float]) ->
     return BetaEstimate(raw=raw, standard_error=se, observations=n)
 
 
-def shrink_beta(estimate: Optional[BetaEstimate], prior: BetaPrior, *, mean_reversion: float = 0.0) -> Tuple[float, float]:
+def shrink_beta(
+    estimate: Optional[BetaEstimate], prior: BetaPrior, *, mean_reversion: float = 0.0, reversion_target: float = 1.0,
+) -> Tuple[float, float]:
     """返回 (收缩后贝塔, 个股估计所占权重)。没有个股估计时完全取行业值（权重 0）。
 
     mean_reversion：收缩后再向 1 回归的比例（Blume 调整），处理“一年期行情结构”
     带来的系统性偏离——这种偏离整个行业一起发生，行业收缩消除不了。
+    reversion_target：回归的目标，缺省 1；按本公司负债重新加杠杆时传入换算后的值。
     """
     if estimate is None:
         shrunk, weight = prior.mean, 0.0
@@ -68,7 +73,16 @@ def shrink_beta(estimate: Optional[BetaEstimate], prior: BetaPrior, *, mean_reve
         se2 = estimate.standard_error ** 2
         weight = prior.variance / (prior.variance + se2) if (prior.variance + se2) > 0 else 0.0
         shrunk = weight * estimate.raw + (1.0 - weight) * prior.mean
-    return (1.0 - mean_reversion) * shrunk + mean_reversion * 1.0, weight
+    return (1.0 - mean_reversion) * shrunk + mean_reversion * reversion_target, weight
+
+
+def relever_beta(beta: float, *, from_debt_to_equity: float, to_debt_to_equity: float, tax_rate: float) -> float:
+    """Hamada：把在 from 负债水平下测得的贝塔换算到 to 负债水平。
+
+    βL = βU × (1 + (1 − 税率) × 有息负债/市值)；先按 from 去杠杆，再按 to 加杠杆。负债越重，股东承担的波动越大。
+    """
+    unlevered = beta / (1.0 + (1.0 - tax_rate) * max(0.0, from_debt_to_equity))
+    return unlevered * (1.0 + (1.0 - tax_rate) * max(0.0, to_debt_to_equity))
 
 
 def build_beta_priors(
@@ -77,6 +91,7 @@ def build_beta_priors(
     min_members: int,
     market_mean: float,
     min_variance: float,
+    debt_to_equity_by_group: Optional[Dict[str, List[float]]] = None,
 ) -> Tuple[Dict[str, BetaPrior], BetaPrior]:
     """由各行业成分股的回归贝塔得到行业收缩目标与全市场收缩目标。
 
@@ -92,6 +107,7 @@ def build_beta_priors(
         noise = sum(e.standard_error ** 2 for e in items) / len(items)
         return max(min_variance, dispersion - noise)
 
+    de_by_group = debt_to_equity_by_group or {}
     everyone = [e for items in estimates_by_group.values() for e in items]
     market = BetaPrior(
         mean=market_mean,
@@ -100,7 +116,10 @@ def build_beta_priors(
         scope="MARKET",
     )
     priors = {
-        group: BetaPrior(mean=median(e.raw for e in items), variance=true_variance(items), members=len(items), scope="INDUSTRY")
+        group: BetaPrior(
+            mean=median(e.raw for e in items), variance=true_variance(items), members=len(items), scope="INDUSTRY",
+            debt_to_equity=median(de_by_group[group]) if de_by_group.get(group) else None,
+        )
         for group, items in estimates_by_group.items()
         if len(items) >= min_members
     }
