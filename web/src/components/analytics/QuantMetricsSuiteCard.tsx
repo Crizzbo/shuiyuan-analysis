@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { CompanyAnalysisData, ComprehensiveFinanceSuiteData } from '../../types/api'
+import type { CompanyAnalysisData, ComprehensiveFinanceSuiteData, KnowledgeOpenTarget } from '../../types/api'
 import {
   InfoTooltip,
   RefreshIcon,
@@ -15,7 +15,7 @@ interface QuantMetricsSuiteCardProps {
   loadingSuite24: boolean
   selectedTicker: string
   onReloadSuite24: (ticker: string) => void
-  onOpenKnowledge?: (target?: { query?: string; category?: string; docPath?: string }) => void
+  onOpenKnowledge?: (target?: KnowledgeOpenTarget) => void
 }
 
 export function QuantMetricsSuiteCard({

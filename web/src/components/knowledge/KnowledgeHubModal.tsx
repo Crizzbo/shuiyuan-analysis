@@ -1,18 +1,22 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../services/api'
 import type {
   KnowledgeCatalogData,
-  KnowledgeCatalogItem,
   KnowledgeDocumentData,
-  KnowledgeMetricEntry,
+  KnowledgeLabelledRow,
+  KnowledgeMacroLink,
+  KnowledgeOpenTarget,
+  KnowledgeRef,
 } from '../../types/api'
-import { BookOpenIcon, LayersIcon, SearchIcon, XIcon } from '../common/Icons'
+import { BookOpenIcon, ChevronDownIcon, ChevronUpIcon, LayersIcon, SearchIcon, XIcon } from '../common/Icons'
 
-export interface KnowledgeOpenTarget {
-  query?: string
-  category?: string
-  docPath?: string
-}
+/**
+ * 研究知识库。
+ *
+ * 页面只显示后端给的业务说法（标题、所属、摘要、要点、正文、关联条目）。编号、状态码、存放位置、
+ * 取数与查证指引属于技术信息，统一收在详情最下方的“技术信息”里，默认折叠。
+ * 条目的 id 只用来接线（选中、取内容、跳转），不显示。
+ */
 
 interface KnowledgeHubModalProps {
   isOpen: boolean
@@ -20,14 +24,51 @@ interface KnowledgeHubModalProps {
   initialTarget?: KnowledgeOpenTarget | null
 }
 
-function renderInlineMarkdown(line: string): React.ReactNode {
-  const parts = line.split(/(`[^`]+`|\*\*[^*]+\*\*)/g)
-  return parts.map((seg, idx) => {
+type OpenItem = (itemId: string) => void
+
+const INLINE_MARKUP = /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)\s]+\))/g
+const INLINE_LINK = /^\[([^\]]+)\]\(([^)\s]+)\)$/
+const LIST_ITEM = /^([-*+]|\d+\.)\s+/
+const ORDERED_ITEM = /^\d+\.\s+/
+
+/** 行内标记：加粗、行内代码、链接（“#条目”是知识库内跳转，网址在新窗口打开） */
+function renderInlineMarkdown(line: string, onOpenItem?: OpenItem): React.ReactNode {
+  return line.split(INLINE_MARKUP).map((seg, idx) => {
+    const link = INLINE_LINK.exec(seg)
+    if (link) {
+      const [, text, target] = link
+      if (target.startsWith('#') && onOpenItem) {
+        return (
+          <button
+            key={idx}
+            type="button"
+            onClick={() => onOpenItem(target.slice(1))}
+            className="text-sky-700 dark:text-sky-300 underline underline-offset-2 decoration-sky-400/60 hover:text-sky-900 dark:hover:text-sky-100 cursor-pointer"
+          >
+            {text}
+          </button>
+        )
+      }
+      if (/^https?:\/\//.test(target)) {
+        return (
+          <a
+            key={idx}
+            href={target}
+            target="_blank"
+            rel="noreferrer"
+            className="text-sky-700 dark:text-sky-300 underline underline-offset-2"
+          >
+            {text}
+          </a>
+        )
+      }
+      return <React.Fragment key={idx}>{text}</React.Fragment>
+    }
     if (seg.startsWith('`') && seg.endsWith('`') && seg.length >= 2) {
       return (
         <code
           key={idx}
-          className="px-1 py-0.2 mx-0.5 rounded bg-sky-100/80 dark:bg-slate-800 text-sky-900 dark:text-sky-200 font-mono text-xs"
+          className="px-1 mx-0.5 rounded bg-sky-100/80 dark:bg-slate-800 text-sky-900 dark:text-sky-200 font-mono text-xs"
         >
           {seg.slice(1, -1)}
         </code>
@@ -36,7 +77,7 @@ function renderInlineMarkdown(line: string): React.ReactNode {
     if (seg.startsWith('**') && seg.endsWith('**') && seg.length >= 4) {
       return (
         <strong key={idx} className="font-bold text-[var(--text-primary)]">
-          {seg.slice(2, -2)}
+          {renderInlineMarkdown(seg.slice(2, -2), onOpenItem)}
         </strong>
       )
     }
@@ -44,14 +85,13 @@ function renderInlineMarkdown(line: string): React.ReactNode {
   })
 }
 
-function SimpleKnowledgeMarkdown({ content }: { content: string }) {
+function KnowledgeMarkdown({ content, onOpenItem }: { content: string; onOpenItem?: OpenItem }) {
   const blocks = useMemo(() => {
     const lines = content.split(/\r?\n/)
     const out: React.ReactNode[] = []
     let i = 0
     while (i < lines.length) {
-      const raw = lines[i]
-      const trimmed = raw.trim()
+      const trimmed = lines[i].trim()
 
       if (!trimmed) {
         i++
@@ -80,13 +120,14 @@ function SimpleKnowledgeMarkdown({ content }: { content: string }) {
       if (trimmed.startsWith('|') && i + 1 < lines.length && lines[i + 1].trim().startsWith('|')) {
         const tableRows: string[][] = []
         while (i < lines.length && lines[i].trim().startsWith('|')) {
-          const rowCells = lines[i]
-            .trim()
-            .replace(/^\|/, '')
-            .replace(/\|$/, '')
-            .split('|')
-            .map((c) => c.trim())
-          tableRows.push(rowCells)
+          tableRows.push(
+            lines[i]
+              .trim()
+              .replace(/^\|/, '')
+              .replace(/\|$/, '')
+              .split('|')
+              .map((c) => c.trim())
+          )
           i++
         }
         const header = tableRows[0] || []
@@ -98,7 +139,7 @@ function SimpleKnowledgeMarkdown({ content }: { content: string }) {
                 <tr>
                   {header.map((cell, ci) => (
                     <th key={ci} className="px-2.5 py-1.5 font-bold text-[var(--text-primary)] border-b border-[var(--border-color)]">
-                      {cell}
+                      {renderInlineMarkdown(cell, onOpenItem)}
                     </th>
                   ))}
                 </tr>
@@ -108,7 +149,7 @@ function SimpleKnowledgeMarkdown({ content }: { content: string }) {
                   <tr key={ri} className="hover:bg-sky-50/40 dark:hover:bg-slate-800/40">
                     {r.map((cell, ci) => (
                       <td key={ci} className="px-2.5 py-1.5 text-[var(--text-secondary)]">
-                        {renderInlineMarkdown(cell)}
+                        {renderInlineMarkdown(cell, onOpenItem)}
                       </td>
                     ))}
                   </tr>
@@ -120,71 +161,65 @@ function SimpleKnowledgeMarkdown({ content }: { content: string }) {
         continue
       }
 
-      if (trimmed.startsWith('# ')) {
-        out.push(
-          <h1 key={`h1-${i}`} className="text-base font-black text-[var(--text-primary)] pt-1 pb-2 border-b border-[var(--border-color)]">
-            {trimmed.slice(2)}
-          </h1>
-        )
+      const heading = /^(#{1,6})\s+(.*)$/.exec(trimmed)
+      if (heading) {
+        const level = heading[1].length
+        const text = heading[2].trim()
+        if (level <= 2) {
+          out.push(
+            <h2
+              key={`h2-${i}`}
+              data-k-heading={text.replace(/\*\*|`/g, '')}
+              className="text-sm font-bold text-sky-900 dark:text-sky-200 mt-5 mb-1.5 flex items-center gap-1.5"
+            >
+              <span className="w-1.5 h-3.5 rounded-full bg-sky-500 inline-block shrink-0" />
+              <span>{renderInlineMarkdown(text, onOpenItem)}</span>
+            </h2>
+          )
+        } else {
+          out.push(
+            <h3
+              key={`h3-${i}`}
+              className={`text-xs font-bold mt-3 mb-1 ${level === 3 ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}
+            >
+              {renderInlineMarkdown(text, onOpenItem)}
+            </h3>
+          )
+        }
         i++
         continue
       }
-      if (trimmed.startsWith('## ')) {
-        const headingText = trimmed.slice(3).trim()
-        out.push(
-          <h2
-            key={`h2-${i}`}
-            data-k-heading={headingText}
-            className="text-sm font-bold text-sky-900 dark:text-sky-200 mt-4 mb-1.5 flex items-center gap-1.5"
-          >
-            <span className="w-1.5 h-3.5 rounded-full bg-sky-500 inline-block" />
-            <span>{headingText}</span>
-          </h2>
-        )
-        i++
-        continue
-      }
-      if (trimmed.startsWith('### ')) {
-        const headingText = trimmed.slice(4).trim()
-        out.push(
-          <h3
-            key={`h3-${i}`}
-            data-k-heading={headingText}
-            className="text-xs font-bold text-[var(--text-primary)] mt-3 mb-1"
-          >
-            {headingText}
-          </h3>
-        )
-        i++
-        continue
-      }
+
       if (trimmed.startsWith('>')) {
         out.push(
           <blockquote
             key={`bq-${i}`}
-            className="my-2 pl-3 py-1.5 pr-2 border-l-3 border-sky-500 bg-sky-50/60 dark:bg-sky-950/30 rounded-r-lg text-xs text-[var(--text-secondary)]"
+            className="my-2 pl-3 py-1.5 pr-2 border-l-3 border-sky-500 bg-sky-50/60 dark:bg-sky-950/30 rounded-r-lg text-xs text-[var(--text-secondary)] leading-relaxed"
           >
-            {renderInlineMarkdown(trimmed.replace(/^>\s?/, ''))}
+            {renderInlineMarkdown(trimmed.replace(/^>\s?/, ''), onOpenItem)}
           </blockquote>
         )
         i++
         continue
       }
-      if (/^[-*+]\s+/.test(trimmed) || /^\d+\.\s+/.test(trimmed)) {
+
+      if (LIST_ITEM.test(trimmed)) {
+        const ordered = ORDERED_ITEM.test(trimmed)
         const listItems: string[] = []
-        while (
-          i < lines.length &&
-          (/^[-*+]\s+/.test(lines[i].trim()) || /^\d+\.\s+/.test(lines[i].trim()))
-        ) {
-          listItems.push(lines[i].trim().replace(/^([-*+]|\d+\.)\s+/, ''))
+        while (i < lines.length && LIST_ITEM.test(lines[i].trim())) {
+          listItems.push(lines[i].trim().replace(LIST_ITEM, ''))
           i++
         }
+        const ListTag = ordered ? 'ol' : 'ul'
         out.push(
-          <ul key={`ul-${i}`} className="my-1.5 space-y-1 pl-4 list-disc text-xs text-[var(--text-secondary)] leading-relaxed">
+          <ListTag
+            key={`list-${i}`}
+            className={`my-1.5 space-y-1 pl-5 text-xs text-[var(--text-secondary)] leading-relaxed ${ordered ? 'list-decimal' : 'list-disc'}`}
+          >
             {listItems.map((li, liIdx) => (
-              <li key={liIdx}>{renderInlineMarkdown(li)}</li>
+              <li key={liIdx}>{renderInlineMarkdown(li, onOpenItem)}</li>
             ))}
-          </ul>
+          </ListTag>
         )
         continue
       }
@@ -197,108 +232,256 @@ function SimpleKnowledgeMarkdown({ content }: { content: string }) {
 
       out.push(
         <p key={`p-${i}`} className="text-xs text-[var(--text-secondary)] leading-relaxed my-1.5">
-          {renderInlineMarkdown(trimmed)}
+          {renderInlineMarkdown(trimmed, onOpenItem)}
         </p>
       )
       i++
     }
     return out
-  }, [content])
+  }, [content, onOpenItem])
 
   return <div className="space-y-1">{blocks}</div>
 }
 
-export const KnowledgeHubModal: React.FC<KnowledgeHubModalProps> = ({
-  isOpen,
-  onClose,
-  initialTarget,
-}) => {
+/** 一组可点开的关联条目 */
+function RefChips({ items, onOpenItem }: { items: KnowledgeRef[]; onOpenItem: OpenItem }) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {items.map((ref) => (
+        <button
+          key={ref.id}
+          type="button"
+          onClick={() => onOpenItem(ref.id)}
+          className="text-xs px-2 py-0.5 rounded-full bg-[var(--surface-color)] border border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-200 hover:bg-sky-100 dark:hover:bg-sky-900/50 cursor-pointer transition-colors"
+        >
+          {ref.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** 要点：放大显示的一行排在最前并占满一行，其余两列排布 */
+function FactGrid({ facts }: { facts: KnowledgeLabelledRow[] }) {
+  if (facts.length === 0) return null
+  return (
+    <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+      {facts.map((fact) => (
+        <div
+          key={fact.label}
+          className={
+            fact.emphasis
+              ? 'sm:col-span-2 p-4 rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-800/60'
+              : 'p-3 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)]'
+          }
+        >
+          <dt className={`text-xs ${fact.emphasis ? 'font-bold text-sky-800 dark:text-sky-300' : 'text-[var(--text-muted)]'}`}>
+            {fact.label}
+          </dt>
+          <dd
+            className={`mt-1 leading-relaxed text-[var(--text-primary)] ${fact.emphasis ? 'text-sm font-semibold' : 'text-xs'}`}
+          >
+            {fact.value}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+/** 宏观传导关系：哪个宏观指标影响什么、往哪个方向、研究时在哪一步用 */
+function MacroLinks({ title, links, onOpenItem }: { title: string; links: KnowledgeMacroLink[]; onOpenItem: OpenItem }) {
+  if (links.length === 0) return null
+  return (
+    <section className="space-y-2.5">
+      <h4 className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+        <span className="w-1.5 h-3.5 rounded-full bg-amber-500 inline-block" />
+        <span>{title}</span>
+      </h4>
+      <div className="grid grid-cols-1 gap-2">
+        {links.map((link, idx) => (
+          <div
+            key={`${link.indicator}-${link.affects}-${idx}`}
+            className="p-3 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)] text-xs space-y-1.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold text-sky-800 dark:text-sky-300">
+                {link.indicator} → {link.affects}
+              </span>
+              <span className="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 shrink-0">
+                {link.direction}
+              </span>
+            </div>
+            <p className="text-[var(--text-secondary)] leading-relaxed">{link.explanation}</p>
+            <div className="text-[var(--text-muted)]">
+              影响的是{link.affects_kind} · 用在{link.used_in}
+            </div>
+            {link.industries.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                <span className="text-[var(--text-muted)]">涉及行业</span>
+                <RefChips items={link.industries} onOpenItem={onOpenItem} />
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+/** 技术信息：编号、存放位置、状态码，以及取数与查证指引。默认折叠，与业务内容分开。 */
+function TechnicalInfo({ doc }: { doc: KnowledgeDocumentData }) {
+  const [open, setOpen] = useState(false)
+  if (doc.technical_info.length === 0 && doc.technical_sections.length === 0) return null
+  return (
+    <section className="rounded-xl border border-dashed border-[var(--border-color)] bg-[var(--bg-card)]/40">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="w-full flex items-center justify-between gap-3 px-3 py-2 text-left cursor-pointer"
+      >
+        <span className="text-xs text-[var(--text-muted)]">
+          <span className="font-semibold text-[var(--text-secondary)]">技术信息</span>
+          <span className="ml-2">
+            {doc.technical_sections.length > 0 ? '编号、存放位置、取数与查证指引' : '编号、存放位置'}
+            ——读内容用不到，排查问题时再看
+          </span>
+        </span>
+        <span className="text-[var(--text-muted)] shrink-0">
+          {open ? <ChevronUpIcon className="w-3.5 h-3.5" /> : <ChevronDownIcon className="w-3.5 h-3.5" />}
+        </span>
+      </button>
+      {open && (
+        <div className="px-3 pb-3 space-y-3 border-t border-dashed border-[var(--border-color)]">
+          <dl className="pt-2.5 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">
+            {doc.technical_info.map((row, idx) => (
+              <React.Fragment key={`${row.label}-${idx}`}>
+                <dt className="text-[var(--text-muted)] whitespace-nowrap">{row.label}</dt>
+                <dd className="font-mono text-[var(--text-secondary)] break-all">{row.value}</dd>
+              </React.Fragment>
+            ))}
+          </dl>
+          {doc.technical_sections.map((section) => (
+            <details key={section.title} className="rounded-lg border border-[var(--border-color)] bg-[var(--surface-color)]">
+              <summary className="px-3 py-2 text-xs font-semibold text-[var(--text-secondary)] cursor-pointer">
+                {section.title}
+              </summary>
+              <div className="px-3 pb-3">
+                <KnowledgeMarkdown content={section.content} />
+              </div>
+            </details>
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** 一个条目的阅读内容：业务内容在上，技术信息在最下方 */
+function KnowledgeDetail({
+  doc,
+  onOpenItem,
+  onJumpToHeading,
+}: {
+  doc: KnowledgeDocumentData
+  onOpenItem: OpenItem
+  onJumpToHeading: (heading: string) => void
+}) {
+  return (
+    <div className="space-y-4">
+      <header className="pb-3 border-b border-[var(--border-color)] space-y-1.5">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="px-2 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-semibold">
+            {doc.category_zh}
+          </span>
+          {doc.subtitle && <span className="text-[var(--text-muted)]">{doc.subtitle}</span>}
+        </div>
+        <h3 className="text-lg font-black text-[var(--text-primary)] leading-snug">{doc.title}</h3>
+        {doc.status && (
+          <p className="text-xs text-amber-800 dark:text-amber-300 leading-relaxed">资料状态：{doc.status}</p>
+        )}
+      </header>
+
+      <FactGrid facts={doc.facts} />
+
+      {doc.related.length > 0 && (
+        <section className="p-3 rounded-xl bg-sky-50/50 dark:bg-sky-950/20 border border-sky-200/70 dark:border-sky-800/50 space-y-2.5">
+          <div className="text-xs font-bold text-sky-800 dark:text-sky-300 flex items-center gap-1.5">
+            <LayersIcon className="w-3.5 h-3.5" />
+            <span>相关条目（点击查看）</span>
+          </div>
+          {doc.related.map((group) => (
+            <div key={group.group} className="flex flex-wrap items-start gap-x-2 gap-y-1.5 text-xs">
+              <span className="text-[var(--text-muted)] pt-0.5 shrink-0">{group.group}</span>
+              <RefChips items={group.items} onOpenItem={onOpenItem} />
+            </div>
+          ))}
+        </section>
+      )}
+
+      {doc.category === 'industry' && (
+        <MacroLinks title="影响这个行业的宏观因素" links={doc.macro_links} onOpenItem={onOpenItem} />
+      )}
+
+      {doc.headings.length > 0 && (
+        <nav className="flex flex-wrap items-center gap-1.5" aria-label="本文章节">
+          <span className="text-xs text-[var(--text-muted)]">章节</span>
+          {doc.headings.map((heading) => (
+            <button
+              key={heading}
+              type="button"
+              onClick={() => onJumpToHeading(heading)}
+              className="text-xs px-2 py-0.5 rounded-full bg-[var(--bg-card)] border border-[var(--border-color)] hover:border-sky-400 text-[var(--text-secondary)] cursor-pointer transition-colors"
+            >
+              {heading}
+            </button>
+          ))}
+        </nav>
+      )}
+
+      {doc.content && <KnowledgeMarkdown content={doc.content} onOpenItem={onOpenItem} />}
+
+      {doc.category !== 'industry' && (
+        <MacroLinks
+          title={`宏观指标怎样传导到行业与估值（${doc.macro_links.length} 条）`}
+          links={doc.macro_links}
+          onOpenItem={onOpenItem}
+        />
+      )}
+
+      <TechnicalInfo key={doc.id} doc={doc} />
+    </div>
+  )
+}
+
+export const KnowledgeHubModal: React.FC<KnowledgeHubModalProps> = ({ isOpen, onClose, initialTarget }) => {
   const [query, setQuery] = useState(initialTarget?.query || '')
   const [debouncedQuery, setDebouncedQuery] = useState(initialTarget?.query || '')
-  const [category, setCategory] = useState<string>(initialTarget?.category || 'ALL')
+  const [category, setCategory] = useState(initialTarget?.category || 'ALL')
+  const [selectedId, setSelectedId] = useState<string | null>(initialTarget?.itemId || null)
   const [catalog, setCatalog] = useState<KnowledgeCatalogData | null>(null)
   const [loadingCatalog, setLoadingCatalog] = useState(true)
-  const [selectedItem, setSelectedItem] = useState<KnowledgeCatalogItem | null>(null)
-  const [docData, setDocData] = useState<KnowledgeDocumentData | null>(null)
-  const [loadingDoc, setLoadingDoc] = useState(false)
-  const [docError, setDocError] = useState<string | null>(null)
-  const searchRef = useRef<HTMLInputElement>(null)
+  const [doc, setDoc] = useState<KnowledgeDocumentData | null>(null)
+  const [failedId, setFailedId] = useState<string | null>(null)
   const docBodyRef = useRef<HTMLDivElement>(null)
 
-  const openItemDetail = useCallback(async (item: KnowledgeCatalogItem, signal?: AbortSignal) => {
-    setSelectedItem(item)
-    setDocError(null)
-    if (item.category === 'metric') {
-      setDocData(null)
-      setLoadingDoc(false)
-      return
-    }
-    const targetPath = item.doc_path || item.id
-    if (!targetPath) {
-      setDocData(null)
-      return
-    }
-    setLoadingDoc(true)
-    try {
-      const res = await api.getKnowledgeDocument(targetPath, signal)
-      if (signal?.aborted) return
-      if (res.ok) {
-        setDocData(res.data)
-      } else {
-        setDocError('未能加载该知识文档原文')
-        setDocData(null)
-      }
-    } catch {
-      if (!signal?.aborted) {
-        setDocError('知识文档读取超时或路径无效')
-        setDocData(null)
-      }
-    } finally {
-      if (!signal?.aborted) setLoadingDoc(false)
-    }
-  }, [])
+  // 打开期间外部又指定了新的目标（例如从全局搜索点进来）：按新目标重置筛选与选中
+  const [seenTarget, setSeenTarget] = useState(initialTarget)
+  if (initialTarget !== seenTarget) {
+    setSeenTarget(initialTarget)
+    setQuery(initialTarget?.query || '')
+    setDebouncedQuery(initialTarget?.query || '')
+    setCategory(initialTarget?.category || 'ALL')
+    if (initialTarget?.itemId) setSelectedId(initialTarget.itemId)
+  }
 
-  const openDirectDoc = useCallback(async (docPath: string, signal?: AbortSignal) => {
-    setDocError(null)
-    setLoadingDoc(true)
-    try {
-      const res = await api.getKnowledgeDocument(docPath, signal)
-      if (signal?.aborted) return
-      if (res.ok) {
-        setDocData(res.data)
-      } else {
-        setDocError(`未找到知识文档: ${docPath}`)
-      }
-    } catch {
-      if (!signal?.aborted) {
-        setDocError(`无法读取知识文档: ${docPath}`)
-      }
-    } finally {
-      if (!signal?.aborted) setLoadingDoc(false)
-    }
-  }, [])
-
-  // Sync external initialTarget when opened
-  useEffect(() => {
-    if (!isOpen) return
-    const q = initialTarget?.query || ''
-    const cat = initialTarget?.category || 'ALL'
-    const t = window.setTimeout(() => {
-      setQuery(q)
-      setDebouncedQuery(q)
-      setCategory(cat)
-      searchRef.current?.focus()
-    }, 50)
-    return () => window.clearTimeout(t)
-  }, [isOpen, initialTarget])
-
-  // Debounce search query
   useEffect(() => {
     const t = window.setTimeout(() => setDebouncedQuery(query), 180)
     return () => window.clearTimeout(t)
   }, [query])
 
-  // Load knowledge catalog
+  // 目录：按分类与关键词筛选；还没选中任何条目时默认打开第一条
   useEffect(() => {
     if (!isOpen) return
     const controller = new AbortController()
@@ -307,32 +490,37 @@ export const KnowledgeHubModal: React.FC<KnowledgeHubModalProps> = ({
       .then((res) => {
         if (controller.signal.aborted || !res.ok) return
         setCatalog(res.data)
-        const targetDoc = initialTarget?.docPath
-        if (targetDoc) {
-          const hit = res.data.items.find(
-            (x) => x.doc_path === targetDoc || x.id === targetDoc || x.metric_id === targetDoc
-          )
-          if (hit) {
-            void openItemDetail(hit, controller.signal)
-            return
-          }
-          if (targetDoc.includes('/') || targetDoc.endsWith('.md')) {
-            void openDirectDoc(targetDoc, controller.signal)
-            return
-          }
-        }
-        if (res.data.items.length > 0 && !selectedItem) {
-          void openItemDetail(res.data.items[0], controller.signal)
-        }
+        setSelectedId((current) => current ?? res.data.items[0]?.id ?? null)
       })
       .catch(() => undefined)
       .finally(() => {
         if (!controller.signal.aborted) setLoadingCatalog(false)
       })
     return () => controller.abort()
-  }, [isOpen, debouncedQuery, category, initialTarget, openDirectDoc, openItemDetail, selectedItem])
+  }, [isOpen, debouncedQuery, category])
 
-  // Escape to close
+  // 选中条目的阅读内容
+  useEffect(() => {
+    if (!isOpen || !selectedId) return
+    const controller = new AbortController()
+    void api
+      .getKnowledgeDocument(selectedId, controller.signal)
+      .then((res) => {
+        if (controller.signal.aborted) return
+        if (res.ok) {
+          setDoc(res.data)
+          setFailedId(null)
+          docBodyRef.current?.scrollTo({ top: 0 })
+        } else {
+          setFailedId(selectedId)
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailedId(selectedId)
+      })
+    return () => controller.abort()
+  }, [isOpen, selectedId])
+
   useEffect(() => {
     if (!isOpen) return
     const onKey = (e: KeyboardEvent) => {
@@ -349,10 +537,45 @@ export const KnowledgeHubModal: React.FC<KnowledgeHubModalProps> = ({
 
   const summary = catalog?.summary
   const items = catalog?.items || []
-  const selectedMetricMeta =
-    selectedItem?.category === 'metric'
-      ? (selectedItem.metadata as unknown as KnowledgeMetricEntry | undefined)
-      : undefined
+  const categories = catalog?.categories || []
+  const businessCategories = categories.filter((c) => !c.technical)
+  const technicalCategories = categories.filter((c) => c.technical)
+  const failed = selectedId !== null && failedId === selectedId
+  const shownDoc = doc && doc.id === selectedId ? doc : null
+
+  const jumpToHeading = (heading: string) => {
+    docBodyRef.current
+      ?.querySelector(`[data-k-heading="${CSS.escape(heading)}"]`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
+  const categoryChip = (cat: (typeof categories)[number]) => {
+    const active = category.toLowerCase() === cat.key.toLowerCase()
+    return (
+      <button
+        key={cat.key}
+        type="button"
+        onClick={() => setCategory(cat.key)}
+        title={cat.technical ? '写给数据维护用的技术资料，不在“全部”里' : undefined}
+        className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-all border flex items-center gap-1.5 ${
+          active
+            ? 'bg-sky-600 text-white border-sky-600 shadow-2xs'
+            : cat.technical
+              ? 'bg-transparent text-[var(--text-muted)] border-dashed border-[var(--border-color)] hover:border-sky-400'
+              : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-sky-400'
+        }`}
+      >
+        <span>{cat.label}</span>
+        <span
+          className={`tabular-nums text-xs px-1 rounded ${
+            active ? 'bg-white/20 text-white' : 'bg-slate-100 dark:bg-slate-800 text-[var(--text-muted)]'
+          }`}
+        >
+          {cat.count}
+        </span>
+      </button>
+    )
+  }
 
   return (
     <div
@@ -363,29 +586,25 @@ export const KnowledgeHubModal: React.FC<KnowledgeHubModalProps> = ({
         className="w-full max-w-6xl h-[86vh] flex flex-col bg-[var(--surface-color)] dark:bg-[#091c2d] border border-sky-300/80 dark:border-sky-700/50 rounded-2xl shadow-2xl overflow-hidden text-[var(--text-primary)]"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* 头部标题与结构化知识统计 */}
+        {/* 标题与收录概况 */}
         <div className="px-5 py-3.5 border-b border-[var(--border-color)] bg-gradient-to-r from-sky-50/90 via-white/80 to-indigo-50/70 dark:from-slate-900/90 dark:via-[#0b1f33] dark:to-sky-950/50 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-xl bg-sky-600/15 dark:bg-sky-500/20 border border-sky-300/80 dark:border-sky-600/50 flex items-center justify-center text-sky-700 dark:text-sky-300">
               <BookOpenIcon className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-black text-[var(--text-primary)] flex items-center gap-2">
-                <span>水源投研知识库与方法论图谱</span>
-                <span className="text-xs font-mono px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-950/70 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
-                  {summary ? `${summary.total_items} 条结构化典籍` : '加载中...'}
-                </span>
-              </h2>
+              <h2 className="text-sm font-black text-[var(--text-primary)]">研究知识库</h2>
               <p className="text-xs text-[var(--text-muted)]">
-                方法论总纲 · {summary?.industries_count ?? 52} 细分行业档案 · {summary?.business_models_count ?? 16} 商业模式 ·{' '}
-                {summary?.metrics_count ?? 146} 指标辞典 · 知识图谱 {summary?.graph_nodes ?? 0} 节点 / {summary?.graph_edges ?? 0} 边
+                {summary
+                  ? `研究方法 ${summary.methodology_count} 篇 · 行业 ${summary.industries_count} 个 · 商业模式 ${summary.business_models_count} 种 · 指标 ${summary.metrics_count} 项 · 宏观传导关系 ${summary.macro_transmissions_count} 条`
+                  : '正在读取…'}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <kbd className="hidden sm:inline-flex text-xs font-mono px-2 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)]">
-              ESC 关闭
+            <kbd className="hidden sm:inline-flex text-xs px-2 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)]">
+              按 Esc 关闭
             </kbd>
             <button
               type="button"
@@ -398,16 +617,16 @@ export const KnowledgeHubModal: React.FC<KnowledgeHubModalProps> = ({
           </div>
         </div>
 
-        {/* 搜索与分类过滤条 */}
+        {/* 搜索与分类 */}
         <div className="px-5 py-2.5 border-b border-[var(--border-color)] bg-[var(--bg-card)]/60 flex flex-col gap-2.5">
           <div className="flex items-center gap-2 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl px-3 py-2 focus-within:border-sky-500">
             <SearchIcon className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
             <input
-              ref={searchRef}
+              autoFocus
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="检索行业研究框架、商业模式、指标口径 (如 半导体 / ROE / 自由现金流 / 净收入留存率 / 实际利率)..."
+              placeholder="搜行业、商业模式、指标或研究方法，例如：半导体、净息差、自由现金流、订阅"
               className="flex-1 bg-transparent border-0 outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
             />
             {query && (
@@ -422,51 +641,32 @@ export const KnowledgeHubModal: React.FC<KnowledgeHubModalProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {(catalog?.categories || []).map((cat) => {
-              const active = category.toLowerCase() === cat.key.toLowerCase()
-              return (
-                <button
-                  key={cat.key}
-                  type="button"
-                  onClick={() => setCategory(cat.key)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-all border flex items-center gap-1.5 ${
-                    active
-                      ? 'bg-sky-600 text-white border-sky-600 shadow-2xs'
-                      : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-sky-400'
-                  }`}
-                >
-                  <span>{cat.label}</span>
-                  <span
-                    className={`font-mono text-xs px-1 rounded ${
-                      active ? 'bg-white/20 text-white' : 'bg-slate-100 dark:bg-slate-800 text-[var(--text-muted)]'
-                    }`}
-                  >
-                    {cat.count}
-                  </span>
-                </button>
-              )
-            })}
+            {businessCategories.map(categoryChip)}
+            {technicalCategories.length > 0 && (
+              <span className="mx-1 h-4 border-l border-[var(--border-color)]" aria-hidden="true" />
+            )}
+            {technicalCategories.map(categoryChip)}
           </div>
         </div>
 
-        {/* 主体双栏浏览区 */}
+        {/* 左：条目列表；右：阅读内容 */}
         <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12">
-          {/* 左栏：匹配条目列表 */}
           <div className="lg:col-span-5 border-b lg:border-b-0 lg:border-r border-[var(--border-color)] overflow-y-auto p-3 space-y-1.5 max-h-[34vh] lg:max-h-none">
             {loadingCatalog && !catalog ? (
-              <div className="p-6 text-center text-xs text-[var(--text-muted)]">正在检索知识典籍...</div>
+              <div className="p-6 text-center text-xs text-[var(--text-muted)]">正在读取知识库…</div>
             ) : items.length === 0 ? (
               <div className="p-6 text-center text-xs text-[var(--text-muted)]">
-                未匹配到与 &quot;{query}&quot; 相关的知识条目
+                {query ? `没有找到与“${query}”相关的条目` : '这个分类下暂时没有条目'}
               </div>
             ) : (
               items.map((item) => {
-                const isSelected = selectedItem?.id === item.id
+                const isSelected = selectedId === item.id
                 return (
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => void openItemDetail(item)}
+                    onClick={() => setSelectedId(item.id)}
+                    aria-current={isSelected ? 'true' : undefined}
                     className={`w-full text-left p-3 rounded-xl border transition-all cursor-pointer ${
                       isSelected
                         ? 'bg-sky-500/12 border-sky-500 shadow-2xs'
@@ -474,214 +674,35 @@ export const KnowledgeHubModal: React.FC<KnowledgeHubModalProps> = ({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-[var(--text-primary)] truncate">
-                        {item.title}
-                      </span>
-                      <span className="text-xs px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 shrink-0">
+                      <span className="text-xs font-bold text-[var(--text-primary)] truncate">{item.title}</span>
+                      <span className="text-xs px-1.5 rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 shrink-0">
                         {item.category_zh}
                       </span>
                     </div>
-                    <div className="text-xs text-sky-800/80 dark:text-sky-300/80 truncate mt-0.5 font-mono">
-                      {item.subtitle}
-                    </div>
-                    <p className="text-xs text-[var(--text-muted)] line-clamp-2 mt-1 leading-relaxed">
-                      {item.summary}
-                    </p>
+                    {item.subtitle && (
+                      <div className="text-xs text-sky-800/80 dark:text-sky-300/80 truncate mt-0.5">{item.subtitle}</div>
+                    )}
+                    {item.summary && (
+                      <p className="text-xs text-[var(--text-muted)] line-clamp-2 mt-1 leading-relaxed">{item.summary}</p>
+                    )}
                   </button>
                 )
               })
             )}
           </div>
 
-          {/* 右栏：结构化原文阅读器 / 指标公式精解 / 宏观传导矩阵 */}
-          <div ref={docBodyRef} className="lg:col-span-7 overflow-y-auto p-5 space-y-4">
-            {selectedItem?.category === 'metric' && selectedMetricMeta ? (
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-color)]">
-                  <div>
-                    <span className="text-xs font-mono px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                      核心指标辞典 · {selectedMetricMeta.metric_id}
-                    </span>
-                    <h3 className="text-lg font-black text-[var(--text-primary)] mt-1.5">
-                      {selectedMetricMeta.name}
-                    </h3>
-                  </div>
-                  <div className="text-right font-mono text-xs text-[var(--text-muted)]">
-                    <div>单位: {selectedMetricMeta.unit}</div>
-                    <div>披露频率: {selectedMetricMeta.cadence}</div>
-                  </div>
-                </div>
-
-                <div className="p-4 rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-800/60 space-y-1.5">
-                  <div className="text-xs font-bold text-sky-800 dark:text-sky-300">标准计算定义</div>
-                  <p className="text-sm font-semibold text-[var(--text-primary)] leading-relaxed">
-                    {selectedMetricMeta.definition}
-                  </p>
-                </div>
-
-                {selectedMetricMeta.comparability_notes && (
-                  <div className="p-4 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 space-y-1.5">
-                    <div className="text-xs font-bold text-amber-800 dark:text-amber-300">
-                      跨公司 / 跨周期可比性硬约束
-                    </div>
-                    <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                      {selectedMetricMeta.comparability_notes}
-                    </p>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  <div className="p-3 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)]">
-                    <div className="text-xs text-[var(--text-muted)]">适用区间 / 约束类型</div>
-                    <div className="font-mono font-semibold text-[var(--text-primary)] mt-1">
-                      {selectedMetricMeta.applicability || '通用买方财务核验'}
-                    </div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)]">
-                    <div className="text-xs text-[var(--text-muted)]">原始数据取数源</div>
-                    <div className="font-mono text-[var(--text-primary)] mt-1 break-all">
-                      {Array.isArray(selectedMetricMeta.source_candidates)
-                        ? selectedMetricMeta.source_candidates.join(', ')
-                        : selectedMetricMeta.source_candidates || '官方三表 / 券商披露'}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ) : loadingDoc ? (
-              <div className="py-12 text-center text-xs text-[var(--text-muted)]">正在解析知识典籍原文...</div>
-            ) : docError ? (
+          <div ref={docBodyRef} className="lg:col-span-7 overflow-y-auto p-5">
+            {failed ? (
               <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
-                {docError}
+                这个条目的内容没有读出来，请稍后再试
               </div>
-            ) : docData ? (
-              <div className="space-y-4">
-                <div className="pb-3 border-b border-[var(--border-color)] flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs px-2 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-semibold">
-                        {docData.category_zh}
-                      </span>
-                      <span className="text-xs font-mono text-[var(--text-muted)]">{docData.doc_path}</span>
-                    </div>
-                    <h3 className="text-base font-black text-[var(--text-primary)] mt-1.5">
-                      {docData.title}
-                    </h3>
-                  </div>
-                </div>
-
-                {docData.headings.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {docData.headings.map((hd) => (
-                      <button
-                        key={hd}
-                        type="button"
-                        onClick={() => {
-                          const targetEl = docBodyRef.current?.querySelector(
-                            `[data-k-heading="${CSS.escape(hd)}"]`
-                          )
-                          targetEl?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                        }}
-                        className="text-xs px-2 py-0.5 rounded-full bg-[var(--bg-card)] border border-[var(--border-color)] hover:border-sky-400 text-[var(--text-secondary)] cursor-pointer transition-colors"
-                      >
-                        # {hd}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {docData.related_metrics && docData.related_metrics.length > 0 && (
-                  <div className="p-3 rounded-xl bg-sky-50/50 dark:bg-sky-950/20 border border-sky-200/70 dark:border-sky-800/50 space-y-2">
-                    <div className="text-xs font-bold text-sky-800 dark:text-sky-300 flex items-center gap-1.5">
-                      <LayersIcon className="w-3.5 h-3.5" />
-                      <span>关联关键监控指标（点击查看公式与可比性约束）</span>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {docData.related_metrics.map((rm) => {
-                        const mid = String((rm as unknown as Record<string, unknown>).metric_id || '')
-                        const label = String(
-                          (rm as unknown as Record<string, unknown>).title ||
-                            (rm as unknown as Record<string, unknown>).name ||
-                            mid
-                        )
-                        return (
-                          <button
-                            key={mid}
-                            type="button"
-                            onClick={() => {
-                              setCategory('metric')
-                              setQuery(mid)
-                            }}
-                            className="text-xs px-2 py-0.5 rounded bg-[var(--surface-color)] border border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-200 hover:bg-sky-100 dark:hover:bg-sky-900/50 font-mono cursor-pointer transition-colors"
-                          >
-                            {label}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {docData.format === 'md' ? (
-                  <SimpleKnowledgeMarkdown content={docData.content} />
-                ) : (
-                  <pre className="p-3 rounded-xl bg-slate-900 text-slate-100 text-xs font-mono overflow-x-auto leading-relaxed">
-                    {docData.content}
-                  </pre>
-                )}
-              </div>
+            ) : shownDoc ? (
+              <KnowledgeDetail doc={shownDoc} onOpenItem={setSelectedId} onJumpToHeading={jumpToHeading} />
             ) : (
               <div className="py-12 text-center text-xs text-[var(--text-muted)]">
-                请从左侧选择行业档案、商业模式、指标公式或方法论总纲查看详情
+                {selectedId ? '正在读取内容…' : '从左侧选一个条目查看'}
               </div>
             )}
-
-            {/* 宏观-行业物理传导矩阵卡片（筛选 macro 或全部末尾展示） */}
-            {(category === 'macro' || category === 'ALL') &&
-              (catalog?.macro_transmissions?.length || 0) > 0 && (
-                <div className="pt-4 border-t border-[var(--border-color)] space-y-2.5">
-                  <h4 className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
-                    <span className="w-1.5 h-3.5 rounded-full bg-amber-500 inline-block" />
-                    <span>宏观指标 → 行业物理传导门控矩阵 ({catalog?.macro_transmissions.length} 条)</span>
-                  </h4>
-                  <div className="grid grid-cols-1 gap-2">
-                    {catalog?.macro_transmissions.map((tr, idx) => (
-                      <div
-                        key={`${tr.macro_indicator_id}-${tr.target_id}-${idx}`}
-                        className="p-3 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)] text-xs space-y-1.5"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-mono font-bold text-sky-800 dark:text-sky-300">
-                            {tr.macro_indicator_id} · {tr.step_gate}
-                          </span>
-                          <span className="text-xs px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-mono">
-                            方向: {tr.sensitivity_direction}
-                          </span>
-                        </div>
-                        <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                          {tr.transmission_channel_zh}
-                        </p>
-                        {tr.affected_industries?.length > 0 && (
-                          <div className="flex flex-wrap gap-1 pt-0.5">
-                            {tr.affected_industries.map((indId) => (
-                              <button
-                                key={indId}
-                                type="button"
-                                onClick={() => {
-                                  setCategory('industry')
-                                  setQuery(indId)
-                                }}
-                                className="text-xs px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-800 font-mono hover:bg-sky-100 cursor-pointer"
-                              >
-                                {indId}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
           </div>
         </div>
       </div>

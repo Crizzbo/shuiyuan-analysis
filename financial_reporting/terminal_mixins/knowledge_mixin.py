@@ -1,59 +1,74 @@
 # -*- coding: utf-8 -*-
-"""投研知识库索引、原文安全读取与个股上下文联动 Mixin."""
+"""投研知识库：业务目录、单条阅读内容、个股页关联知识。
+
+对外的业务字段（标题、所属、摘要、要点、正文、关联条目）只用业务说法；编号、状态码、
+存放位置、内部版本等技术信息另起一组（technical_info / technical_sections），两者不混。
+代号与文档的转换规则见 financial_reporting/knowledge_presentation.py 和
+config/knowledge_display_rules.json。条目的 id 只用来接线（选中、取内容、跳转），页面不显示。
+"""
 from __future__ import annotations
 
-import json
-import os
+from collections import Counter
 from pathlib import Path
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
+from .. import knowledge_presentation as kp
 from ._common import _safe_read_json, _utc_now_iso
 
 _SHARED_KNOWLEDGE_INDEX_CACHE: Dict[str, Any] = {}
+_SOURCE = "knowledge/"
+_METRIC_CATALOG = "knowledge/metrics/catalog.json"
 
 
-def _extract_md_title_and_summary(path: Path, default_title: str) -> Tuple[str, str]:
-    """从 Markdown 文档中提取首个一级标题与首段摘要（仅本地文件）."""
-    if not path.is_file():
-        return default_title, ""
-    try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return default_title, ""
-    title = default_title
-    summary_lines: List[str] = []
-    for raw in lines:
-        s = raw.strip()
-        if not s:
-            if summary_lines:
-                break
-            continue
-        if s.startswith("# ") and title == default_title:
-            title = s[2:].strip()
-            continue
-        if s.startswith("#") or s.startswith("---") or s.startswith(">"):
-            continue
-        summary_lines.append(s)
-        if len(" ".join(summary_lines)) >= 140:
-            break
-    summary = " ".join(summary_lines)[:180]
-    return title, summary
+def _records(document: Any, key: str) -> List[Dict[str, Any]]:
+    """从知识库 JSON 里取出一组记录（文件缺失时得到空表）。"""
+    rows = document.get(key) if isinstance(document, dict) else None
+    return [row for row in rows or [] if isinstance(row, dict)]
 
 
-def _extract_headings(text: str) -> List[str]:
-    headings: List[str] = []
-    for raw in text.splitlines():
-        s = raw.strip()
-        if s.startswith("## "):
-            headings.append(s[3:].strip())
-        elif s.startswith("### ") and len(headings) < 20:
-            headings.append(s[4:].strip())
-    return headings[:16]
+def _name(names: Mapping[str, str], code: Any) -> str:
+    """编号对应的名称；名录里查不到就报错，不拿编号顶替。"""
+    if code not in names:
+        raise kp.UnlabelledCode(f"知识库里的编号 {code!r} 在名录里查不到名称")
+    return names[code]
+
+
+def _entry(item_id: str, category: str, title: str, *, subtitle: str = "", summary: str = "",
+           doc_path: Optional[str] = None, search: Iterable[Any] = (),
+           technical: Sequence[Tuple[str, Any]] = (), **private: Any) -> Dict[str, Any]:
+    """一个知识条目。下划线开头的键只在后端用（检索词、技术信息、关联关系），不下发。"""
+    return {
+        "id": item_id,
+        "category": category,
+        "category_zh": kp.category_label(category),
+        "title": title,
+        "subtitle": subtitle,
+        "summary": summary,
+        "_doc_path": doc_path,
+        "_search": " ".join(str(x) for x in (title, subtitle, summary, item_id, *search) if x).lower(),
+        "_technical": list(technical),
+        **{f"_{key}": value for key, value in private.items()},
+    }
+
+
+def _public(entry: Mapping[str, Any]) -> Dict[str, Any]:
+    return {key: value for key, value in entry.items() if not key.startswith("_")}
+
+
+def _rows(pairs: Iterable[Tuple[str, Any]]) -> List[Dict[str, Any]]:
+    """（名称, 内容）列表 → 页面逐行显示的结构；没有内容的行不出现。"""
+    return [{"label": name, "value": str(value)} for name, value in pairs if value not in (None, "", [])]
+
+
+def _refs(group: str, entries: Iterable[Optional[Mapping[str, Any]]]) -> Optional[Dict[str, Any]]:
+    """一组关联条目（可点开）；一个都没有时不出现。"""
+    items = [{"id": e["id"], "label": e["title"]} for e in entries if e]
+    return {"group": group, "items": items} if items else None
 
 
 class TerminalKnowledgeMixin:
-    """结构化投研知识图谱、行业框架、商业模式与指标字典服务."""
+    """知识库目录、阅读内容与个股关联知识。"""
 
     def _resolve_existing_k_path(self, rel_hint: str) -> Optional[str]:
         """在 knowledge/ 目录边界内解析存在的相对文档路径."""
@@ -70,361 +85,308 @@ class TerminalKnowledgeMixin:
             candidates.append(Path("knowledge") / "industries" / parts[3])
         for c in candidates:
             target = (self.root / c).resolve()
-            try:
-                if not target.is_relative_to(k_root):
-                    continue
-            except AttributeError:
-                if not str(target).startswith(str(k_root)):
-                    continue
-            if target.is_file():
+            if target.is_relative_to(k_root) and target.is_file():
                 return target.relative_to(self.root.resolve()).as_posix()
         return None
 
+    def _read_knowledge_document(self, doc_path: Optional[str]) -> kp.DocumentView:
+        """读一份知识文档并拆成业务正文与技术信息；条目没有文档时得到空正文。"""
+        if not doc_path:
+            return kp.DocumentView(title="", body="")
+        return kp.split_document((self.root / doc_path).read_text(encoding="utf-8", errors="replace"))
+
     def _build_knowledge_catalog_index(self) -> Dict[str, Any]:
-        """加载并缓存全量 knowledge/ 结构化索引（零网络、秒级命中）."""
+        """加载并缓存知识库目录（只读本地文件；两分钟内重复访问直接用缓存）。"""
         root_str = str(self.root.resolve())
         k_dir = self.root / "knowledge"
-        try:
-            k_sig = k_dir.stat().st_mtime_ns if k_dir.exists() else 0
-        except OSError:
-            k_sig = 0
+        k_sig = k_dir.stat().st_mtime_ns if k_dir.exists() else 0
         now_m = time.monotonic()
         cached = _SHARED_KNOWLEDGE_INDEX_CACHE.get(root_str)
-        if cached and cached.get("sig") == k_sig and (now_m - cached.get("ts", 0.0)) < 120.0:
+        if cached and cached["sig"] == k_sig and (now_m - cached["ts"]) < 120.0:
             return cached["data"]
 
-        items: List[Dict[str, Any]] = []
+        rules = kp.load_display_rules()
+        nodes = _records(_safe_read_json(k_dir / "taxonomy" / "industries.json", {}), "nodes")
+        models = _records(_safe_read_json(k_dir / "taxonomy" / "business_models.json", {}), "models")
+        metrics = _records(_safe_read_json(k_dir / "metrics" / "catalog.json", {}), "metrics")
+        indicators = _records(_safe_read_json(k_dir / "macro" / "catalog.json", {}), "indicators")
+        transmissions = _records(_safe_read_json(k_dir / "macro" / "transmission_matrix.json", {}), "transmissions")
+        companies = _records(_safe_read_json(k_dir / "companies" / "companies.json", {}), "companies")
+        industries = [n for n in nodes if n.get("level") == "industry"]
 
-        # 1. 核心投研方法论总纲与框架文档
-        core_docs = [
-            ("philosophy", "knowledge/01-philosophy.md", "投资哲学与长期复利原则"),
-            ("industry-framework", "knowledge/02-industry-framework.md", "行业分析四维研究框架"),
-            ("market-psychology", "knowledge/03-market-psychology.md", "市场心理与逆向行为纪律"),
-            ("research-method", "knowledge/04-research-method.md", "买方尽调与证据研究流程"),
-            ("glossary", "knowledge/05-glossary.md", "金融投研核心术语与模型辞典"),
-            ("examples", "knowledge/06-examples.md", "典型案例复盘与边界约束示例"),
-            ("fw-common", "knowledge/framework/common.md", "共同研究规则与证据等级"),
-            ("fw-cycles", "knowledge/framework/cycles.md", "产业周期与公司生命周期阶段"),
-            ("fw-classification", "knowledge/framework/classification.md", "行业与业务分部归类规范"),
-            ("fw-radar", "knowledge/framework/radar_causal_mechanisms.md", "突发事件物理因果传导机制"),
-            ("macro-cycles", "knowledge/macro/macro_cycles.md", "宏观利率、信用周期与估值锚定"),
+        # 编号 → 名称：行业与板块、商业模式、指标、宏观指标、估值参数、消息核实状态
+        names: Dict[str, str] = {str(row["id"]): str(row["name"]) for row in (*nodes, *models, *metrics)}
+        names.update({str(row["id"]): str(row["name_zh"]) for row in indicators})
+        names.update(rules["labels"]["valuation_input"])
+        news_rules = _safe_read_json(self.root / "config" / "news_sources.json", {})
+        verification = news_rules.get("verification_labels") if isinstance(news_rules, dict) else None
+        names.update({code: str(spec["label"]) for code, spec in (verification or {}).items()})
+
+        entries: List[Dict[str, Any]] = [
+            *self._document_entries(rules["documents"], names),
+            *(self._industry_entry(node, names) for node in industries),
+            *(self._business_model_entry(model, names) for model in models),
+            *(self._metric_entry(metric, names) for metric in metrics),
+            *(self._company_entry(company, names) for company in companies),
         ]
-        for doc_id, rel_p, fallback_title in core_docs:
-            actual_p = self._resolve_existing_k_path(rel_p)
-            if not actual_p:
-                continue
-            title, summary = _extract_md_title_and_summary(self.root / actual_p, fallback_title)
-            cat_key = "macro" if doc_id == "macro-cycles" else "methodology"
-            cat_zh = "宏观传导框架" if cat_key == "macro" else "研究方法论总纲"
-            items.append({
-                "id": doc_id,
-                "category": cat_key,
-                "category_zh": cat_zh,
-                "title": title,
-                "subtitle": actual_p,
-                "summary": summary or fallback_title,
-                "doc_path": actual_p,
-                "tags": ["方法论" if cat_key == "methodology" else "宏观周期", doc_id],
-            })
-
-        # 2. 行业图谱与研究档案 (sectors & industries)
-        ind_tax = _safe_read_json(k_dir / "taxonomy" / "industries.json", {})
-        nodes = ind_tax.get("nodes") or [] if isinstance(ind_tax, dict) else []
-        sector_names = {
-            str(n.get("id")): str(n.get("name") or n.get("id"))
-            for n in nodes
-            if isinstance(n, dict) and n.get("level") == "sector"
-        }
-        sectors_count = len(sector_names)
-        industries_count = 0
-        industries_by_id: Dict[str, Dict[str, Any]] = {}
-        for n in nodes:
-            if not isinstance(n, dict) or n.get("level") != "industry":
-                continue
-            industries_count += 1
-            nid = str(n.get("id") or "")
-            name = str(n.get("name") or nid)
-            parent_zh = sector_names.get(str(n.get("parent_id") or ""), str(n.get("parent_id") or ""))
-            actual_p = self._resolve_existing_k_path(str(n.get("profile_path") or f"knowledge/industries/{nid}.md"))
-            title_md, summary_md = (
-                _extract_md_title_and_summary(self.root / actual_p, name)
-                if actual_p else (name, "")
-            )
-            bm_ids = list(n.get("business_model_ids") or [])
-            ind_entry = {
-                "id": f"ind:{nid}",
-                "industry_id": nid,
-                "category": "industry",
-                "category_zh": "行业研究档案",
-                "title": name,
-                "subtitle": f"{parent_zh} · {nid}",
-                "summary": summary_md or f"所属赛道: {parent_zh}；口径状态: {n.get('calibration_status', 'qualitative_adaptation_only')}",
-                "doc_path": actual_p,
-                "tags": [parent_zh, *bm_ids, str(n.get("calibration_status") or "")],
-                "metadata": {
-                    "sector_id": n.get("parent_id"),
-                    "sector_name_zh": parent_zh,
-                    "business_model_ids": bm_ids,
-                    "calibration_status": n.get("calibration_status"),
-                    "md_title": title_md,
-                },
-            }
-            items.append(ind_entry)
-            industries_by_id[nid] = ind_entry
-
-        # 3. 16 大商业模式档案
-        bm_tax = _safe_read_json(k_dir / "taxonomy" / "business_models.json", {})
-        models = bm_tax.get("models") or [] if isinstance(bm_tax, dict) else []
-        bm_by_id: Dict[str, Dict[str, Any]] = {}
-        for bm in models:
-            if not isinstance(bm, dict):
-                continue
-            bid = str(bm.get("id") or "")
-            bname = str(bm.get("name") or bid)
-            actual_p = self._resolve_existing_k_path(str(bm.get("profile_path") or f"knowledge/business_models/{bid}.md"))
-            _, summary_md = (
-                _extract_md_title_and_summary(self.root / actual_p, bname)
-                if actual_p else (bname, "")
-            )
-            metric_ids = list(bm.get("metric_ids") or [])
-            bm_entry = {
-                "id": f"bm:{bid}",
-                "bm_id": bid,
-                "category": "business_model",
-                "category_zh": "商业模式库",
-                "title": bname,
-                "subtitle": f"关键驱动指标: {', '.join(metric_ids[:4]) or bid}",
-                "summary": summary_md or f"核心监控指标: {', '.join(metric_ids)}",
-                "doc_path": actual_p,
-                "tags": [bid, *metric_ids],
-                "metadata": {"metric_ids": metric_ids, "status": bm.get("status")},
-            }
-            items.append(bm_entry)
-            bm_by_id[bid] = bm_entry
-
-        # 4. 146 项指标字典 (metrics/catalog.json)
-        metrics_cat = _safe_read_json(k_dir / "metrics" / "catalog.json", {})
-        raw_metrics = metrics_cat.get("metrics") or [] if isinstance(metrics_cat, dict) else []
-        metrics_by_id: Dict[str, Dict[str, Any]] = {}
-        for met in raw_metrics:
-            if not isinstance(met, dict):
-                continue
-            mid = str(met.get("id") or "")
-            mname = str(met.get("name") or mid)
-            definition = str(met.get("definition") or "")
-            comp_notes = str(met.get("comparability_notes") or "")
-            cadence = str(met.get("cadence") or "quarterly")
-            unit = str(met.get("unit") or "ratio")
-            app_str = str(met.get("applicability") or "")
-            met_entry = {
-                "id": f"metric:{mid}",
-                "metric_id": mid,
-                "category": "metric",
-                "category_zh": "核心指标辞典",
-                "title": f"{mname} ({mid})",
-                "subtitle": f"计算口径: {definition} · 单位: {unit} · 频率: {cadence}",
-                "summary": f"{definition}{f'｜可比性约束: {comp_notes}' if comp_notes else ''}",
-                "doc_path": "knowledge/metrics/catalog.json",
-                "tags": [mid, cadence, unit, app_str],
-                "metadata": {
-                    "metric_id": mid,
-                    "name": mname,
-                    "definition": definition,
-                    "unit": unit,
-                    "cadence": cadence,
-                    "comparability_notes": comp_notes,
-                    "source_candidates": met.get("source_candidates"),
-                    "applicability": app_str,
-                },
-            }
-            items.append(met_entry)
-            metrics_by_id[mid] = met_entry
-
-        # 5. 公司深度证据档案索引 (knowledge/companies/companies.json)
-        comp_idx = _safe_read_json(k_dir / "companies" / "companies.json", {})
-        comp_list = comp_idx.get("companies") or [] if isinstance(comp_idx, dict) else []
-        companies_by_ticker: Dict[str, Dict[str, Any]] = {}
-        for comp in comp_list:
-            if not isinstance(comp, dict):
-                continue
-            cid = str(comp.get("company_id") or "")
-            raw_tk = str(comp.get("ticker") or "")
-            clean_tk = raw_tk.split(":")[-1].strip().upper()
-            actual_p = self._resolve_existing_k_path(str(comp.get("profile_path") or f"knowledge/companies/{cid}.md"))
-            ev_p = self._resolve_existing_k_path(str(comp.get("evidence_path") or ""))
-            title_md, summary_md = (
-                _extract_md_title_and_summary(self.root / actual_p, cid)
-                if actual_p else (cid, "")
-            )
-            entry = {
-                "id": f"company:{cid}",
-                "company_id": cid,
-                "ticker": clean_tk,
-                "market": comp.get("market", "US"),
-                "category": "company_dossier",
-                "category_zh": "企业证据档案",
-                "title": f"{clean_tk} · {title_md}",
-                "subtitle": f"{raw_tk} · 证据状态: {comp.get('research_status', 'evidence_partial')}",
-                "summary": summary_md or f"归档研究路径: {actual_p or cid}",
-                "doc_path": actual_p or ev_p,
-                "tags": [clean_tk, str(comp.get("market") or ""), str(comp.get("research_status") or "")],
-                "metadata": {
-                    "company_id": cid,
-                    "raw_ticker": raw_tk,
-                    "research_status": comp.get("research_status"),
-                    "evidence_path": ev_p,
-                },
-            }
-            items.append(entry)
-            if clean_tk:
-                companies_by_ticker[clean_tk] = entry
-
-        # 6. 宏观-微观因果传导矩阵与知识图谱统计
-        trans_data = _safe_read_json(k_dir / "macro" / "transmission_matrix.json", {})
-        transmissions = trans_data.get("transmissions") or [] if isinstance(trans_data, dict) else []
-        kg_data = _safe_read_json(k_dir / "graph" / "knowledge_graph.json", {})
-        kg_nodes_cnt = len(kg_data.get("nodes") or []) if isinstance(kg_data, dict) else 0
-        kg_edges_cnt = len(kg_data.get("edges") or []) if isinstance(kg_data, dict) else 0
-
+        counts = Counter(entry["category"] for entry in entries)
         data = {
             "summary": {
-                "total_items": len(items),
-                "methodology_count": sum(1 for x in items if x["category"] == "methodology"),
-                "sectors_count": sectors_count,
-                "industries_count": industries_count,
+                "total_items": len(entries),
+                "methodology_count": counts["methodology"],
+                "sectors_count": sum(1 for n in nodes if n.get("level") == "sector"),
+                "industries_count": len(industries),
                 "business_models_count": len(models),
-                "metrics_count": len(raw_metrics),
-                "company_dossiers_count": len(comp_list),
+                "metrics_count": len(metrics),
+                "company_dossiers_count": len(companies),
                 "macro_transmissions_count": len(transmissions),
-                "graph_nodes": kg_nodes_cnt,
-                "graph_edges": kg_edges_cnt,
             },
-            "items": items,
-            "industries_by_id": industries_by_id,
-            "bm_by_id": bm_by_id,
-            "metrics_by_id": metrics_by_id,
-            "companies_by_ticker": companies_by_ticker,
-            "macro_transmissions": transmissions,
+            "entries": entries,
+            "by_id": {entry["id"]: entry for entry in entries},
+            "names": names,
+            "item_by_path": {entry["_doc_path"]: entry["id"] for entry in entries if entry["_doc_path"]},
+            "macro_links": [self._macro_link(t, names) for t in transmissions],
+            "companies_by_ticker": {e["_ticker"]: e for e in entries if e.get("_ticker")},
         }
         _SHARED_KNOWLEDGE_INDEX_CACHE[root_str] = {"sig": k_sig, "ts": now_m, "data": data}
         return data
 
+    # ── 各类条目 ──────────────────────────────────────────────────────────
+
+    def _document_entries(self, documents: Sequence[Mapping[str, Any]], names: Mapping[str, str]) -> List[Dict[str, Any]]:
+        """研究方法、宏观框架、数据规范：资料清单在规则文件里，新增资料只加一行。"""
+        entries = []
+        for doc in documents:
+            path = self._resolve_existing_k_path(doc["path"])
+            if not path:
+                continue
+            view = self._read_knowledge_document(path)
+            entries.append(_entry(
+                doc["id"], doc["category"], view.title or doc["fallback_title"],
+                summary=kp.first_paragraph(kp.business_text(view.body, names)),
+                doc_path=path, search=(path,),
+            ))
+        return entries
+
+    def _industry_entry(self, node: Mapping[str, Any], names: Mapping[str, str]) -> Dict[str, Any]:
+        code = str(node["id"])
+        sector_code = str(node.get("parent_id") or "")
+        sector = names.get(sector_code, "")
+        path = self._resolve_existing_k_path(str(node.get("profile_path") or f"knowledge/industries/{code}.md"))
+        profile = _safe_read_json(self.root / "data" / "industry_knowledge" / f"{code}.json", {})
+        described = str((profile.get("meta") or {}).get("description_zh") or "") if isinstance(profile, dict) else ""
+        model_codes = [str(x) for x in node.get("business_model_ids") or []]
+        return _entry(
+            f"ind:{code}", "industry", str(node["name"]),
+            subtitle=sector,
+            summary=described or kp.first_paragraph(kp.business_text(self._read_knowledge_document(path).body, names)),
+            doc_path=path,
+            search=(code, sector_code, *model_codes, *(node.get("aliases") or [])),
+            technical=(("行业编号", code), ("板块编号", sector_code), ("商业模式编号", "、".join(model_codes)),
+                       ("校准状态码", node.get("calibration_status"))),
+            code=code, sector=sector, model_codes=model_codes, calibration=node.get("calibration_status"),
+        )
+
+    def _business_model_entry(self, model: Mapping[str, Any], names: Mapping[str, str]) -> Dict[str, Any]:
+        code = str(model["id"])
+        path = self._resolve_existing_k_path(str(model.get("profile_path") or f"knowledge/business_models/{code}.md"))
+        metric_codes = [str(x) for x in model.get("metric_ids") or []]
+        watch = "、".join(_name(names, m) for m in metric_codes[:4])
+        return _entry(
+            f"bm:{code}", "business_model", str(model["name"]),
+            subtitle=f"重点看：{watch}" if watch else "",
+            summary=kp.first_paragraph(kp.business_text(self._read_knowledge_document(path).body, names)),
+            doc_path=path,
+            search=(code, *metric_codes),
+            technical=(("商业模式编号", code), ("指标编号", "、".join(metric_codes)), ("登记状态码", model.get("status"))),
+            code=code, metric_codes=metric_codes,
+        )
+
+    def _metric_entry(self, metric: Mapping[str, Any], names: Mapping[str, str]) -> Dict[str, Any]:
+        code = str(metric["id"])
+        scope_code = str(metric.get("applicability") or "")
+        # 行业专属指标的适用范围登记的是行业编号；通用指标登记的是一句中文
+        own_industry = scope_code if metric.get("industry_specific") and scope_code in names else ""
+        scope = f"{names[own_industry]}（行业专属）" if own_industry else kp.name_codes(scope_code, names)
+        definition = kp.name_codes(str(metric.get("definition") or ""), names)
+        notes = kp.name_codes(str(metric.get("comparability_notes") or ""), names)
+        sources = metric.get("source_candidates") or ""
+        sources = "、".join(sources) if isinstance(sources, list) else str(sources)
+        facts: List[Dict[str, Any]] = _rows((
+            ("怎么算", definition),
+            ("适用范围", scope),
+            ("计量方式", kp.label("unit", metric["unit"])),
+            ("更新频率", kp.label("cadence", metric["cadence"])),
+            ("比较时要注意", notes),
+            ("数据从哪来", kp.name_codes(sources, names)),
+        ))
+        if definition:
+            facts[0]["emphasis"] = True      # 页面把“怎么算”放大显示
+        return _entry(
+            f"metric:{code}", "metric", str(metric["name"]),
+            subtitle=f"适用于：{scope}" if scope else "",
+            summary=f"怎么算：{definition}" if definition else "",
+            search=(code, scope_code, metric["unit"], metric["cadence"]),
+            technical=(("指标编号", code), ("存放位置", _METRIC_CATALOG), ("单位代号", metric["unit"]),
+                       ("频率代号", metric["cadence"]), ("登记状态码", metric["validation_status"]),
+                       ("适用范围代号", own_industry)),
+            code=code, own_industry=own_industry, definition=definition, notes=notes,
+            status=kp.label("metric_status", metric["validation_status"]), facts=facts,
+        )
+
+    def _company_entry(self, company: Mapping[str, Any], names: Mapping[str, str]) -> Dict[str, Any]:
+        code = str(company["company_id"])
+        raw_ticker = str(company.get("ticker") or "")
+        ticker = raw_ticker.split(":")[-1].strip().upper()
+        path = (self._resolve_existing_k_path(str(company.get("profile_path") or f"knowledge/companies/{code}.md"))
+                or self._resolve_existing_k_path(str(company.get("evidence_path") or "")))
+        view = self._read_knowledge_document(path if path and path.endswith(".md") else None)
+        return _entry(
+            f"company:{code}", "company_dossier", " · ".join(x for x in (ticker, view.title) if x) or code,
+            subtitle=kp.label("research_status", company["research_status"]),
+            summary=kp.first_paragraph(kp.business_text(view.body, names)),
+            doc_path=path if path and path.endswith(".md") else None,
+            search=(code, raw_ticker, company.get("market")),
+            technical=(("公司编号", code), ("登记代码", raw_ticker), ("证据状态码", company["research_status"]),
+                       ("证据存放位置", company.get("evidence_path"))),
+            ticker=ticker,
+        )
+
+    def _macro_link(self, transmission: Mapping[str, Any], names: Mapping[str, str]) -> Dict[str, Any]:
+        """一条宏观传导关系的业务说法：哪个宏观指标，影响什么，往哪个方向，研究时在哪一步用。"""
+        kind = transmission["target_type"]
+        target = transmission["target_id"]
+        return {
+            "indicator": _name(names, transmission["macro_indicator_id"]),
+            "affects": kp.label("valuation_input", target) if kind == "valuation_parameter" else _name(names, target),
+            "affects_kind": kp.label("impact_target_kind", kind),
+            "direction": kp.label("impact_direction", transmission["sensitivity_direction"]),
+            "used_in": kp.label("research_step", transmission["step_gate"]),
+            "explanation": kp.name_codes(str(transmission["transmission_channel_zh"]), names),
+            "industries": [{"id": f"ind:{code}", "label": _name(names, code)}
+                           for code in transmission.get("affected_industries") or []],
+        }
+
+    # ── 对外接口 ──────────────────────────────────────────────────────────
+
     def get_knowledge_catalog(
         self, *, q: str = "", category: str = "ALL", limit: int = 80
     ) -> Dict[str, Any]:
-        """检索并分页返回结构化投研知识库条目（方法论、行业图谱、商业模式、指标字典、企业档案）."""
+        """知识库目录：按分类和关键词筛选。关键词既能搜业务说法，也能搜编号。
+
+        “全部”只含业务资料；技术资料分类（规则文件里标了 technical）要点开该分类才出现。
+        """
         idx = self._build_knowledge_catalog_index()
-        all_items: List[Dict[str, Any]] = idx["items"]
-        cat_filter = (category or "ALL").strip().lower()
-        kw = (q or "").strip().lower()
-
-        filtered = all_items
-        if cat_filter not in ("all", ""):
-            filtered = [x for x in filtered if x["category"] == cat_filter]
-        if kw:
-            filtered = [
-                x for x in filtered
-                if kw in str(x.get("title") or "").lower()
-                or kw in str(x.get("subtitle") or "").lower()
-                or kw in str(x.get("summary") or "").lower()
-                or any(kw in str(t).lower() for t in (x.get("tags") or []))
-            ]
-
-        cap = max(1, min(300, int(limit or 80)))
-        cat_counts: Dict[str, int] = {}
-        for it in all_items:
-            c = it["category"]
-            cat_counts[c] = cat_counts.get(c, 0) + 1
-
-        categories_meta = [
-            {"key": "ALL", "label": "全部知识条目", "count": len(all_items)},
-            {"key": "methodology", "label": "研究方法论总纲", "count": cat_counts.get("methodology", 0)},
-            {"key": "industry", "label": "行业图谱档案", "count": cat_counts.get("industry", 0)},
-            {"key": "business_model", "label": "商业模式库", "count": cat_counts.get("business_model", 0)},
-            {"key": "metric", "label": "指标公式字典", "count": cat_counts.get("metric", 0)},
-            {"key": "company_dossier", "label": "公司证据档案", "count": cat_counts.get("company_dossier", 0)},
-            {"key": "macro", "label": "宏观传导框架", "count": cat_counts.get("macro", 0)},
+        rules = kp.load_display_rules()
+        entries: List[Dict[str, Any]] = idx["entries"]
+        technical = {c["key"] for c in rules["categories"] if c.get("technical")}
+        wanted = (category or "ALL").strip().lower()
+        keyword = (q or "").strip().lower()
+        in_scope = (lambda e: e["category"] not in technical) if wanted in ("all", "") else (lambda e: e["category"] == wanted)
+        matched = [e for e in entries if in_scope(e) and (not keyword or keyword in e["_search"])]
+        counts = Counter(e["category"] for e in entries)
+        categories = [
+            {"key": "ALL", "label": rules["all_label"], "count": sum(n for k, n in counts.items() if k not in technical)},
+            *({"key": c["key"], "label": c["label"], "count": counts[c["key"]], "technical": bool(c.get("technical"))}
+              for c in rules["categories"] if counts[c["key"]]),
         ]
-
         return self._envelope(
             {
                 "summary": idx["summary"],
-                "categories": categories_meta,
-                "total_matched": len(filtered),
-                "items": filtered[:cap],
-                "macro_transmissions": idx["macro_transmissions"],
+                "categories": categories,
+                "total_matched": len(matched),
+                "items": [_public(e) for e in matched[: max(1, min(300, int(limit or 80)))]],
             },
             as_of=_utc_now_iso(),
-            source="knowledge/taxonomy + metrics/catalog + framework + knowledge_graph",
+            source=_SOURCE,
             status="FRESH",
         )
 
-    def get_knowledge_document(self, doc_path: str) -> Tuple[int, Dict[str, Any]]:
-        """安全读取 knowledge/ 目录内的单个知识档案或指标详情（防路径穿越）."""
-        raw_p = str(doc_path or "").strip()
-        if not raw_p:
-            return self.error_envelope("MISSING_DOC_PATH", "请提供知识文档路径 (?path=...)", status_code=400)
-
+    def get_knowledge_document(self, item_id: str) -> Tuple[int, Dict[str, Any]]:
+        """一个知识条目的阅读内容。只接受目录里的条目，不按文件路径读任意文件。"""
+        wanted = str(item_id or "").strip()
+        if not wanted:
+            return self.error_envelope("MISSING_KNOWLEDGE_ITEM", "请指明要看的知识条目", status_code=400)
         idx = self._build_knowledge_catalog_index()
-        # 支持传入 item id（如 ind:semiconductors / bm:subscription / philosophy）或相对路径
-        matched_item = next(
-            (x for x in idx["items"] if x["id"] == raw_p or x.get("doc_path") == raw_p),
-            None,
-        )
-        rel_resolved = self._resolve_existing_k_path(
-            matched_item["doc_path"] if (matched_item and matched_item.get("doc_path")) else raw_p
-        )
-        if not rel_resolved:
-            return self.error_envelope(
-                "KNOWLEDGE_DOC_NOT_FOUND",
-                f"未找到合法的项目内知识文档: {raw_p}",
-                status_code=404,
+        entry = idx["by_id"].get(wanted)
+        if not entry:
+            return self.error_envelope("KNOWLEDGE_ITEM_NOT_FOUND", "知识库里没有这个条目", status_code=404)
+
+        view = self._read_knowledge_document(entry["_doc_path"])
+        body = kp.business_text(view.body, idx["names"], entry["_doc_path"] or "", idx["item_by_path"])
+        is_metric = entry["category"] == "metric"
+        if is_metric:
+            status, facts = entry["_status"], entry["_facts"]
+        else:
+            # 资料状态只说一句：行业档案登记了更具体的校准状态就用它，其余文档用文档自身的整理状态
+            calibration = entry.get("_calibration")
+            status = kp.label("calibration", calibration) if calibration else (
+                kp.label("document_status", view.status_code) if view.status_code else ""
             )
-
-        target = self.root / rel_resolved
-        suffix = target.suffix.lower()
-        if suffix not in (".md", ".json", ".txt"):
-            return self.error_envelope("UNSUPPORTED_DOC_TYPE", "仅支持读取 .md / .json / .txt 知识文档", status_code=400)
-
-        content_raw = target.read_text(encoding="utf-8", errors="replace")
-        # 防超大单一 JSON (例如 knowledge/metrics/catalog.json 含 146 项) 超载渲染，返回结构化摘要
-        truncated = False
-        if len(content_raw) > 48000:
-            content_raw = content_raw[:48000] + "\n\n...（完整内容已按 48KB 视窗截断展示）"
-            truncated = True
-
-        title = matched_item["title"] if matched_item else target.stem
-        headings = _extract_headings(content_raw) if suffix == ".md" else []
-        related_metrics: List[Dict[str, Any]] = []
-        if matched_item and matched_item.get("category") == "business_model":
-            for mid in (matched_item.get("metadata") or {}).get("metric_ids", []):
-                if mid in idx["metrics_by_id"]:
-                    related_metrics.append(idx["metrics_by_id"][mid])
-        elif matched_item and matched_item.get("category") == "industry":
-            for bid in (matched_item.get("metadata") or {}).get("business_model_ids", []):
-                bm_obj = idx["bm_by_id"].get(bid)
-                if bm_obj:
-                    for mid in (bm_obj.get("metadata") or {}).get("metric_ids", []):
-                        if mid in idx["metrics_by_id"] and idx["metrics_by_id"][mid] not in related_metrics:
-                            related_metrics.append(idx["metrics_by_id"][mid])
-
+            facts = _rows((("所属板块", entry.get("_sector")), ("资料日期", view.effective_date)))
         return 200, self._envelope(
             {
-                "doc_path": rel_resolved,
-                "title": title,
-                "category": matched_item["category"] if matched_item else "knowledge",
-                "category_zh": matched_item["category_zh"] if matched_item else "知识档案",
-                "format": suffix.lstrip("."),
-                "headings": headings,
-                "content": content_raw,
-                "truncated": truncated,
-                "metadata": (matched_item or {}).get("metadata") or {},
-                "related_metrics": related_metrics[:10],
+                **_public(entry),
+                "kind": "metric" if is_metric else "document",
+                "status": status,
+                "facts": facts,
+                "headings": kp.section_headings(body),
+                "content": body,
+                "related": self._related_groups(entry, idx),
+                "macro_links": self._macro_links_for(entry, idx),
+                "technical_info": _rows((
+                    ("条目编号", entry["id"]),
+                    *entry["_technical"],
+                    ("存放位置", entry["_doc_path"]),
+                    ("内部版本", view.version),
+                    ("状态码", view.status_code),
+                    *(("系统说明", note) for note in view.system_notes),
+                )),
+                "technical_sections": [{"title": t, "content": c} for t, c in view.technical_sections],
             },
             as_of=_utc_now_iso(),
-            source=rel_resolved,
+            source=_SOURCE,
             status="FRESH",
         )
+
+    def _related_groups(self, entry: Mapping[str, Any], idx: Mapping[str, Any]) -> List[Dict[str, Any]]:
+        """与这个条目相关、可以点开的其他条目。"""
+        by_id, entries = idx["by_id"], idx["entries"]
+        code = entry.get("_code")
+
+        def metrics_of(model_codes: Iterable[str]) -> List[Optional[Dict[str, Any]]]:
+            """若干商业模式关注的指标（去重、保持登记顺序）。"""
+            watched = (m for b in model_codes for m in (by_id.get(f"bm:{b}") or {}).get("_metric_codes", []))
+            return [by_id.get(f"metric:{m}") for m in dict.fromkeys(watched)]
+
+        if entry["category"] == "industry":
+            groups = [
+                _refs("对应的商业模式", (by_id.get(f"bm:{b}") for b in entry["_model_codes"])),
+                _refs("行业专属指标", (e for e in entries if e.get("_own_industry") == code)),
+                _refs("通用指标", metrics_of(entry["_model_codes"])),
+            ]
+        elif entry["category"] == "business_model":
+            groups = [
+                _refs("重点指标", metrics_of([code])),
+                _refs("采用这种模式的行业", (e for e in entries if code in e.get("_model_codes", []))),
+            ]
+        elif entry["category"] == "metric":
+            groups = [
+                _refs("所属行业", [by_id.get(f"ind:{entry['_own_industry']}")] if entry["_own_industry"] else []),
+                _refs("关注这项指标的商业模式", (e for e in entries if code in e.get("_metric_codes", []))),
+            ]
+        else:
+            groups = []
+        return [g for g in groups if g]
+
+    @staticmethod
+    def _macro_links_for(entry: Mapping[str, Any], idx: Mapping[str, Any]) -> List[Dict[str, Any]]:
+        """宏观分类下给出全部传导关系；行业档案下只给影响这个行业的那几条。"""
+        if entry["category"] == "macro":
+            return idx["macro_links"]
+        if entry["category"] == "industry":
+            return [link for link in idx["macro_links"] if any(i["id"] == entry["id"] for i in link["industries"])]
+        return []
 
     def get_company_knowledge_context(
         self,
@@ -434,12 +396,11 @@ class TerminalKnowledgeMixin:
         sector_name_zh: str = "",
         company_name: str = "",
     ) -> Dict[str, Any]:
-        """为个股计算分析页装配关联行业档案、商业模式、核心指标定义与公司证据引用."""
+        """个股页的关联知识：所属行业档案、商业模式、几项关键指标、相关宏观传导、公司档案。"""
         idx = self._build_knowledge_catalog_index()
+        by_id = idx["by_id"]
         clean_tk = (ticker or "").strip().upper()
-        ind_by_id = idx["industries_by_id"]
-        bm_by_id = idx["bm_by_id"]
-        met_by_id = idx["metrics_by_id"]
+        ind_by_id = {e["_code"]: e for e in idx["entries"] if e["category"] == "industry"}
 
         matched_ind = ind_by_id.get(str(industry_id or "").strip().lower())
         if not matched_ind and industry_name_zh:
@@ -511,66 +472,24 @@ class TerminalKnowledgeMixin:
                     if matched_ind:
                         break
 
-        linked_bms: List[Dict[str, Any]] = []
-        linked_metrics: List[Dict[str, Any]] = []
-        seen_mids: set[str] = set()
-        if matched_ind:
-            for bid in (matched_ind.get("metadata") or {}).get("business_model_ids", []):
-                bm = bm_by_id.get(bid)
-                if bm:
-                    linked_bms.append({
-                        "id": bm["id"],
-                        "bm_id": bid,
-                        "name": bm["title"],
-                        "doc_path": bm.get("doc_path"),
-                        "summary": bm.get("summary"),
-                    })
-                    for mid in (bm.get("metadata") or {}).get("metric_ids", []):
-                        m = met_by_id.get(mid)
-                        if m and mid not in seen_mids:
-                            seen_mids.add(mid)
-                            linked_metrics.append(m["metadata"])
-
-        # 补充共享核心买方指标（ROE / FCF / 营业利润率 / 净债务 / DIO / 资本开支强度），确保个股分析始终有指标释义可点阅
-        for fallback_mid in ("roe", "fcf", "operating_margin", "net_debt", "inventory_days", "capex_intensity"):
-            if len(linked_metrics) >= 6:
-                break
-            m = met_by_id.get(fallback_mid)
-            if m and fallback_mid not in seen_mids:
-                seen_mids.add(fallback_mid)
-                linked_metrics.append(m["metadata"])
-
-        # 匹配受影响宏观传导路径
-        ind_key = matched_ind.get("industry_id") if matched_ind else ""
-        trans_hits = [
-            {
-                "macro_indicator_id": t.get("macro_indicator_id"),
-                "channel_zh": t.get("transmission_channel_zh"),
-                "direction": t.get("sensitivity_direction"),
-                "step_gate": t.get("step_gate"),
-            }
-            for t in idx["macro_transmissions"]
-            if not ind_key or ind_key in (t.get("affected_industries") or [])
-        ][:4]
-
-        comp_dossier = idx["companies_by_ticker"].get(clean_tk)
+        models = [by_id[f"bm:{b}"] for b in (matched_ind or {}).get("_model_codes", []) if f"bm:{b}" in by_id]
+        # 先取所属商业模式关注的指标，不足时用规则文件里登记的通用指标补齐，保证个股页总有指标释义可看
+        metric_codes = list(dict.fromkeys(
+            [m for bm in models for m in bm["_metric_codes"]] + kp.load_display_rules()["company_default_metrics"]
+        ))
+        key_metrics = [by_id[f"metric:{m}"] for m in metric_codes if f"metric:{m}" in by_id][:6]
+        dossier = idx["companies_by_ticker"].get(clean_tk)
         return {
             "industry_doc": {
                 "id": matched_ind["id"],
-                "industry_id": matched_ind["industry_id"],
                 "title": matched_ind["title"],
-                "sector_name_zh": (matched_ind.get("metadata") or {}).get("sector_name_zh"),
-                "doc_path": matched_ind.get("doc_path"),
-                "calibration_status": (matched_ind.get("metadata") or {}).get("calibration_status"),
+                "sector_name_zh": matched_ind["_sector"],
             } if matched_ind else None,
-            "business_models": linked_bms,
-            "key_metrics": linked_metrics[:6],
-            "macro_transmissions": trans_hits,
-            "company_dossier": {
-                "company_id": comp_dossier.get("company_id"),
-                "title": comp_dossier.get("title"),
-                "doc_path": comp_dossier.get("doc_path"),
-                "research_status": (comp_dossier.get("metadata") or {}).get("research_status"),
-                "evidence_path": (comp_dossier.get("metadata") or {}).get("evidence_path"),
-            } if comp_dossier else None,
+            "business_models": [{"id": bm["id"], "name": bm["title"], "summary": bm["summary"]} for bm in models],
+            "key_metrics": [
+                {"id": m["id"], "name": m["title"], "definition": m["_definition"], "comparability_notes": m["_notes"]}
+                for m in key_metrics
+            ],
+            "macro_links": self._macro_links_for(matched_ind, idx)[:4] if matched_ind else [],
+            "company_dossier": {"id": dossier["id"], "title": dossier["title"]} if dossier else None,
         }

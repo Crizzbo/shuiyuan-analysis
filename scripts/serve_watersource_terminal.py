@@ -577,8 +577,7 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
                 ))
                 return
             if path == "/api/knowledge/doc":
-                doc_p = (self._q1(qs, "path") or self._q1(qs, "id") or "").strip()
-                self._send_json(*svc.get_knowledge_document(doc_p))
+                self._send_json(*svc.get_knowledge_document((self._q1(qs, "item") or "").strip()))
                 return
 
             self._send_json(*svc.error_envelope("NOT_FOUND", f"未知接口路径: {path}", status_code=404))

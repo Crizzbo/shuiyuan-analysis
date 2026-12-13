@@ -513,7 +513,7 @@ export const api = {
       }
     ),
 
-  // 18. 投研知识库目录索引与安全文档原文读取
+  // 18. 投研知识库：目录，以及某个条目的阅读内容（只按条目取，不按文件路径取）
   getKnowledgeCatalog: (
     params?: { q?: string; category?: string; limit?: number },
     signal?: AbortSignal
@@ -525,9 +525,9 @@ export const api = {
     return request<KnowledgeCatalogData>(`/api/knowledge/catalog?${sp.toString()}`, { signal })
   },
 
-  getKnowledgeDocument: (pathOrId: string, signal?: AbortSignal) =>
+  getKnowledgeDocument: (itemId: string, signal?: AbortSignal) =>
     request<KnowledgeDocumentData>(
-      `/api/knowledge/doc?path=${encodeURIComponent(pathOrId)}`,
+      `/api/knowledge/doc?item=${encodeURIComponent(itemId)}`,
       { signal }
     ),
 

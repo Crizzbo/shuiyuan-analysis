@@ -1,4 +1,4 @@
-import type { CompanyKnowledgeContext } from '../../types/api'
+import type { CompanyKnowledgeContext, KnowledgeOpenTarget } from '../../types/api'
 import type { CompanyAnalysisData, IndustryPeerItem } from '../../types/analytics'
 import { trendText } from '../../utils/marketTone'
 import { formatMoney, formatMultiple, formatNumber, formatPct } from '../../utils/format'
@@ -10,7 +10,7 @@ interface IndustrySupplyChainCardProps {
   knowledgeContext?: CompanyKnowledgeContext | null
   isNonCorporate?: boolean
   onSelectTicker?: (ticker: string) => void
-  onOpenKnowledge?: (target?: { query?: string; category?: string; docPath?: string }) => void
+  onOpenKnowledge?: (target?: KnowledgeOpenTarget) => void
 }
 
 function PeerStageBadge({ stage }: { stage?: string | null }) {
@@ -48,7 +48,7 @@ export function IndustrySupplyChainCard({
   const forensic = indProf.forensic_audit_rules
   const scenarios = indProf.causal_scenarios
   const vsInd = indProf.company_vs_industry
-  const macroLinks = knowledgeContext?.macro_transmissions || []
+  const macroLinks = knowledgeContext?.macro_links || []
 
   return (
     <div id="sec-industry" className="scroll-mt-16 ice-panel rounded-2xl p-5 shadow-xs space-y-4">
@@ -83,10 +83,7 @@ export function IndustrySupplyChainCard({
           <button
             type="button"
             onClick={() =>
-              onOpenKnowledge({
-                category: 'industry',
-                docPath: knowledgeContext.industry_doc?.doc_path || indProf.industry_id,
-              })
+              onOpenKnowledge({ category: 'industry', itemId: knowledgeContext.industry_doc?.id })
             }
             className="text-xs px-3 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-semibold cursor-pointer transition-colors shrink-0"
           >
@@ -233,13 +230,13 @@ export function IndustrySupplyChainCard({
               <div className="flex flex-wrap gap-1.5">
                 {macroLinks.slice(0, 4).map((mt, idx) => (
                   <button
-                    key={`${mt.macro_indicator_id}-${idx}`}
+                    key={`${mt.indicator}-${mt.affects}-${idx}`}
                     type="button"
-                    onClick={() => onOpenKnowledge?.({ query: mt.macro_indicator_id })}
-                    className="text-xs px-2 py-0.5 rounded bg-amber-50/80 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70 hover:bg-amber-100 cursor-pointer transition-colors"
-                    title={`${mt.channel_zh} (${mt.direction}) · ${mt.step_gate}`}
+                    onClick={() => onOpenKnowledge?.({ category: 'industry', itemId: knowledgeContext?.industry_doc?.id })}
+                    className="text-xs px-2 py-0.5 rounded bg-amber-50/80 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70 hover:bg-amber-100 cursor-pointer transition-colors text-left"
+                    title={`${mt.direction} · 用在${mt.used_in}`}
                   >
-                    🌐 {mt.macro_indicator_id} · {mt.channel_zh}
+                    🌐 {mt.indicator} → {mt.affects}：{mt.explanation}
                   </button>
                 ))}
               </div>

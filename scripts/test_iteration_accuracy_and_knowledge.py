@@ -41,9 +41,11 @@ class TestKnowledgeLibraryAndTerminalAccuracy(unittest.TestCase):
         status, doc = self.svc.get_knowledge_document("ind:semiconductors")
         self.assertEqual(status, 200)
         self.assertTrue(doc.get("ok"))
-        self.assertEqual(doc["data"]["format"], "md")
-        self.assertIn("knowledge/", doc["data"]["doc_path"])
-        self.assertGreaterEqual(len(doc["data"]["related_metrics"]), 1)
+        # 阅读内容只给业务说法；存放位置归在技术信息里（2026-12-14 起业务与技术分开）
+        self.assertEqual(doc["data"]["kind"], "document")
+        technical = {row["label"]: row["value"] for row in doc["data"]["technical_info"]}
+        self.assertIn("knowledge/", technical["存放位置"])
+        self.assertGreaterEqual(len(doc["data"]["related"]), 1)
 
         # Path containment guard must reject traversal and external files
         for unsafe_path in ("../AGENTS.md", "../../etc/passwd", "scripts/build_web.py", "C:/Windows/win.ini"):
@@ -54,10 +56,10 @@ class TestKnowledgeLibraryAndTerminalAccuracy(unittest.TestCase):
     def test_company_knowledge_context_attaches_industry_and_dossier(self) -> None:
         ctx = self.svc.get_company_knowledge_context("NVDA", industry_id="semiconductors", industry_name_zh="半导体与算力芯片")
         self.assertIsNotNone(ctx.get("industry_doc"))
-        self.assertEqual(ctx["industry_doc"]["industry_id"], "semiconductors")
+        self.assertEqual(ctx["industry_doc"]["id"], "ind:semiconductors")
         self.assertGreaterEqual(len(ctx.get("business_models") or []), 1)
         self.assertGreaterEqual(len(ctx.get("key_metrics") or []), 3)
-        self.assertGreaterEqual(len(ctx.get("macro_transmissions") or []), 1)
+        self.assertGreaterEqual(len(ctx.get("macro_links") or []), 1)
 
     def test_jp_company_currency_and_corridor_isolation(self) -> None:
         res = self.svc.get_company_analysis("8035")
@@ -74,7 +76,7 @@ class TestKnowledgeLibraryAndTerminalAccuracy(unittest.TestCase):
             self.assertEqual(kmv.get("symbol"), "8035")
         kc = d.get("knowledge_context") or {}
         self.assertIsNotNone(kc.get("industry_doc"))
-        self.assertEqual(kc["industry_doc"]["industry_id"], "semi_equipment")
+        self.assertEqual(kc["industry_doc"]["id"], "ind:semi_equipment")
 
     def test_live_indicators_and_real_sepa_funnel(self) -> None:
         ind_res = self.svc.get_latest_indicators()

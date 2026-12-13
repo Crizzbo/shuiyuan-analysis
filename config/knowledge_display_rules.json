@@ -1,0 +1,89 @@
+{
+  "version": "2026-12-14.1",
+  "说明": "知识库业务说法规则，由 financial_reporting/knowledge_presentation.py 读入一次。知识库源文件（knowledge/）里的编号、状态码、版本号、存放位置属于技术信息；这里登记它们各自的业务说法，以及文档里哪些内容算技术信息。页面只显示业务说法，技术信息单独放进“技术信息”。数据里出现这里没有登记的代号时接口直接报错，不拿原代号顶替。分类里标了 technical 的是写给数据维护用的技术资料：不进“全部”，也不参与默认搜索，只在点开该分类时出现。新增资料只需在 documents 里加一行；company_default_metrics 是个股页在所属商业模式的指标不足时补充展示的通用指标（填指标编号）。改动请升级 version。",
+  "all_label": "全部",
+  "categories": [
+    {"key": "methodology", "label": "研究方法"},
+    {"key": "industry", "label": "行业档案"},
+    {"key": "business_model", "label": "商业模式"},
+    {"key": "metric", "label": "指标词典"},
+    {"key": "macro", "label": "宏观传导"},
+    {"key": "company_dossier", "label": "公司档案"},
+    {"key": "data_rules", "label": "数据规范", "technical": true}
+  ],
+  "documents": [
+    {"id": "philosophy", "path": "knowledge/01-philosophy.md", "category": "methodology", "fallback_title": "投资哲学与长期复利原则"},
+    {"id": "industry-framework", "path": "knowledge/02-industry-framework.md", "category": "methodology", "fallback_title": "行业研究框架"},
+    {"id": "market-psychology", "path": "knowledge/03-market-psychology.md", "category": "methodology", "fallback_title": "市场心理与逆向纪律"},
+    {"id": "research-method", "path": "knowledge/04-research-method.md", "category": "methodology", "fallback_title": "尽调与证据研究流程"},
+    {"id": "glossary", "path": "knowledge/05-glossary.md", "category": "methodology", "fallback_title": "投研术语词典"},
+    {"id": "examples", "path": "knowledge/06-examples.md", "category": "methodology", "fallback_title": "典型案例复盘"},
+    {"id": "fw-cycles", "path": "knowledge/framework/cycles.md", "category": "methodology", "fallback_title": "周期与生命周期研究框架"},
+    {"id": "fw-radar", "path": "knowledge/framework/radar_causal_mechanisms.md", "category": "methodology", "fallback_title": "突发事件的因果传导"},
+    {"id": "macro-cycles", "path": "knowledge/macro/macro_cycles.md", "category": "macro", "fallback_title": "宏观经济与信贷周期研究框架"},
+    {"id": "fw-common", "path": "knowledge/framework/common.md", "category": "data_rules", "fallback_title": "共同研究规则"},
+    {"id": "fw-classification", "path": "knowledge/framework/classification.md", "category": "data_rules", "fallback_title": "行业与业务归类规则"}
+  ],
+  "company_default_metrics": ["roe", "fcf", "operating_margin", "net_debt", "inventory_days", "capex_intensity"],
+  "labels": {
+    "unit": {
+      "ratio": "比例",
+      "currency": "金额",
+      "days": "天数",
+      "basis_points": "基点（万分之一）",
+      "periods": "期数",
+      "currency_per_share": "每股金额",
+      "context_defined": "随披露口径而定，使用前须先说明单位"
+    },
+    "cadence": {
+      "quarterly": "每季度",
+      "daily": "每个交易日",
+      "source_dependent": "随资料发布节奏而定"
+    },
+    "metric_status": {
+      "draft": "定义已登记；尚未接入数据，数值门槛未经验证"
+    },
+    "document_status": {
+      "adapted": "已完成定性整理；历史统计验证未完成，不代表当前市场状态",
+      "draft": "草稿，尚未整理完成"
+    },
+    "calibration": {
+      "qualitative_adaptation_only": "只做了定性分析：没有历史样本，未做统计校准，不启用数值门槛"
+    },
+    "impact_direction": {
+      "positive": "正相关",
+      "negative": "负相关",
+      "curvilinear": "非线性",
+      "context_dependent": "视情景而定"
+    },
+    "impact_target_kind": {
+      "industry_driver": "行业驱动指标",
+      "valuation_parameter": "估值参数",
+      "generic_financial": "通用财务检查项"
+    },
+    "valuation_input": {
+      "discount_rate_rf": "折现用的无风险利率",
+      "equity_risk_premium_erp": "股权风险溢价"
+    },
+    "research_step": {
+      "S3_industry_drivers": "研究第三步：行业驱动与跟踪指标",
+      "S4_valuation_scenarios": "研究第四步：估值情景",
+      "S5_margin_of_safety": "研究第五步：安全边际与买卖条件"
+    },
+    "research_status": {
+      "evidence_partial": "证据不完整",
+      "evidence_missing": "尚无证据"
+    }
+  },
+  "document_rules": {
+    "说明": "title_code_suffix：标题里括号中的编号；code_annotation：正文里括号中只有一个代号或项目路径的技术标注（能查到名称的编号先换成名称，剩下的才去掉）；header_patterns：文档开头的版本状态行（可捕获 version、status、date）；system_note_prefixes：以这些字样开头的句子是写给系统看的说明；technical_section_headings：标题含这些字样的章节是取数与查证用的指引（到哪份披露文件的哪一节找数、检索词、数据商代码、自动取数模板）。这五类都从业务正文里分出去。",
+    "title_code_suffix": "\\s*[（(]\\s*[a-z][a-z0-9_]*\\s*[)）]",
+    "code_annotation": "\\s*[（(]\\s*(?:`[a-z][A-Za-z0-9_./-]*`|`[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+`|[a-z][a-z0-9]*(?:_[a-z0-9]+)+|(?:knowledge|data|config|schemas)/[\\w./-]*)\\s*[)）]",
+    "header_patterns": [
+      "^版本[:：]\\s*(?P<version>[0-9A-Za-z.]+)\\s*[；;]\\s*状态[:：]\\s*(?P<status>[a-z_]+)\\s*[；;]\\s*(?:生效日期|更新时间)[:：]\\s*(?P<date>[0-9]{4}-[0-9]{2}-[0-9]{2})",
+      "^版本[:：]\\s*V?(?P<version>[0-9.]+)[^|]*\\|\\s*更新时间[:：]\\s*(?P<date>[0-9]{4}-[0-9]{2}-[0-9]{2})"
+    ],
+    "system_note_prefixes": ["本文档为", "本文件为", "本矩阵供"],
+    "technical_section_headings": ["官方监管情报精准搜索关键字", "AI 浏览器"]
+  }
+}

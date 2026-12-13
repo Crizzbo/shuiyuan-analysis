@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { AnalyticsFilterPreset } from '../App'
+import type { KnowledgeOpenTarget } from '../types/api'
 import { useCompanyAnalytics } from '../hooks/useCompanyAnalytics'
 import { exportResearchMemo } from '../utils/exportResearchMemo'
 import { formatDeviceTime, formatNumber } from '../utils/format'
@@ -27,7 +28,7 @@ interface AnalyticsTabProps {
   onTickerChanged?: (ticker: string) => void
   onSelectTicker?: (ticker: string) => void
   onSelectEvent?: (eventId: string) => void
-  onOpenKnowledge?: (target?: { query?: string; category?: string; docPath?: string }) => void
+  onOpenKnowledge?: (target?: KnowledgeOpenTarget) => void
 }
 
 const DEFAULT_NAV_CLS =

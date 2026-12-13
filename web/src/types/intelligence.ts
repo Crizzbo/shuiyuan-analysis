@@ -247,7 +247,8 @@ export interface ReplenishmentTaskItem {
   updated_at?: string
 }
 
-// 14. 投研知识库索引、企业上下文关联与原生文档读取
+// 14. 投研知识库。接口只给业务说法；编号、状态码、存放位置等技术信息单独放在 technical_info /
+//     technical_sections 里。各处的 id 只用来接线（选中、取内容、跳转），页面不显示。
 export interface KnowledgeCatalogSummary {
   total_items: number
   methodology_count: number
@@ -257,42 +258,23 @@ export interface KnowledgeCatalogSummary {
   metrics_count: number
   company_dossiers_count: number
   macro_transmissions_count: number
-  graph_nodes: number
-  graph_edges: number
 }
 
 export interface KnowledgeCategoryCount {
-  key: 'ALL' | 'methodology' | 'industry' | 'business_model' | 'metric' | 'company_dossier' | 'macro' | string
+  key: string
   label: string
   count: number
+  /** 写给数据维护用的技术资料分类：不在“全部”里，页面上与业务分类分开摆 */
+  technical?: boolean
 }
 
 export interface KnowledgeCatalogItem {
   id: string
-  category: 'methodology' | 'industry' | 'business_model' | 'metric' | 'company_dossier' | 'macro' | string
+  category: string
   category_zh: string
   title: string
   subtitle: string
   summary: string
-  doc_path?: string | null
-  tags: string[]
-  industry_id?: string
-  bm_id?: string
-  metric_id?: string
-  company_id?: string
-  ticker?: string
-  market?: string
-  metadata?: Record<string, unknown>
-}
-
-export interface KnowledgeMacroTransmission {
-  macro_indicator_id: string
-  target_type: string
-  target_id: string
-  affected_industries: string[]
-  transmission_channel_zh: string
-  sensitivity_direction: string
-  step_gate: string
 }
 
 export interface KnowledgeCatalogData {
@@ -300,62 +282,56 @@ export interface KnowledgeCatalogData {
   categories: KnowledgeCategoryCount[]
   total_matched: number
   items: KnowledgeCatalogItem[]
-  macro_transmissions: KnowledgeMacroTransmission[]
 }
 
-export interface KnowledgeMetricEntry {
-  metric_id: string
-  name: string
-  definition: string
-  unit: string
-  cadence: string
-  comparability_notes: string
-  source_candidates?: string | string[]
-  applicability?: string
+/** 可以点开的关联条目 */
+export interface KnowledgeRef {
+  id: string
+  label: string
 }
 
-export interface KnowledgeDocumentData {
-  doc_path: string
-  title: string
-  category: string
-  category_zh: string
-  format: 'md' | 'json' | 'txt' | string
+/** 一行“名称：内容”；emphasis 表示页面放大显示 */
+export interface KnowledgeLabelledRow {
+  label: string
+  value: string
+  emphasis?: boolean
+}
+
+/** 一条宏观传导关系：哪个宏观指标，影响什么，往哪个方向，研究时在哪一步用 */
+export interface KnowledgeMacroLink {
+  indicator: string
+  affects: string
+  affects_kind: string
+  direction: string
+  used_in: string
+  explanation: string
+  industries: KnowledgeRef[]
+}
+
+export interface KnowledgeDocumentData extends KnowledgeCatalogItem {
+  kind: 'document' | 'metric'
+  status: string
+  facts: KnowledgeLabelledRow[]
   headings: string[]
   content: string
-  truncated: boolean
-  metadata?: Record<string, unknown>
-  related_metrics?: KnowledgeMetricEntry[]
+  related: Array<{ group: string; items: KnowledgeRef[] }>
+  macro_links: KnowledgeMacroLink[]
+  technical_info: KnowledgeLabelledRow[]
+  technical_sections: Array<{ title: string; content: string }>
+}
+
+/** 打开知识库时可以指定直接看哪个条目（itemId 只用来接线），或先按分类、关键词筛选 */
+export interface KnowledgeOpenTarget {
+  query?: string
+  category?: string
+  itemId?: string
 }
 
 export interface CompanyKnowledgeContext {
-  industry_doc?: {
-    id: string
-    industry_id: string
-    title: string
-    sector_name_zh?: string
-    doc_path?: string | null
-    calibration_status?: string
-  } | null
-  business_models: Array<{
-    id: string
-    bm_id: string
-    name: string
-    doc_path?: string | null
-    summary?: string
-  }>
-  key_metrics: KnowledgeMetricEntry[]
-  macro_transmissions: Array<{
-    macro_indicator_id: string
-    channel_zh: string
-    direction: string
-    step_gate: string
-  }>
-  company_dossier?: {
-    company_id: string
-    title: string
-    doc_path?: string | null
-    research_status?: string
-    evidence_path?: string | null
-  } | null
+  industry_doc?: { id: string; title: string; sector_name_zh?: string } | null
+  business_models: Array<{ id: string; name: string; summary?: string }>
+  key_metrics: Array<{ id: string; name: string; definition: string; comparability_notes: string }>
+  macro_links: KnowledgeMacroLink[]
+  company_dossier?: { id: string; title: string } | null
 }
 

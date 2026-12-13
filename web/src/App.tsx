@@ -3,7 +3,7 @@ import './App.css'
 
 import { api } from './services/api'
 import { startFirstChain } from './services/taskChain'
-import type { HealthData, LogItem } from './types/api'
+import type { HealthData, KnowledgeOpenTarget, LogItem } from './types/api'
 import { useSSE } from './hooks/useSSE'
 import { useWatchlist } from './utils/watchlist'
 import { showToast } from './utils/toast'
@@ -11,7 +11,6 @@ import { REFRESH_DOMAINS, bumpCounters, emptyCounters, pageRefreshKey, parseDoma
 import { Header } from './components/Header'
 import { ErrorBoundary } from './components/common/ErrorBoundary'
 import { ToastContainer } from './components/Toast'
-import type { KnowledgeOpenTarget } from './components/knowledge/KnowledgeHubModal'
 
 const DashboardTab = lazy(() =>
   import('./components/DashboardTab').then((m) => ({ default: m.DashboardTab }))

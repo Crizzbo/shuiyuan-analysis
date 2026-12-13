@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import type { AutomatedValuationData, CompanyAnalysisData } from '../../types/api'
+import type { AutomatedValuationData, CompanyAnalysisData, KnowledgeOpenTarget } from '../../types/api'
 import { formatDeviceTime, formatMoney, formatMultiple, formatNumber, formatPct, changeToneClass } from '../../utils/format'
 import { showToast } from '../../utils/toast'
 import { FreshnessBadge, InfoTooltip, RefreshIcon, Sparkline } from '../common'
@@ -21,7 +21,7 @@ interface CompanyHeaderCardProps {
   onToggleWatchlist?: (ticker: string) => void
   onOpenCompare?: () => void
   onExportMemo?: () => void
-  onOpenKnowledge?: (target?: { query?: string; category?: string; docPath?: string }) => void
+  onOpenKnowledge?: (target?: KnowledgeOpenTarget) => void
 }
 
 export function CompanyHeaderCard({
@@ -178,10 +178,7 @@ export function CompanyHeaderCard({
               <button
                 type="button"
                 onClick={() =>
-                  onOpenKnowledge({
-                    category: 'industry',
-                    docPath: analysis.knowledge_context?.industry_doc?.doc_path || analysis.knowledge_context?.industry_doc?.id,
-                  })
+                  onOpenKnowledge({ category: 'industry', itemId: analysis.knowledge_context?.industry_doc?.id })
                 }
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-800 hover:bg-sky-100 dark:hover:bg-sky-900/60 font-medium cursor-pointer transition-colors"
               >
@@ -192,11 +189,7 @@ export function CompanyHeaderCard({
               <button
                 type="button"
                 onClick={() =>
-                  onOpenKnowledge({
-                    category: 'company_dossier',
-                    docPath: analysis.knowledge_context?.company_dossier?.doc_path || undefined,
-                    query: analysis.ticker,
-                  })
+                  onOpenKnowledge({ category: 'company_dossier', itemId: analysis.knowledge_context?.company_dossier?.id })
                 }
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 font-medium cursor-pointer transition-colors"
               >
@@ -381,10 +374,7 @@ export function CompanyHeaderCard({
               onClick={() =>
                 onOpenKnowledge({
                   category: analysis.knowledge_context?.industry_doc ? 'industry' : 'metric',
-                  docPath:
-                    analysis.knowledge_context?.industry_doc?.doc_path ||
-                    analysis.knowledge_context?.industry_doc?.id ||
-                    undefined,
+                  itemId: analysis.knowledge_context?.industry_doc?.id,
                   query: analysis.knowledge_context?.industry_doc ? '' : (indProf?.industry_name_zh || ''),
                 })
               }

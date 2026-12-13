@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react'
 import { api } from '../../services/api'
-import type { CandidateItem, EventItem, KnowledgeCatalogItem } from '../../types/api'
+import type { CandidateItem, EventItem, KnowledgeCatalogItem, KnowledgeOpenTarget } from '../../types/api'
 import {
   SearchIcon,
   XIcon,
@@ -26,7 +26,7 @@ export interface CommandPaletteProps {
   onSelectEvent: (eventId: string) => void
   onTriggerPipeline: () => void
   onRefreshData: () => void
-  onOpenKnowledge?: (target?: { query?: string; category?: string; docPath?: string }) => void
+  onOpenKnowledge?: (target?: KnowledgeOpenTarget) => void
 }
 
 interface PaletteActionItem {
@@ -346,11 +346,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           subtitle: kn.subtitle || kn.summary,
           perform: () => {
             onClose()
-            onOpenKnowledge({
-              category: kn.category,
-              query: kn.category === 'metric' ? (kn.metric_id || kn.title) : undefined,
-              docPath: kn.category !== 'metric' ? (kn.doc_path || kn.id) : undefined,
-            })
+            onOpenKnowledge({ category: kn.category, itemId: kn.id })
           },
         }))
       : []

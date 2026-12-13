@@ -1,4 +1,4 @@
-import type { CompanyAnalysisData, CompanyKnowledgeContext } from '../../types/api'
+import type { CompanyAnalysisData, CompanyKnowledgeContext, KnowledgeOpenTarget } from '../../types/api'
 
 // 档案缺某项时如实写明未覆盖，不代写结论（此前会补上“供应商深度绑定、健康可控”等未经核实的判断）。
 const NOT_COVERED_ZH = '公司深度档案暂未覆盖此项'
@@ -6,7 +6,7 @@ const NOT_COVERED_ZH = '公司深度档案暂未覆盖此项'
 interface MoatAndSupplyChainCardProps {
   aiQual: CompanyAnalysisData['ai_qualitative_analysis'] | null | undefined
   knowledgeContext?: CompanyKnowledgeContext | null
-  onOpenKnowledge?: (target?: { query?: string; category?: string; docPath?: string }) => void
+  onOpenKnowledge?: (target?: KnowledgeOpenTarget) => void
 }
 
 export function MoatAndSupplyChainCard({
@@ -49,14 +49,9 @@ export function MoatAndSupplyChainCard({
             <div className="flex flex-wrap items-center gap-1.5">
               {knowledgeContext?.business_models?.map((bm) => (
                 <button
-                  key={bm.bm_id}
+                  key={bm.id}
                   type="button"
-                  onClick={() =>
-                    onOpenKnowledge({
-                      category: 'business_model',
-                      docPath: bm.doc_path || bm.id,
-                    })
-                  }
+                  onClick={() => onOpenKnowledge({ category: 'business_model', itemId: bm.id })}
                   className="text-xs px-2 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 hover:bg-sky-100 font-semibold cursor-pointer transition-colors"
                 >
                   🧩 模式: {bm.name}
@@ -64,16 +59,11 @@ export function MoatAndSupplyChainCard({
               ))}
               {knowledgeContext?.key_metrics?.slice(0, 3).map((km) => (
                 <button
-                  key={km.metric_id}
+                  key={km.id}
                   type="button"
-                  title={`${km.definition}${km.comparability_notes ? ` | ${km.comparability_notes}` : ''}`}
-                  onClick={() =>
-                    onOpenKnowledge({
-                      category: 'metric',
-                      query: km.metric_id,
-                    })
-                  }
-                  className="text-xs px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 font-mono cursor-pointer transition-colors"
+                  title={`怎么算：${km.definition}${km.comparability_notes ? `；比较时要注意：${km.comparability_notes}` : ''}`}
+                  onClick={() => onOpenKnowledge({ category: 'metric', itemId: km.id })}
+                  className="text-xs px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 cursor-pointer transition-colors"
                 >
                   📐 {km.name}
                 </button>
