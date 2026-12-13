@@ -71,6 +71,8 @@ class MonteCarloDCFInput:
         terminal_g_max: 永续增长上限 (严禁超过长期名义 GDP 增速).
         terminal_cash_flow_ratio: 终值所用现金流占末年现金流的比例（永续增长需要持续投入，
             与估值区间中性情景的永续期再投资上限同一比例；默认 1 不调整）.
+        growth_path: 逐年增速均值（长度等于 forecast_years）。传入时各年均值按这条路径，
+            不再按 growth_mean 每年递减 12%（路径本身已含增速回落，再递减会重复）；波动幅度规则不变.
         currency_symbol: 自适应货币符号 (如 '$' 或 '¥').
         market: 标的市场 ('US', 'JP', 'CN').
     """
@@ -92,6 +94,7 @@ class MonteCarloDCFInput:
     terminal_g_std: float = 0.005
     terminal_g_max: float = 0.040
     terminal_cash_flow_ratio: float = 1.0
+    growth_path: Optional[Tuple[float, ...]] = None
     currency_symbol: Optional[str] = None
     market: Optional[str] = None
 
@@ -383,9 +386,12 @@ class MonteCarloValuationEngine:
 
         # 3. 向量化抽样复合增速矩阵
         growth_matrix = np.zeros((n_samples, years))
+        path = params.growth_path
+        if path is not None and len(path) != years:
+            raise ValueError("growth_path 长度须等于预测年数")
         for t in range(years):
             decay = 1.0 - (t * 0.12)
-            mu_t = params.growth_mean * decay
+            mu_t = float(path[t]) if path is not None else params.growth_mean * decay
             sigma_t = params.growth_std * decay
             samples_t = rng.normal(mu_t, sigma_t, n_samples)
             growth_matrix[:, t] = np.clip(samples_t, params.growth_min, params.growth_max)

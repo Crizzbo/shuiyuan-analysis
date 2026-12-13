@@ -106,6 +106,28 @@ class TestCalculator(unittest.TestCase):
 
         self.assertLess(mean(0.8), mean(1.0))
 
+    def test_monte_carlo_growth_path_not_decayed_again(self):
+        """传入逐年路径时均值按路径，不再每年递减 12%：平坦路径的均值高于按同一均值递减的旧算法。"""
+        engine = MonteCarloValuationEngine()
+
+        def mean(path):
+            return engine.run_monte_carlo_dcf(ticker="T", params=MonteCarloDCFInput(
+                base_cash_flow=100.0, current_price=10.0, shares_outstanding=10.0, net_debt=0.0,
+                growth_mean=0.10, growth_std=0.0, wacc_mean=0.08, wacc_std=0.0, terminal_g_mean=0.02,
+                terminal_g_std=0.0, growth_path=path,
+            ), iterations=200, random_seed=7).mean_fair_value
+
+        flat = mean((0.10,) * 5)
+        decayed = mean(None)
+        same_as_decay = mean(tuple(0.10 * (1 - 0.12 * t) for t in range(5)))
+        self.assertGreater(flat, decayed)
+        self.assertAlmostEqual(same_as_decay, decayed, places=2)
+        expected = (sum(100 * 1.1 ** t / 1.08 ** t for t in range(1, 6))
+                    + 100 * 1.1 ** 5 * 1.02 / 0.06 / 1.08 ** 5) / 10.0
+        self.assertAlmostEqual(flat, expected, delta=0.02)
+        with self.assertRaises(ValueError):
+            mean((0.1,) * 4)
+
 
 def _scenarios():
     return vcb.build_growth_and_discount_scenarios(

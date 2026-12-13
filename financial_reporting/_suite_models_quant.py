@@ -370,7 +370,7 @@ def compute_quant_and_timing_models(
         ))
 
     # [模型 22] 蒙特卡洛 5,000 次内在价值模拟
-    # 均值与估值区间同一套：起点现金流、前 5 年增长路径（取复合平均）、永续增速与净负债都取自个股页估值；
+    # 均值与估值区间同一套：起点现金流、前 5 年逐年增长路径、永续增速与净负债都取自个股页估值；
     # 这里只有一个折现率，用估值区间的永续期折现率（长期资本成本）
     anchor = facts.get("corridor_dcf_anchor")
     if can_calc_capm and anchor and anchor["owner_fcf_m"] > 0:
@@ -396,6 +396,8 @@ def compute_quant_and_timing_models(
                 terminal_g_mean=t_growth,
                 terminal_g_std=0.005,
                 terminal_cash_flow_ratio=anchor.get("terminal_cash_flow_ratio", 1.0),
+                # 逐年均值按估值区间同一条增长路径（路径已含增速回落，不再另按每年 12% 递减）
+                growth_path=tuple(anchor["growth_rates"][:mc_years]) if len(anchor.get("growth_rates") or []) >= mc_years else None,
             ),
             iterations=5000,
             random_seed=42,
