@@ -39,9 +39,9 @@ function scrollToSection(sectionId: string) {
 
 type StockViewMode = 'new' | 'classic'
 const STOCK_VIEW_KEY = 'watersource.stockView'
-const STOCK_VIEWS: { mode: StockViewMode; label: string }[] = [
-  { mode: 'new', label: '新版分析（打样）' },
-  { mode: 'classic', label: '原版页面' },
+const STOCK_VIEWS: { mode: StockViewMode; label: string; note: string }[] = [
+  { mode: 'new', label: '个股分析', note: '按行业方法、财务质量、偿债与风险、趋势、估值分组列出读数，每项都能展开核对用到的数据' },
+  { mode: 'classic', label: '原版页面', note: '原版页面在确认停用前保留，不再增加新内容；两个页面的数字有出入时以个股分析为准' },
 ]
 
 export function AnalyticsTab({
@@ -56,9 +56,9 @@ export function AnalyticsTab({
   onOpenKnowledge,
 }: AnalyticsTabProps) {
   const [showMobileSidebar, setShowMobileSidebar] = useState(false)
-  // 个股页版本：新版只读个股分析主干的结果；原版在新版验收前保留。选择记在浏览器本地。
+  // 个股页版本：默认显示个股分析（只读个股分析主干的结果）；原版在确认停用前可切回。选择记在浏览器本地。
   const [stockView, setStockView] = useState<StockViewMode>(() =>
-    localStorage.getItem(STOCK_VIEW_KEY) === 'new' ? 'new' : 'classic',
+    localStorage.getItem(STOCK_VIEW_KEY) === 'classic' ? 'classic' : 'new',
   )
   const chooseStockView = (mode: StockViewMode) => {
     localStorage.setItem(STOCK_VIEW_KEY, mode)
@@ -70,6 +70,7 @@ export function AnalyticsTab({
     filterPreset,
     watchlist,
     onTickerChanged,
+    detailEnabled: stockView === 'classic',
   })
 
   const { analysis, overrideValuation, suite24Data, candidatesData, selectedTicker } = analytics
@@ -117,7 +118,7 @@ export function AnalyticsTab({
           <div className="space-y-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-black text-[var(--text-primary)] tracking-tight">
-                标的深度投研与估值模型台
+                {stockView === 'new' ? '个股分析' : '标的深度投研与估值模型台'}
               </h1>
               <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-bold font-mono">
                 {candidatesData?.universe_listed_total
@@ -126,10 +127,14 @@ export function AnalyticsTab({
               </span>
             </div>
             <p className="text-xs text-[var(--text-muted)]">
-              官方财报三表平账核验 · 多阶段自由现金流折现 (DCF) · 25 项定量风险与护城河指标
+              {stockView === 'new'
+                ? '在左侧选一只股票，查看它的数据就绪情况、各项读数与结论'
+                : '官方财报三表平账核验 · 多阶段自由现金流折现 (DCF) · 25 项定量风险与护城河指标'}
             </p>
           </div>
         </div>
+        {/* 以下状态取自原版页面的分析结果，只在原版页面显示；个股分析自己的数据就绪情况见页面内 */}
+        {stockView === 'classic' && (
         <div className="text-[11px] text-[var(--text-muted)] font-mono flex flex-wrap items-center gap-2.5">
           <span className={`font-semibold flex items-center gap-1.5 px-2.5 py-1 rounded-full border ${statusBadgeCls}`}>
             <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse" />
@@ -140,6 +145,7 @@ export function AnalyticsTab({
           <span>·</span>
           <FreshnessBadge freshness={quote?.freshness} />
         </div>
+        )}
       </div>
 
       <div className="lg:hidden ice-panel rounded-xl p-2.5 flex items-center justify-between shadow-2xs">
@@ -213,9 +219,7 @@ export function AnalyticsTab({
         <div className="lg:col-span-8 xl:col-span-9 space-y-5">
           <div className="ice-panel flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl">
             <span className="text-[13px] text-[var(--text-secondary)]">
-              {stockView === 'new'
-                ? '新版分析（打样）：按行业方法、财务质量、偿债与风险、趋势、估值分组列出读数'
-                : '原版页面：新版验收通过前保留'}
+              {STOCK_VIEWS.find((v) => v.mode === stockView)?.note}
             </span>
             <div className="flex gap-1.5" role="tablist" aria-label="个股页版本">
               {STOCK_VIEWS.map((v) => (
@@ -237,7 +241,14 @@ export function AnalyticsTab({
             </div>
           </div>
           {stockView === 'new' ? (
-            selectedTicker ? <StockAnalysisView ticker={selectedTicker} /> : null
+            selectedTicker ? (
+              <StockAnalysisView
+                ticker={selectedTicker}
+                refreshKey={`${refreshKey ?? 0}-${analytics.dataVersion}`}
+                collecting={analytics.recollectingTicker}
+                onCollect={(tk) => void analytics.handleRecollectStock(tk)}
+              />
+            ) : null
           ) : (
           <>
           <div className="ice-panel flex flex-wrap items-center justify-between gap-3 p-2.5 rounded-xl shadow-xs sticky top-[49px] z-30">

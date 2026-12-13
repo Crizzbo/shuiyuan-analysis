@@ -53,8 +53,23 @@ function formatReadingValue(r: Pick<StockReading, 'value' | 'unit' | 'detail'> |
   }
 }
 
-function FactStrip({ data }: { data: StockAnalysisData }) {
+function FactStrip({ data, collecting, onCollect }: { data: StockAnalysisData; collecting?: boolean; onCollect?: () => void }) {
   return (
+    <section className="space-y-2.5">
+    <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+      <span className="text-[13px] text-[var(--text-secondary)]">数据就绪情况：下面的读数只用这里列出的数据</span>
+      {onCollect && (
+        <button
+          type="button"
+          onClick={onCollect}
+          disabled={collecting}
+          title="补齐报价、日线与官方财报并做三表核对；年报附注里的数据不在这次采集范围内"
+          className="px-3 py-1.5 rounded-lg text-[13px] font-semibold border border-sky-600 text-sky-700 dark:text-sky-300 bg-[var(--bg-card)] hover:bg-sky-50 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {collecting ? '正在更新数据…' : '更新这只股票的数据'}
+        </button>
+      )}
+    </div>
     <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
       {data.facts.map((f) => (
         <div key={f.id} className="ice-panel rounded-xl p-3.5 space-y-1.5">
@@ -67,6 +82,7 @@ function FactStrip({ data }: { data: StockAnalysisData }) {
         </div>
       ))}
     </div>
+    </section>
   )
 }
 
@@ -342,7 +358,16 @@ function Header({ data }: { data: StockAnalysisData }) {
   )
 }
 
-export default function StockAnalysisView({ ticker }: { ticker: string }) {
+interface StockAnalysisViewProps {
+  ticker: string
+  /** 变化时重新读取（后台推送或补数完成） */
+  refreshKey?: string | number
+  /** 正在补这只股票的数据 */
+  collecting?: boolean
+  onCollect?: (ticker: string) => void
+}
+
+export default function StockAnalysisView({ ticker, refreshKey, collecting, onCollect }: StockAnalysisViewProps) {
   const [data, setData] = useState<StockAnalysisData | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -360,7 +385,7 @@ export default function StockAnalysisView({ ticker }: { ticker: string }) {
       })
       .catch(() => undefined) // 切换标的时取消上一次请求
     return () => controller.abort()
-  }, [ticker])
+  }, [ticker, refreshKey])
 
   if (error) {
     return <div className="ice-panel rounded-2xl p-8 text-center text-sm text-rose-700 dark:text-rose-300">读取个股分析失败：{error}</div>
@@ -377,7 +402,7 @@ export default function StockAnalysisView({ ticker }: { ticker: string }) {
         </div>
       ) : (
         <>
-          <FactStrip data={data} />
+          <FactStrip data={data} collecting={collecting} onCollect={onCollect && (() => onCollect(data.ticker))} />
           <ConclusionCard data={data} />
           {data.groups.map((g) => <GroupCard key={g.id} group={g} data={data} />)}
           <EventsCard data={data} />

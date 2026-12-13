@@ -319,6 +319,7 @@ def build_trailing_twelve_months(companyfacts: Dict[str, Any], annual_table: Dic
         "annual_source": annual_table.get("source"),
         "financial_basis_notes": notes,
         "quarter_end_items": at_quarter_end,
+        "quarter_source": f"SEC EDGAR 10-Q (accn: {accn}) 季度末资产负债表",
     })
     summary = f"估值用最近四个季度（截至 {q_end.isoformat()}）：年报全年 + 本财年至今 − 上年同期"
     return table, summary + ("；" + "；".join(notes) if notes else "")

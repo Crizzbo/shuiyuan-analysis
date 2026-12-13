@@ -129,7 +129,7 @@ def _latest_balance(ttm_table: Optional[Dict[str, Any]], normalize: Any) -> Opti
     if "total_debt" in taken:
         picked.update(total_debt=nf.total_debt, short_term_debt=nf.short_term_debt, long_term_debt=nf.long_term_debt)
     return BalanceSnapshot(
-        period_end=nf.period_end, source=_FILING_NUMBER.sub(r"（文件编号 \1）", nf.source_filing or ""),
+        period_end=nf.period_end, source=_FILING_NUMBER.sub(r"（文件编号 \1）", str(ttm_table.get("quarter_source") or "")),
         items={key: float(value) for key, value in picked.items() if value is not None},
         debt_basis=str(nf.normalized_table.get("total_debt_basis") or "") if "total_debt" in taken else "",
     )

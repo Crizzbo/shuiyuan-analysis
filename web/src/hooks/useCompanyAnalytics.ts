@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { AnalyticsFilterPreset } from '../App'
 import { api } from '../services/api'
+import { collectStockData } from '../services/stockCollection'
 import type {
   AutomatedValuationData,
   CandidatesData,
@@ -16,6 +17,8 @@ interface UseCompanyAnalyticsOptions {
   filterPreset?: AnalyticsFilterPreset | null
   watchlist: string[]
   onTickerChanged?: (ticker: string) => void
+  /** 是否加载原版个股页的分析结果。显示新版页面时为 false，只保留候选列表与补数 */
+  detailEnabled?: boolean
 }
 
 export function useCompanyAnalytics({
@@ -24,6 +27,7 @@ export function useCompanyAnalytics({
   filterPreset,
   watchlist,
   onTickerChanged,
+  detailEnabled = true,
 }: UseCompanyAnalyticsOptions) {
   const [candidatesData, setCandidatesData] = useState<CandidatesData | null>(null)
   const [marketFilter, setMarketFilter] = useState<'ALL' | 'US' | 'JP'>('ALL')
@@ -70,6 +74,8 @@ export function useCompanyAnalytics({
     customizingRef.current = Boolean(overrideValuation) || showSensitivity
   }, [overrideValuation, showSensitivity])
   const [recollectingTicker, setRecollectingTicker] = useState(false)
+  // 每次补数完成加一，新版个股页据此重新读取
+  const [dataVersion, setDataVersion] = useState(0)
 
   const syncValuationInputs = useCallback((data: CompanyAnalysisData | null) => {
     const autoVal = data?.automated_valuation
@@ -245,7 +251,7 @@ export function useCompanyAnalytics({
   // 同一标的、刷新计数变了 = 后台推送引起的刷新；换标的或首次加载按完整加载处理
   const lastLoadRef = useRef<{ ticker: string; refreshKey?: number } | null>(null)
   useEffect(() => {
-    if (!selectedTicker) return
+    if (!selectedTicker || !detailEnabled) return
     const controller = new AbortController()
     const last = lastLoadRef.current
     const background = last?.ticker === selectedTicker && last.refreshKey !== refreshKey
@@ -253,46 +259,22 @@ export function useCompanyAnalytics({
     void loadAnalysis(selectedTicker, controller.signal, background)
     void loadSuite24(selectedTicker, controller.signal)
     return () => controller.abort()
-  }, [selectedTicker, refreshKey, loadAnalysis, loadSuite24])
+  }, [selectedTicker, refreshKey, detailEnabled, loadAnalysis, loadSuite24])
 
   const handleRecollectStock = async (tickerToRun: string) => {
     const symbol = tickerToRun.trim().toUpperCase()
     if (!symbol || recollectingTicker) return
     setRecollectingTicker(true)
-    showToast({
-      type: 'info',
-      title: `在任务调度中更新标的 [${symbol}] 数据`,
-      message: '正在拉取最新报价、核验官方三表底稿、重算均线并刷新 DCF 估值走廊...',
-    })
     try {
-      const res = await api.runTerminalTask('STOCK_DOSSIER_COLLECT', symbol)
-      if (res.ok && res.data.run_id) {
-        const run = await api.waitForTerminalTask(res.data.run_id)
-        if (run.status !== 'SUCCESS') {
-          showToast({
-            type: run.status === 'FAILED' ? 'error' : 'warning',
-            title: `[${symbol}] 数据更新状态 ${run.status}`,
-            message: run.result?.message || '请查看任务记录',
-          })
-          return
-        }
-        showToast({
-          type: 'success',
-          title: `[${symbol}] 数据更新任务完成`,
-          message: run.result?.message || '已刷新该标的的分析结果。',
-        })
-        setSelectedTicker(symbol)
+      if (!(await collectStockData(symbol))) return
+      setSelectedTicker(symbol)
+      setDataVersion((n) => n + 1)
+      const reloads = [loadCandidates(currentPage)]
+      if (detailEnabled) {
         setLoadingAnalysis(true)
-        await Promise.all([loadAnalysis(symbol), loadCandidates(currentPage)])
-      } else {
-        showToast({
-          type: 'error',
-          title: '更新数据失败',
-          message: res.error?.message || '调度器未能完成该标的数据采集',
-        })
+        reloads.push(loadAnalysis(symbol))
       }
-    } catch (err) {
-      showToast({ type: 'error', title: '请求异常', message: getErrorMessage(err) })
+      await Promise.all(reloads)
     } finally {
       setRecollectingTicker(false)
     }
@@ -392,6 +374,7 @@ export function useCompanyAnalytics({
     tuning,
     overrideValuation,
     recollectingTicker,
+    dataVersion,
     setMarketFilter: (m: 'ALL' | 'US' | 'JP') => {
       setMarketFilter(m)
       setCurrentPage(1)

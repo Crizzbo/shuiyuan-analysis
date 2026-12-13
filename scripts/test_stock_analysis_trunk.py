@@ -407,12 +407,14 @@ class TestFactPackAdapters(unittest.TestCase):
     """取数适配：季度末时点数只收确实取到的科目；估值的每个数字都来自估值模块的同一份结果。"""
 
     def test_latest_balance_keeps_only_items_taken_at_quarter_end(self):
-        nf = SimpleNamespace(adr_currency_blocked=None, period_end="2026-07-26", source_filing="测试季报", cash=250.0,
+        nf = SimpleNamespace(adr_currency_blocked=None, period_end="2026-07-26", cash=250.0,
                              diluted_shares=98.0, total_debt=400.0, short_term_debt=100.0, long_term_debt=300.0,
                              normalized_table={"total_debt_basis": "CURRENT_PLUS_NONCURRENT"})
         partial = _latest_balance({"quarter_end_items": ["cash", "shares"]}, lambda table: nf)
         self.assertEqual((dict(partial.items), partial.debt_basis), ({"cash": 250.0, "diluted_shares": 98.0}, ""))
-        full = _latest_balance({"quarter_end_items": ["cash", "total_debt", "shares"]}, lambda table: nf)
+        full = _latest_balance({"quarter_end_items": ["cash", "total_debt", "shares"],
+                                "quarter_source": "SEC EDGAR 10-Q (accn: 0001-26-000075) 季度末资产负债表"}, lambda table: nf)
+        self.assertEqual(full.source, "SEC EDGAR 10-Q（文件编号 0001-26-000075） 季度末资产负债表")
         self.assertEqual(set(full.items), {"cash", "diluted_shares", "total_debt", "short_term_debt", "long_term_debt"})
         self.assertEqual((full.period_end, full.debt_basis), ("2026-07-26", "CURRENT_PLUS_NONCURRENT"))
         self.assertIsNone(_latest_balance(None, lambda table: nf))
