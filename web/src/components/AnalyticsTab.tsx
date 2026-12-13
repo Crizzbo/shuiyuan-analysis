@@ -6,6 +6,7 @@ import { formatDeviceTime, formatNumber } from '../utils/format'
 import { BarChartIcon, CoinsIcon, ErrorBoundary, FreshnessBadge, RocketIcon, ShieldCheckIcon } from './common'
 import { AnalyticsCompareModal } from './analytics/AnalyticsCompareModal'
 import { CandidateListSidebar } from './analytics/CandidateListSidebar'
+import StockAnalysisView from './stock/StockAnalysisView'
 import { CompanyHeaderCard } from './analytics/CompanyHeaderCard'
 import { DcfValuationCorridorCard } from './analytics/DcfValuationCorridorCard'
 import { EventImpactStreamCard } from './analytics/EventImpactStreamCard'
@@ -36,6 +37,13 @@ function scrollToSection(sectionId: string) {
   document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
+type StockViewMode = 'new' | 'classic'
+const STOCK_VIEW_KEY = 'watersource.stockView'
+const STOCK_VIEWS: { mode: StockViewMode; label: string }[] = [
+  { mode: 'new', label: '新版分析（打样）' },
+  { mode: 'classic', label: '原版页面' },
+]
+
 export function AnalyticsTab({
   refreshKey,
   initialTicker,
@@ -48,6 +56,14 @@ export function AnalyticsTab({
   onOpenKnowledge,
 }: AnalyticsTabProps) {
   const [showMobileSidebar, setShowMobileSidebar] = useState(false)
+  // 个股页版本：新版只读个股分析主干的结果；原版在新版验收前保留。选择记在浏览器本地。
+  const [stockView, setStockView] = useState<StockViewMode>(() =>
+    localStorage.getItem(STOCK_VIEW_KEY) === 'new' ? 'new' : 'classic',
+  )
+  const chooseStockView = (mode: StockViewMode) => {
+    localStorage.setItem(STOCK_VIEW_KEY, mode)
+    setStockView(mode)
+  }
   const analytics = useCompanyAnalytics({
     refreshKey,
     initialTicker,
@@ -195,6 +211,35 @@ export function AnalyticsTab({
         </div>
 
         <div className="lg:col-span-8 xl:col-span-9 space-y-5">
+          <div className="ice-panel flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl">
+            <span className="text-[13px] text-[var(--text-secondary)]">
+              {stockView === 'new'
+                ? '新版分析（打样）：按行业方法、财务质量、偿债与风险、趋势、估值分组列出读数'
+                : '原版页面：新版验收通过前保留'}
+            </span>
+            <div className="flex gap-1.5" role="tablist" aria-label="个股页版本">
+              {STOCK_VIEWS.map((v) => (
+                <button
+                  key={v.mode}
+                  type="button"
+                  role="tab"
+                  aria-selected={stockView === v.mode}
+                  onClick={() => chooseStockView(v.mode)}
+                  className={`px-3 py-1.5 rounded-lg text-[13px] font-semibold border cursor-pointer transition-colors ${
+                    stockView === v.mode
+                      ? 'bg-sky-600 text-white border-sky-600'
+                      : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-sky-400'
+                  }`}
+                >
+                  {v.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {stockView === 'new' ? (
+            selectedTicker ? <StockAnalysisView ticker={selectedTicker} /> : null
+          ) : (
+          <>
           <div className="ice-panel flex flex-wrap items-center justify-between gap-3 p-2.5 rounded-xl shadow-xs sticky top-[49px] z-30">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[11px] text-[var(--text-muted)] font-medium mr-1">工作台导航:</span>
@@ -442,6 +487,8 @@ export function AnalyticsTab({
               />
             </>
           ) : null}
+          </>
+          )}
         </div>
       </div>
 

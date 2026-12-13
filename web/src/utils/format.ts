@@ -216,6 +216,28 @@ export function formatCompactMoney(v: number | null | undefined, symbol = '', { 
   return `${signOf(v, step ? digits : 0, signed)}${symbol}${body}`
 }
 
+const CURRENCY_NAMES: Record<string, string> = { USD: '美元', JPY: '日元' }
+
+const CHINESE_STEPS: { min: number; div: number; unit: string; digits: number }[] = [
+  { min: 1e12, div: 1e12, unit: '万亿', digits: 2 },
+  { min: 1e8, div: 1e8, unit: '亿', digits: 1 },
+  { min: 1e4, div: 1e4, unit: '万', digits: 0 },
+  { min: 0, div: 1, unit: '', digits: 0 },
+]
+
+/** 大数的中文写法，后面跟计量名：1.2 万亿日元、31.4 亿美元、245.1 亿股。 */
+export function formatChineseAmount(v: number | null | undefined, measure = ''): string {
+  if (!isFiniteNumber(v)) return MISSING_VALUE
+  const abs = Math.abs(v)
+  const step = CHINESE_STEPS.find((s) => abs >= s.min) ?? CHINESE_STEPS[CHINESE_STEPS.length - 1]
+  return `${signOf(v, step.digits, false)}${formatNumber(abs / step.div, { digits: step.digits })} ${step.unit}${measure}`
+}
+
+/** 财报金额：按币种代码取中文币名；币种不认识时原样附在后面。 */
+export function formatChineseMoney(v: number | null | undefined, currency = ''): string {
+  return formatChineseAmount(v, CURRENCY_NAMES[currency.toUpperCase()] ?? currency)
+}
+
 /** 成交量：亿 / 万为单位，不足一万显示千分位整数；非正数视为缺值。 */
 export function formatVolume(v: number | null | undefined): string {
   if (!isFiniteNumber(v) || v <= 0) return MISSING_VALUE

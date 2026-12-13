@@ -1,0 +1,100 @@
+// 个股分析新主干（/api/stock/analysis）的返回结构。页面只显示后端给出的文字与标签，不自带映射。
+
+export type FactTone = 'AVAILABLE' | 'STALE' | 'MISSING'
+export type ReadingState = 'COMPUTED' | 'MISSING_INPUT' | 'NOT_APPLICABLE'
+export type ReadingVerdict = 'GOOD' | 'NEUTRAL' | 'WATCH' | 'ALERT' | 'NONE'
+export type ReadingUnit = 'pct' | 'days' | 'money' | 'price' | 'times' | 'score' | 'count'
+
+export interface StockFactRow {
+  id: string
+  label: string
+  tone: FactTone
+  state_label: string
+  text: string
+  as_of: string | null
+  source: string
+}
+
+export interface StockReadingInput {
+  label: string
+  value: number | null
+  unit: ReadingUnit | 'shares'
+  as_of: string | null
+  source: string
+}
+
+export interface StockReadingDetail {
+  total?: number
+  checks?: { label: string; passed: boolean }[]
+  parts?: { label: string; value: number }[]
+  low?: number
+  base?: number
+  high?: number
+  price?: number | null
+  notes?: string[]
+  below_high?: number
+  above_low?: number
+}
+
+export interface StockReading {
+  id: string
+  group: string
+  label: string
+  unit: ReadingUnit
+  state: ReadingState
+  state_label: string
+  value: number | null
+  verdict: ReadingVerdict
+  verdict_label: string
+  verdict_text: string
+  explanation: string
+  reference: string
+  caveat: string
+  as_of: string | null
+  inputs: StockReadingInput[]
+  missing: string[]
+  detail: StockReadingDetail
+}
+
+export interface StockReadingGroup {
+  id: string
+  label: string
+  hint?: string
+  readings: StockReading[]
+}
+
+export interface StockEventItem {
+  event_id: string
+  title: string
+  published_date: string
+  source_name: string
+  source_kind: string
+  importance: string
+  verification: string
+  url: string
+}
+
+export interface StockAnalysisData {
+  ticker: string
+  name: string
+  official_name: string
+  known: boolean
+  market: string
+  market_label: string
+  currency: string
+  asset_class_label: string
+  is_company: boolean
+  quote: { price: number | null; previous_close: number | null; change_percent: number | null; label: string; tone: FactTone }
+  facts: StockFactRow[]
+  industry: {
+    mapped: boolean
+    name: string
+    sector_name: string
+    generic: { pricing_power: string; catalysts: string[]; bull_triggers: string[]; bear_triggers: string[]; red_flags: string[] }
+  }
+  groups: StockReadingGroup[]
+  events: { total: number; items: StockEventItem[] }
+  conclusion: { strengths: string[]; concerns: string[]; unknowns: string[]; to_collect: string[] }
+  rules_version: string
+  generated_at: string
+}

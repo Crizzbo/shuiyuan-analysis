@@ -41,6 +41,8 @@ import type {
   WatchlistMonitorData,
 } from '../types/api'
 
+import type { StockAnalysisData } from '../types/stockAnalysis'
+
 const BASE_URL = '' // 相对路径，由 Vite proxy 或 Python 网关同源处理
 
 async function request<T>(endpoint: string, options?: RequestInit): Promise<ApiResponse<T>> {
@@ -250,6 +252,10 @@ export const api = {
         body: JSON.stringify(tickers && tickers.length ? { tickers } : {}),
       }
     ),
+
+  // 个股分析新主干：事实包 → 行业方法与数学分析 → 结论（只读）
+  getStockAnalysis: (ticker: string, signal?: AbortSignal) =>
+    request<StockAnalysisData>(`/api/stock/analysis?ticker=${encodeURIComponent(ticker)}`, { signal }),
 
   getCompanyAnalysis: (ticker: string, signal?: AbortSignal) =>
     request<CompanyAnalysisData>(`/api/analytics/company?ticker=${encodeURIComponent(ticker)}`, { signal }),
