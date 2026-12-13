@@ -325,7 +325,8 @@ class TerminalValuationMixin:
         if nf.adr_currency_blocked:
             return self.error_envelope(
                 "VALUATION_CURRENCY_MISMATCH",
-                f"标的 [{clean_ticker}] 官方 SEC 20-F/40-F 财报披露原币种为 [{nf.adr_currency_blocked}]，与盘口计价币种 [{currency}] 不一致；为防 ADR 换股比与跨币种数量级失真，暂不混合测算 {currency} DCF。",
+                f"{clean_ticker} 的财报以 {nf.adr_currency_blocked} 计价，股价以 {currency} 计价；"
+                f"还没有可用的汇率或换股比例登记，暂不估值，也不把 {nf.adr_currency_blocked} 金额当 {currency} 显示。",
                 422,
             )
 

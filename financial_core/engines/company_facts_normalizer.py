@@ -54,11 +54,15 @@ def detect_foreign_reporting_currency(
     dossier: Optional[Dict[str, Any]] = None,
     raw_table: Optional[Dict[str, Any]] = None,
 ) -> Optional[str]:
-    """检测 20-F/40-F 海外存托凭证原始财报币种是否与市场计价币种冲突."""
-    if not any(tag in str(source_filing or "") for tag in ("20-F", "40-F")):
-        return None
+    """检测原始财报币种是否与市场计价币种冲突。
+
+    财报表自带币种时一律比对（加拿大公司常用 10-K、6-K 申报加元财报，不只 20-F/40-F）；
+    表里没有币种时，只对 20-F/40-F 去原始财报里找。
+    """
     rt = raw_table or {}
     filing_ccy = rt.get("reporting_currency") or rt.get("currency")
+    if not filing_ccy and not any(tag in str(source_filing or "") for tag in ("20-F", "40-F")):
+        return None
     if not filing_ccy:
         cik_raw = str(((dossier or {}).get("overview") or {}).get("cik") or "").strip()
         if not cik_raw:

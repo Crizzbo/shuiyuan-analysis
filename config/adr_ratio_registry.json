@@ -1,0 +1,20 @@
+{
+  "version": "2026-12-14.1",
+  "说明": "境外公司在美上市证券与财报币种的换算登记。只收已确认的条目：ordinary_shares_per_adr 为每一份美国上市证券对应的普通股数，fx_pair 为行情里的汇率代码，fx_convention 为 quote_per_usd（1 美元兑多少外币）或 usd_per_quote（1 外币兑多少美元）。未登记的公司财报币种与股价币种不一致时不估值，也不把外币当美元显示。",
+  "entries": {
+    "ENB":  {"reporting_currency": "CAD", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "USDCAD", "fx_convention": "quote_per_usd", "listing": "普通股在纽交所和多伦多交易所同时上市"},
+    "CNI":  {"reporting_currency": "CAD", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "USDCAD", "fx_convention": "quote_per_usd", "listing": "普通股在纽交所和多伦多交易所同时上市"},
+    "CP":   {"reporting_currency": "CAD", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "USDCAD", "fx_convention": "quote_per_usd", "listing": "普通股在纽交所和多伦多交易所同时上市"},
+    "IMO":  {"reporting_currency": "CAD", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "USDCAD", "fx_convention": "quote_per_usd", "listing": "普通股在纽交所美国市场和多伦多交易所同时上市"},
+    "SU":   {"reporting_currency": "CAD", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "USDCAD", "fx_convention": "quote_per_usd", "listing": "普通股在纽交所和多伦多交易所同时上市"},
+    "CNQ":  {"reporting_currency": "CAD", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "USDCAD", "fx_convention": "quote_per_usd", "listing": "普通股在纽交所和多伦多交易所同时上市"},
+    "CCJ":  {"reporting_currency": "CAD", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "USDCAD", "fx_convention": "quote_per_usd", "listing": "普通股在纽交所和多伦多交易所同时上市"},
+    "BNS":  {"reporting_currency": "CAD", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "USDCAD", "fx_convention": "quote_per_usd", "listing": "普通股在纽交所和多伦多交易所同时上市"},
+    "BMO":  {"reporting_currency": "CAD", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "USDCAD", "fx_convention": "quote_per_usd", "listing": "普通股在纽交所和多伦多交易所同时上市"},
+    "TD":   {"reporting_currency": "CAD", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "USDCAD", "fx_convention": "quote_per_usd", "listing": "普通股在纽交所和多伦多交易所同时上市"},
+    "RY":   {"reporting_currency": "CAD", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "USDCAD", "fx_convention": "quote_per_usd", "listing": "普通股在纽交所和多伦多交易所同时上市"},
+    "SPOT": {"reporting_currency": "EUR", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "EURUSD", "fx_convention": "usd_per_quote", "listing": "普通股直接在纽交所上市"},
+    "RACE": {"reporting_currency": "EUR", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "EURUSD", "fx_convention": "usd_per_quote", "listing": "普通股在纽交所和米兰交易所同时上市"},
+    "ONON": {"reporting_currency": "CHF", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "USDCHF", "fx_convention": "quote_per_usd", "listing": "A 类普通股直接在纽交所上市"}
+  }
+}
