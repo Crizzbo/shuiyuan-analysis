@@ -15,6 +15,7 @@ from financial_core.engines.prediction_ledger import PredictionLedger
 from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from finance_tools.governance_and_pipeline.company_names import display_name
 from finance_tools.governance_and_pipeline.macro_snapshot import ARCHIVE_DB_REL, load_macro_snapshot
+from financial_reporting.market_regime_rules import load_regime_rules, reading_band
 from financial_reporting.market_breadth_reading import (
     high_low_reading,
     is_breadth_equity,
@@ -270,7 +271,8 @@ class _DashboardStatsMixin:
             dec_p = round((dec / tot) * 100.0, 1)
             med = sorted(rets)[len(rets) // 2]
             med_str = f"+{med:.2f}%" if med >= 0 else f"{med:.2f}%"
-            regime = "多头主导 · 结构性分化扩散" if ad_r >= 1.5 else ("空头防御 · 震荡整理" if ad_r <= 0.7 else "多空均衡 · 结构轮动")
+            # 涨跌家数比的分档与大盘综合研判同一组分界（config/market_regime_rules.json 的 us_ad）
+            regime = str(reading_band(load_regime_rules(), "us_ad", ad_r)["label"])
             return {
                 "advancers": adv,
                 "decliners": dec,
