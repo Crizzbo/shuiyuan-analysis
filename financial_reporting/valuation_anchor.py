@@ -48,6 +48,8 @@ def corridor_anchor(valuation: Optional[Dict[str, Any]], scale: float = 1.0) -> 
         # 永续期折现率（贝塔回归到成熟水平后的长期资本成本）；只有一个折现率的简化模型用它
         "terminal_discount_rate": round(float(terminal_discount_pct) / 100.0, 4),
         "growth_rates": [round(float(g) / 100.0, 4) for g in growth_pct],
+        # 终值现金流占第 10 年现金流的比例（永续期再投资上限）；只有一个折现率的简化模型按同一比例下调终值
+        "terminal_cash_flow_ratio": float((base.get("terminal_reinvestment") or {}).get("terminal_cash_flow_ratio") or 1.0),
         # 首年预测现金流按首年增速折回当年，作为反推增速的起点现金流
         "owner_fcf_m": first_cf / (1.0 + g0) if (1.0 + g0) > 0 else 0.0,
         "forecast_m": forecast_scaled,
@@ -96,6 +98,21 @@ def anchor_flat_growth(anchor: Dict[str, Any], years: int) -> float:
     for g in path:
         compound *= 1.0 + g
     return round(compound ** (1.0 / len(path)) - 1.0, 4) if compound > 0 else round(sum(path) / len(path), 4)
+
+
+def apply_terminal_cash_flow_ratio(result: Dict[str, Any], inputs: Dict[str, Any], ratio: float) -> Dict[str, Any]:
+    """固定期限现金流折现（fixed_dcf）按估值区间中性情景的终值现金流比例下调终值。
+
+    终值 = 末年现金流 ×（1 + 永续增速）÷（折现率 − 永续增速），折回 years 年；比例小于 1 时扣减差额，
+    与计算器同一公式。ratio 不在 (0, 1) 内时原样返回。
+    """
+    if not (0.0 < ratio < 1.0):
+        return result
+    cf, g, r, tg, n = (float(inputs[k]) for k in ("cash_flow", "growth_rate", "discount_rate", "terminal_growth", "years"))
+    cut = (1.0 - ratio) * cf * (1.0 + g) ** n * (1.0 + tg) / (r - tg) / (1.0 + r) ** n
+    equity = float(result["equity_value"]) - cut
+    return dict(result, enterprise_value=float(result["enterprise_value"]) - cut, equity_value=equity,
+                value_per_share=equity / float(inputs["shares"]), terminal_cash_flow_ratio=round(ratio, 4))
 
 
 def anchor_net_debt_m(anchor: Dict[str, Any]) -> float:

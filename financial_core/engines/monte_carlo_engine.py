@@ -69,6 +69,8 @@ class MonteCarloDCFInput:
         terminal_g_mean: 永续增长均值 (例如 0.025 代表 2.5%).
         terminal_g_std: 永续增长标准差.
         terminal_g_max: 永续增长上限 (严禁超过长期名义 GDP 增速).
+        terminal_cash_flow_ratio: 终值所用现金流占末年现金流的比例（永续增长需要持续投入，
+            与估值区间中性情景的永续期再投资上限同一比例；默认 1 不调整）.
         currency_symbol: 自适应货币符号 (如 '$' 或 '¥').
         market: 标的市场 ('US', 'JP', 'CN').
     """
@@ -89,6 +91,7 @@ class MonteCarloDCFInput:
     terminal_g_mean: float = 0.025
     terminal_g_std: float = 0.005
     terminal_g_max: float = 0.040
+    terminal_cash_flow_ratio: float = 1.0
     currency_symbol: Optional[str] = None
     market: Optional[str] = None
 
@@ -396,7 +399,7 @@ class MonteCarloValuationEngine:
         pv_discrete = np.sum(cf_matrix * discount_factors, axis=1)
 
         # 5. Gordon 终值贴现
-        terminal_cf = cf_matrix[:, -1] * (1.0 + g_term_samples)
+        terminal_cf = cf_matrix[:, -1] * params.terminal_cash_flow_ratio * (1.0 + g_term_samples)
         denom = np.maximum(0.01, wacc_samples - g_term_samples)
         tv = terminal_cf / denom
         pv_tv = tv / np.power(1.0 + wacc_samples, years)

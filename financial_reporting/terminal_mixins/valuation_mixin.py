@@ -803,6 +803,19 @@ class TerminalValuationMixin:
                 "因为后面会整体扣掉净负债，避免利息和债务各扣一次"
             )
 
+        # 永续期再投资上限（参数 terminal_reinvestment）：永续增长要持续投入，终值现金流不高于
+        # 末年税后营业利润 ×（1 − 永续增速 ÷ 新增投资回报率）；新增投资回报率取永续期折现率与现有投入资本回报率中较高者
+        terminal_reinvestment = None
+        if (load_valuation_params()["terminal_reinvestment"]["enabled"] and not use_residual_income
+                and adj_cash_flow is None and growth_basis != "USER_CUSTOM" and op_inc is not None and op_inc > 0):
+            roc_pct = multiples_dict.get("roic_pct")
+            if roc_pct is None:
+                roc_pct = multiples_dict.get("nopat_to_assets_pct")
+            terminal_reinvestment = {
+                "nopat": round(op_inc * (1.0 - tax_rate), 2),
+                "return_on_capital": round(float(roc_pct) / 100.0, 6) if roc_pct is not None else None,
+            }
+
         try:
             corridor_res = execute_corridor_valuation(
                 calculate,
@@ -819,9 +832,19 @@ class TerminalValuationMixin:
                 long_run_ke_dec=float(long_run_calc["result"]["cost_of_equity"]),
                 adj_discount_rate=adj_discount_rate,
                 scenarios=scenario_params,
+                terminal_reinvestment=terminal_reinvestment,
             )
         except Exception as exc:
             return self.error_envelope("DCF_CALCULATION_FAILED", f"多阶段 DCF 估值计算失败: {exc}", 400)
+        reinvest_info = corridor_res["corridor_block"]["base_fair_value"].get("terminal_reinvestment")
+        if reinvest_info and reinvest_info["terminal_cash_flow_ratio"] < 1.0:
+            base_block = corridor_res["corridor_block"]["base_fair_value"]
+            valuation_diagnostics.append(
+                f"永续期再投资：永续增长 {base_block['terminal_growth_pct']:.1f}% 需要持续投入，新增投资回报率按 "
+                f"{reinvest_info['return_on_new_capital_pct']:.1f}%（永续期折现率与现有投入资本回报率取高者），"
+                f"终值现金流不高于末年税后营业利润的 {(1.0 - base_block['terminal_growth_pct'] / reinvest_info['return_on_new_capital_pct']) * 100:.0f}%，"
+                f"按第 10 年现金流的 {reinvest_info['terminal_cash_flow_ratio'] * 100:.0f}% 计"
+            )
 
         wacc_block["growth_basis"] = corridor_res["growth_basis"]
         wacc_block["discount_rate_used_pct"] = round(corridor_res["base_discount_rate"] * 100.0, 2)

@@ -5,7 +5,9 @@ import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from financial_core.engines.valuation_corridor_builder import IMPLIED_GROWTH_BOUNDS
-from financial_reporting.valuation_anchor import anchor_flat_growth, anchor_net_debt_m, implied_growth
+from financial_reporting.valuation_anchor import (
+    anchor_flat_growth, anchor_net_debt_m, apply_terminal_cash_flow_ratio, implied_growth,
+)
 from financial_core.engines.valuation_params import load_valuation_params
 from financial_core.engines.industry_catalog_data import INDUSTRY_RECORDS
 
@@ -227,7 +229,7 @@ def compute_valuation_and_credit_models(
         t0 = time.perf_counter()
         fixed_years = 5
         anchor_nd = anchor_net_debt_m(anchor)
-        m5 = calculate("fixed_dcf", {
+        fixed_inputs = {
             "cash_flow": anchor["owner_fcf_m"],
             "growth_rate": anchor_flat_growth(anchor, fixed_years),
             "discount_rate": anchor["terminal_discount_rate"],
@@ -236,7 +238,9 @@ def compute_valuation_and_credit_models(
             "debt": max(0.0, anchor_nd),
             "shares": facts["shares_m"],
             "years": fixed_years,
-        })
+        }
+        m5 = calculate("fixed_dcf", fixed_inputs)
+        m5["result"] = apply_terminal_cash_flow_ratio(m5["result"], fixed_inputs, anchor.get("terminal_cash_flow_ratio", 1.0))
         models_results.append(with_input_basis({
             "model_id": "fixed_dcf",
             "name_zh": "固定离散期限现金流折现",

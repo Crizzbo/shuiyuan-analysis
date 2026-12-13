@@ -395,6 +395,7 @@ def compute_quant_and_timing_models(
                 wacc_max=max(MonteCarloDCFInput.wacc_max, mc_rate),
                 terminal_g_mean=t_growth,
                 terminal_g_std=0.005,
+                terminal_cash_flow_ratio=anchor.get("terminal_cash_flow_ratio", 1.0),
             ),
             iterations=5000,
             random_seed=42,

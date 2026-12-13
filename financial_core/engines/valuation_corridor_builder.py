@@ -428,6 +428,18 @@ def _driver_fields(driver: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
+def _reinvestment_fields(info: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """中性情景终值现金流的再投资上限（金额同估值口径）；未启用时为 None。"""
+    if not info:
+        return None
+    return {
+        "final_year_nopat": round(float(info["final_year_nopat"]), 2),
+        "return_on_new_capital_pct": round(float(info["return_on_new_capital"]) * 100, 2),
+        "cash_flow_ceiling": round(float(info["cash_flow_ceiling"]), 2),
+        "terminal_cash_flow_ratio": round(float(info["terminal_cash_flow_ratio"]), 4),
+    }
+
+
 IMPLIED_GROWTH_BOUNDS = (-0.30, 0.80)  # 反推增速的搜索区间；超出即如实说明“低于/高于”
 
 
@@ -528,6 +540,7 @@ def execute_corridor_valuation(
     adj_discount_rate: Optional[float],
     scenarios: Dict[str, Any],
     after_tax_interest: float = 0.0,
+    terminal_reinvestment: Optional[Dict[str, Optional[float]]] = None,
 ) -> Dict[str, Any]:
     """执行三态剩余收益 (银行/保险) 或多阶段 FCFF DCF 测算，组装估值走廊与安全边际评级.
 
@@ -536,6 +549,10 @@ def execute_corridor_valuation(
 
     after_tax_interest：企业自由现金流口径下加回的税后利息。年报自由现金流（经营现金流 − 资本开支）
     已扣利息，企业价值随后又整体扣净负债，不加回就会把债务算两遍。三个情景与反推增速同样加回。
+
+    terminal_reinvestment：{"nopat": 当年税后营业利润, "return_on_capital": 现有投入资本回报率或 None}。
+    传入时企业自由现金流折现的终值现金流不高于末年税后营业利润 ×（1 − 永续增速 ÷ 新增投资回报率）
+    （参数 terminal_reinvestment）；三个情景、回落参考价与反推增速同一规则。
     """
     base_r = scenarios["base_discount_rate"]
     cons_r = scenarios["cons_discount_rate"]
@@ -605,26 +622,44 @@ def execute_corridor_valuation(
         opt_cash_flow = round(fcf + ati, 2)
         w = scenarios.get("cyclical_current_weight_in_base", 1.0)
         base_cash_flow = round(w * opt_cash_flow + (1.0 - w) * cons_cash_flow, 2)
+        drivers_by_scenario = scenarios.get("growth_drivers") or {}
+
+        def reinvest_kw(scenario: Optional[str], horizon: int) -> Dict[str, Any]:
+            """永续期再投资上限的参数；scenario 为 None（反推增速）时税后营业利润随现金流路径增长。"""
+            if not terminal_reinvestment or terminal_reinvestment.get("nopat") is None:
+                return {}
+            kw: Dict[str, Any] = {"nopat": terminal_reinvestment["nopat"]}
+            if terminal_reinvestment.get("return_on_capital") is not None:
+                kw["return_on_capital"] = terminal_reinvestment["return_on_capital"]
+            revenue = (drivers_by_scenario.get(scenario) or {}).get("revenue_growth") if scenario else None
+            if revenue and len(revenue) == horizon:
+                kw["nopat_growth_rates"] = list(revenue)
+            return kw
+
         dcf_base = calc_fn("multistage_dcf", {
             "cash_flow": base_cash_flow, "growth_rates": base_g, "discount_rate": base_r,
             "terminal_discount_rate": scenarios["base_terminal_discount_rate"],
             "terminal_growth": base_tg, "shares": shares, "net_debt": fcff_net_debt, "scope": "FCFF",
+            **reinvest_kw("base", len(base_g)),
         })
         dcf_cons = calc_fn("multistage_dcf", {
             "cash_flow": cons_cash_flow, "growth_rates": cons_g, "discount_rate": cons_r,
             "terminal_discount_rate": scenarios["cons_terminal_discount_rate"],
             "terminal_growth": cons_tg, "shares": shares, "net_debt": fcff_net_debt, "scope": "FCFF",
+            **reinvest_kw("conservative", len(cons_g)),
         })
         dcf_opt = calc_fn("multistage_dcf", {
             "cash_flow": opt_cash_flow, "growth_rates": opt_g, "discount_rate": opt_r,
             "terminal_discount_rate": scenarios["opt_terminal_discount_rate"],
             "terminal_growth": opt_tg, "shares": shares, "net_debt": fcff_net_debt, "scope": "FCFF",
+            **reinvest_kw("optimistic", len(opt_g)),
         })
         norm_r, norm_terminal_r = scenarios["normalized_discount_rate"], scenarios["normalized_terminal_discount_rate"]
         dcf_norm = None if norm_r is None else calc_fn("multistage_dcf", {
             "cash_flow": base_cash_flow, "growth_rates": base_g, "discount_rate": norm_r,
             "terminal_discount_rate": norm_terminal_r,
             "terminal_growth": base_tg, "shares": shares, "net_debt": fcff_net_debt, "scope": "FCFF",
+            **reinvest_kw("base", len(base_g)),
         })
         sc_cons_g, sc_base_g, sc_opt_g = cons_g, base_g, opt_g
 
@@ -650,6 +685,7 @@ def execute_corridor_valuation(
         solve_kw = dict(
             horizon=len(base_g), terminal_growth=base_tg, cash_flow=base_cash_flow, discount_rate=base_r,
             terminal_discount_rate=scenarios["base_terminal_discount_rate"], shares=shares, net_debt=float(net_debt or 0.0),
+            **reinvest_kw(None, len(base_g)),
         )
         implied, status = solve_implied_growth(calc_fn, cur_price=cur_price, **solve_kw)
         values = {"conservative": floor_val, "base": fair_val, "optimistic": target_val}
@@ -712,6 +748,7 @@ def execute_corridor_valuation(
             "growth_rates_pct": [round(r * 100, 1) for r in sc_base_g],
             **_driver_fields(drivers.get("base")),
             "forecast": dcf_base["result"].get("forecast", []),
+            "terminal_reinvestment": _reinvestment_fields(dcf_base["result"].get("terminal_reinvestment")),
             "label": "中性公允价",
             "scenario_status": "FAIR_VALUE_ANCHOR",
             "scenario_tag": "公允基准",
