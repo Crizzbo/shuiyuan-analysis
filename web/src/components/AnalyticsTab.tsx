@@ -120,7 +120,7 @@ export function AnalyticsTab({
               <h1 className="text-xl font-black text-[var(--text-primary)] tracking-tight">
                 {stockView === 'new' ? '个股分析' : '标的深度投研与估值模型台'}
               </h1>
-              <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-bold font-mono">
+              <span className="text-xs px-2.5 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-bold font-mono">
                 {candidatesData?.universe_listed_total
                   ? `上市股票 ${formatNumber(candidatesData.universe_listed_total)} 只${candidatesData.universe_extra_assets ? ` + 基金与商品 ${candidatesData.universe_extra_assets} 只` : ''}`
                   : `全量 ${formatNumber(candidatesData?.universe_total ?? candidatesData?.total ?? 0)} 标的`}
@@ -135,7 +135,7 @@ export function AnalyticsTab({
         </div>
         {/* 以下状态取自原版页面的分析结果，只在原版页面显示；个股分析自己的数据就绪情况见页面内 */}
         {stockView === 'classic' && (
-        <div className="text-[11px] text-[var(--text-muted)] font-mono flex flex-wrap items-center gap-2.5">
+        <div className="text-xs text-[var(--text-muted)] font-mono flex flex-wrap items-center gap-2.5">
           <span className={`font-semibold flex items-center gap-1.5 px-2.5 py-1 rounded-full border ${statusBadgeCls}`}>
             <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse" />
             <span>{statusBadgeText}</span>
@@ -155,7 +155,7 @@ export function AnalyticsTab({
             当前标的: <span className="font-mono font-bold text-sky-700 dark:text-sky-300">{selectedTicker || '未选择'}</span>
           </span>
           {analysis?.company_name && (
-            <span className="text-[11px] text-[var(--text-muted)] truncate max-w-[130px] sm:max-w-xs">
+            <span className="text-xs text-[var(--text-muted)] truncate max-w-[130px] sm:max-w-xs">
               · {analysis.company_name}
             </span>
           )}
@@ -255,7 +255,7 @@ export function AnalyticsTab({
               个股页默认显示上面的个股分析；原版只在用户切回时加载，不再增加新内容，确认停用后整体清理。 */}
           <div className="ice-panel flex flex-wrap items-center justify-between gap-3 p-2.5 rounded-xl shadow-xs sticky top-[49px] z-30">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] text-[var(--text-muted)] font-medium mr-1">工作台导航:</span>
+              <span className="text-xs text-[var(--text-muted)] font-medium mr-1">工作台导航:</span>
               <button type="button" onClick={() => scrollToSection('sec-header')} className={DEFAULT_NAV_CLS}>
                 <span>标的概览</span>
               </button>
@@ -310,7 +310,7 @@ export function AnalyticsTab({
                 className="px-2.5 py-1 rounded-lg text-xs font-bold bg-sky-50/90 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900/70 text-sky-900 dark:text-sky-200 border border-sky-200 dark:border-sky-800 cursor-pointer transition-all flex items-center gap-1.5 shadow-2xs"
               >
                 <span>25项量化指标</span>
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-gradient-to-r from-sky-600 to-blue-600 text-white font-mono">
+                <span className="px-1.5 py-0.2 rounded-full text-xs bg-gradient-to-r from-sky-600 to-blue-600 text-white font-mono">
                   {suite24Data?.total_models ? `${suite24Data.total_models}项` : '25项'}
                 </span>
               </button>

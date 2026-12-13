@@ -404,7 +404,7 @@ export function IntelligenceTab({
                 事件情报
               </h1>
               {rumorCount > 0 && (
-                <span className="text-[10px] px-2 py-0.5 rounded-full font-bold flame-badge flex items-center gap-1">
+                <span className="text-xs px-2 py-0.5 rounded-full font-bold flame-badge flex items-center gap-1">
                   <ShieldCheckIcon className="w-3 h-3" />
                   <span>{rumorCount} 条待核实传闻</span>
                 </span>
@@ -465,7 +465,7 @@ export function IntelligenceTab({
             }`}
           >
             <div className="flex items-center justify-between gap-1">
-              <span className="text-[11px] font-semibold text-[var(--text-secondary)] truncate">
+              <span className="text-xs font-semibold text-[var(--text-secondary)] truncate">
                 {card.title}
               </span>
             </div>
@@ -479,7 +479,7 @@ export function IntelligenceTab({
                   style={{ width: `${card.ratio}%` }}
                 />
               </div>
-              <div className="text-[10px] text-[var(--text-muted)] truncate">{card.sub}</div>
+              <div className="text-xs text-[var(--text-muted)] truncate">{card.sub}</div>
             </div>
           </button>
         ))}
@@ -500,7 +500,7 @@ export function IntelligenceTab({
             <TargetIcon className="w-3.5 h-3.5" />
             <span>全部消息</span>
             <span
-              className={`text-[10px] px-2 py-0.5 rounded-full font-mono ${
+              className={`text-xs px-2 py-0.5 rounded-full font-mono ${
                 activeView === 'radar'
                   ? 'bg-white/20 text-white'
                   : 'bg-sky-100/80 dark:bg-slate-800 text-sky-700 dark:text-sky-300'
@@ -522,7 +522,7 @@ export function IntelligenceTab({
             <NewspaperIcon className="w-3.5 h-3.5" />
             <span>消息原文流水</span>
             <span
-              className={`text-[10px] px-2 py-0.5 rounded-full font-mono ${
+              className={`text-xs px-2 py-0.5 rounded-full font-mono ${
                 activeView === 'news'
                   ? 'bg-white/20 text-white'
                   : 'bg-sky-100/80 dark:bg-slate-800 text-sky-700 dark:text-sky-300'
@@ -533,7 +533,7 @@ export function IntelligenceTab({
           </button>
         </div>
 
-        <div className="flex items-center gap-2 text-[11px] font-mono text-[var(--text-muted)] px-1">
+        <div className="flex items-center gap-2 text-xs font-mono text-[var(--text-muted)] px-1">
           <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse" />
           <span>
             消息分布在 {data?.available_dates?.length ?? 0} 个日期 · 点击消息卡片查看详情

@@ -42,7 +42,7 @@ export const SotpImpactBox: React.FC<SotpImpactBoxProps> = ({ sotp, style }) => 
             <span
               key={si}
               style={{
-                fontSize: '0.72rem',
+                fontSize: '0.75rem',
                 padding: '2px 8px',
                 background: 'rgba(0, 188, 212, 0.15)',
                 color: '#80deea',

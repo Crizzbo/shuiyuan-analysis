@@ -27,14 +27,14 @@ export function FinancialStatementsSection({
           <h3 className="text-sm font-bold text-[var(--text-primary)]">
             {isManual ? '财务三表与平账核验（人工整理资料）' : '官方财务三表底稿与平账核验 (Three-Statement Audit)'}
           </h3>
-          <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+          <p className="text-xs text-[var(--text-muted)] mt-0.5">
             原档来源: {facts?.source_filing || audit?.source_filing || '待补全官方披露'}
             {isManual ? '（人工整理、未与原件核对）' : ''}
             {(facts?.period_end || audit?.period) ? ` · 会计期: ${facts?.period_end || audit?.period}` : ''}
           </p>
         </div>
         <span
-          className={`text-[11px] px-2.5 py-0.5 rounded-full font-semibold border ${
+          className={`text-xs px-2.5 py-0.5 rounded-full font-semibold border ${
             audit?.balance_sheet_balanced === true
               ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-700'
               : audit?.balance_sheet_balanced === false

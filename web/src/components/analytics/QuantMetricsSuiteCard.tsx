@@ -136,7 +136,7 @@ export function QuantMetricsSuiteCard({
                       <button
                         type="button"
                         onClick={() => onOpenKnowledge({ category: 'metric' })}
-                        className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 font-medium cursor-pointer transition-colors"
+                        className="text-xs px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 font-medium cursor-pointer transition-colors"
                       >
                         📖 指标公式辞典
                       </button>
@@ -213,7 +213,7 @@ export function QuantMetricsSuiteCard({
                     className="ice-block p-3 rounded-xl relative group flex flex-col justify-between"
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <div className="text-[10px] text-[var(--text-muted)] font-medium">{item.title}</div>
+                      <div className="text-xs text-[var(--text-muted)] font-medium">{item.title}</div>
                       <InfoTooltip
                         title={`${item.title} 详细说明`}
                         size="sm"
@@ -224,14 +224,14 @@ export function QuantMetricsSuiteCard({
                           <span className="font-bold text-xs text-[var(--text-primary)]">
                             {item.title}
                           </span>
-                          <span className="text-[9px] px-1.5 py-0.2 rounded bg-sky-50/90 dark:bg-slate-800/90 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-slate-700 font-medium shrink-0">
+                          <span className="text-xs px-1.5 py-0.2 rounded bg-sky-50/90 dark:bg-slate-800/90 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-slate-700 font-medium shrink-0">
                             {item.role}
                           </span>
                         </div>
-                        <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                        <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                           {item.detail}
                         </p>
-                        <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
+                        <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-xs text-[var(--text-secondary)] leading-relaxed">
                           <span className="font-semibold text-[var(--text-primary)]">【参数反映情况】：</span>
                           {item.param_reflection}
                         </div>
@@ -240,7 +240,7 @@ export function QuantMetricsSuiteCard({
                     <div className={`text-sm font-bold font-mono ${item.valColor} mt-1`}>
                       {item.value}
                     </div>
-                    <div className="text-[10px] text-[var(--text-secondary)] mt-0.5">{item.sub}</div>
+                    <div className="text-xs text-[var(--text-secondary)] mt-0.5">{item.sub}</div>
                   </div>
                 )
               })}
@@ -255,7 +255,7 @@ export function QuantMetricsSuiteCard({
                     核心量化指标 · 投研文字总览
                   </h4>
                 </div>
-                <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-sky-50/90 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-500/30 font-mono">
+                <span className="text-xs px-2 py-0.5 rounded-full font-bold bg-sky-50/90 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-500/30 font-mono">
                   25 项指标交叉核算
                 </span>
               </div>
@@ -269,11 +269,11 @@ export function QuantMetricsSuiteCard({
                       <span className="w-2 h-2 rounded-full bg-sky-400" />
                       <span>估值定价与市场预期差</span>
                     </span>
-                    <span className="text-[10px] font-mono text-[var(--text-secondary)]">
+                    <span className="text-xs font-mono text-[var(--text-secondary)]">
                       {mDcf?.status === 'CALCULATED_VERIFIED' ? (mDcf.output_summary?.split('·')?.[0]?.trim() || 'DCF已实算') : isNonCorp ? '非企业免测' : '待补三表'}
                     </span>
                   </div>
-                  <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                  <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                     {mReverseDcf?.output_summary ? `${mReverseDcf.output_summary}。` : ''}
                     {mDcf?.executive_takeaway || '暂不可用'}
                   </p>
@@ -286,11 +286,11 @@ export function QuantMetricsSuiteCard({
                       <span className="w-2 h-2 rounded-full bg-sky-400" />
                       <span>资本效率与杜邦拆解</span>
                     </span>
-                    <span className="text-[10px] font-mono text-[var(--text-secondary)]">
+                    <span className="text-xs font-mono text-[var(--text-secondary)]">
                       {mDupont?.status === 'CALCULATED_VERIFIED' ? (mDupont.output_summary?.split('·')?.[0]?.trim() || 'ROE已核验') : mDupont?.status === 'NOT_APPLICABLE_NON_CORPORATE' ? '非企业免测' : '待补三表'}
                     </span>
                   </div>
-                  <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                  <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                     {mWacc?.output_summary ? `${mWacc.output_summary}。` : ''}
                     {mDupont?.executive_takeaway || '暂不可用'}
                   </p>
@@ -303,11 +303,11 @@ export function QuantMetricsSuiteCard({
                       <span className="w-2 h-2 rounded-full bg-sky-400" />
                       <span>资产负债结构与偿债分析</span>
                     </span>
-                    <span className="text-[10px] font-mono text-[var(--text-secondary)]">
+                    <span className="text-xs font-mono text-[var(--text-secondary)]">
                       {balanceTile.value}
                     </span>
                   </div>
-                  <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                  <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                     {mAltman?.output_summary ? `${mAltman.output_summary}。` : ''}
                     {balanceTile.reflection}
                   </p>
@@ -320,11 +320,11 @@ export function QuantMetricsSuiteCard({
                       <span className="w-2 h-2 rounded-full bg-sky-400" />
                       <span>自由现金流与盈利质量</span>
                     </span>
-                    <span className="text-[10px] font-mono text-[var(--text-secondary)]">
+                    <span className="text-xs font-mono text-[var(--text-secondary)]">
                       {mBuffett?.status === 'CALCULATED_VERIFIED' ? (mBuffett.output_summary?.split('·')?.[0]?.trim() || '盈余已实算') : mBuffett?.status === 'NOT_APPLICABLE_NON_CORPORATE' ? '非企业免测' : '待补三表'}
                     </span>
                   </div>
-                  <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                  <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                     {mBuffett?.output_summary ? `${mBuffett.output_summary}。` : ''}
                     {mBuffett?.executive_takeaway || '暂不可用'}
                   </p>
@@ -360,7 +360,7 @@ export function QuantMetricsSuiteCard({
                 {/* 分类筛选器与全量展开/收起按钮 */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] text-[var(--text-muted)] font-medium mr-1">分类过滤:</span>
+                    <span className="text-xs text-[var(--text-muted)] font-medium mr-1">分类过滤:</span>
                     {[
                       { key: 'ALL', label: '全部指标 (25)' },
                       { key: '估值走廊模型群', label: '估值走廊指标 (7)' },
@@ -436,26 +436,26 @@ export function QuantMetricsSuiteCard({
                                         {m.name_zh}
                                       </span>
                                     </div>
-                                    <span className="text-[9px] px-1.5 py-0.2 rounded bg-sky-50/90 dark:bg-slate-800/90 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-slate-700 font-medium shrink-0">
+                                    <span className="text-xs px-1.5 py-0.2 rounded bg-sky-50/90 dark:bg-slate-800/90 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-slate-700 font-medium shrink-0">
                                       {m.category}
                                     </span>
                                   </div>
 
-                                  <div className="text-[11px] text-[var(--text-secondary)] leading-relaxed space-y-0.5">
-                                    <span className="text-[10px] font-bold text-[var(--text-primary)] block">【指标用途与金融含义】：</span>
+                                  <div className="text-xs text-[var(--text-secondary)] leading-relaxed space-y-0.5">
+                                    <span className="text-xs font-bold text-[var(--text-primary)] block">【指标用途与金融含义】：</span>
                                     <p>{m.theory_origin}</p>
                                   </div>
 
                                   {m.executive_takeaway && (
-                                    <div className="text-[11px] text-[var(--text-secondary)] leading-relaxed bg-[var(--bg-card)]/80 border-l-2 border-sky-500 p-2 rounded-r-lg space-y-0.5">
-                                      <span className="text-[10px] font-bold text-sky-700 dark:text-sky-300 block">【投研研判与启示】：</span>
+                                    <div className="text-xs text-[var(--text-secondary)] leading-relaxed bg-[var(--bg-card)]/80 border-l-2 border-sky-500 p-2 rounded-r-lg space-y-0.5">
+                                      <span className="text-xs font-bold text-sky-700 dark:text-sky-300 block">【投研研判与启示】：</span>
                                       <p>{m.executive_takeaway}</p>
                                     </div>
                                   )}
 
                                   {m.core_param_reflection && (
-                                    <div className="text-[11px] text-[var(--text-secondary)] leading-relaxed bg-[var(--bg-card)]/80 p-2 rounded-lg border border-[var(--border-color)]/60 space-y-1">
-                                      <span className="text-[10px] font-bold text-[var(--text-primary)] block">【核心参数反映情况】：</span>
+                                    <div className="text-xs text-[var(--text-secondary)] leading-relaxed bg-[var(--bg-card)]/80 p-2 rounded-lg border border-[var(--border-color)]/60 space-y-1">
+                                      <span className="text-xs font-bold text-[var(--text-primary)] block">【核心参数反映情况】：</span>
                                       <p>{m.core_param_reflection}</p>
                                     </div>
                                   )}
@@ -463,11 +463,11 @@ export function QuantMetricsSuiteCard({
                               </div>
 
                               <div className="flex items-center gap-1.5 shrink-0">
-                                <span className="text-[10px] px-1.5 py-0.2 rounded font-mono text-[var(--text-muted)] bg-[var(--surface-color)] border border-[var(--border-color)]">
+                                <span className="text-xs px-1.5 py-0.2 rounded font-mono text-[var(--text-muted)] bg-[var(--surface-color)] border border-[var(--border-color)]">
                                   {formatNumber(m.execution_ms, { digits: 1 })} ms
                                 </span>
                                 <span
-                                  className={`flex items-center gap-0.5 text-[10px] px-1.5 py-0.2 rounded font-semibold border ${
+                                  className={`flex items-center gap-0.5 text-xs px-1.5 py-0.2 rounded font-semibold border ${
                                     m.status === 'CALCULATED_VERIFIED'
                                       ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/35'
                                       : m.status === 'SINGLE_PERIOD_PARTIAL'
@@ -498,12 +498,12 @@ export function QuantMetricsSuiteCard({
                             {/* 测算成果摘要 */}
                             <div className="p-2 rounded-lg bg-[var(--surface-color)] border border-[var(--border-color)]/70 flex items-center justify-between gap-2">
                               <div className="min-w-0">
-                                <div className="text-[9px] text-[var(--text-muted)] font-medium">测算成果</div>
+                                <div className="text-xs text-[var(--text-muted)] font-medium">测算成果</div>
                                 <div className="text-xs font-mono font-bold text-[var(--text-primary)] truncate mt-0.5">
                                   {m.output_summary}
                                 </div>
                               </div>
-                              <span className="text-[9px] px-1.5 py-0.2 rounded bg-[var(--bg-card)] text-[var(--text-secondary)] border border-[var(--border-color)] font-medium shrink-0">
+                              <span className="text-xs px-1.5 py-0.2 rounded bg-[var(--bg-card)] text-[var(--text-secondary)] border border-[var(--border-color)] font-medium shrink-0">
                                 {m.category.replace('群', '')}
                               </span>
                             </div>
@@ -512,7 +512,7 @@ export function QuantMetricsSuiteCard({
                             {params.length > 0 && (
                               <div className="space-y-2 pt-1 border-t border-[var(--border-color)]/50">
                                 <div className="flex items-center justify-between text-xs">
-                                  <span className="font-semibold text-[var(--text-secondary)] text-[11px] flex items-center gap-1">
+                                  <span className="font-semibold text-[var(--text-secondary)] text-xs flex items-center gap-1">
                                     <span>参数构成 ({params.length} 项)</span>
                                   </span>
                                     <button
@@ -523,7 +523,7 @@ export function QuantMetricsSuiteCard({
                                           [m.model_id]: !isExpanded,
                                         }))
                                       }}
-                                      className="text-[11px] text-sky-700 dark:text-sky-300 hover:text-sky-900 dark:hover:text-sky-100 font-medium cursor-pointer flex items-center gap-1"
+                                      className="text-xs text-sky-700 dark:text-sky-300 hover:text-sky-900 dark:hover:text-sky-100 font-medium cursor-pointer flex items-center gap-1"
                                     >
                                       <span>{isExpanded ? '收起参数' : '展开参数解读'}</span>
                                       {isExpanded ? <ChevronUpIcon className="w-3 h-3" /> : <ChevronDownIcon className="w-3 h-3" />}
@@ -558,10 +558,10 @@ export function QuantMetricsSuiteCard({
                                           >
                                             <div className="flex flex-wrap items-center justify-between gap-2">
                                               <div className="flex items-center gap-1.5 min-w-0">
-                                                <span className="font-bold text-[var(--text-primary)] text-[11px]">
+                                                <span className="font-bold text-[var(--text-primary)] text-xs">
                                                   {param.param_name}
                                                 </span>
-                                                <span className="text-[9px] font-mono text-[var(--text-muted)]">
+                                                <span className="text-xs font-mono text-[var(--text-muted)]">
                                                   ({param.param_key})
                                                 </span>
                                               </div>
@@ -569,23 +569,23 @@ export function QuantMetricsSuiteCard({
                                                 <span className="font-mono font-bold text-xs text-[var(--text-primary)]">
                                                   {param.param_value}
                                                 </span>
-                                                <span className={`text-[9px] px-1.5 py-0.2 rounded border font-medium ${statusBg}`}>
+                                                <span className={`text-xs px-1.5 py-0.2 rounded border font-medium ${statusBg}`}>
                                                   {statusText}
                                                 </span>
                                               </div>
                                             </div>
 
-                                            <div className="text-[10px] text-[var(--text-muted)] flex items-center gap-1.5">
+                                            <div className="text-xs text-[var(--text-muted)] flex items-center gap-1.5">
                                               <span>基准:</span>
                                               <span className="font-mono text-[var(--text-primary)]">{param.benchmark_range}</span>
                                             </div>
 
-                                            <div className="text-[10px] text-[var(--text-secondary)] bg-[var(--bg-card)] p-1.5 rounded border border-[var(--border-color)]/40 leading-relaxed">
+                                            <div className="text-xs text-[var(--text-secondary)] bg-[var(--bg-card)] p-1.5 rounded border border-[var(--border-color)]/40 leading-relaxed">
                                               <span className="text-[var(--text-primary)] font-semibold">【参数反映情况】：</span>
                                               {param.economic_intuition}
                                             </div>
 
-                                            <div className="text-[10px] text-[var(--text-primary)] leading-relaxed pl-2 border-l-2 border-sky-400/70 py-0.5">
+                                            <div className="text-xs text-[var(--text-primary)] leading-relaxed pl-2 border-l-2 border-sky-400/70 py-0.5">
                                               <span className="text-sky-700 dark:text-sky-300 font-semibold">【分析启示】：</span>
                                               {param.decision_implication}
                                             </div>

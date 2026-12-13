@@ -96,7 +96,7 @@ export function CandidateListSidebar({
             <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse" />
             标的资产池索引
           </span>
-          <span className="text-[11px] font-mono text-[var(--text-muted)]">
+          <span className="text-xs font-mono text-[var(--text-muted)]">
             {candidatesData?.total ? `共 ${formatNumber(candidatesData.total)} 家` : '加载中…'}
           </span>
         </div>
@@ -126,7 +126,7 @@ export function CandidateListSidebar({
               key={cat.id}
               type="button"
               onClick={() => onAssetCategoryChange(cat.id)}
-              className={`py-1 px-2.5 text-[11px] font-semibold rounded transition-all cursor-pointer text-center whitespace-nowrap ${
+              className={`py-1 px-2.5 text-xs font-semibold rounded transition-all cursor-pointer text-center whitespace-nowrap ${
                 assetCategoryFilter === cat.id
                   ? 'bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-xs'
                   : 'text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300'
@@ -149,7 +149,7 @@ export function CandidateListSidebar({
               key={s.id}
               type="button"
               onClick={() => onSepaStageChange(s.id)}
-              className={`px-2 py-0.5 text-[10px] font-semibold rounded border cursor-pointer transition-all ${
+              className={`px-2 py-0.5 text-xs font-semibold rounded border cursor-pointer transition-all ${
                 sepaStageFilter === s.id
                   ? 'bg-sky-600 text-white border-sky-600'
                   : 'bg-[var(--surface-color)] text-[var(--text-secondary)] border-[var(--border-color)] hover:text-sky-700'
@@ -161,7 +161,7 @@ export function CandidateListSidebar({
           <button
             type="button"
             onClick={onToggleFilingsOnly}
-            className={`px-2 py-0.5 text-[10px] font-semibold rounded border cursor-pointer transition-all ${
+            className={`px-2 py-0.5 text-xs font-semibold rounded border cursor-pointer transition-all ${
               filingsOnly
                 ? 'bg-emerald-600 text-white border-emerald-600'
                 : 'bg-[var(--surface-color)] text-[var(--text-secondary)] border-[var(--border-color)] hover:text-emerald-700'
@@ -173,7 +173,7 @@ export function CandidateListSidebar({
           <button
             type="button"
             onClick={onToggleValueOnly}
-            className={`px-2 py-0.5 text-[10px] font-semibold rounded border cursor-pointer transition-all ${
+            className={`px-2 py-0.5 text-xs font-semibold rounded border cursor-pointer transition-all ${
               valueOnly
                 ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
                 : 'bg-[var(--surface-color)] text-[var(--text-secondary)] border-[var(--border-color)] hover:text-teal-700'
@@ -185,7 +185,7 @@ export function CandidateListSidebar({
           <button
             type="button"
             onClick={onToggleQYoyOnly}
-            className={`px-2 py-0.5 text-[10px] font-semibold rounded border cursor-pointer transition-all ${
+            className={`px-2 py-0.5 text-xs font-semibold rounded border cursor-pointer transition-all ${
               qYoyOnly
                 ? 'bg-amber-600 text-white border-amber-600 shadow-sm'
                 : 'bg-[var(--surface-color)] text-[var(--text-secondary)] border-[var(--border-color)] hover:text-amber-700'
@@ -197,7 +197,7 @@ export function CandidateListSidebar({
           <button
             type="button"
             onClick={onToggleWatchlistOnly}
-            className={`px-2 py-0.5 text-[10px] font-semibold rounded border cursor-pointer transition-all ${
+            className={`px-2 py-0.5 text-xs font-semibold rounded border cursor-pointer transition-all ${
               watchlistOnly
                 ? 'bg-amber-500 text-white border-amber-500'
                 : 'bg-[var(--surface-color)] text-[var(--text-secondary)] border-[var(--border-color)] hover:text-amber-600'
@@ -209,7 +209,7 @@ export function CandidateListSidebar({
             aria-label="候选池排序方式"
             value={sortBy}
             onChange={e => onSortByChange(e.target.value)}
-            className="ml-auto text-[10px] rounded border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-secondary)] px-1.5 py-0.5 cursor-pointer"
+            className="ml-auto text-xs rounded border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-secondary)] px-1.5 py-0.5 cursor-pointer"
           >
             <option value="default">排序: 综合优先</option>
             <option value="value_quality">排序: 价值与ROIC共振</option>
@@ -227,7 +227,7 @@ export function CandidateListSidebar({
         </div>
 
         {/* 实盘资金门槛筛选条（自动按 USD/JPY 换算美股1股与日股100株起购门槛） */}
-        <div className="flex flex-wrap items-center gap-1 pt-0.5 text-[10px]">
+        <div className="flex flex-wrap items-center gap-1 pt-0.5 text-xs">
           <span className="text-[var(--text-muted)] font-semibold mr-0.5">起购预算:</span>
           {([
             { val: null, label: '不限' },
@@ -291,7 +291,7 @@ export function CandidateListSidebar({
           </button>
         </form>
         {searchQuery.trim() && (
-          <div className="pt-2 flex items-center justify-between text-[11px]">
+          <div className="pt-2 flex items-center justify-between text-xs">
             <span className="text-[var(--text-muted)] truncate">目标: {searchQuery.trim().toUpperCase()}</span>
             <button
               type="button"
@@ -359,7 +359,7 @@ export function CandidateListSidebar({
                     <span className="font-mono font-bold text-sm text-[var(--text-primary)]">
                       {item.ticker}
                     </span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded font-medium bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-secondary)]">
+                    <span className="text-xs px-1.5 py-0.2 rounded font-medium bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-secondary)]">
                       {item.market}
                     </span>
                   </div>
@@ -371,7 +371,7 @@ export function CandidateListSidebar({
                         </span>
                         {item.change_percent != null && Number.isFinite(item.change_percent) && (
                           <span
-                            className={`text-[10px] font-bold ${
+                            className={`text-xs font-bold ${
                               item.change_percent >= 0
                                 ? 'text-rose-600 dark:text-rose-400'
                                 : 'text-blue-600 dark:text-sky-400'
@@ -382,7 +382,7 @@ export function CandidateListSidebar({
                         )}
                       </div>
                     ) : (
-                      <span className="text-[10px] text-[var(--text-muted)]">待核验报价</span>
+                      <span className="text-xs text-[var(--text-muted)]">待核验报价</span>
                     )}
                   </div>
                 </div>
@@ -391,7 +391,7 @@ export function CandidateListSidebar({
                   <span className="text-xs text-[var(--text-secondary)] truncate">{item.company_name}</span>
                   {item.industry_name_zh && (
                     <span
-                      className="shrink-0 px-1.5 py-0.2 rounded text-[9px] bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)]"
+                      className="shrink-0 px-1.5 py-0.2 rounded text-xs bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)]"
                       title={item.sec_sic ? `SEC SIC ${item.sec_sic}` : item.industry_name_zh}
                     >
                       {item.industry_name_zh}
@@ -400,7 +400,7 @@ export function CandidateListSidebar({
                 </div>
 
                 {item.valuation_status === 'OK' && (
-                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono">
                     {item.valuation_mode === 'REIT_FFO' && (
                       <span className="px-1.5 py-0.2 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-semibold">
                         REIT FFO
@@ -464,7 +464,7 @@ export function CandidateListSidebar({
                       <span className="text-[var(--text-muted)]">EV/EBIT {formatMultiple(item.ev_to_ebit, { digits: 1 })}</span>
                     )}
                     {item.fundamental_rating && (
-                      <span className="ml-auto text-[9px] font-semibold text-sky-700 dark:text-sky-300">
+                      <span className="ml-auto text-xs font-semibold text-sky-700 dark:text-sky-300">
                         {item.fundamental_rating}
                       </span>
                     )}
@@ -472,7 +472,7 @@ export function CandidateListSidebar({
                 )}
 
                 {(item.vcp_code || item.rs_rank != null || item.dist_to_pivot_pct != null || item.min_entry_cost_jpy != null) && (
-                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-[var(--text-secondary)]">
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono text-[var(--text-secondary)]">
                     {item.rs_rank != null && (
                       <span className="px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800/70 font-semibold">
                         RS {Math.round(item.rs_rank)}
@@ -506,38 +506,38 @@ export function CandidateListSidebar({
                   </div>
                 )}
 
-                <div className="flex items-center justify-between text-[10px] pt-0.5">
+                <div className="flex items-center justify-between text-xs pt-0.5">
                   <div className="flex items-center gap-1.5">
                     <span className="px-1.5 py-0.2 rounded font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
                       {item.readiness_status || (item.has_quote ? '行情已就绪' : '待同步')}
                     </span>
                     {item.asset_category === 'Gold_And_Commodity' ? (
-                      <span className="px-1.5 py-0.2 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-mono text-[9px] font-bold">
+                      <span className="px-1.5 py-0.2 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-mono text-xs font-bold">
                         黄金大宗
                       </span>
                     ) : item.asset_category === 'Broad_Or_Sector_ETF' ? (
-                      <span className="px-1.5 py-0.2 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-mono text-[9px] font-bold">
+                      <span className="px-1.5 py-0.2 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-mono text-xs font-bold">
                         核心ETF
                       </span>
                     ) : item.asset_category === 'Dividend_And_Defensive' ? (
-                      <span className="px-1.5 py-0.2 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-mono text-[9px] font-bold">
+                      <span className="px-1.5 py-0.2 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-mono text-xs font-bold">
                         红利防御
                       </span>
                     ) : item.sepa_stage === 'PIVOT_READY' ? (
-                      <span className="px-1.5 py-0.2 rounded bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 font-mono text-[9px] font-bold">
+                      <span className="px-1.5 py-0.2 rounded bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 font-mono text-xs font-bold">
                         SEPA枢轴就绪
                       </span>
                     ) : item.sepa_stage === 'WATCHLIST' ? (
-                      <span className="px-1.5 py-0.2 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-mono text-[9px] font-bold">
+                      <span className="px-1.5 py-0.2 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-mono text-xs font-bold">
                         二阶形态观察
                       </span>
                     ) : (
-                      <span className="px-1.5 py-0.2 rounded bg-cyan-50 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-800 font-mono text-[9px]">
+                      <span className="px-1.5 py-0.2 rounded bg-cyan-50 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-800 font-mono text-xs">
                         个股追踪
                       </span>
                     )}
                   </div>
-                  <span className="text-[var(--text-muted)] font-mono text-[9px]">
+                  <span className="text-[var(--text-muted)] font-mono text-xs">
                     {item.source_tag.replace('官方备案', '').replace('东证交易所 (JPX) 挂牌', '东证')}
                   </span>
                 </div>

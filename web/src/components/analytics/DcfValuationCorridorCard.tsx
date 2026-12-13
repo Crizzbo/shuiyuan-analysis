@@ -17,7 +17,7 @@ function ValuationSourceBadge({ analysis, isOverride }: { analysis: CompanyAnaly
   return (
     <span
       title={title}
-      className="text-[10px] px-2 py-0.5 rounded bg-[var(--bg-card)] text-[var(--text-secondary)] border border-[var(--border-color)] font-medium"
+      className="text-xs px-2 py-0.5 rounded bg-[var(--bg-card)] text-[var(--text-secondary)] border border-[var(--border-color)] font-medium"
     >
       {text}
     </span>
@@ -185,7 +185,7 @@ export function DcfValuationCorridorCard({
               <div>
                 <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
                   <span>{activeValuation.valuation_model_zh || '相对估值倍数'}</span>
-                  <span className="text-[10px] px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 font-mono">
+                  <span className="text-xs px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 font-mono">
                     RELATIVE_MULTIPLES
                   </span>
                 </h3>
@@ -199,7 +199,7 @@ export function DcfValuationCorridorCard({
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               <div className="ice-block rounded-lg p-2.5">
-                <div className="text-[10px] text-[var(--text-muted)]">
+                <div className="text-xs text-[var(--text-muted)]">
                   {m.ev_to_sales != null ? 'EV / 营业收入 (Sales)' : '市销率 (P / Sales)'}
                 </div>
                 <div className="font-mono font-bold text-sm text-[var(--text-primary)] mt-0.5">
@@ -207,7 +207,7 @@ export function DcfValuationCorridorCard({
                 </div>
               </div>
               <div className="ice-block rounded-lg p-2.5">
-                <div className="text-[10px] text-[var(--text-muted)]">
+                <div className="text-xs text-[var(--text-muted)]">
                   {m.ev_to_ebit != null || m.ev_to_sales != null ? 'EV / EBIT' : '市盈率 (P/E) · 市净率 (P/B)'}
                 </div>
                 <div className="font-mono font-bold text-sm text-[var(--text-primary)] mt-0.5">
@@ -219,13 +219,13 @@ export function DcfValuationCorridorCard({
                 </div>
               </div>
               <div className="ice-block rounded-lg p-2.5">
-                <div className="text-[10px] text-[var(--text-muted)]">毛利率 / 营业利润率</div>
+                <div className="text-xs text-[var(--text-muted)]">毛利率 / 营业利润率</div>
                 <div className="font-mono font-bold text-sm text-[var(--text-primary)] mt-0.5">
                   {formatPct(pr.gross_margin_pct, { digits: 1 })} / {formatPct(pr.operating_margin_pct, { digits: 1 })}
                 </div>
               </div>
               <div className="ice-block rounded-lg p-2.5">
-                <div className="text-[10px] text-[var(--text-muted)]">
+                <div className="text-xs text-[var(--text-muted)]">
                   {m.p_to_fcf != null ? 'P/FCF · 自由现金流率' : 'NOPAT / 总资产'}
                 </div>
                 <div className="font-mono font-bold text-sm text-[var(--text-primary)] mt-0.5">
@@ -301,7 +301,7 @@ export function DcfValuationCorridorCard({
                       setCustomRiskFreeRate(2.7)
                       setCustomTerminalGrowth(1.5)
                     }}
-                    className="px-2.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-700 text-[11px] font-semibold cursor-pointer"
+                    className="px-2.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-700 text-xs font-semibold cursor-pointer"
                   >
                     填入日本 10Y JGB 参考利率 (2.70%)
                   </button>
@@ -362,7 +362,7 @@ export function DcfValuationCorridorCard({
                   ? '剩余收益 (P/B-ROE) 内在价值走廊与估值区间'
                   : '多阶段 DCF 内在价值走廊与估值区间'}
             </span>
-            <span className="text-[10px] px-2 py-0.5 rounded bg-sky-50/90 dark:bg-slate-800/90 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-slate-700 font-medium">
+            <span className="text-xs px-2 py-0.5 rounded bg-sky-50/90 dark:bg-slate-800/90 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-slate-700 font-medium">
               {activeValuation.valuation_mode === 'REIT_FFO'
                 ? `REIT P/FFO ${facts?.p_to_ffo ?? '—'}x · Cap Rate ${facts?.implied_cap_rate_pct ?? '—'}%`
                 : filingVerified
@@ -396,7 +396,7 @@ export function DcfValuationCorridorCard({
           <div className="flex flex-wrap items-center justify-between gap-1.5">
             <div className="font-bold text-xs text-[var(--text-primary)]">估值研判与投资逻辑</div>
             <span
-              className={`text-[10px] px-2 py-0.2 rounded-full font-mono font-bold ${
+              className={`text-xs px-2 py-0.2 rounded-full font-mono font-bold ${
                 mos >= 0
                   ? 'bg-blue-50 dark:bg-sky-950/50 text-blue-600 dark:text-sky-300 border border-blue-200 dark:border-sky-500/35'
                   : 'bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-300 border border-rose-200 dark:border-rose-500/35'
@@ -443,22 +443,22 @@ export function DcfValuationCorridorCard({
                 <div className="flex items-center justify-between">
                   <span className={`text-xs font-bold ${theme.titleCls}`}>{theme.label}</span>
                   <div className="flex items-center gap-1.5">
-                    <span className={`text-[10px] px-1.5 py-0.5 rounded border font-semibold font-mono ${theme.tagCls}`}>
+                    <span className={`text-xs px-1.5 py-0.5 rounded border font-semibold font-mono ${theme.tagCls}`}>
                       {scenario.scenario_tag || theme.defaultTag}
                     </span>
                     <InfoTooltip title={theme.tooltipTitle} size="sm" tone={theme.tooltipTone} panelClassName="w-72 p-3.5">
                       <div className="flex items-center justify-between border-b border-[var(--border-color)]/60 pb-1.5 mb-1.5">
                         <span className={`font-bold text-xs ${theme.titleCls}`}>{theme.tooltipHeading}</span>
-                        <span className={`text-[9px] px-1.5 py-0.2 rounded border font-medium ${theme.tagCls}`}>
+                        <span className={`text-xs px-1.5 py-0.2 rounded border font-medium ${theme.tagCls}`}>
                           {scenario.scenario_tag || theme.defaultTag}
                         </span>
                       </div>
-                      <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">{scenario.description}</p>
-                      <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
+                      <p className="text-xs text-[var(--text-secondary)] leading-relaxed">{scenario.description}</p>
+                      <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-xs text-[var(--text-secondary)] leading-relaxed">
                         <span className="font-semibold text-[var(--text-primary)]">【核心参数反映情况】：</span>
                         {theme.rationale(scenario, marketImplied)}
                       </div>
-                      <div className="mt-2.5 pt-1.5 border-t border-[var(--border-color)]/40 text-[10px] text-[var(--text-muted)] font-mono space-y-0.5">
+                      <div className="mt-2.5 pt-1.5 border-t border-[var(--border-color)]/40 text-xs text-[var(--text-muted)] font-mono space-y-0.5">
                         <div>
                           {isResidualIncome ? 'Ke' : '折现率'}: {scenario.discount_rate_pct}% | 永续: {scenario.terminal_growth_pct}%
                         </div>
@@ -474,7 +474,7 @@ export function DcfValuationCorridorCard({
                 </div>
               </div>
 
-              <div className="mt-3 pt-2.5 border-t border-[var(--border-color)] text-[11px] text-[var(--text-secondary)] space-y-0.5">
+              <div className="mt-3 pt-2.5 border-t border-[var(--border-color)] text-xs text-[var(--text-secondary)] space-y-0.5">
                 <div>{isResidualIncome ? 'Ke 股权成本' : '折现率'}：{scenario.discount_rate_pct}%</div>
                 {scenario.terminal_discount_rate_pct != null && (
                   <div>成熟期折现率：{scenario.terminal_discount_rate_pct}%</div>
@@ -482,7 +482,7 @@ export function DcfValuationCorridorCard({
                 <div>永续增长率：{scenario.terminal_growth_pct}%</div>
                 <div>{isResidualIncome ? '预测 ROE' : '预测增长'}：{scenario.growth_rates_pct.join('%, ')}%</div>
                 {theme.key === 'base_fair_value' && scenario.forecast && scenario.forecast.length > 0 && (
-                  <details className="mt-1.5 text-[11px]">
+                  <details className="mt-1.5 text-xs">
                     <summary className="cursor-pointer text-sky-700 dark:text-sky-300 hover:text-sky-900 dark:hover:text-sky-100 font-medium">
                       查看 {scenario.forecast.length} 年期折现明细
                     </summary>
@@ -518,7 +518,7 @@ export function DcfValuationCorridorCard({
         <div className="flex items-center justify-between">
           <div>
             <div className="text-xs font-bold text-[var(--text-primary)]">情景敏感性参数动态校准与压力测试</div>
-            <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
+            <div className="text-xs text-[var(--text-muted)] mt-0.5">
               支持在官方财报自动代入的基础上，微调折现率与逐年增长率进行敏感性压力测试
             </div>
           </div>
@@ -580,7 +580,7 @@ export function DcfValuationCorridorCard({
           <div className="flex items-center justify-between pb-2 border-b border-[var(--border-color)]">
             <span className="text-xs font-bold text-[var(--text-primary)]">加权平均资本成本 (WACC)</span>
             <span
-              className="text-[10px] px-1.5 py-0.5 rounded font-mono bg-sky-50/90 dark:bg-slate-800/90 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-slate-700"
+              className="text-xs px-1.5 py-0.5 rounded font-mono bg-sky-50/90 dark:bg-slate-800/90 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-slate-700"
               title={wacc?.beta_basis_zh || 'CAPM 模型'}
             >
               {wacc?.beta_basis?.startsWith('SHRUNK') ? `行业校准 Beta ${wacc.beta}` : `CAPM Beta ${wacc?.beta ?? '—'}`}
@@ -618,13 +618,13 @@ export function DcfValuationCorridorCard({
               </div>
             )}
             {wacc?.market_premium_over_long_run_pct != null && (
-              <div className="pt-1.5 border-t border-[var(--border-color)]/50 text-[10px] text-[var(--text-muted)]">
+              <div className="pt-1.5 border-t border-[var(--border-color)]/50 text-xs text-[var(--text-muted)]">
                 按长期常规回报衡量，全市场整体{wacc.market_premium_over_long_run_pct >= 0 ? '偏贵' : '偏便宜'}{' '}
                 {Math.abs(wacc.market_premium_over_long_run_pct)}%；中性价衡量的是相对市场的贵贱。
               </div>
             )}
             {wacc?.beta_basis_zh && (
-              <div className="pt-1.5 border-t border-[var(--border-color)]/50 text-[10px] text-[var(--text-muted)] flex items-center justify-between gap-2">
+              <div className="pt-1.5 border-t border-[var(--border-color)]/50 text-xs text-[var(--text-muted)] flex items-center justify-between gap-2">
                 <span className="truncate">{wacc.beta_basis_zh}</span>
                 {wacc.realized_vol_60d_pct != null && (
                   <span className="font-mono shrink-0">60D波动率: {formatPct(wacc.realized_vol_60d_pct, { digits: 1 })}</span>
@@ -637,7 +637,7 @@ export function DcfValuationCorridorCard({
         <div className="ice-block p-4 rounded-xl space-y-3">
           <div className="flex items-center justify-between pb-2 border-b border-[var(--border-color)]">
             <span className="text-xs font-bold text-[var(--text-primary)]">杜邦分析与盈利质量透视</span>
-            <span className="text-[10px] px-1.5 py-0.5 rounded font-mono bg-sky-50/90 dark:bg-slate-800/90 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-slate-700">
+            <span className="text-xs px-1.5 py-0.5 rounded font-mono bg-sky-50/90 dark:bg-slate-800/90 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-slate-700">
               官方三表披露
             </span>
           </div>

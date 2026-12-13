@@ -51,7 +51,7 @@ export function EventImpactStreamCard({
               <div key={sIdx} className="ice-block rounded-xl p-3.5 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-xs text-[var(--text-primary)]">{seg.segment_name}</span>
-                  <div className="flex items-center gap-2 text-[10px] font-mono">
+                  <div className="flex items-center gap-2 text-xs font-mono">
                     <span className={changeToneClass(seg.revenue_impact_pct)}>
                       营收冲击: {formatPct(seg.revenue_impact_pct, { digits: 1, signed: true })}
                     </span>
@@ -60,7 +60,7 @@ export function EventImpactStreamCard({
                     </span>
                   </div>
                 </div>
-                <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                   {seg.qualitative_summary}
                 </p>
               </div>

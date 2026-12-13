@@ -159,7 +159,7 @@ export function CompanyHeaderCard({
               type="button"
               onClick={handleCopyTicker}
               title="点击复制股票代码到下单终端或表格"
-              className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)] hover:text-sky-600 dark:hover:text-sky-300 hover:border-sky-300 cursor-pointer transition-colors"
+              className="px-1.5 py-0.5 rounded text-xs font-mono bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)] hover:text-sky-600 dark:hover:text-sky-300 hover:border-sky-300 cursor-pointer transition-colors"
             >
               {copiedTicker ? '✓ 已复制' : '复制'}
             </button>
@@ -219,7 +219,7 @@ export function CompanyHeaderCard({
                   width={116}
                   height={30}
                 />
-                <div className="flex items-center gap-1.5 text-[9px] font-mono text-[var(--text-muted)]">
+                <div className="flex items-center gap-1.5 text-xs font-mono text-[var(--text-muted)]">
                   <span>{sparkCaption}</span>
                   {sparkDeltaPct !== null && (
                     <span className={`${changeToneClass(sparkDeltaPct)} font-bold`}>
@@ -236,7 +236,7 @@ export function CompanyHeaderCard({
                 </span>
                 {dayChgPct !== null && (
                   <span
-                    className={`text-[10px] px-1.5 py-0.2 rounded font-mono font-bold border ${
+                    className={`text-xs px-1.5 py-0.2 rounded font-mono font-bold border ${
                       dayChgPct >= 0
                         ? 'flame-badge text-rose-600 dark:text-rose-400'
                         : 'frost-badge text-blue-600 dark:text-sky-400'
@@ -246,7 +246,7 @@ export function CompanyHeaderCard({
                   </span>
                 )}
               </div>
-              <div className="text-[10px] text-[var(--text-muted)] font-mono">
+              <div className="text-xs text-[var(--text-muted)] font-mono">
                 {quote?.timestamp_iso ? formatDeviceTime(quote.timestamp_iso) : '暂无有效快照'}
               </div>
             </div>
@@ -289,69 +289,69 @@ export function CompanyHeaderCard({
       {/* 标的数据完备度与操作工具栏 */}
       <div className="ice-block rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-bold text-[11px] text-[var(--text-secondary)] flex items-center gap-1.5">
+          <span className="font-bold text-xs text-[var(--text-secondary)] flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse" />
             <span>标的概况:</span>
           </span>
-          <span className="px-2 py-0.5 rounded bg-[var(--surface-color)] text-[var(--text-primary)] border border-[var(--border-color)] font-mono text-[11px] font-bold">
+          <span className="px-2 py-0.5 rounded bg-[var(--surface-color)] text-[var(--text-primary)] border border-[var(--border-color)] font-mono text-xs font-bold">
             现价: {curPrice > 0 ? formatMoney(curPrice, analysis.market) : '待报价'} ({quote?.freshness?.text_zh ?? '时效未知'})
           </span>
 
           {analysis.asset_category === 'Broad_Or_Sector_ETF' || Boolean(etf) ? (
             <>
-              <span className="px-2 py-0.5 rounded border font-mono text-[11px] bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-500/35 font-semibold">
+              <span className="px-2 py-0.5 rounded border font-mono text-xs bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-500/35 font-semibold">
                 穿透: {etf?.holdings_count != null ? `${etf.holdings_count} 只成分股` : '待明细归档'}
               </span>
-              <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono text-[11px] font-semibold">
+              <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono text-xs font-semibold">
                 费率: {formatPct(etf?.expense_ratio_pct, { digits: 2 })}
               </span>
-              <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono text-[11px]">
+              <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono text-xs">
                 规模: {etf?.aum_billions != null ? `$${etf.aum_billions}B` : '—'}
               </span>
             </>
           ) : analysis.asset_category === 'Gold_And_Commodity' || Boolean(comm) ? (
             <>
-              <span className="px-2 py-0.5 rounded border font-mono text-[11px] bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800 font-semibold">
+              <span className="px-2 py-0.5 rounded border font-mono text-xs bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800 font-semibold">
                 TIPS实际利率: {formatPct(comm?.real_yield_10y_tips_pct, { digits: 2 })}
               </span>
-              <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono text-[11px] font-semibold">
+              <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono text-xs font-semibold">
                 金银比: {comm?.gold_silver_ratio ?? '—'}
               </span>
-              <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono text-[11px]">
+              <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono text-xs">
                 实物溢价: {formatPct(comm?.physical_premium_pct, { digits: 2, signed: true })}
               </span>
             </>
           ) : analysis.asset_category === 'Dividend_And_Defensive' || Boolean(divP) ? (
             <>
-              <span className="px-2 py-0.5 rounded border font-mono text-[11px] bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 font-semibold">
+              <span className="px-2 py-0.5 rounded border font-mono text-xs bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 font-semibold">
                 股息率: {formatPct(divP?.dividend_yield_pct, { digits: 2 })}
               </span>
-              <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono text-[11px] font-semibold">
+              <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono text-xs font-semibold">
                 FCF覆盖: {formatMultiple(divP?.free_cash_flow_coverage_ratio, { digits: 1 })}
               </span>
-              <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono text-[11px]">
+              <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono text-xs">
                 连续增息: {divP?.consecutive_dividend_growth_years != null ? `${divP.consecutive_dividend_growth_years} 年` : '—'}
               </span>
             </>
           ) : (
             <>
-              <span className={`px-2 py-0.5 rounded border font-mono text-[11px] ${
+              <span className={`px-2 py-0.5 rounded border font-mono text-xs ${
                 probes?.financial_audit?.balance_sheet_balanced === true
                   ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 font-semibold'
                   : 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-700'
               }`}>
                 三表: {probes?.financial_audit?.balance_sheet_balanced === true ? '平账通过' : probes?.financial_audit?.balance_sheet_balanced === false ? '待平账' : '待归档'}
               </span>
-              <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono text-[11px] font-semibold">
+              <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono text-xs font-semibold">
                 WACC: {wacc?.wacc_pct != null ? formatPct(wacc.wacc_pct, { digits: 2 }) : '待核算'}
               </span>
-              <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono text-[11px]">
+              <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono text-xs">
                 日K: {ohlcvBarsCount > 0 ? `${ohlcvBarsCount} 根实测` : '待同步日线'}
               </span>
             </>
           )}
 
-          <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono text-[11px]">
+          <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono text-xs">
             雷达: {analysis.events_analysis?.matched_count ?? analysis.events_analysis?.total_events_count ?? 0} 篇关联事件
           </span>
         </div>
@@ -416,11 +416,11 @@ export function CompanyHeaderCard({
 
       {/* 买方交易决策关键价位速览 (仅在真实指标就绪时显示) */}
       {(high52w !== null || pivotPx !== null || stopLossPx !== null || dcfFair !== null) && (
-        <div className="rounded-xl px-3.5 py-2.5 bg-gradient-to-r from-sky-50/80 via-slate-50/70 to-indigo-50/60 dark:from-slate-900/80 dark:via-slate-900/60 dark:to-sky-950/40 border border-sky-200/70 dark:border-sky-800/50 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[11px] font-mono">
+        <div className="rounded-xl px-3.5 py-2.5 bg-gradient-to-r from-sky-50/80 via-slate-50/70 to-indigo-50/60 dark:from-slate-900/80 dark:via-slate-900/60 dark:to-sky-950/40 border border-sky-200/70 dark:border-sky-800/50 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs font-mono">
           <span className="font-sans font-bold text-sky-800 dark:text-sky-300 flex items-center gap-1.5">
             <span>交易关键位</span>
             {stageZh && (
-              <span className="px-1.5 py-0.2 rounded bg-white/80 dark:bg-slate-800 border border-sky-200 dark:border-sky-700 text-[10px] font-semibold">
+              <span className="px-1.5 py-0.2 rounded bg-white/80 dark:bg-slate-800 border border-sky-200 dark:border-sky-700 text-xs font-semibold">
                 {stageZh}
               </span>
             )}
@@ -768,7 +768,7 @@ export function CompanyHeaderCard({
               className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-lg p-2.5 relative group hover:border-slate-300 transition-all flex flex-col justify-between"
             >
               <div className="flex items-center justify-between gap-1">
-                <div className="text-[10px] text-[var(--text-muted)] font-medium truncate">
+                <div className="text-xs text-[var(--text-muted)] font-medium truncate">
                   {vital.title}
                 </div>
 
@@ -782,18 +782,18 @@ export function CompanyHeaderCard({
                     <span className="font-bold text-xs text-[var(--text-primary)]">
                       {vital.title}
                     </span>
-                    <span className="text-[9px] px-1.5 py-0.2 rounded bg-sky-50 dark:bg-slate-800 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-slate-700 font-medium shrink-0">
+                    <span className="text-xs px-1.5 py-0.2 rounded bg-sky-50 dark:bg-slate-800 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-slate-700 font-medium shrink-0">
                       {vital.role}
                     </span>
                   </div>
-                  <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                  <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                     {vital.detail}
                   </p>
-                  <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-[10px] text-[var(--text-secondary)] leading-relaxed">
+                  <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-xs text-[var(--text-secondary)] leading-relaxed">
                     <span className="font-semibold text-[var(--text-primary)]">【参数反映情况】：</span>
                     {vital.reflection}
                   </div>
-                  <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/40 flex items-center justify-between text-[10px] text-[var(--text-muted)] font-mono">
+                  <div className="mt-2 pt-1.5 border-t border-[var(--border-color)]/40 flex items-center justify-between text-xs text-[var(--text-muted)] font-mono">
                     <span>当前读数: <strong className="text-[var(--text-primary)]">{vital.value}</strong></span>
                     <span className="text-[var(--text-secondary)] font-semibold">{vital.sub}</span>
                   </div>
@@ -803,7 +803,7 @@ export function CompanyHeaderCard({
               <div className={`text-xs font-black font-mono ${vital.valColor} mt-1`}>
                 {vital.value}
               </div>
-              <div className="text-[9px] text-[var(--text-secondary)] truncate mt-0.5">
+              <div className="text-xs text-[var(--text-secondary)] truncate mt-0.5">
                 {vital.sub}
               </div>
             </div>

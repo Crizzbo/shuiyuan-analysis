@@ -80,8 +80,20 @@ class TestDetection(unittest.TestCase):
         tmp = project_temp(self, "honesty-font-")
         (tmp / "web" / "src").mkdir(parents=True)
         (tmp / "web" / "src" / "Card.tsx").write_text(
-            '<i className="text-[9px] text-[10px] text-[11px] text-[10.5px] text-[12px] text-[13px] text-xs text-[var(--x)]" />', encoding="utf-8")
-        self.assertEqual(gate.scan(tmp, RULES)["web/src/Card.tsx"], {"small_font": 4})
+            '<i className="text-[9px] text-[10px] text-[11px] text-[10.5px] text-[12px] text-[13px] text-xs text-[var(--x)]" />'
+            # 走势图内的文字与内联样式同样计入：9、11 单位与 0.72rem、10 像素算小字，12 单位与 0.75rem、0.82rem 不算
+            '<text fontSize="9" /><text fontSize={11} /><text fontSize="12" />'
+            "<b style={{ fontSize: '0.72rem' }} /><b style={{ fontSize: '0.75rem' }} /><b style={{ fontSize: '0.82rem' }} />"
+            '<b style={{ fontSize: 10 }} /><b style={{ fontSize: 12 }} />', encoding="utf-8")
+        self.assertEqual(gate.scan(tmp, RULES)["web/src/Card.tsx"], {"small_font": 8})
+
+    def test_small_font_floor_covers_the_whole_frontend(self):
+        check = RULES["checks"]["small_font"]
+        for rel in ("web/src/App.tsx", "web/src/components/analytics/TradingKlineChartCard.tsx",
+                    "web/src/components/knowledge/KnowledgeHubModal.tsx"):
+            self.assertTrue(gate.must_be_zero(rel, check, []), rel)
+        baseline = gate.load_json(gate.BASELINE_PATH)["counts"]
+        self.assertEqual([rel for rel, found in baseline.items() if "small_font" in found], [])
 
     def test_baseline_only_goes_down(self):
         baseline = {"a.tsx": {"raw_number_format": 3}, "b.tsx": {"hype_terms": 2}}

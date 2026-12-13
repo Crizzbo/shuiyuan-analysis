@@ -208,7 +208,7 @@ export function TaskConfigModal({
             <div>
               <h2 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
                 <span>数据运营任务参数化配置中心</span>
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-50 dark:bg-slate-800 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-mono font-medium">
+                <span className="text-xs px-2 py-0.5 rounded-full bg-sky-50 dark:bg-slate-800 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-mono font-medium">
                   config/terminal_tasks.json
                 </span>
               </h2>
@@ -228,7 +228,7 @@ export function TaskConfigModal({
 
         <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
           <div className="w-full md:w-64 border-r border-[var(--border-color)] bg-[var(--bg-card)]/50 p-3 overflow-y-auto space-y-1.5 shrink-0">
-            <div className="text-[11px] font-semibold text-[var(--text-muted)] px-2 py-1 mb-1">
+            <div className="text-xs font-semibold text-[var(--text-muted)] px-2 py-1 mb-1">
               全盘任务清单 ({taskKeys.length} 项)
             </div>
             {taskKeys.map((k) => {
@@ -249,7 +249,7 @@ export function TaskConfigModal({
                   <div className="flex items-center justify-between gap-1.5">
                     <span className="text-xs font-bold truncate">{t.name_zh || k}</span>
                     <span
-                      className={`text-[9px] px-1.5 py-0.2 rounded font-mono shrink-0 whitespace-nowrap ${
+                      className={`text-xs px-1.5 py-0.2 rounded font-mono shrink-0 whitespace-nowrap ${
                         isCollection
                           ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
                           : 'bg-sky-100 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300'
@@ -258,7 +258,7 @@ export function TaskConfigModal({
                       {isCollection ? '采集轨' : '核对轨'}
                     </span>
                   </div>
-                  <div className="text-[10px] text-[var(--text-muted)] font-mono truncate">
+                  <div className="text-xs text-[var(--text-muted)] font-mono truncate">
                     {t.schedule?.display_zh || t.schedule?.cron_expr || '按需触发'}
                   </div>
                 </button>
@@ -279,11 +279,11 @@ export function TaskConfigModal({
                       <span className="text-base font-bold text-[var(--text-primary)]">
                         {currentTask.name_zh || activeTaskId}
                       </span>
-                      <span className="text-[10px] px-2 py-0.5 rounded font-mono bg-gray-500/15 text-[var(--text-muted)]">
+                      <span className="text-xs px-2 py-0.5 rounded font-mono bg-gray-500/15 text-[var(--text-muted)]">
                         ID: {activeTaskId}
                       </span>
                       <span
-                        className={`text-[10px] px-2 py-0.5 rounded font-bold ${
+                        className={`text-xs px-2 py-0.5 rounded font-bold ${
                           currentTask.enabled !== false
                             ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
                             : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
@@ -310,7 +310,7 @@ export function TaskConfigModal({
                       <div className="text-xs font-bold text-[var(--text-primary)]">1. 基础任务属性与状态控制</div>
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <div>
-                          <label className="text-[11px] text-[var(--text-muted)] font-medium block mb-1">
+                          <label className="text-xs text-[var(--text-muted)] font-medium block mb-1">
                             任务状态 (调度开关)
                           </label>
                           <button
@@ -327,7 +327,7 @@ export function TaskConfigModal({
                         </div>
 
                         <div>
-                          <label className="text-[11px] text-[var(--text-muted)] font-medium block mb-1">
+                          <label className="text-xs text-[var(--text-muted)] font-medium block mb-1">
                             任务中文名称
                           </label>
                           <input
@@ -339,7 +339,7 @@ export function TaskConfigModal({
                         </div>
 
                         <div>
-                          <label className="text-[11px] text-[var(--text-muted)] font-medium block mb-1">
+                          <label className="text-xs text-[var(--text-muted)] font-medium block mb-1">
                             执行轨道 (Execution Track)
                           </label>
                           <select
@@ -357,13 +357,13 @@ export function TaskConfigModal({
                     <div className="p-4 bg-[var(--bg-card)] rounded-xl border border-[var(--border-color)] space-y-3">
                       <div className="text-xs font-bold text-[var(--text-primary)] flex items-center justify-between">
                         <span>2. 调度计划与定时排程 (Cron Schedule)</span>
-                        <span className="text-[10px] text-[var(--text-muted)] font-mono">
+                        <span className="text-xs text-[var(--text-muted)] font-mono">
                           当前: {currentTask.schedule?.cron_expr || '按需'}
                         </span>
                       </div>
 
                       <div className="space-y-1">
-                        <div className="text-[10px] text-[var(--text-muted)]">常用排程预设模板 (点击快速填入):</div>
+                        <div className="text-xs text-[var(--text-muted)]">常用排程预设模板 (点击快速填入):</div>
                         <div className="flex flex-wrap gap-1.5">
                           {CRON_PRESETS.map((p) => (
                             <button
@@ -379,7 +379,7 @@ export function TaskConfigModal({
                                   },
                                 })
                               }
-                              className="px-2.5 py-1 text-[11px] rounded-lg border border-sky-200/80 dark:border-sky-800/60 bg-[var(--surface-color)] hover:bg-sky-50 dark:hover:bg-slate-800 text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300 cursor-pointer transition-all shadow-2xs font-mono"
+                              className="px-2.5 py-1 text-xs rounded-lg border border-sky-200/80 dark:border-sky-800/60 bg-[var(--surface-color)] hover:bg-sky-50 dark:hover:bg-slate-800 text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300 cursor-pointer transition-all shadow-2xs font-mono"
                             >
                               {p.label}
                             </button>
@@ -389,7 +389,7 @@ export function TaskConfigModal({
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                         <div>
-                          <label className="text-[11px] text-[var(--text-muted)] font-medium block mb-1">
+                          <label className="text-xs text-[var(--text-muted)] font-medium block mb-1">
                             Cron 表达式 (标准 5 段式)
                           </label>
                           <input
@@ -406,7 +406,7 @@ export function TaskConfigModal({
                         </div>
 
                         <div>
-                          <label className="text-[11px] text-[var(--text-muted)] font-medium block mb-1">
+                          <label className="text-xs text-[var(--text-muted)] font-medium block mb-1">
                             排程界面展示文案
                           </label>
                           <input
@@ -427,7 +427,7 @@ export function TaskConfigModal({
                     <div className="p-4 bg-[var(--bg-card)] rounded-xl border border-[var(--border-color)] space-y-3">
                       <div className="flex items-center justify-between">
                         <div className="text-xs font-bold text-[var(--text-primary)]">3. 业务运行参数化配置 (Runtime Parameters)</div>
-                        <span className="text-[10px] text-[var(--text-muted)] font-mono">
+                        <span className="text-xs text-[var(--text-muted)] font-mono">
                           {Object.keys(currentParams).length} 项参数
                         </span>
                       </div>
@@ -435,7 +435,7 @@ export function TaskConfigModal({
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         {('chunk_batch_size' in currentParams || 'batch_size' in currentParams || 'chunk_size' in currentParams) && (
                           <div>
-                            <label className="text-[11px] text-[var(--text-muted)] font-medium block mb-1">
+                            <label className="text-xs text-[var(--text-muted)] font-medium block mb-1">
                               批处理切片规模 (Chunk Size)
                             </label>
                             <input
@@ -454,7 +454,7 @@ export function TaskConfigModal({
 
                         {('timeout_seconds' in currentParams || 'timeout' in currentParams) && (
                           <div>
-                            <label className="text-[11px] text-[var(--text-muted)] font-medium block mb-1">
+                            <label className="text-xs text-[var(--text-muted)] font-medium block mb-1">
                               执行超时时限 (秒)
                             </label>
                             <input
@@ -468,7 +468,7 @@ export function TaskConfigModal({
 
                         {'market_filter' in currentParams && (
                           <div>
-                            <label className="text-[11px] text-[var(--text-muted)] font-medium block mb-1">
+                            <label className="text-xs text-[var(--text-muted)] font-medium block mb-1">
                               资产池市场筛选 (Market Filter)
                             </label>
                             <select
@@ -485,7 +485,7 @@ export function TaskConfigModal({
 
                         {'auto_stream_valuation' in currentParams && (
                           <div>
-                            <label className="text-[11px] text-[var(--text-muted)] font-medium block mb-1">
+                            <label className="text-xs text-[var(--text-muted)] font-medium block mb-1">
                               自动流式估值走廊推演
                             </label>
                             <button
@@ -504,7 +504,7 @@ export function TaskConfigModal({
 
                         {'vix_alert_threshold' in currentParams && (
                           <div>
-                            <label className="text-[11px] text-[var(--text-muted)] font-medium block mb-1">
+                            <label className="text-xs text-[var(--text-muted)] font-medium block mb-1">
                               VIX 市场恐慌预警阈值
                             </label>
                             <input
@@ -519,7 +519,7 @@ export function TaskConfigModal({
 
                         {'fetch_limit_per_source' in currentParams && (
                           <div>
-                            <label className="text-[11px] text-[var(--text-muted)] font-medium block mb-1">
+                            <label className="text-xs text-[var(--text-muted)] font-medium block mb-1">
                               单源抓取上限 (条)
                             </label>
                             <input
@@ -533,7 +533,7 @@ export function TaskConfigModal({
                       </div>
 
                       <div className="pt-2 border-t border-[var(--border-color)] space-y-2">
-                        <div className="text-[11px] text-[var(--text-muted)] font-medium">全量参数细目与实时编辑:</div>
+                        <div className="text-xs text-[var(--text-muted)] font-medium">全量参数细目与实时编辑:</div>
                         <div className="space-y-1.5 max-h-48 overflow-y-auto">
                           {Object.entries(currentParams).map(([k, v]) => (
                             <div

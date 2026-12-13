@@ -69,7 +69,7 @@ export function QuantitativeProbesCard({ probes, assetCategory }: QuantitativePr
               <div>
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-[var(--text-primary)]">1. 财报真伪与勾稽核验</span>
-                  <span className={`text-[10px] px-2 py-0.5 rounded font-semibold ${badgeCls}`}>
+                  <span className={`text-xs px-2 py-0.5 rounded font-semibold ${badgeCls}`}>
                     {badgeLabel}
                   </span>
                 </div>
@@ -77,7 +77,7 @@ export function QuantitativeProbesCard({ probes, assetCategory }: QuantitativePr
                   {headline}
                 </div>
               </div>
-              <div className="text-[11px] text-[var(--text-muted)] mt-2 pt-2 border-t border-[var(--border-color)]/40 truncate">
+              <div className="text-xs text-[var(--text-muted)] mt-2 pt-2 border-t border-[var(--border-color)]/40 truncate">
                 {isNonCorp
                   ? '按净值穿透 / 实物与宏观因子框架定价'
                   : !hasAudited
@@ -132,7 +132,7 @@ export function QuantitativeProbesCard({ probes, assetCategory }: QuantitativePr
               <div>
                 <div className="flex items-center justify-between gap-1.5">
                   <span className="text-xs font-semibold text-[var(--text-primary)]">2. 债务偿付与违约安全度</span>
-                  <span className={`text-[10px] px-2 py-0.5 rounded font-semibold shrink-0 ${badgeCls}`}>
+                  <span className={`text-xs px-2 py-0.5 rounded font-semibold shrink-0 ${badgeCls}`}>
                     {badgeLabel}
                   </span>
                 </div>
@@ -140,7 +140,7 @@ export function QuantitativeProbesCard({ probes, assetCategory }: QuantitativePr
                   {headline}
                 </div>
               </div>
-              <div className="text-[11px] text-[var(--text-secondary)] mt-2 pt-2 border-t border-[var(--border-color)]/40 truncate" title={footerText}>
+              <div className="text-xs text-[var(--text-secondary)] mt-2 pt-2 border-t border-[var(--border-color)]/40 truncate" title={footerText}>
                 {footerText}
               </div>
             </div>
@@ -152,7 +152,7 @@ export function QuantitativeProbesCard({ probes, assetCategory }: QuantitativePr
           <div className="flex items-center justify-between px-1">
             <span className="text-xs font-semibold text-[var(--text-primary)]">3. 技术买点与价格走势</span>
             <span
-              className={`text-[10px] px-2 py-0.5 rounded font-semibold border ${
+              className={`text-xs px-2 py-0.5 rounded font-semibold border ${
                 sepa?.is_stage_2 === true
                   ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/35'
                   : ohlcv?.status === 'HISTORICAL_ARCHIVE_SERIES'
@@ -180,7 +180,7 @@ export function QuantitativeProbesCard({ probes, assetCategory }: QuantitativePr
             isStage2={sepa?.is_stage_2}
             className="border-0 p-0 bg-transparent shadow-none"
           />
-          <div className="text-[11px] text-[var(--text-secondary)] pt-1.5 border-t border-[var(--border-color)]/40 truncate" title={ohlcv?.note}>
+          <div className="text-xs text-[var(--text-secondary)] pt-1.5 border-t border-[var(--border-color)]/40 truncate" title={ohlcv?.note}>
             {ohlcv?.note || '缺日线数据'}
           </div>
         </div>
@@ -227,7 +227,7 @@ export function QuantitativeProbesCard({ probes, assetCategory }: QuantitativePr
               <div>
                 <div className="flex items-center justify-between gap-1.5">
                   <span className="text-xs font-semibold text-[var(--text-primary)]">4. 财务舞弊与粉饰排查</span>
-                  <span className={`text-[10px] px-2 py-0.5 rounded font-semibold shrink-0 ${badgeCls}`}>
+                  <span className={`text-xs px-2 py-0.5 rounded font-semibold shrink-0 ${badgeCls}`}>
                     {badgeText}
                   </span>
                 </div>
@@ -235,7 +235,7 @@ export function QuantitativeProbesCard({ probes, assetCategory }: QuantitativePr
                   {headline}
                 </div>
               </div>
-              <div className="text-[11px] text-[var(--text-secondary)] mt-2 pt-2 border-t border-[var(--border-color)]/40 truncate" title={footer}>
+              <div className="text-xs text-[var(--text-secondary)] mt-2 pt-2 border-t border-[var(--border-color)]/40 truncate" title={footer}>
                 {footer}
               </div>
             </div>
@@ -283,7 +283,7 @@ export function QuantitativeProbesCard({ probes, assetCategory }: QuantitativePr
               <div>
                 <div className="flex items-center justify-between gap-1.5">
                   <span className="text-xs font-semibold text-[var(--text-primary)]">5. 股价隐含成长预期</span>
-                  <span className={`text-[10px] px-2 py-0.5 rounded font-semibold shrink-0 ${badgeCls}`}>
+                  <span className={`text-xs px-2 py-0.5 rounded font-semibold shrink-0 ${badgeCls}`}>
                     {badgeText}
                   </span>
                 </div>
@@ -291,7 +291,7 @@ export function QuantitativeProbesCard({ probes, assetCategory }: QuantitativePr
                   {headline}
                 </div>
               </div>
-              <div className="text-[11px] text-[var(--text-secondary)] mt-2 pt-2 border-t border-[var(--border-color)]/40 truncate" title={footerText}>
+              <div className="text-xs text-[var(--text-secondary)] mt-2 pt-2 border-t border-[var(--border-color)]/40 truncate" title={footerText}>
                 {footerText}
               </div>
             </div>
@@ -310,7 +310,7 @@ export function QuantitativeProbesCard({ probes, assetCategory }: QuantitativePr
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-[var(--text-primary)]">6. 存货运转与滞销风险</span>
                   <span
-                    className={`text-[10px] px-2 py-0.5 rounded font-semibold ${
+                    className={`text-xs px-2 py-0.5 rounded font-semibold ${
                       isNonCorpDio
                         ? 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-500/35'
                         : hasDio
@@ -331,7 +331,7 @@ export function QuantitativeProbesCard({ probes, assetCategory }: QuantitativePr
                         : '轻资产/未披露存货'}
                 </div>
               </div>
-              <div className="text-[11px] text-[var(--text-secondary)] mt-2 pt-2 border-t border-[var(--border-color)]/40 truncate">
+              <div className="text-xs text-[var(--text-secondary)] mt-2 pt-2 border-t border-[var(--border-color)]/40 truncate">
                 {dio?.dio_health || dio?.note || '未单列存货'}
               </div>
             </div>

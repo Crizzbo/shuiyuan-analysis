@@ -116,11 +116,11 @@ export function MacroMicroOrchestratorCard({ pipelineStatus, onSyncComplete, uni
               <h3 className="font-extrabold text-sm sm:text-base text-[var(--text-primary)] tracking-tight">
                 全盘宏微观流水线全自动总调度
               </h3>
-              <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-sky-100 dark:bg-sky-900/50 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-500/35">
+              <span className="text-xs px-2 py-0.5 rounded-full font-bold bg-sky-100 dark:bg-sky-900/50 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-500/35">
                 一键闭环中枢
               </span>
               {isRunning && (
-                <span className="flex items-center gap-1 text-[11px] font-mono text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/60 px-2 py-0.5 rounded-full animate-pulse border border-sky-200 dark:border-sky-500/35">
+                <span className="flex items-center gap-1 text-xs font-mono text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/60 px-2 py-0.5 rounded-full animate-pulse border border-sky-200 dark:border-sky-500/35">
                   <span className="w-1.5 h-1.5 rounded-full bg-sky-500" />
                   闭环运算中
                 </span>
@@ -168,7 +168,7 @@ export function MacroMicroOrchestratorCard({ pipelineStatus, onSyncComplete, uni
                   : 'bg-[var(--bg-card)]/70 border-[var(--border-color)] text-[var(--text-muted)]'
               }`}
             >
-              <div className="flex items-center justify-between text-[11px] font-bold">
+              <div className="flex items-center justify-between text-xs font-bold">
                 <span>{stg.label}</span>
                 {isDone ? (
                   <CheckIcon className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
@@ -178,7 +178,7 @@ export function MacroMicroOrchestratorCard({ pipelineStatus, onSyncComplete, uni
                   <span className="w-2 h-2 rounded-full border border-[var(--text-muted)]/50" />
                 )}
               </div>
-              <div className="text-[10px] text-[var(--text-muted)] mt-1 truncate">
+              <div className="text-xs text-[var(--text-muted)] mt-1 truncate">
                 {stg.sub}
               </div>
             </div>
@@ -205,7 +205,7 @@ export function MacroMicroOrchestratorCard({ pipelineStatus, onSyncComplete, uni
 
       {/* 操作按钮组 */}
       <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border-color)]">
-        <div className="text-[11px] text-[var(--text-muted)] flex items-center gap-1.5">
+        <div className="text-xs text-[var(--text-muted)] flex items-center gap-1.5">
           <ZapIcon className="w-3.5 h-3.5 text-sky-500 shrink-0" />
           <span>特性：零手动跳转 · 自动注入宏观利率 · 官方三表平账 · 完成后秒级推送到所有看板</span>
         </div>

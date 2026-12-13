@@ -57,7 +57,7 @@ export function MoatAndSupplyChainCard({
                       docPath: bm.doc_path || bm.id,
                     })
                   }
-                  className="text-[10px] px-2 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 hover:bg-sky-100 font-semibold cursor-pointer transition-colors"
+                  className="text-xs px-2 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 hover:bg-sky-100 font-semibold cursor-pointer transition-colors"
                 >
                   🧩 模式: {bm.name}
                 </button>
@@ -73,7 +73,7 @@ export function MoatAndSupplyChainCard({
                       query: km.metric_id,
                     })
                   }
-                  className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 font-mono cursor-pointer transition-colors"
+                  className="text-xs px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 font-mono cursor-pointer transition-colors"
                 >
                   📐 {km.name}
                 </button>
@@ -105,7 +105,7 @@ export function MoatAndSupplyChainCard({
               {aiQual?.market_share_and_crn && (
                 <div className="bg-[var(--bg-card)] rounded-lg p-3 border border-[var(--border-color)]/50 text-xs">
                   <div className="font-semibold text-[var(--text-primary)]">市场份额与竞争格局</div>
-                  <div className="text-[11px] text-[var(--text-muted)] mt-1 leading-relaxed">
+                  <div className="text-xs text-[var(--text-muted)] mt-1 leading-relaxed">
                     {aiQual.market_share_and_crn}
                   </div>
                 </div>
@@ -113,7 +113,7 @@ export function MoatAndSupplyChainCard({
               {aiQual?.tam_and_cagr && (
                 <div className="bg-[var(--bg-card)] rounded-lg p-3 border border-[var(--border-color)]/50 text-xs">
                   <div className="font-semibold text-[var(--text-primary)]">赛道空间 (TAM / CAGR)</div>
-                  <div className="text-[11px] text-[var(--text-muted)] mt-1 leading-relaxed">
+                  <div className="text-xs text-[var(--text-muted)] mt-1 leading-relaxed">
                     {aiQual.tam_and_cagr}
                   </div>
                 </div>
@@ -121,7 +121,7 @@ export function MoatAndSupplyChainCard({
               {aiQual?.winner_factor && (
                 <div className="bg-[var(--bg-card)] rounded-lg p-3 border border-[var(--border-color)]/50 text-xs">
                   <div className="font-semibold text-sky-700 dark:text-sky-300">产业终局胜负手</div>
-                  <div className="text-[11px] text-[var(--text-muted)] mt-1 leading-relaxed">
+                  <div className="text-xs text-[var(--text-muted)] mt-1 leading-relaxed">
                     {aiQual.winner_factor}
                   </div>
                 </div>
@@ -151,7 +151,7 @@ export function MoatAndSupplyChainCard({
                     }`}
                   >
                     <div className="font-semibold text-[var(--text-primary)]">{label}</div>
-                    <div className="text-[11px] text-[var(--text-muted)] mt-1 leading-relaxed">{text}</div>
+                    <div className="text-xs text-[var(--text-muted)] mt-1 leading-relaxed">{text}</div>
                   </div>
                 ))}
             </div>
@@ -172,19 +172,19 @@ export function MoatAndSupplyChainCard({
         <div className="bg-[var(--bg-card)] p-3.5 rounded-lg border border-[var(--border-color)]/60 space-y-2 text-xs">
           <div className="font-bold text-[var(--text-primary)] flex items-center justify-between">
             <span>上游核心供应商与卡脖子风险</span>
-            <span className="text-[10px] text-rose-600 dark:text-rose-400 font-mono">供给约束</span>
+            <span className="text-xs text-rose-600 dark:text-rose-400 font-mono">供给约束</span>
           </div>
-          <div className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+          <div className="text-xs text-[var(--text-secondary)] leading-relaxed">
             {upSup?.core_suppliers || <span className="text-[var(--text-muted)]">{NOT_COVERED_ZH}</span>}
           </div>
           {upSup?.supplier_concentration && (
-            <div className="text-[11px] text-[var(--text-muted)] pt-1 border-t border-[var(--border-color)]/40">
+            <div className="text-xs text-[var(--text-muted)] pt-1 border-t border-[var(--border-color)]/40">
               <span className="font-semibold text-[var(--text-secondary)]">集中度：</span>
               {upSup.supplier_concentration}
             </div>
           )}
           {upSup?.supply_chain_risks && (
-            <div className="text-[11px] text-rose-700/90 dark:text-rose-300/90">
+            <div className="text-xs text-rose-700/90 dark:text-rose-300/90">
               <span className="font-semibold">风险暴露：</span>
               {upSup.supply_chain_risks}
             </div>
@@ -195,19 +195,19 @@ export function MoatAndSupplyChainCard({
         <div className="bg-[var(--bg-card)] p-3.5 rounded-lg border border-[var(--border-color)]/60 space-y-2 text-xs">
           <div className="font-bold text-[var(--text-primary)] flex items-center justify-between">
             <span>下游客户结构与集中度</span>
-            <span className="text-[10px] text-sky-600 dark:text-sky-400 font-mono">议价与回款</span>
+            <span className="text-xs text-sky-600 dark:text-sky-400 font-mono">议价与回款</span>
           </div>
-          <div className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+          <div className="text-xs text-[var(--text-secondary)] leading-relaxed">
             {downCust?.customer_structure || <span className="text-[var(--text-muted)]">{NOT_COVERED_ZH}</span>}
           </div>
           {downCust?.top5_customer_concentration && (
-            <div className="text-[11px] text-[var(--text-muted)] pt-1 border-t border-[var(--border-color)]/40">
+            <div className="text-xs text-[var(--text-muted)] pt-1 border-t border-[var(--border-color)]/40">
               <span className="font-semibold text-[var(--text-secondary)]">大客户依赖：</span>
               {downCust.top5_customer_concentration}
             </div>
           )}
           {downCust?.default_and_churn_risks && (
-            <div className="text-[11px] text-amber-700/90 dark:text-amber-300/90">
+            <div className="text-xs text-amber-700/90 dark:text-amber-300/90">
               <span className="font-semibold">流失/信用风险：</span>
               {downCust.default_and_churn_risks}
             </div>
@@ -216,7 +216,7 @@ export function MoatAndSupplyChainCard({
 
         {/* 财报质地结论 */}
         {finDeep && (
-          <div className="bg-[var(--bg-card)] p-3.5 rounded-lg border border-[var(--border-color)]/60 space-y-1 text-[11px] text-[var(--text-secondary)]">
+          <div className="bg-[var(--bg-card)] p-3.5 rounded-lg border border-[var(--border-color)]/60 space-y-1 text-xs text-[var(--text-secondary)]">
             <div className="font-bold text-xs text-[var(--text-primary)] mb-1">财报内生质地与库存周期定位</div>
             {finDeep.profitability_quality && <div>• 盈利质量：{finDeep.profitability_quality}</div>}
             {finDeep.net_cash_status && <div>• 资产负债：{finDeep.net_cash_status}</div>}
@@ -226,7 +226,7 @@ export function MoatAndSupplyChainCard({
 
         {/* 核心催化 vs Kill Switch */}
         {(catalysts.length > 0 || killRisks.length > 0) && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-2.5 text-[11px]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-2.5 text-xs">
             {catalysts.length > 0 && (
               <div className="p-3 rounded-lg bg-emerald-50/50 dark:bg-emerald-950/25 border border-emerald-200/60 dark:border-emerald-800/50 space-y-1">
                 <div className="font-bold text-emerald-700 dark:text-emerald-300">🚀 正向核心催化剂</div>

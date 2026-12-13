@@ -479,7 +479,7 @@ export function CollectionTab({
               <LayersIcon className="w-3.5 h-3.5" />
               <span>日线时序自动保鲜</span>
               {reconciliation?.us && (
-                <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
+                <span className={`text-xs px-1.5 py-0.2 rounded-full font-mono ${
                   operationTab === 'reconciliation'
                     ? 'bg-white/20 text-white'
                     : 'bg-sky-100 dark:bg-sky-900/50 text-sky-800 dark:text-sky-300'
@@ -500,7 +500,7 @@ export function CollectionTab({
             >
               <DatabaseIcon className="w-3.5 h-3.5" />
               <span>待补充权威财报清单</span>
-              <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
+              <span className={`text-xs px-1.5 py-0.2 rounded-full font-mono ${
                 operationTab === 'filings_queue'
                   ? 'bg-white/20 text-white'
                   : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
@@ -510,7 +510,7 @@ export function CollectionTab({
             </button>
           </div>
 
-          <div className="text-[11px] text-[var(--text-muted)] font-mono">
+          <div className="text-xs text-[var(--text-muted)] font-mono">
             {operationTab === 'quotes' && '数据分类: 实时行情与收盘报价'}
             {operationTab === 'reconciliation' && '数据分类: 核心投研池自动保鲜 + 全盘背景 250 日 OHLCV 归档'}
             {operationTab === 'filings_queue' && '数据分类: SEC EDGAR / TDnet 官方权威财报原档'}

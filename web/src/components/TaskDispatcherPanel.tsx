@@ -202,7 +202,7 @@ export function TaskDispatcherPanel({ schedulerInfo, onTaskCompleted, onManage, 
               投研数据调度中枢
             </span>
           </div>
-          <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-medium">
+          <span className="text-xs px-2.5 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-medium">
             分时调度已开启 · 10大任务通道正常
           </span>
         </div>
@@ -289,7 +289,7 @@ export function TaskDispatcherPanel({ schedulerInfo, onTaskCompleted, onManage, 
                   一键同步：基准报价 · 官方财报平衡 · 250日均线 · 现金流折现 (DCF)
                 </span>
               </div>
-              <div className="text-[11px] text-[var(--text-muted)] font-mono">
+              <div className="text-xs text-[var(--text-muted)] font-mono">
                 支持美股 (SEC) 与日股 (东证) 任意有效标的
               </div>
             </div>
@@ -319,7 +319,7 @@ export function TaskDispatcherPanel({ schedulerInfo, onTaskCompleted, onManage, 
                 )}
               </button>
 
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-muted)] pl-2">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-muted)] pl-2">
                 <span>快捷标的：</span>
                 {QUICK_TICKERS.map(ticker => (
                   <button
@@ -345,7 +345,7 @@ export function TaskDispatcherPanel({ schedulerInfo, onTaskCompleted, onManage, 
               <span className="text-xs font-bold text-[var(--text-secondary)]">
                 核心数据通道与维护任务（可分别独立触发更新）
               </span>
-              <span className="text-[11px] text-[var(--text-muted)] font-mono">
+              <span className="text-xs text-[var(--text-muted)] font-mono">
                 {active.length > 0 ? `当前 ${active.length} 项任务执行中` : '所有数据通道就绪'}
               </span>
             </div>
@@ -359,15 +359,15 @@ export function TaskDispatcherPanel({ schedulerInfo, onTaskCompleted, onManage, 
                         <span className="w-1.5 h-1.5 rounded-full bg-sky-500" />
                         <span>{ch.title}</span>
                       </span>
-                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                      <span className="text-xs px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
                         {ch.tag}
                       </span>
                     </div>
-                    <p className="text-[11px] text-[var(--text-muted)] mt-1 line-clamp-2">
+                    <p className="text-xs text-[var(--text-muted)] mt-1 line-clamp-2">
                       {ch.desc}
                     </p>
                   </div>
-                  <div className="flex items-center justify-between pt-1.5 border-t border-sky-200/50 dark:border-sky-800/40 text-[10px]">
+                  <div className="flex items-center justify-between pt-1.5 border-t border-sky-200/50 dark:border-sky-800/40 text-xs">
                     <span className="text-[var(--text-muted)] font-mono">{ch.id}</span>
                     <button
                       type="button"
@@ -389,15 +389,15 @@ export function TaskDispatcherPanel({ schedulerInfo, onTaskCompleted, onManage, 
                       <span className="w-1.5 h-1.5 rounded-full bg-sky-500" />
                       <span>250日历史日K量价</span>
                     </span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                    <span className="text-xs px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
                       量价维度
                     </span>
                   </div>
-                  <p className="text-[11px] text-[var(--text-muted)] mt-1 line-clamp-2">
+                  <p className="text-xs text-[var(--text-muted)] mt-1 line-clamp-2">
                     归档 250 天历史日线 OHLCV，计算 50/150/200 日均线与成交量变化。
                   </p>
                 </div>
-                <div className="flex items-center justify-between pt-1.5 border-t border-sky-200/50 dark:border-sky-800/40 text-[10px]">
+                <div className="flex items-center justify-between pt-1.5 border-t border-sky-200/50 dark:border-sky-800/40 text-xs">
                   <span className="text-[var(--text-muted)] font-mono">US/JP_DAILY</span>
                   <div className="flex items-center gap-1">
                     <button

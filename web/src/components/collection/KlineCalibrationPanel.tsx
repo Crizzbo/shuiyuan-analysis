@@ -69,7 +69,7 @@ export function KlineCalibrationPanel({
   }, [loadGaps])
   return (
     <div className="space-y-4">
-      <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-500/30 bg-emerald-50/60 dark:bg-emerald-950/25 px-3.5 py-2.5 text-[11px] text-[var(--text-secondary)] flex flex-wrap items-center justify-between gap-2">
+      <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-500/30 bg-emerald-50/60 dark:bg-emerald-950/25 px-3.5 py-2.5 text-xs text-[var(--text-secondary)] flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <CheckIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
           <span>
@@ -79,7 +79,7 @@ export function KlineCalibrationPanel({
         <button
           type="button"
           onClick={() => onCalibrationAction('BATCH_QUEUED')}
-          className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-sky-600 hover:bg-sky-500 text-white shadow-2xs cursor-pointer transition-all inline-flex items-center gap-1 shrink-0"
+          className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-sky-600 hover:bg-sky-500 text-white shadow-2xs cursor-pointer transition-all inline-flex items-center gap-1 shrink-0"
         >
           <ZapIcon className="w-3 h-3" />
           <span>立即后台增量补偿 (US+JP)</span>
@@ -109,7 +109,7 @@ export function KlineCalibrationPanel({
                   <span className="font-bold text-sm text-[var(--text-primary)]">
                     {market === 'us' ? '美股日线时序自动保鲜' : '日股日线时序自动保鲜'}
                   </span>
-                  <span className={`text-[10px] px-2 py-0.5 rounded border font-bold ${
+                  <span className={`text-xs px-2 py-0.5 rounded border font-bold ${
                     corePct >= 80
                       ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200/70 dark:border-emerald-500/30'
                       : 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border-sky-200/70 dark:border-sky-500/30'
@@ -125,7 +125,7 @@ export function KlineCalibrationPanel({
               <div className="grid grid-cols-5 gap-2 text-center">
                 {metrics.map(([label, val]) => (
                   <div key={label} className="bg-[var(--surface-color)]/80 p-2 rounded-lg border border-[var(--border-color)]/70">
-                    <div className="text-[10px] text-[var(--text-muted)] truncate">{label}</div>
+                    <div className="text-xs text-[var(--text-muted)] truncate">{label}</div>
                     <div className="text-sm font-bold font-mono text-[var(--text-primary)] mt-0.5">
                       {typeof val === 'number' ? formatNumber(val) : val}
                     </div>
@@ -134,11 +134,11 @@ export function KlineCalibrationPanel({
               </div>
 
               <div className="space-y-1.5 pt-1 border-t border-[var(--border-color)]/50">
-                <div className="text-[11px] text-[var(--text-secondary)] leading-relaxed flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs text-[var(--text-secondary)] leading-relaxed flex flex-wrap items-center justify-between gap-2">
                   <span>
                     状态: {data?.is_balanced !== false ? '自动队列运行正常 · 优先覆盖重仓与指数' : '存在未映射标的'} · 全盘覆盖 {(data?.coverage_rate_pct ?? 0)}%
                   </span>
-                  <span className={`text-[10px] font-mono inline-flex items-center gap-1 ${
+                  <span className={`text-xs font-mono inline-flex items-center gap-1 ${
                     data?.is_balanced !== false ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'
                   }`}>
                     {data?.is_balanced !== false ? (
@@ -154,7 +154,7 @@ export function KlineCalibrationPanel({
                     )}
                   </span>
                 </div>
-                <p className="text-[10px] text-[var(--text-secondary)] leading-relaxed bg-[var(--surface-color)]/70 p-2 rounded-lg border border-[var(--border-color)]/60 flex items-start gap-1.5">
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed bg-[var(--surface-color)]/70 p-2 rounded-lg border border-[var(--border-color)]/60 flex items-start gap-1.5">
                   <LightBulbIcon className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
                   <span>
                     <strong>全自动策略说明</strong>：调度器已解除“早间90分钟窗口”限制并关闭无效空代码重抓，服务运行期间自动优先补齐目标日（{data?.target_trading_day || '最新交易日'}）核心观察标的，其余全市场万家标的在后台按批次渐进扩充。
@@ -162,19 +162,19 @@ export function KlineCalibrationPanel({
                 </p>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-color)]/60">
-                  <div className="text-[11px] text-[var(--text-muted)] font-medium">可选校准操作:</div>
+                  <div className="text-xs text-[var(--text-muted)] font-medium">可选校准操作:</div>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => onCalibrationAction('ALIGNED')}
-                      className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-500/35 cursor-pointer transition-all"
+                      className="px-2.5 py-1 text-xs font-bold rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-500/35 cursor-pointer transition-all"
                     >
                       确认平账状态
                     </button>
                     <button
                       type="button"
                       onClick={() => onCalibrationAction('RESET')}
-                      className="px-2 py-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer transition-all"
+                      className="px-2 py-1 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer transition-all"
                     >
                       重新扫描
                     </button>
@@ -198,7 +198,7 @@ export function KlineCalibrationPanel({
                   setGapType(gt)
                   setGapPage(1)
                 }}
-                className={`px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                className={`px-2 py-1 rounded-lg text-xs font-bold cursor-pointer ${
                   gapType === gt
                     ? 'bg-gradient-to-r from-sky-600 to-blue-600 text-white'
                     : 'bg-[var(--surface-color)] text-[var(--text-secondary)] border border-[var(--border-color)]'
@@ -219,7 +219,7 @@ export function KlineCalibrationPanel({
                   setGapMarket(mkt)
                   setGapPage(1)
                 }}
-                className={`px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                className={`px-2 py-1 rounded-lg text-xs font-bold cursor-pointer ${
                   gapMarket === mkt
                     ? 'bg-sky-700 text-white'
                     : 'bg-[var(--surface-color)] text-[var(--text-secondary)] border border-[var(--border-color)]'
@@ -241,7 +241,7 @@ export function KlineCalibrationPanel({
               placeholder="搜索代码 / 公司..."
               className="px-2.5 py-1 text-xs rounded-lg border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-primary)] font-mono w-44"
             />
-            <span className="text-[11px] text-[var(--text-muted)] font-mono">
+            <span className="text-xs text-[var(--text-muted)] font-mono">
               命中 {formatNumber(gapTotal)} 家
             </span>
           </div>
@@ -270,7 +270,7 @@ export function KlineCalibrationPanel({
                   ) : (
                     <span className="font-bold text-[var(--text-primary)]">{item.ticker}</span>
                   )}
-                  <span className="text-[9px] px-1.5 py-0.2 rounded bg-sky-100 dark:bg-sky-900/50 text-sky-700 dark:text-sky-300 font-sans">
+                  <span className="text-xs px-1.5 py-0.2 rounded bg-sky-100 dark:bg-sky-900/50 text-sky-700 dark:text-sky-300 font-sans">
                     {item.market}
                   </span>
                   <span className="text-[var(--text-secondary)] font-sans truncate max-w-[260px]" title={item.company_name}>
@@ -282,7 +282,7 @@ export function KlineCalibrationPanel({
                     {item.bars_count} 条日线 · {item.last_date ? `最新 ${item.last_date}` : '暂无日线档案'}
                   </span>
                   <span
-                    className={`text-[10px] px-2 py-0.5 rounded font-sans font-bold border ${
+                    className={`text-xs px-2 py-0.5 rounded font-sans font-bold border ${
                       item.gap_status === 'READY'
                         ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/35'
                         : item.gap_status === 'UNDER_200'

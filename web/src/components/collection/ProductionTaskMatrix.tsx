@@ -155,7 +155,7 @@ export function ProductionTaskMatrix({
               ({viewMode === 'streamlined' ? '5 大标准化闭环流水线' : '11 项底层原子任务'})
             </span>
           </h2>
-          <p className="text-[11px] text-[var(--text-secondary)]">
+          <p className="text-xs text-[var(--text-secondary)]">
             {viewMode === 'streamlined'
               ? '面向投资决策：将 11 项技术原子调度归并为 5 大闭环业务流水线，实现从宏观风向、行情入账到深度估值的一键生产'
               : '底层原子控制：按数据维度独立调度，支持对每一项底层抓取、日线抽取与审计脚本实施精细化控制'}
@@ -225,11 +225,11 @@ export function ProductionTaskMatrix({
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <h3 className="font-bold text-sm text-[var(--text-primary)]">{pipeline.name}</h3>
-                          <span className="text-[10px] text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/50 px-2 py-0.5 rounded font-mono font-semibold border border-sky-200 dark:border-sky-500/35">
+                          <span className="text-xs text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/50 px-2 py-0.5 rounded font-mono font-semibold border border-sky-200 dark:border-sky-500/35">
                             {pipeline.tag}
                           </span>
                         </div>
-                        <div className="text-[11px] text-[var(--text-muted)] font-mono mt-0.5">
+                        <div className="text-xs text-[var(--text-muted)] font-mono mt-0.5">
                           推荐排程：{pipeline.recommendedSchedule}
                         </div>
                       </div>
@@ -261,9 +261,9 @@ export function ProductionTaskMatrix({
 
                 {/* 聚合原子任务列表 */}
                 <div className="pt-2 border-t border-[var(--border-color)]/70 space-y-1.5">
-                  <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+                  <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
                     <span className="font-medium text-[var(--text-secondary)]">包含原子任务 ({matchedTasks.length})</span>
-                    <span className="text-[10px]">
+                    <span className="text-xs">
                       状态: {allEnabled ? (
                         <span className="text-emerald-700 dark:text-emerald-300 font-bold">全部就绪开启</span>
                       ) : (
@@ -285,7 +285,7 @@ export function ProductionTaskMatrix({
                             <span className="font-semibold text-[var(--text-primary)] truncate" title={displayName}>
                               {displayName}
                             </span>
-                            <span className="text-[10px] text-[var(--text-muted)] font-mono px-1 rounded bg-[var(--bg-card)] border border-[var(--border-color)] shrink-0">
+                            <span className="text-xs text-[var(--text-muted)] font-mono px-1 rounded bg-[var(--bg-card)] border border-[var(--border-color)] shrink-0">
                               {subTask.dimension}
                             </span>
                           </div>
@@ -298,20 +298,20 @@ export function ProductionTaskMatrix({
                                 onChange={(e) => setDossierTicker(e.target.value.toUpperCase())}
                                 placeholder="代码"
                                 title="指定单票采集目标代码（如 NVDA / 8035）"
-                                className="w-16 px-1.5 py-0.5 rounded text-[10px] font-mono bg-[var(--bg-card)] border border-sky-300/70 dark:border-sky-500/40 text-[var(--text-primary)] uppercase"
+                                className="w-16 px-1.5 py-0.5 rounded text-xs font-mono bg-[var(--bg-card)] border border-sky-300/70 dark:border-sky-500/40 text-[var(--text-primary)] uppercase"
                               />
                             )}
                             <button
                               type="button"
                               onClick={() => onConfigureTask(subTask.id)}
-                              className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-[var(--bg-card)] hover:bg-sky-50 dark:hover:bg-sky-900/30 text-[var(--text-secondary)] border border-[var(--border-color)] cursor-pointer"
+                              className="px-1.5 py-0.5 rounded text-xs font-medium bg-[var(--bg-card)] hover:bg-sky-50 dark:hover:bg-sky-900/30 text-[var(--text-secondary)] border border-[var(--border-color)] cursor-pointer"
                             >
                               配置
                             </button>
                             <button
                               type="button"
                               onClick={() => void onToggleSchedule(subTask.id, subTask.enabled ?? true)}
-                              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border cursor-pointer ${
+                              className={`px-1.5 py-0.5 rounded text-xs font-semibold border cursor-pointer ${
                                 subTask.enabled !== false
                                   ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/35 hover:bg-emerald-100 dark:hover:bg-emerald-900/50'
                                   : 'bg-[var(--bg-card)] text-[var(--text-muted)] border-[var(--border-color)] hover:text-[var(--text-primary)]'
@@ -323,7 +323,7 @@ export function ProductionTaskMatrix({
                               type="button"
                               disabled={runningTaskId === subTask.id}
                               onClick={() => void onRunTask(subTask, subTask.id === 'STOCK_DOSSIER_COLLECT' ? dossierTicker : undefined)}
-                              className="px-2 py-0.5 rounded text-[10px] font-bold bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/50 border border-sky-200 dark:border-sky-500/35 cursor-pointer disabled:opacity-50"
+                              className="px-2 py-0.5 rounded text-xs font-bold bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/50 border border-sky-200 dark:border-sky-500/35 cursor-pointer disabled:opacity-50"
                             >
                               {runningTaskId === subTask.id ? '…' : '触发'}
                             </button>
@@ -354,12 +354,12 @@ export function ProductionTaskMatrix({
                 <div className="space-y-0.5 min-w-0">
                   <div className="flex items-center gap-1.5">
                     <span className="font-bold text-xs text-[var(--text-primary)] truncate" title={displayName}>{displayName}</span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-500/35 font-mono">
+                    <span className="text-xs px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-500/35 font-mono">
                       {task.dimension}
                     </span>
                   </div>
-                  {desc && <div className="text-[11px] text-[var(--text-secondary)] truncate">{desc}</div>}
-                  <div className="text-[10px] text-[var(--text-muted)] font-mono">{task.schedule}</div>
+                  {desc && <div className="text-xs text-[var(--text-secondary)] truncate">{desc}</div>}
+                  <div className="text-xs text-[var(--text-muted)] font-mono">{task.schedule}</div>
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -370,13 +370,13 @@ export function ProductionTaskMatrix({
                       onChange={(e) => setDossierTicker(e.target.value.toUpperCase())}
                       placeholder="代码"
                       title="指定单票采集目标代码（如 NVDA / 8035）"
-                      className="w-16 px-1.5 py-1 rounded text-[11px] font-mono bg-[var(--surface-color)] border border-sky-300/70 dark:border-sky-500/40 text-[var(--text-primary)] uppercase"
+                      className="w-16 px-1.5 py-1 rounded text-xs font-mono bg-[var(--surface-color)] border border-sky-300/70 dark:border-sky-500/40 text-[var(--text-primary)] uppercase"
                     />
                   )}
                   <button
                     type="button"
                     onClick={() => onConfigureTask(task.id)}
-                    className="px-2 py-1 rounded text-[11px] font-medium bg-[var(--surface-color)] hover:bg-sky-50 dark:hover:bg-sky-900/30 text-[var(--text-secondary)] border border-[var(--border-color)] cursor-pointer"
+                    className="px-2 py-1 rounded text-xs font-medium bg-[var(--surface-color)] hover:bg-sky-50 dark:hover:bg-sky-900/30 text-[var(--text-secondary)] border border-[var(--border-color)] cursor-pointer"
                     title="参数配置"
                   >
                     配置
@@ -384,7 +384,7 @@ export function ProductionTaskMatrix({
                   <button
                     type="button"
                     onClick={() => void onToggleSchedule(task.id, task.enabled ?? true)}
-                    className={`px-2 py-1 rounded text-[11px] font-medium border cursor-pointer ${
+                    className={`px-2 py-1 rounded text-xs font-medium border cursor-pointer ${
                       task.enabled !== false
                         ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/35 hover:bg-emerald-100 dark:hover:bg-emerald-900/50'
                         : 'bg-[var(--surface-color)] text-[var(--text-muted)] border-[var(--border-color)] hover:text-[var(--text-primary)]'
@@ -397,7 +397,7 @@ export function ProductionTaskMatrix({
                     type="button"
                     disabled={runningTaskId === task.id}
                     onClick={() => void onRunTask(task, task.id === 'STOCK_DOSSIER_COLLECT' ? dossierTicker : undefined)}
-                    className="px-2.5 py-1 rounded text-[11px] font-bold bg-sky-50 dark:bg-sky-950/50 hover:bg-sky-100 dark:hover:bg-sky-900/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-500/35 cursor-pointer disabled:opacity-50"
+                    className="px-2.5 py-1 rounded text-xs font-bold bg-sky-50 dark:bg-sky-950/50 hover:bg-sky-100 dark:hover:bg-sky-900/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-500/35 cursor-pointer disabled:opacity-50"
                   >
                     {runningTaskId === task.id ? '运行中…' : '立即执行'}
                   </button>
@@ -424,12 +424,12 @@ export function ProductionTaskMatrix({
                       <div className="font-bold text-[var(--text-primary)] flex items-center gap-2">
                         <span>{run.task}</span>
                         {run.slot && (
-                          <span className="text-[10px] px-1.5 py-0.2 rounded bg-sky-100 dark:bg-sky-900/50 text-sky-700 dark:text-sky-300">
+                          <span className="text-xs px-1.5 py-0.2 rounded bg-sky-100 dark:bg-sky-900/50 text-sky-700 dark:text-sky-300">
                             {run.slot}
                           </span>
                         )}
                       </div>
-                      <div className="text-[11px] text-[var(--text-muted)] flex flex-wrap items-center gap-2">
+                      <div className="text-xs text-[var(--text-muted)] flex flex-wrap items-center gap-2">
                         <span>{run.created_at}</span>
                         {onNavigateToLogsRun ? (
                           <button
@@ -445,13 +445,13 @@ export function ProductionTaskMatrix({
                         )}
                       </div>
                       {detailMsg && (
-                        <div className={`text-[10px] font-sans truncate max-w-2xl ${run.status === 'FAILED' ? 'text-rose-600 dark:text-rose-400' : 'text-[var(--text-secondary)]'}`} title={String(detailMsg)}>
+                        <div className={`text-xs font-sans truncate max-w-2xl ${run.status === 'FAILED' ? 'text-rose-600 dark:text-rose-400' : 'text-[var(--text-secondary)]'}`} title={String(detailMsg)}>
                           {String(detailMsg)}
                         </div>
                       )}
                     </div>
                     <div className="text-right shrink-0">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                      <span className={`px-2 py-0.5 rounded text-xs font-bold border ${
                         run.status === 'SUCCESS'
                           ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/35'
                           : run.status === 'FAILED'

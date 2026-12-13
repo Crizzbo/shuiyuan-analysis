@@ -145,7 +145,7 @@ export function BatchQuotesWorkbench({
                       onSelectMarket(m)
                       onChangeInput('')
                     }}
-                    className={`px-2 py-0.5 rounded-md text-[10px] font-bold cursor-pointer transition-all flex items-center gap-1 ${
+                    className={`px-2 py-0.5 rounded-md text-xs font-bold cursor-pointer transition-all flex items-center gap-1 ${
                       selectedMarket === m && parsedTickerCount === 0
                         ? 'bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-2xs'
                         : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border border-[var(--border-color)] hover:border-sky-400'
@@ -165,11 +165,11 @@ export function BatchQuotesWorkbench({
             </div>
 
             {parsedTickerCount === 0 ? (
-              <span className="text-[11px] font-mono text-sky-700 dark:text-sky-300 font-bold bg-sky-50 dark:bg-sky-950/50 px-2.5 py-0.5 rounded-full border border-sky-200 dark:border-sky-500/35">
+              <span className="text-xs font-mono text-sky-700 dark:text-sky-300 font-bold bg-sky-50 dark:bg-sky-950/50 px-2.5 py-0.5 rounded-full border border-sky-200 dark:border-sky-500/35">
                 默认：{marketLabel}
               </span>
             ) : (
-              <span className="text-[11px] font-mono text-sky-700 dark:text-sky-300 font-bold bg-sky-50 dark:bg-sky-950/50 px-2.5 py-0.5 rounded-full border border-sky-200 dark:border-sky-500/35">
+              <span className="text-xs font-mono text-sky-700 dark:text-sky-300 font-bold bg-sky-50 dark:bg-sky-950/50 px-2.5 py-0.5 rounded-full border border-sky-200 dark:border-sky-500/35">
                 已输入 {parsedTickerCount} 只指定标的
               </span>
             )}
@@ -210,7 +210,7 @@ export function BatchQuotesWorkbench({
                   : `一键同步指定行情 (${parsedTickerCount} 只)`}
               </span>
             </div>
-            <span className="text-[10px] text-white/90 font-normal">
+            <span className="text-xs text-white/90 font-normal">
               {parsedTickerCount === 0
                 ? '全盘分批抽取 · 失败重试 · 增量断点续传'
                 : '指定标的精准同步 · 市场交易时段自适应 · 官方精度核验'}
@@ -225,7 +225,7 @@ export function BatchQuotesWorkbench({
           <div className="w-full bg-sky-100 dark:bg-sky-950/60 rounded-full h-2 overflow-hidden">
             <div className="bg-sky-600 h-2 rounded-full transition-all duration-300" style={{ width: `${batchProgress}%` }} />
           </div>
-          <div className="text-[11px] text-sky-700 dark:text-sky-300 text-right font-mono">处理进度: {batchProgress}%</div>
+          <div className="text-xs text-sky-700 dark:text-sky-300 text-right font-mono">处理进度: {batchProgress}%</div>
         </div>
       )}
 
@@ -241,21 +241,21 @@ export function BatchQuotesWorkbench({
                 <span className="font-bold text-[var(--text-primary)] text-xs sm:text-sm">
                   全盘流式分批并发采集管线 (Chunk-and-Stream 方案1)
                 </span>
-                <span className="text-[10px] bg-sky-100 dark:bg-sky-900/50 text-sky-800 dark:text-sky-300 font-bold px-2 py-0.5 rounded-full border border-sky-200 dark:border-sky-500/35 font-mono">
+                <span className="text-xs bg-sky-100 dark:bg-sky-900/50 text-sky-800 dark:text-sky-300 font-bold px-2 py-0.5 rounded-full border border-sky-200 dark:border-sky-500/35 font-mono">
                   全量 {formatNumber(totalUniverse)} 家上市公司
                 </span>
               </div>
-              <p className="text-[11px] text-[var(--text-secondary)]">
+              <p className="text-xs text-[var(--text-secondary)]">
                 将万家企业按批次切分（每批 50~100 家），流式轮询生成公式矩阵并并发入账，边渲染边采集，防范云端超时崩溃
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2 text-xs">
-            <span className="text-[11px] font-mono text-[var(--text-secondary)] bg-[var(--surface-color)] border border-[var(--border-color)] px-2.5 py-1 rounded-lg">
+            <span className="text-xs font-mono text-[var(--text-secondary)] bg-[var(--surface-color)] border border-[var(--border-color)] px-2.5 py-1 rounded-lg">
               已入账标的: <strong className="text-emerald-600 dark:text-emerald-400">{streamStatus?.total_tickers_archived ?? 0}</strong> 条
             </span>
-            <span className="text-[11px] font-mono text-[var(--text-secondary)] bg-[var(--surface-color)] border border-[var(--border-color)] px-2.5 py-1 rounded-lg">
+            <span className="text-xs font-mono text-[var(--text-secondary)] bg-[var(--surface-color)] border border-[var(--border-color)] px-2.5 py-1 rounded-lg">
               已完成分块: <strong className="text-sky-600 dark:text-sky-400">{streamStatus?.completed_chunks_count ?? 0}</strong> / {streamStatus?.total_chunks_available ?? 100}
             </span>
           </div>
@@ -263,7 +263,7 @@ export function BatchQuotesWorkbench({
 
         {streamStatus && (
           <div className="space-y-1">
-            <div className="flex justify-between items-center text-[10px] font-mono text-[var(--text-muted)]">
+            <div className="flex justify-between items-center text-xs font-mono text-[var(--text-muted)]">
               <span>全盘分块覆盖进度: {streamStatus.completed_chunks_count} / {streamStatus.total_chunks_available} Chunks</span>
               <span>{Math.round(((streamStatus.completed_chunks_count || 0) / (streamStatus.total_chunks_available || 100)) * 100)}%</span>
             </div>
@@ -282,12 +282,12 @@ export function BatchQuotesWorkbench({
             <span className="font-mono font-bold text-sky-700 dark:text-sky-300 bg-sky-100/80 dark:bg-sky-900/50 border border-sky-200/70 dark:border-sky-500/30 px-2 py-0.5 rounded-md">
               Chunk {streamStatus?.next_chunk_to_process ?? 1} (全盘 {formatNumber(totalUniverse)} 家上市公司)
             </span>
-            <span className="text-[11px] text-[var(--text-muted)]">
+            <span className="text-xs text-[var(--text-muted)]">
               · 最近调度: {streamStatus?.last_run_at ? formatDeviceTime(streamStatus.last_run_at) : '尚未运行'}
             </span>
           </div>
 
-          <div className="text-[11px] text-[var(--text-secondary)] font-medium flex items-center gap-1.5">
+          <div className="text-xs text-[var(--text-secondary)] font-medium flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
             <span>断点续传检查点生效中：点击上方主按钮即可从当前断点流式并发推进覆盖。</span>
           </div>
@@ -301,7 +301,7 @@ export function BatchQuotesWorkbench({
                 本轮流式成功处理 <strong>{streamResult.total_shards}</strong> 个分片，新落盘 <strong>{streamResult.total_tickers_collected}</strong> 条权威行情，总耗时 {streamResult.elapsed_seconds} 秒
               </span>
             </div>
-            <div className="text-[10px] text-[var(--text-muted)] font-mono">
+            <div className="text-xs text-[var(--text-muted)] font-mono">
               最新检查点已保存至 data/google-finance/manifests/stream_chunk_checkpoint.json
             </div>
           </div>
@@ -313,23 +313,23 @@ export function BatchQuotesWorkbench({
         <div className="space-y-3 pt-2 border-t border-[var(--border-color)]">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <div className="ice-block rounded-xl p-3 shadow-2xs space-y-0.5">
-              <div className="text-[10px] text-[var(--text-muted)]">本轮请求标的</div>
+              <div className="text-xs text-[var(--text-muted)]">本轮请求标的</div>
               <div className="text-lg font-black font-mono text-[var(--text-primary)]">{batchResult.total_requested} 只</div>
             </div>
             <div className="ice-block rounded-xl p-3 shadow-2xs space-y-0.5">
-              <div className="text-[10px] text-[var(--text-muted)]">权威精度校验通过</div>
+              <div className="text-xs text-[var(--text-muted)]">权威精度校验通过</div>
               <div className="text-lg font-black font-mono text-emerald-600 dark:text-emerald-400">
                 {batchResult.success_count} 只 ({Math.round((batchResult.success_count / (batchResult.total_requested || 1)) * 100)}%)
               </div>
             </div>
             <div className="ice-block rounded-xl p-3 shadow-2xs space-y-0.5">
-              <div className="text-[10px] text-[var(--text-muted)]">交易时段感知状态</div>
+              <div className="text-xs text-[var(--text-muted)]">交易时段感知状态</div>
               <div className="text-xs font-bold text-[var(--text-primary)] truncate" title={batchResult.market_session_note}>
                 {batchResult.market_session_note || '动态时钟感知就绪'}
               </div>
             </div>
             <div className="ice-block rounded-xl p-3 shadow-2xs space-y-0.5">
-              <div className="text-[10px] text-[var(--text-muted)]">落盘时间戳</div>
+              <div className="text-xs text-[var(--text-muted)]">落盘时间戳</div>
               <div className="text-xs font-mono text-[var(--text-secondary)] truncate">{formatDeviceTime(batchResult.collected_at)}</div>
             </div>
           </div>
@@ -342,7 +342,7 @@ export function BatchQuotesWorkbench({
                   key={mode}
                   type="button"
                   onClick={() => onSelectQuoteFilter(mode)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-all flex items-center gap-1 ${
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer transition-all flex items-center gap-1 ${
                     quoteFilter === mode
                       ? 'bg-gradient-to-r from-sky-600 to-blue-600 text-white'
                       : 'bg-[var(--bg-card)] hover:bg-sky-50 dark:hover:bg-sky-900/30 text-[var(--text-secondary)] border border-[var(--border-color)]'
@@ -361,13 +361,13 @@ export function BatchQuotesWorkbench({
               ))}
             </div>
 
-            <span className="text-[11px] text-[var(--text-muted)] font-mono">已归档至 data/google-finance/raw/</span>
+            <span className="text-xs text-[var(--text-muted)] font-mono">已归档至 data/google-finance/raw/</span>
           </div>
 
           <div className="overflow-x-auto rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] shadow-2xs">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
-                <tr className="border-b border-[var(--border-color)] bg-sky-50/70 dark:bg-sky-950/40 text-[11px] text-[var(--text-secondary)] font-bold">
+                <tr className="border-b border-[var(--border-color)] bg-sky-50/70 dark:bg-sky-950/40 text-xs text-[var(--text-secondary)] font-bold">
                   <th className="py-2.5 px-3">代码 / 市场</th>
                   <th className="py-2.5 px-3">企业全称 / 行业地位</th>
                   <th className="py-2.5 px-3 text-right">最新现价</th>
@@ -385,7 +385,7 @@ export function BatchQuotesWorkbench({
                       <td className="py-2.5 px-3 font-bold text-[var(--text-primary)]">
                         <span className="flex items-center gap-1.5">
                           <span>{item.ticker}</span>
-                          <span className="text-[10px] px-1 py-0.2 rounded bg-sky-100/70 dark:bg-sky-900/50 text-sky-700 dark:text-sky-300 font-sans">
+                          <span className="text-xs px-1 py-0.2 rounded bg-sky-100/70 dark:bg-sky-900/50 text-sky-700 dark:text-sky-300 font-sans">
                             {item.market}
                           </span>
                         </span>
@@ -393,17 +393,17 @@ export function BatchQuotesWorkbench({
                       <td className="py-2.5 px-3 text-[var(--text-secondary)] font-sans max-w-[200px] truncate">{item.company_name}</td>
                       <td className="py-2.5 px-3 text-right font-black text-[var(--text-primary)]">{item.formatted_price}</td>
                       <td className="py-2.5 px-3 text-right">
-                        <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${isUp ? 'flame-badge' : 'frost-badge'}`}>
+                        <span className={`px-2 py-0.5 rounded text-xs font-bold ${isUp ? 'flame-badge' : 'frost-badge'}`}>
                           {isUp ? '▲ ' : '▼ '}
                           {formatPct(item.change_percent, { digits: 2, signed: true })}
                         </span>
                       </td>
                       <td className="py-2.5 px-3 text-center font-sans">
-                        <span className="text-[10px] px-2 py-0.5 rounded bg-[var(--surface-color)] border border-[var(--border-color)] text-[var(--text-secondary)]">
+                        <span className="text-xs px-2 py-0.5 rounded bg-[var(--surface-color)] border border-[var(--border-color)] text-[var(--text-secondary)]">
                           {item.freshness?.text_zh ?? '时效未知'}
                         </span>
                       </td>
-                      <td className="py-2.5 px-3 text-[11px] text-[var(--text-muted)] truncate max-w-[140px]" title={item.sha256_hash}>
+                      <td className="py-2.5 px-3 text-xs text-[var(--text-muted)] truncate max-w-[140px]" title={item.sha256_hash}>
                         {item.sha256_hash ? `${item.sha256_hash.slice(0, 12)}…` : '—'}
                       </td>
                       <td className="py-2.5 px-3 text-center">
@@ -411,7 +411,7 @@ export function BatchQuotesWorkbench({
                           <button
                             type="button"
                             onClick={() => onVerifyQuote(item)}
-                            className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-500/35 font-bold cursor-pointer transition-all"
+                            className="text-xs px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-500/35 font-bold cursor-pointer transition-all"
                             title="核验并记录为基准"
                           >
                             核验
@@ -419,7 +419,7 @@ export function BatchQuotesWorkbench({
                           <button
                             type="button"
                             onClick={() => onRefreshSingleQuote(item)}
-                            className="text-[10px] px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/50 border border-sky-200 dark:border-sky-500/35 font-bold cursor-pointer transition-all"
+                            className="text-xs px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/50 border border-sky-200 dark:border-sky-500/35 font-bold cursor-pointer transition-all"
                             title="重新拉取此标的行情"
                           >
                             重拉
@@ -428,7 +428,7 @@ export function BatchQuotesWorkbench({
                             <button
                               type="button"
                               onClick={() => onNavigateToAnalytics(item.ticker)}
-                              className="text-[11px] text-sky-600 dark:text-sky-400 hover:text-sky-800 dark:hover:text-sky-200 font-bold hover:underline cursor-pointer"
+                              className="text-xs text-sky-600 dark:text-sky-400 hover:text-sky-800 dark:hover:text-sky-200 font-bold hover:underline cursor-pointer"
                             >
                               投研 &gt;
                             </button>

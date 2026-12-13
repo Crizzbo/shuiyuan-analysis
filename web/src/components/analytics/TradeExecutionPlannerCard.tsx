@@ -132,16 +132,16 @@ const TradeExecutionPlannerBody: React.FC<{
           <h3 className="text-sm font-bold text-[var(--text-primary)]">
             选股交易执行计划 · 8项趋势门禁与实盘仓位风控台
           </h3>
-          <span className={`text-[10px] px-2 py-0.5 rounded-full border font-bold ${sigBadgeCls}`}>
+          <span className={`text-xs px-2 py-0.5 rounded-full border font-bold ${sigBadgeCls}`}>
             {plan.buy_signal_zh || plan.buy_signal}
           </span>
           {plan.vcp_footprint && (
-            <span className="text-[10px] px-2 py-0.5 rounded font-mono bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+            <span className="text-xs px-2 py-0.5 rounded font-mono bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
               VCP: {plan.vcp_footprint} · RS {plan.rs_rank ?? '—'}
             </span>
           )}
         </div>
-        <span className="text-[11px] font-mono text-[var(--text-muted)]">
+        <span className="text-xs font-mono text-[var(--text-muted)]">
           交易所手数单位: {isJp ? '100股/手 (JPX 単元株)' : '1股起买 (US)'}
         </span>
       </div>
@@ -161,7 +161,7 @@ const TradeExecutionPlannerBody: React.FC<{
                 <>
                   <div className="flex flex-wrap items-center gap-2">
                     <span
-                      className={`text-[10px] px-2 py-0.5 rounded font-bold border ${
+                      className={`text-xs px-2 py-0.5 rounded font-bold border ${
                         techOk && valOk
                           ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-700'
                           : valOk || techOk
@@ -177,22 +177,22 @@ const TradeExecutionPlannerBody: React.FC<{
                             ? '趋势破位但估值偏高'
                             : '双维观望'}
                     </span>
-                    <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+                    <span className="font-mono text-xs text-[var(--text-secondary)]">
                       中性锚 {formatMoney(fv, market)} · 底线 {formatMoney(floorV, market)} · MoS{' '}
                       <strong className={mosText(mosV)}>
                         {formatPct(mosV, { digits: 1, signed: true })}
                       </strong>
                     </span>
                   </div>
-                  <span className="text-[10px] text-[var(--text-muted)] font-mono">
+                  <span className="text-xs text-[var(--text-muted)] font-mono">
                     {valuation.valuation_mode === 'REIT_FFO' ? 'REIT P/FFO 锚' : 'DCF/ROE 估值锚'} × 枢轴 {formatMoney(lv.pivot_price, market)}
                   </span>
                 </>
               )
             })()
           ) : (
-            <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-secondary)]">
-              <span className="px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-bold text-[10px]">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
+              <span className="px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-bold text-xs">
                 相对估值参考
               </span>
               <span>
@@ -216,7 +216,7 @@ const TradeExecutionPlannerBody: React.FC<{
                 SEPA 8 项趋势模板核验 ({plan.trend_passed_count ?? 0}/{plan.trend_total_count ?? 8})
               </span>
               <span
-                className={`text-[10px] px-2 py-0.5 rounded font-semibold border ${
+                className={`text-xs px-2 py-0.5 rounded font-semibold border ${
                   plan.trend_template_passed
                     ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-700'
                     : 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-700'
@@ -226,7 +226,7 @@ const TradeExecutionPlannerBody: React.FC<{
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
               {(plan.trend_criteria_checks || []).map((chk) => (
                 <div
                   key={chk.key}
@@ -247,51 +247,51 @@ const TradeExecutionPlannerBody: React.FC<{
           <div className="ice-block rounded-xl p-3.5 space-y-2.5">
             <div className="flex items-center justify-between text-xs">
               <span className="font-bold text-[var(--text-primary)]">战术交易边界与 Chandelier 移动止盈</span>
-              <span className="text-[10px] font-mono text-[var(--text-muted)]">
+              <span className="text-xs font-mono text-[var(--text-muted)]">
                 距枢轴: {lv.current_to_pivot_pct >= 0 ? '+' : ''}{lv.current_to_pivot_pct}%
               </span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs font-mono">
               <div className="p-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)]">
-                <div className="text-[10px] font-sans text-[var(--text-muted)]">枢轴买点 (Pivot)</div>
+                <div className="text-xs font-sans text-[var(--text-muted)]">枢轴买点 (Pivot)</div>
                 <div className="font-bold text-sky-700 dark:text-sky-300 mt-0.5">{formatMoney(lv.pivot_price, market)}</div>
               </div>
               <div className="p-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)]">
-                <div className="text-[10px] font-sans text-[var(--text-muted)]">+5% 追高警示上限</div>
+                <div className="text-xs font-sans text-[var(--text-muted)]">+5% 追高警示上限</div>
                 <div className="font-bold text-amber-600 dark:text-amber-400 mt-0.5">{formatMoney(lv.extended_limit_price, market)}</div>
               </div>
               <div className="p-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)]">
-                <div className="text-[10px] font-sans text-[var(--text-muted)]">SEPA 刚性止损线</div>
+                <div className="text-xs font-sans text-[var(--text-muted)]">SEPA 刚性止损线</div>
                 <div className="font-bold text-rose-600 dark:text-rose-400 mt-0.5">
                   {formatMoney(profile === 'Aggressive_Small_Cap' ? lv.aggressive_stop_price : lv.hard_stop_loss_price, market)}
                 </div>
               </div>
               <div className="p-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)]">
-                <div className="text-[10px] font-sans text-[var(--text-muted)]">Chandelier 22D 止盈</div>
+                <div className="text-xs font-sans text-[var(--text-muted)]">Chandelier 22D 止盈</div>
                 <div className="font-bold text-emerald-700 dark:text-emerald-300 mt-0.5">
                   {ch ? formatMoney(ch.ratchet_stop_price, market) : '—'}
                 </div>
               </div>
               <div className="p-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)]">
-                <div className="text-[10px] font-sans text-[var(--text-muted)]">3R 保本触发价</div>
+                <div className="text-xs font-sans text-[var(--text-muted)]">3R 保本触发价</div>
                 <div className="font-bold text-[var(--text-primary)] mt-0.5">{formatMoney(lv.breakeven_trigger_price, market)}</div>
               </div>
               <div className="p-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)]">
-                <div className="text-[10px] font-sans text-[var(--text-muted)]">盈亏比目标靶心</div>
+                <div className="text-xs font-sans text-[var(--text-muted)]">盈亏比目标靶心</div>
                 <div className="font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
                   {formatMoney(profile === 'Aggressive_Small_Cap' ? lv.aggressive_target_price : lv.target_profit_price, market)}
                 </div>
               </div>
             </div>
             {ch && (
-              <div className="text-[11px] text-[var(--text-secondary)] pt-1 border-t border-[var(--border-color)]/40">
+              <div className="text-xs text-[var(--text-secondary)] pt-1 border-t border-[var(--border-color)]/40">
                 跟踪止损线 {formatMoney(ch.ratchet_stop_price, market)}（由近期最高价 {formatMoney(ch.highest_high_period, market)} 与日均波动幅度 {formatMoney(ch.atr_period, market)} 得出，只上移不下移）：{' '}
                 <strong className={ch.is_triggered ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-300'}>
                   {ch.is_triggered ? '收盘价已跌破止损线' : `现价高出止损线 ${ch.profit_cushion_pct}%`}
                 </strong>
               </div>
             )}
-            <p className="text-[11px] text-[var(--text-secondary)] bg-sky-50/70 dark:bg-sky-950/30 p-2.5 rounded-lg border border-sky-200/70 dark:border-sky-800/50 leading-relaxed">
+            <p className="text-xs text-[var(--text-secondary)] bg-sky-50/70 dark:bg-sky-950/30 p-2.5 rounded-lg border border-sky-200/70 dark:border-sky-800/50 leading-relaxed">
               {plan.narrative_zh || plan.directive_zh}
             </p>
           </div>
@@ -301,7 +301,7 @@ const TradeExecutionPlannerBody: React.FC<{
         <div className="xl:col-span-6 ice-block rounded-xl p-4 space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-bold text-[var(--text-primary)]">实盘仓位与下单手数计算器 (Position Sizer)</span>
-            <div className="flex items-center gap-1 bg-[var(--bg-card)] p-0.5 rounded-lg border border-[var(--border-color)] text-[10px]">
+            <div className="flex items-center gap-1 bg-[var(--bg-card)] p-0.5 rounded-lg border border-[var(--border-color)] text-xs">
               <button
                 type="button"
                 onClick={() => handleSwitchProfile('Standard_Institutional')}
@@ -325,7 +325,7 @@ const TradeExecutionPlannerBody: React.FC<{
 
           <form onSubmit={handleRecalculate} className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
             <div>
-              <label className="block text-[10px] text-[var(--text-muted)] mb-1">账户总资金 ({sym})</label>
+              <label className="block text-xs text-[var(--text-muted)] mb-1">账户总资金 ({sym})</label>
               <input
                 type="number"
                 min="100"
@@ -336,7 +336,7 @@ const TradeExecutionPlannerBody: React.FC<{
               />
             </div>
             <div>
-              <label className="block text-[10px] text-[var(--text-muted)] mb-1">单笔风险 (%)</label>
+              <label className="block text-xs text-[var(--text-muted)] mb-1">单笔风险 (%)</label>
               <input
                 type="number"
                 min="0.1"
@@ -348,7 +348,7 @@ const TradeExecutionPlannerBody: React.FC<{
               />
             </div>
             <div>
-              <label className="block text-[10px] text-[var(--text-muted)] mb-1 flex items-center justify-between">
+              <label className="block text-xs text-[var(--text-muted)] mb-1 flex items-center justify-between">
                 <span>计划入场价</span>
                 <button
                   type="button"
@@ -368,7 +368,7 @@ const TradeExecutionPlannerBody: React.FC<{
               />
             </div>
             <div>
-              <label className="block text-[10px] text-[var(--text-muted)] mb-1 flex items-center justify-between">
+              <label className="block text-xs text-[var(--text-muted)] mb-1 flex items-center justify-between">
                 <span>止损价</span>
                 <button
                   type="button"
@@ -388,7 +388,7 @@ const TradeExecutionPlannerBody: React.FC<{
               />
             </div>
             <div className="col-span-2 sm:col-span-1">
-              <label className="block text-[10px] text-[var(--text-muted)] mb-1 flex items-center justify-between">
+              <label className="block text-xs text-[var(--text-muted)] mb-1 flex items-center justify-between">
                 <span>止盈靶心</span>
                 <span className="flex items-center gap-1">
                   {[2, 3, 5].map((rm) => (
@@ -418,7 +418,7 @@ const TradeExecutionPlannerBody: React.FC<{
             </div>
 
             <div className="col-span-2 sm:col-span-5 flex flex-wrap items-center justify-between gap-2 pt-0.5">
-              <div className="flex items-center gap-1.5 text-[10px]">
+              <div className="flex items-center gap-1.5 text-xs">
                 <span className="text-[var(--text-muted)]">风险快捷:</span>
                 {[0.5, 1.0, 1.5, 2.0].map((rp) => (
                   <button
@@ -455,47 +455,47 @@ const TradeExecutionPlannerBody: React.FC<{
             <div className="space-y-3 pt-2 border-t border-[var(--border-color)]/50">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 font-mono">
                 <div className="p-2.5 rounded-xl bg-[var(--bg-card)] border border-sky-300/70 dark:border-sky-700/60">
-                  <div className="text-[10px] font-sans text-[var(--text-muted)]">建议下单数量</div>
+                  <div className="text-xs font-sans text-[var(--text-muted)]">建议下单数量</div>
                   <div className="text-base font-black text-sky-700 dark:text-sky-300 mt-0.5">
                     {formatNumber(sizingResult.shares)} 股
                   </div>
-                  <div className="text-[10px] text-[var(--text-muted)]">
+                  <div className="text-xs text-[var(--text-muted)]">
                     {isJp ? `${sizingResult.lots} 手 (100股/手)` : 'US 整数股'}
                   </div>
                 </div>
                 <div className="p-2.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)]">
-                  <div className="text-[10px] font-sans text-[var(--text-muted)]">建仓市值 / 仓位</div>
+                  <div className="text-xs font-sans text-[var(--text-muted)]">建仓市值 / 仓位</div>
                   <div className="text-sm font-black text-[var(--text-primary)] mt-0.5">
                     {formatMoney(sizingResult.position_value, market)}
                   </div>
-                  <div className="text-[10px] text-[var(--text-muted)]">占比 {sizingResult.position_weight_pct}%</div>
+                  <div className="text-xs text-[var(--text-muted)]">占比 {sizingResult.position_weight_pct}%</div>
                 </div>
                 <div className="p-2.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)]">
-                  <div className="text-[10px] font-sans text-[var(--text-muted)]">最大止损亏损额</div>
+                  <div className="text-xs font-sans text-[var(--text-muted)]">最大止损亏损额</div>
                   <div className="text-sm font-black text-rose-600 dark:text-rose-400 mt-0.5">
                     −{formatMoney(sizingResult.actual_risk_amount, market)}
                   </div>
-                  <div className="text-[10px] text-[var(--text-muted)]">
+                  <div className="text-xs text-[var(--text-muted)]">
                     风险 {sizingResult.actual_risk_pct}% (止损-{sizingResult.stop_distance_pct}%)
                   </div>
                 </div>
                 <div className="p-2.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)]">
-                  <div className="text-[10px] font-sans text-[var(--text-muted)]">预期收益 / 盈亏比</div>
+                  <div className="text-xs font-sans text-[var(--text-muted)]">预期收益 / 盈亏比</div>
                   <div className="text-sm font-black text-emerald-600 dark:text-emerald-400 mt-0.5">
                     +{formatMoney(sizingResult.expected_profit_amount, market)}
                   </div>
-                  <div className="text-[10px] text-[var(--text-muted)]">盈亏比 {sizingResult.reward_risk_ratio}:1</div>
+                  <div className="text-xs text-[var(--text-muted)]">盈亏比 {sizingResult.reward_risk_ratio}:1</div>
                 </div>
               </div>
 
               {sizingResult.blocked_reason && (
-                <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-800 dark:text-amber-200">
+                <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200">
                   ⚠️ {sizingResult.blocked_reason}
                 </div>
               )}
 
               {sizingResult.holistic_regime_budget && (
-                <div className="p-2.5 rounded-lg bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-800/60 text-[11px] text-[var(--text-secondary)] flex flex-wrap items-center justify-between gap-2">
+                <div className="p-2.5 rounded-lg bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-800/60 text-xs text-[var(--text-secondary)] flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <span className="font-bold text-[var(--text-primary)]">大盘研判给出的仓位上限：</span>
                     <span>
@@ -505,7 +505,7 @@ const TradeExecutionPlannerBody: React.FC<{
                     </span>
                   </div>
                   {sizingResult.position_weight_pct > sizingResult.holistic_regime_budget.suggested_equity_exposure_pct && (
-                    <span className="text-[10px] px-2 py-0.5 rounded font-semibold bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                    <span className="text-xs px-2 py-0.5 rounded font-semibold bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
                       单笔仓位 ({sizingResult.position_weight_pct}%) 超出全盘上限，建议缩减手数
                     </span>
                   )}
@@ -513,7 +513,7 @@ const TradeExecutionPlannerBody: React.FC<{
               )}
 
               {sizingResult.tranches && sizingResult.tranches.length > 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-sans font-semibold text-[var(--text-secondary)]">分批建仓路线:</span>
                     {sizingResult.tranches.map((tr) => (
@@ -530,7 +530,7 @@ const TradeExecutionPlannerBody: React.FC<{
                       type="button"
                       disabled={recordingPos}
                       onClick={() => void handleRecordPosition()}
-                      className="px-3 py-1 rounded-lg font-sans text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer disabled:opacity-50 transition-colors shrink-0"
+                      className="px-3 py-1 rounded-lg font-sans text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer disabled:opacity-50 transition-colors shrink-0"
                     >
                       {recordingPos ? '记账中…' : '+ 记入实盘跟踪账本'}
                     </button>
@@ -539,7 +539,7 @@ const TradeExecutionPlannerBody: React.FC<{
               )}
 
               {recordFeedback && (
-                <div className="p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-[11px] text-emerald-700 dark:text-emerald-300 font-semibold">
+                <div className="p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-700 dark:text-emerald-300 font-semibold">
                   ✓ {recordFeedback}
                 </div>
               )}

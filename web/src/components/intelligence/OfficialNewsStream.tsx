@@ -163,7 +163,7 @@ export const OfficialNewsStream: React.FC<OfficialNewsStreamProps> = ({
       {/* 主题分类筛选药丸 */}
       {Object.keys(availableCategories).length > 0 && (
         <div className="ice-block flex flex-wrap items-center gap-1.5 p-3 rounded-xl text-xs">
-          <span className="text-[11px] text-[var(--text-muted)] font-medium mr-1">主题分类:</span>
+          <span className="text-xs text-[var(--text-muted)] font-medium mr-1">主题分类:</span>
           <button
             type="button"
             onClick={() => {
@@ -194,7 +194,7 @@ export const OfficialNewsStream: React.FC<OfficialNewsStreamProps> = ({
             >
               <span>{newsItems.find((n) => n.category === cat)?.category_zh || formatEventCategory(cat) || '其他'}</span>
               <span
-                className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
+                className={`text-xs px-1.5 py-0.2 rounded-full font-mono ${
                   newsCategoryFilter === cat ? 'bg-white/20 text-white' : 'bg-sky-50 dark:bg-slate-800 text-sky-700 dark:text-slate-300'
                 }`}
               >

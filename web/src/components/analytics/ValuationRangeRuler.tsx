@@ -54,10 +54,10 @@ export function ValuationRangeRuler({ corridor, curPrice, market, mos }: Valuati
       <div className="flex items-center justify-between text-xs">
         <div className="flex items-center gap-2">
           <span className="font-bold text-[var(--text-primary)]">内在价值估值区间标尺 (Valuation Range)</span>
-          <span className="text-[10px] text-[var(--text-muted)]">现价 vs 保守底价 / 中性公允 / 乐观靶心</span>
+          <span className="text-xs text-[var(--text-muted)]">现价 vs 保守底价 / 中性公允 / 乐观靶心</span>
         </div>
         <span
-          className={`px-2 py-0.5 rounded font-mono font-bold text-[11px] ${
+          className={`px-2 py-0.5 rounded font-mono font-bold text-xs ${
             mos >= 0
               ? 'text-blue-700 dark:text-sky-300 bg-blue-50 dark:bg-sky-950/50 border border-blue-200 dark:border-sky-500/35'
               : 'text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-500/35'
@@ -85,19 +85,19 @@ export function ValuationRangeRuler({ corridor, curPrice, market, mos }: Valuati
           />
 
           <div className="absolute top-0 -mt-1 w-0.5 h-5 bg-blue-500 -translate-x-1/2" style={{ left: `${floorPos}%` }}>
-            <div className={`absolute ${rowTopClass(rowMap.floor ?? 0)} ${alignClass(floorPos)} text-[10px] font-mono text-blue-600 dark:text-sky-400 whitespace-nowrap`}>
+            <div className={`absolute ${rowTopClass(rowMap.floor ?? 0)} ${alignClass(floorPos)} text-xs font-mono text-blue-600 dark:text-sky-400 whitespace-nowrap`}>
               <div>底线 {formatMoney(pFloor, market)}</div>
             </div>
           </div>
 
           <div className="absolute top-0 -mt-1.5 w-1 h-6 bg-slate-800 dark:bg-slate-200 -translate-x-1/2" style={{ left: `${basePos}%` }}>
-            <div className={`absolute ${rowTopClass(rowMap.base ?? 0)} ${alignClass(basePos)} text-[10px] font-mono font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap`}>
+            <div className={`absolute ${rowTopClass(rowMap.base ?? 0)} ${alignClass(basePos)} text-xs font-mono font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap`}>
               <div>公允 {formatMoney(pBase, market)}</div>
             </div>
           </div>
 
           <div className="absolute top-0 -mt-1 w-0.5 h-5 bg-rose-500 -translate-x-1/2" style={{ left: `${optPos}%` }}>
-            <div className={`absolute ${rowTopClass(rowMap.opt ?? 0)} ${alignClass(optPos)} text-[10px] font-mono text-rose-600 dark:text-rose-400 whitespace-nowrap`}>
+            <div className={`absolute ${rowTopClass(rowMap.opt ?? 0)} ${alignClass(optPos)} text-xs font-mono text-rose-600 dark:text-rose-400 whitespace-nowrap`}>
               <div>靶心 {formatMoney(pOpt, market)}</div>
             </div>
           </div>
@@ -105,7 +105,7 @@ export function ValuationRangeRuler({ corridor, curPrice, market, mos }: Valuati
           {curPrice > 0 && (
             <div className="absolute top-0 -mt-7 -translate-x-1/2 flex flex-col items-center z-10" style={{ left: `${curPos}%` }}>
               <div
-                className={`px-2 py-0.5 rounded font-bold font-mono text-[10px] shadow-sm flex items-center gap-1 whitespace-nowrap ${
+                className={`px-2 py-0.5 rounded font-bold font-mono text-xs shadow-sm flex items-center gap-1 whitespace-nowrap ${
                   mos < 0 ? 'bg-rose-600 text-white' : 'bg-blue-600 text-white'
                 }`}
               >
@@ -123,7 +123,7 @@ export function ValuationRangeRuler({ corridor, curPrice, market, mos }: Valuati
         </div>
 
         <div
-          className={`flex items-center justify-between text-[9px] font-mono text-[var(--text-muted)] ${
+          className={`flex items-center justify-between text-xs font-mono text-[var(--text-muted)] ${
             maxRow >= 2 ? 'pt-14' : maxRow === 1 ? 'pt-10' : 'pt-7'
           } border-t border-[var(--border-color)]/30 mt-4`}
         >

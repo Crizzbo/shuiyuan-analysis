@@ -27,7 +27,7 @@ function renderInlineMarkdown(line: string): React.ReactNode {
       return (
         <code
           key={idx}
-          className="px-1 py-0.2 mx-0.5 rounded bg-sky-100/80 dark:bg-slate-800 text-sky-900 dark:text-sky-200 font-mono text-[11px]"
+          className="px-1 py-0.2 mx-0.5 rounded bg-sky-100/80 dark:bg-slate-800 text-sky-900 dark:text-sky-200 font-mono text-xs"
         >
           {seg.slice(1, -1)}
         </code>
@@ -69,7 +69,7 @@ function SimpleKnowledgeMarkdown({ content }: { content: string }) {
         out.push(
           <pre
             key={`code-${i}`}
-            className="my-2 p-3 rounded-xl bg-slate-900 text-slate-100 text-[11px] font-mono overflow-x-auto border border-slate-700/80"
+            className="my-2 p-3 rounded-xl bg-slate-900 text-slate-100 text-xs font-mono overflow-x-auto border border-slate-700/80"
           >
             <code>{codeLines.join('\n')}</code>
           </pre>
@@ -93,7 +93,7 @@ function SimpleKnowledgeMarkdown({ content }: { content: string }) {
         const body = tableRows.slice(2)
         out.push(
           <div key={`tbl-${i}`} className="my-3 overflow-x-auto rounded-xl border border-[var(--border-color)]">
-            <table className="w-full text-[11px] text-left border-collapse">
+            <table className="w-full text-xs text-left border-collapse">
               <thead className="bg-sky-50/80 dark:bg-slate-800/80">
                 <tr>
                   {header.map((cell, ci) => (
@@ -372,11 +372,11 @@ export const KnowledgeHubModal: React.FC<KnowledgeHubModalProps> = ({
             <div>
               <h2 className="text-sm font-black text-[var(--text-primary)] flex items-center gap-2">
                 <span>水源投研知识库与方法论图谱</span>
-                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-950/70 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                <span className="text-xs font-mono px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-950/70 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
                   {summary ? `${summary.total_items} 条结构化典籍` : '加载中...'}
                 </span>
               </h2>
-              <p className="text-[11px] text-[var(--text-muted)]">
+              <p className="text-xs text-[var(--text-muted)]">
                 方法论总纲 · {summary?.industries_count ?? 52} 细分行业档案 · {summary?.business_models_count ?? 16} 商业模式 ·{' '}
                 {summary?.metrics_count ?? 146} 指标辞典 · 知识图谱 {summary?.graph_nodes ?? 0} 节点 / {summary?.graph_edges ?? 0} 边
               </p>
@@ -384,7 +384,7 @@ export const KnowledgeHubModal: React.FC<KnowledgeHubModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            <kbd className="hidden sm:inline-flex text-[10px] font-mono px-2 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)]">
+            <kbd className="hidden sm:inline-flex text-xs font-mono px-2 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)]">
               ESC 关闭
             </kbd>
             <button
@@ -414,7 +414,7 @@ export const KnowledgeHubModal: React.FC<KnowledgeHubModalProps> = ({
               <button
                 type="button"
                 onClick={() => setQuery('')}
-                className="text-[11px] px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                className="text-xs px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
               >
                 清除
               </button>
@@ -429,7 +429,7 @@ export const KnowledgeHubModal: React.FC<KnowledgeHubModalProps> = ({
                   key={cat.key}
                   type="button"
                   onClick={() => setCategory(cat.key)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition-all border flex items-center gap-1.5 ${
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-all border flex items-center gap-1.5 ${
                     active
                       ? 'bg-sky-600 text-white border-sky-600 shadow-2xs'
                       : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-sky-400'
@@ -437,7 +437,7 @@ export const KnowledgeHubModal: React.FC<KnowledgeHubModalProps> = ({
                 >
                   <span>{cat.label}</span>
                   <span
-                    className={`font-mono text-[10px] px-1 rounded ${
+                    className={`font-mono text-xs px-1 rounded ${
                       active ? 'bg-white/20 text-white' : 'bg-slate-100 dark:bg-slate-800 text-[var(--text-muted)]'
                     }`}
                   >
@@ -477,14 +477,14 @@ export const KnowledgeHubModal: React.FC<KnowledgeHubModalProps> = ({
                       <span className="text-xs font-bold text-[var(--text-primary)] truncate">
                         {item.title}
                       </span>
-                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 shrink-0">
+                      <span className="text-xs px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 shrink-0">
                         {item.category_zh}
                       </span>
                     </div>
-                    <div className="text-[11px] text-sky-800/80 dark:text-sky-300/80 truncate mt-0.5 font-mono">
+                    <div className="text-xs text-sky-800/80 dark:text-sky-300/80 truncate mt-0.5 font-mono">
                       {item.subtitle}
                     </div>
-                    <p className="text-[11px] text-[var(--text-muted)] line-clamp-2 mt-1 leading-relaxed">
+                    <p className="text-xs text-[var(--text-muted)] line-clamp-2 mt-1 leading-relaxed">
                       {item.summary}
                     </p>
                   </button>
@@ -499,21 +499,21 @@ export const KnowledgeHubModal: React.FC<KnowledgeHubModalProps> = ({
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-color)]">
                   <div>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                    <span className="text-xs font-mono px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
                       核心指标辞典 · {selectedMetricMeta.metric_id}
                     </span>
                     <h3 className="text-lg font-black text-[var(--text-primary)] mt-1.5">
                       {selectedMetricMeta.name}
                     </h3>
                   </div>
-                  <div className="text-right font-mono text-[11px] text-[var(--text-muted)]">
+                  <div className="text-right font-mono text-xs text-[var(--text-muted)]">
                     <div>单位: {selectedMetricMeta.unit}</div>
                     <div>披露频率: {selectedMetricMeta.cadence}</div>
                   </div>
                 </div>
 
                 <div className="p-4 rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-800/60 space-y-1.5">
-                  <div className="text-[11px] font-bold text-sky-800 dark:text-sky-300">标准计算定义</div>
+                  <div className="text-xs font-bold text-sky-800 dark:text-sky-300">标准计算定义</div>
                   <p className="text-sm font-semibold text-[var(--text-primary)] leading-relaxed">
                     {selectedMetricMeta.definition}
                   </p>
@@ -521,7 +521,7 @@ export const KnowledgeHubModal: React.FC<KnowledgeHubModalProps> = ({
 
                 {selectedMetricMeta.comparability_notes && (
                   <div className="p-4 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 space-y-1.5">
-                    <div className="text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                    <div className="text-xs font-bold text-amber-800 dark:text-amber-300">
                       跨公司 / 跨周期可比性硬约束
                     </div>
                     <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
@@ -532,13 +532,13 @@ export const KnowledgeHubModal: React.FC<KnowledgeHubModalProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div className="p-3 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)]">
-                    <div className="text-[10px] text-[var(--text-muted)]">适用区间 / 约束类型</div>
+                    <div className="text-xs text-[var(--text-muted)]">适用区间 / 约束类型</div>
                     <div className="font-mono font-semibold text-[var(--text-primary)] mt-1">
                       {selectedMetricMeta.applicability || '通用买方财务核验'}
                     </div>
                   </div>
                   <div className="p-3 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)]">
-                    <div className="text-[10px] text-[var(--text-muted)]">原始数据取数源</div>
+                    <div className="text-xs text-[var(--text-muted)]">原始数据取数源</div>
                     <div className="font-mono text-[var(--text-primary)] mt-1 break-all">
                       {Array.isArray(selectedMetricMeta.source_candidates)
                         ? selectedMetricMeta.source_candidates.join(', ')
@@ -558,10 +558,10 @@ export const KnowledgeHubModal: React.FC<KnowledgeHubModalProps> = ({
                 <div className="pb-3 border-b border-[var(--border-color)] flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[10px] px-2 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-semibold">
+                      <span className="text-xs px-2 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-semibold">
                         {docData.category_zh}
                       </span>
-                      <span className="text-[10px] font-mono text-[var(--text-muted)]">{docData.doc_path}</span>
+                      <span className="text-xs font-mono text-[var(--text-muted)]">{docData.doc_path}</span>
                     </div>
                     <h3 className="text-base font-black text-[var(--text-primary)] mt-1.5">
                       {docData.title}
@@ -581,7 +581,7 @@ export const KnowledgeHubModal: React.FC<KnowledgeHubModalProps> = ({
                           )
                           targetEl?.scrollIntoView({ behavior: 'smooth', block: 'start' })
                         }}
-                        className="text-[10px] px-2 py-0.5 rounded-full bg-[var(--bg-card)] border border-[var(--border-color)] hover:border-sky-400 text-[var(--text-secondary)] cursor-pointer transition-colors"
+                        className="text-xs px-2 py-0.5 rounded-full bg-[var(--bg-card)] border border-[var(--border-color)] hover:border-sky-400 text-[var(--text-secondary)] cursor-pointer transition-colors"
                       >
                         # {hd}
                       </button>
@@ -591,7 +591,7 @@ export const KnowledgeHubModal: React.FC<KnowledgeHubModalProps> = ({
 
                 {docData.related_metrics && docData.related_metrics.length > 0 && (
                   <div className="p-3 rounded-xl bg-sky-50/50 dark:bg-sky-950/20 border border-sky-200/70 dark:border-sky-800/50 space-y-2">
-                    <div className="text-[11px] font-bold text-sky-800 dark:text-sky-300 flex items-center gap-1.5">
+                    <div className="text-xs font-bold text-sky-800 dark:text-sky-300 flex items-center gap-1.5">
                       <LayersIcon className="w-3.5 h-3.5" />
                       <span>关联关键监控指标（点击查看公式与可比性约束）</span>
                     </div>
@@ -611,7 +611,7 @@ export const KnowledgeHubModal: React.FC<KnowledgeHubModalProps> = ({
                               setCategory('metric')
                               setQuery(mid)
                             }}
-                            className="text-[10px] px-2 py-0.5 rounded bg-[var(--surface-color)] border border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-200 hover:bg-sky-100 dark:hover:bg-sky-900/50 font-mono cursor-pointer transition-colors"
+                            className="text-xs px-2 py-0.5 rounded bg-[var(--surface-color)] border border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-200 hover:bg-sky-100 dark:hover:bg-sky-900/50 font-mono cursor-pointer transition-colors"
                           >
                             {label}
                           </button>
@@ -624,7 +624,7 @@ export const KnowledgeHubModal: React.FC<KnowledgeHubModalProps> = ({
                 {docData.format === 'md' ? (
                   <SimpleKnowledgeMarkdown content={docData.content} />
                 ) : (
-                  <pre className="p-3 rounded-xl bg-slate-900 text-slate-100 text-[11px] font-mono overflow-x-auto leading-relaxed">
+                  <pre className="p-3 rounded-xl bg-slate-900 text-slate-100 text-xs font-mono overflow-x-auto leading-relaxed">
                     {docData.content}
                   </pre>
                 )}
@@ -653,11 +653,11 @@ export const KnowledgeHubModal: React.FC<KnowledgeHubModalProps> = ({
                           <span className="font-mono font-bold text-sky-800 dark:text-sky-300">
                             {tr.macro_indicator_id} · {tr.step_gate}
                           </span>
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-mono">
+                          <span className="text-xs px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-mono">
                             方向: {tr.sensitivity_direction}
                           </span>
                         </div>
-                        <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                        <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                           {tr.transmission_channel_zh}
                         </p>
                         {tr.affected_industries?.length > 0 && (
@@ -670,7 +670,7 @@ export const KnowledgeHubModal: React.FC<KnowledgeHubModalProps> = ({
                                   setCategory('industry')
                                   setQuery(indId)
                                 }}
-                                className="text-[10px] px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-800 font-mono hover:bg-sky-100 cursor-pointer"
+                                className="text-xs px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-800 font-mono hover:bg-sky-100 cursor-pointer"
                               >
                                 {indId}
                               </button>

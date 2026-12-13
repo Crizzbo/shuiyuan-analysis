@@ -45,11 +45,11 @@ function formatRawContent(raw?: string): React.ReactNode {
         return (
           <div
             key={idx}
-            className={`text-[11px] leading-relaxed ${
+            className={`text-xs leading-relaxed ${
               isItem
                 ? 'p-2 rounded bg-amber-500/10 border border-amber-500/20 text-amber-900 dark:text-amber-200 font-medium'
                 : isFiled
-                ? 'p-1.5 rounded bg-[var(--surface-color)] font-mono text-[var(--text-secondary)] text-[10px]'
+                ? 'p-1.5 rounded bg-[var(--surface-color)] font-mono text-[var(--text-secondary)] text-xs'
                 : 'text-[var(--text-secondary)]'
             }`}
           >
@@ -90,7 +90,7 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
           <SeverityBadge level={activeEvent.severity} />
           <VerificationBadge status={activeEvent.verification_status} />
           {(activeEvent.category_zh || activeEvent.category) && (
-            <span className="text-[10px] px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-700/50 font-medium">
+            <span className="text-xs px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-700/50 font-medium">
               {activeEvent.category_zh || activeEvent.category}
             </span>
           )}
@@ -100,7 +100,7 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
             <button
               type="button"
               onClick={() => onToggleRead(activeEvent.event_id)}
-              className={`text-[11px] px-2 py-1 rounded-lg border cursor-pointer transition-all ${
+              className={`text-xs px-2 py-1 rounded-lg border cursor-pointer transition-all ${
                 isRead
                   ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-700/50'
                   : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-color)] hover:text-[var(--text-primary)]'
@@ -113,7 +113,7 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
             <button
               type="button"
               onClick={() => onToggleIgnore(activeEvent.event_id)}
-              className={`text-[11px] px-2 py-1 rounded-lg border cursor-pointer transition-all ${
+              className={`text-xs px-2 py-1 rounded-lg border cursor-pointer transition-all ${
                 isIgnored
                   ? 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
                   : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-color)] hover:text-[var(--text-primary)]'
@@ -182,7 +182,7 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
               <div className="font-bold text-rose-700 dark:text-rose-400 flex items-center gap-1.5">
                 <span>这是一条尚未核实的传闻，不进入分析</span>
               </div>
-              <p className="text-[11px] opacity-90 leading-relaxed">
+              <p className="text-xs opacity-90 leading-relaxed">
                 {activeEvent.verification_note || '尚未核验'}
               </p>
             </div>
@@ -216,7 +216,7 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
                 <TargetIcon className="w-4 h-4 text-sky-600 dark:text-sky-400" />
                 <span>深度研报联动穿透</span>
               </div>
-              <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                 点击关联标的，一键切换至企业深度档案、财报三表底稿与多情景 DCF 估值测算：
               </p>
               <div className="flex flex-wrap gap-2 pt-1">
