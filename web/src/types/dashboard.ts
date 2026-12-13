@@ -455,6 +455,14 @@ export interface EventItem {
   published_at_iso?: string
   collected_at: string
   source_name: string
+  /** 来源类别、发布方、能否当事实用：后端按消息来源登记表判定 */
+  source_kind?: string
+  source_kind_zh?: string
+  source_publisher?: string
+  counts_as_fact?: boolean
+  subject_ticker?: string | null
+  filing_form?: string | null
+  filing_items?: string[]
   url?: string
   credibility_tier: string
   credibility_tier_zh?: string

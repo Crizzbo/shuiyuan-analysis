@@ -123,18 +123,23 @@ class TestCardSelection(unittest.TestCase):
 class TestOfficialNews(unittest.TestCase):
     def test_only_recent_official_events_without_company_filings(self):
         db = project_temp(self, "radar-") / "radar.sqlite3"
+        edgar = "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&output=atom"
         rows = [
-            ("BOJ 研究报告", "P2", "Thu, 03 Dec 2026 06:00:00 GMT", "https://www.boj.or.jp/rss"),
-            ("FOMC 声明", "P0", "Thu, 03 Dec 2026 19:00:00 GMT", "https://www.federalreserve.gov/feeds"),
-            ("8-K/A - Acme Corp (0000001) (Filer)", "P1", "Thu, 03 Dec 2026 20:00:00 GMT", "https://www.sec.gov/rss"),
-            ("公司博客", "P0", "Thu, 03 Dec 2026 20:00:00 GMT", "https://blogs.example.com/feed"),
-            ("旧闻", "P0", "Mon, 30 Nov 2026 20:00:00 GMT", "https://www.federalreserve.gov/feeds"),
+            ("BOJ 研究报告", "P2", "Thu, 03 Dec 2026 06:00:00 GMT", "https://www.boj.or.jp/rss", "Confirmed_Fact"),
+            ("FOMC 声明", "P0", "Thu, 03 Dec 2026 19:00:00 GMT", "https://www.federalreserve.gov/feeds", "Confirmed_Fact"),
+            ("8-K/A - Acme Corp (0000001) (Filer)", "P1", "Thu, 03 Dec 2026 20:00:00 GMT", edgar, "Confirmed_Fact"),
+            # 公司博客、媒体报道、未登记来源：入库时即使写了“已核实”也不进要闻
+            ("公司博客", "P0", "Thu, 03 Dec 2026 20:00:00 GMT", "https://blogs.nvidia.com/feed/", "Confirmed_Fact"),
+            ("媒体报道", "P0", "Thu, 03 Dec 2026 20:00:00 GMT", "https://feeds.a.dj.com/rss/RSSMarketsMain.xml", "Confirmed_Fact"),
+            ("名字像官方的未登记来源", "P0", "Thu, 03 Dec 2026 20:00:00 GMT", "https://sec.gov.example.com/feed", "Confirmed_Fact"),
+            ("被判为传闻的官方来源条目", "P0", "Thu, 03 Dec 2026 20:00:00 GMT", "https://www.federalreserve.gov/feeds", "Unverified_Rumor"),
+            ("旧闻", "P0", "Mon, 30 Nov 2026 20:00:00 GMT", "https://www.federalreserve.gov/feeds", "Confirmed_Fact"),
         ]
         with sqlite3.connect(db) as conn:
             # 入库的摘要与重要性故意写成与新闻无关的模板，验证读取时按原文重算、不沿用
             conn.execute("CREATE TABLE radar_events (title, micro_physical_impact, severity_level, published_at, "
                          "source_name, url, verification_status, raw_content)")
-            conn.executemany("INSERT INTO radar_events VALUES (?, '码头工人全线罢工', ?, ?, ?, 'u', 'Confirmed_Fact', '')", rows)
+            conn.executemany("INSERT INTO radar_events VALUES (?, '码头工人全线罢工', ?, ?, ?, 'u', ?, '')", rows)
         now = datetime(2026, 12, 4, 8, 0, tzinfo=timezone.utc)
         news = {m: dbi.load_official_news(db, now, PARAMS["news"], m) for m in ("US", "JP")}
         self.assertEqual({m: [n["title"] for n in v] for m, v in news.items()},

@@ -75,7 +75,11 @@ def to_payload(result: StockAnalysis, rules: RuleBook) -> Dict[str, Any]:
                         "red_flags": list(ind.red_flags)},
         },
         "groups": [{**group, "readings": by_group.get(group["id"], [])} for group in rules.groups],
-        "events": {"total": pack.events.total, "items": [asdict(item) for item in pack.events.items]},
+        "events": {
+            "total": pack.events.total,
+            "by_kind": [{"label": label, "count": count} for label, count in pack.events.by_kind],
+            "items": [asdict(item) for item in pack.events.items[: int(rules.thresholds["events_shown"])]],
+        },
         "conclusion": asdict(result.conclusion),
         "rules_version": result.rules_version,
         "generated_at": pack.generated_at,

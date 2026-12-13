@@ -14,6 +14,7 @@ from datetime import date, datetime, timezone
 from typing import Any, Dict, Optional, Tuple
 
 from financial_core.engines.company_facts_normalizer import NormalizedCompanyFacts, build_normalized_company_facts
+from financial_core.engines.event_radar.source_registry import load_registry
 from financial_core.engines.industry_taxonomy_bridge import IndustryTaxonomyBridge
 from financial_core.engines.knowledge_repository import KnowledgeRepository
 from financial_core.engines.multi_asset_screening_engine import AssetClassClassifier
@@ -115,17 +116,25 @@ def _statements(nf: NormalizedCompanyFacts, official: bool) -> StatementsFact:
 
 
 def _events(svc: Any, ticker: str, name: str, rules: RuleBook) -> EventsFact:
-    found = svc.get_company_events(ticker, name)
-    rows = (found.get("recent_events") or [])[: int(rules.thresholds["events_shown"])]
+    """与这家公司相关的消息。来源类别、能否当事实用、申报事项的看法都取自消息来源登记表。"""
+    filing_items = load_registry().filing_items
+    rows = svc.match_company_events(ticker, name)
+    counts: Dict[str, int] = {}
+    for e in rows:
+        counts[e["source_kind_zh"]] = counts.get(e["source_kind_zh"], 0) + 1
     items = tuple(EventItem(
         event_id=str(e.get("event_id") or ""), title=str(e.get("title") or ""), published_date=str(e.get("published_date") or ""),
-        source_name=str(e.get("source_name") or ""), source_kind=str(e.get("category_zh") or ""),
+        source_name=str(e["source_publisher"]), source_kind=str(e["source_kind_zh"]),
         importance=str(e.get("severity_zh") or ""), verification=str(e.get("verification_status_zh") or ""),
         url=str(e.get("url") or "") if str(e.get("url") or "").startswith(("https://", "http://")) else "",
-    ) for e in rows)
-    total = int(found.get("total_events_count") or 0)
+        kind_id=str(e["source_kind"]), counts_as_fact=bool(e["counts_as_fact"]),
+        own_filing=e["source_kind"] == "regulatory_filing" and bool(e["counts_as_fact"]) and e.get("subject_ticker") == ticker,
+        filing_form=str(e.get("filing_form") or ""),
+        disclosures=tuple((filing_items[n].name, filing_items[n].stance) for n in e.get("filing_items") or () if n in filing_items),
+    ) for e in rows[: int(rules.thresholds["events_kept"])])
     latest = max((i.published_date for i in items if i.published_date), default=None)
-    return EventsFact(state=FactState.AVAILABLE if total else FactState.MISSING, total=total, items=items, as_of=latest)
+    return EventsFact(state=FactState.AVAILABLE if rows else FactState.MISSING, total=len(rows), items=items, as_of=latest,
+                      by_kind=tuple(sorted(counts.items(), key=lambda kv: -kv[1])))
 
 
 def _valuation(svc: Any, ticker: str, market: str, quote: QuoteFact, nf: NormalizedCompanyFacts,

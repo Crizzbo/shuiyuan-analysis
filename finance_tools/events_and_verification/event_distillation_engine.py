@@ -19,40 +19,15 @@ import re
 from typing import Any, Collection, Dict, List, Optional, Tuple
 
 from financial_core.engines.event_radar_engine import EventCategory
+from financial_core.engines.event_radar.source_registry import load_registry
 from financial_core.engines.tiered_universe_manager import TieredUniverseManager
 
 logger = logging.getLogger(__name__)
 
-# SEC Form 8-K 披露事项标准买方中文映射字典 (SEC Regulation S-K Item Mappings)
+# 美股临时报告（8-K）披露事项：{编号: (中文名称, 重要性等级, 业务分部)}。
+# 内容只登记在 config/news_sources.json 的 sec_8k_items，这里按原有形状取出。
 SEC_8K_ITEM_MAP: Dict[str, Tuple[str, str, str]] = {
-    # Item: (中文名称, 严重等级, 业务分部)
-    "1.01": ("签署重大实质性协议", "P1", "重大商业协议与合同"),
-    "1.02": ("重大实质性协议终止", "P1", "商业合同与合作变更"),
-    "1.03": ("公司破产重组或司法接管", "P0", "破产清算与重组"),
-    "1.04": ("矿山安全合规停产通报", "P2", "安全生产与矿山合规"),
-    "1.05": ("重大网络安全侵害事件", "P0", "网络与数据安全"),
-    "2.01": ("完成重大资产收购或处置剥离", "P1", "并购重组与资产交易"),
-    "2.02": ("季度经营业绩与财务状况披露 (财报发布)", "P1", "公司财报与经营业绩"),
-    "2.03": ("产生重大直接债务或表外融资承诺", "P1", "债务融资与负债结构"),
-    "2.04": ("触发重大债务加速清偿违约条款", "P0", "信用违约与债务清偿"),
-    "2.05": ("关停退出或资产处置重大会计重组费用", "P1", "重组退出与裁员减值"),
-    "2.06": ("计提重大资产/商誉减值准备", "P1", "资产质量与减值计提"),
-    "3.01": ("收到退市警告或不满足持续上市标准通告", "P0", "交易所上市合规"),
-    "3.02": ("未登记股权证券私募发行与增发", "P1", "股权融资与股份稀释"),
-    "3.03": ("证券持有人权利重大变更", "P1", "公司治理与股东权益"),
-    "4.01": ("独立审计师/会计师事务所聘任变更", "P1", "财务审计与内控"),
-    "4.02": ("前期财务报表重述不可信警示 (重大会计差错)", "P0", "会计合规与重述风险"),
-    "5.01": ("公司实际控制权变更", "P1", "控制权与实控人变更"),
-    "5.02": ("核心董监高人员离任/新任命及薪酬变动", "P1", "核心管理团队与治理"),
-    "5.03": ("公司章程/治理细则修订或财年变更", "P2", "公司治理与章程修订"),
-    "5.04": ("员工福利计划临时停牌与交易限制", "P2", "员工持股与福利计划"),
-    "5.05": ("职业道德规范修订或豁免", "P2", "企业伦理与道德规范"),
-    "5.06": ("空壳公司状态变更", "P2", "壳公司与资产注入"),
-    "5.07": ("股东大会提案投票表决结果", "P2", "股东大会决议"),
-    "5.08": ("股东提名董事事项公告", "P2", "董事会提名与治理"),
-    "7.01": ("公平披露规则 (Reg FD) 口径业务沟通交流", "P2", "投资者关系与Reg FD"),
-    "8.01": ("董事会认定的其他重大临时事项", "P2", "其他重大临时公告"),
-    "9.01": ("财务报表及相关展件补充披露", "P2", "财务报表展件"),
+    number: (item.name, item.importance, item.segment) for number, item in load_registry().filing_items.items()
 }
 
 
@@ -236,6 +211,8 @@ class EventDistillationEngine:
             "severity_level": severity if self.is_in_focus(ticker) else max(severity, OUT_OF_FOCUS_SEVERITY_CAP),
             "filing_severity": severity,
             "subject_ticker": ticker,
+            "filing_form": form_type,
+            "filing_items": [num.strip() for num, _desc in items_found],
             "clean_content": self.clean_html_text(content),
         }
 
@@ -311,13 +288,14 @@ class EventDistillationEngine:
         content: str,
         source: str,
     ) -> Optional[Dict[str, Any]]:
-        """企业官方博客/新闻室（按信源地址识别，不按标题关键词）与监管机构公报。"""
+        """公司自家渠道（按来源登记表识别，不按标题关键词）与监管机构公报。"""
         s_low = source.lower()
-        for domain, publisher, entities in _OFFICIAL_COMPANY_FEEDS:
-            if domain in s_low:
-                return self._official_release(title, content, publisher=publisher,
-                                              category=EventCategory.CORPORATE_RELEASE,
-                                              entities=list(entities), segments=["公司官方动态"])
+        ref = load_registry().resolve(source)
+        if ref.kind.id == "issuer_statement":
+            entities = [f"{ref.subject_name} ({ref.subject_ticker})", ref.subject_ticker] if ref.subject_ticker else [ref.publisher]
+            return self._official_release(title, content, publisher=ref.publisher,
+                                          category=EventCategory.CORPORATE_RELEASE,
+                                          entities=entities, segments=["公司官方动态"])
         if "sec.gov/news" in s_low:
             return self._official_release(title, content, publisher="美国证监会", category=EventCategory.STATE_POLICY,
                                           entities=["美国证监会 (SEC)"], segments=["证券监管"])
@@ -353,14 +331,6 @@ class EventDistillationEngine:
             category=EventCategory(category) if category in _CATEGORY_VALUES else EventCategory.OTHER_MACRO,
             entities=mentioned_companies(title) or [source_clean], segments=["综合"])
 
-
-# 企业官方信源：(信源地址片段, 发布机构中文名, 涉及主体)
-_OFFICIAL_COMPANY_FEEDS: Tuple[Tuple[str, str, Tuple[str, ...]], ...] = (
-    ("blogs.nvidia.com", "英伟达官方博客", ("英伟达 (NVDA)", "NVDA")),
-    ("blog.google", "谷歌官方博客", ("谷歌 (GOOGL)", "GOOGL")),
-    ("blogs.microsoft.com", "微软官方博客", ("微软 (MSFT)", "MSFT")),
-    ("apple.com/newsroom", "苹果官方新闻室", ("苹果 (AAPL)", "AAPL")),
-)
 
 _CATEGORY_VALUES = {c.value for c in EventCategory}
 

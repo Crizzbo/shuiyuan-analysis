@@ -23,6 +23,9 @@ const VERDICT_TONE: Record<ReadingVerdict, string> = {
   NONE: '',
 }
 
+// 申报披露事项的看法 → 配色（与读数判断同一套颜色）
+const STANCE_TONE = { alert: VERDICT_TONE.ALERT, watch: VERDICT_TONE.WATCH, neutral: FACT_TONE.MISSING }
+
 const chip = 'inline-flex items-center px-2 py-0.5 rounded-md border text-xs font-semibold whitespace-nowrap'
 
 function formatReadingValue(r: Pick<StockReading, 'value' | 'unit' | 'detail'> | StockReadingInput, data: StockAnalysisData): string {
@@ -45,6 +48,8 @@ function formatReadingValue(r: Pick<StockReading, 'value' | 'unit' | 'detail'> |
       return formatNumber(v, { digits: 2 })
     case 'count':
       return 'detail' in r && r.detail?.total ? `${formatNumber(v)}/${r.detail.total} 项` : formatNumber(v)
+    case 'docs':
+      return `${formatNumber(v)} 份`
   }
 }
 
@@ -167,6 +172,22 @@ function ReadingDetail({ r, data }: { r: StockReading; data: StockAnalysisData }
       {d.notes && d.notes.length > 0 && (
         <ul className="list-disc pl-5 space-y-1">{d.notes.map((n) => <li key={n}>{n}</li>)}</ul>
       )}
+      {d.filings && (
+        <ul className="space-y-1.5">
+          {d.filings.map((f) => (
+            <li key={`${f.date}-${f.title}`} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-dashed border-[var(--border-color)] pb-1.5">
+              <span className="tabular-nums text-[var(--text-muted)]">{f.date}</span>
+              <span className="font-medium text-[var(--text-primary)]">
+                {f.url ? <a href={f.url} target="_blank" rel="noreferrer" className="hover:underline">{f.form || '申报'}</a> : f.form || '申报'}
+              </span>
+              {f.items.length === 0 && <span>摘要里没有列出披露事项</span>}
+              {f.items.map((item) => (
+                <span key={item.name} className={`${chip} ${STANCE_TONE[item.stance]} font-medium`}>{item.name} · {item.stance_label}</span>
+              ))}
+            </li>
+          ))}
+        </ul>
+      )}
       {r.inputs.length > 0 && (
         <div>
           <div className="font-semibold text-[var(--text-primary)] mb-1">用到的数据</div>
@@ -258,24 +279,31 @@ function IndustryNotes({ data }: { data: StockAnalysisData }) {
 }
 
 function EventsCard({ data }: { data: StockAnalysisData }) {
+  const { total, by_kind, items } = data.events
   return (
     <section className="ice-panel rounded-2xl overflow-hidden">
-      <header className="px-4 py-3.5 flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--border-color)]">
-        <h2 className="text-base font-black text-[var(--text-primary)]">相关消息</h2>
-        <span className="text-xs text-[var(--text-muted)]">
-          {data.events.total > 0 ? `共匹配到 ${data.events.total} 条，显示最近 ${data.events.items.length} 条` : '事件库里没有匹配到这家公司的消息'}
-        </span>
+      <header className="px-4 py-3.5 border-b border-[var(--border-color)] space-y-1">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-base font-black text-[var(--text-primary)]">相关消息</h2>
+          <span className="text-xs text-[var(--text-muted)]">
+            {total > 0
+              ? `共 ${total} 条：${by_kind.map((k) => `${k.label} ${k.count} 条`).join('，')}；显示最近 ${items.length} 条`
+              : '事件库里没有匹配到这家公司的消息'}
+          </span>
+        </div>
+        {total > 0 && (
+          <p className="text-xs text-[var(--text-muted)]">监管披露与官方机构发布按原文当事实用；公司自家发布与媒体报道只供参考，不进入上面的判断。</p>
+        )}
       </header>
-      {data.events.items.map((e) => (
+      {items.map((e) => (
         <div key={e.event_id} className="px-4 py-3 border-t border-[var(--border-color)] first:border-t-0 grid grid-cols-12 gap-3 items-baseline">
           <span className="col-span-12 md:col-span-2 text-[13px] tabular-nums text-[var(--text-muted)]">{e.published_date || '日期未注明'}</span>
-          <span className="col-span-12 md:col-span-7 text-sm text-[var(--text-primary)]">
+          <span className="col-span-12 md:col-span-6 text-sm text-[var(--text-primary)]">
             {e.url ? <a href={e.url} target="_blank" rel="noreferrer" className="hover:underline">{e.title}</a> : e.title}
           </span>
-          <span className="col-span-12 md:col-span-3 flex flex-wrap gap-1.5 md:justify-end">
-            {[e.source_kind, e.importance].filter(Boolean).map((t) => (
-              <span key={t} className={`${chip} ${FACT_TONE.MISSING} font-medium`}>{t}</span>
-            ))}
+          <span className="col-span-12 md:col-span-4 flex flex-wrap gap-1.5 md:justify-end">
+            <span className={`${chip} ${e.counts_as_fact ? FACT_TONE.AVAILABLE : FACT_TONE.MISSING} font-medium`}>{e.source_kind}</span>
+            <span className={`${chip} ${FACT_TONE.MISSING} font-medium`}>{e.source_name}</span>
           </span>
         </div>
       ))}

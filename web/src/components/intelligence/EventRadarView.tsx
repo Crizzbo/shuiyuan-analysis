@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react'
 import type { EventItem, EventsData } from '../../types/api'
 import { Pagination } from '../Pagination'
-import { toList, getSeverityBadge, getVerificationBadge, formatSourceName, formatCredibilityTier, formatDeviceTime } from '../../utils/format'
+import { toList, getSeverityBadge, getVerificationBadge, formatSourceName, formatDeviceTime } from '../../utils/format'
 import {
   EntityPills,
   MicroImpactBox,
@@ -256,10 +256,11 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
                 className="bg-[var(--bg-card)] text-[var(--text-primary)] border border-sky-200/80 dark:border-sky-800/60 hover:border-sky-300 rounded-lg px-2.5 py-1 text-xs focus:outline-none focus:border-sky-500 cursor-pointer"
               >
                 <option value="ALL">全部核验状态</option>
-                <option value="Confirmed_Fact">官方权威核实</option>
+                <option value="Confirmed_Fact">官方原文</option>
                 <option value="Issuer_Statement">公司自家发布</option>
-                <option value="Corroborated_Report">主流媒体采信</option>
-                <option value="Unverified_Rumor">待核实传闻隔离</option>
+                <option value="Corroborated_Report">媒体报道</option>
+                <option value="Unregistered_Source">来源未登记</option>
+                <option value="Unverified_Rumor">待核实传闻</option>
               </select>
             </div>
 
@@ -355,7 +356,7 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
             <>
               {pagedEvents.map((ev) => {
                 const sBadge = getSeverityBadge(ev.severity)
-                const vBadge = getVerificationBadge(ev.verification_status)
+                const vBadge = getVerificationBadge(ev.verification_status, ev.verification_status_zh)
                 const isSelected = activeEvent?.event_id === ev.event_id
                 const isRead = Boolean(readEventIds?.has(ev.event_id))
                 const isIgnored = Boolean(ignoredEventIds?.has(ev.event_id))
@@ -439,14 +440,11 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
                                 已忽略
                               </span>
                             )}
-                            {(() => {
-                              const cred = formatCredibilityTier(ev.credibility_tier)
-                              return cred.text ? (
-                                <span className={`px-2 py-0.5 rounded border text-[11px] font-medium ${cred.cls}`}>
-                                  {cred.text}
-                                </span>
-                              ) : null
-                            })()}
+                            {ev.source_publisher && (
+                              <span className="px-2 py-0.5 rounded border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-secondary)]">
+                                {ev.source_publisher}
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>

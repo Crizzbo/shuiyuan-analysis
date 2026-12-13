@@ -105,22 +105,30 @@ class StatementsFact:
 
 @dataclass(frozen=True)
 class EventItem:
+    """与这家公司相关的一条消息。来源类别与能否当事实用，由消息来源登记表判定后写入。"""
+
     event_id: str
     title: str
-    published_date: str
-    source_name: str
-    source_kind: str    # 来源类别中文名，如“公司官方发布”
-    importance: str     # 重要性中文名
-    verification: str   # 核验状态中文名
+    published_date: str  # 发布日期（YYYY-MM-DD）；原文日期无法解析时为空
+    source_name: str     # 发布方中文名
+    source_kind: str     # 来源类别中文名，如“监管披露”“公司自家发布”
+    importance: str      # 重要性中文名
+    verification: str    # 核实状态中文名
     url: str = ""
+    kind_id: str = ""             # 来源类别标识
+    counts_as_fact: bool = False  # 内容能否当事实用
+    own_filing: bool = False      # 是不是这家公司自己提交的监管申报
+    filing_form: str = ""         # 申报的表格类型，如 8-K
+    disclosures: Tuple[Tuple[str, str], ...] = ()  # 申报披露的事项：（事项名称, 看法）；看法为 alert / watch / neutral
 
 
 @dataclass(frozen=True)
 class EventsFact:
     state: FactState
     total: int = 0
-    items: Tuple[EventItem, ...] = ()
-    as_of: Optional[str] = None  # 最近一条的发布日期
+    items: Tuple[EventItem, ...] = ()  # 新的在前
+    as_of: Optional[str] = None        # 最近一条的发布日期
+    by_kind: Tuple[Tuple[str, int], ...] = ()  # 各来源类别的条数：（类别中文名, 条数）
 
 
 @dataclass(frozen=True)

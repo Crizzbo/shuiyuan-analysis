@@ -16,10 +16,10 @@ from .contracts import FactState, ReadingState, StatementGrade, Verdict
 
 RULES_PATH = Path(__file__).resolve().parents[2] / "config" / "stock_analysis_rules.json"
 STATEMENT_NEEDS = ("OFFICIAL", "ANY", "NONE")
-UNITS = ("pct", "days", "money", "price", "times", "score", "count")
+UNITS = ("pct", "days", "money", "price", "times", "score", "count", "docs")
 THRESHOLD_KEYS = (
     "bars_stale_after_days", "debt_parts_tolerance", "bars_quote_ratio_min", "bars_quote_ratio_max", "bars_min_for_trend", "volatility_window", "trading_days_per_year",
-    "cash_conversion_good", "cash_conversion_watch", "events_shown",
+    "cash_conversion_good", "cash_conversion_watch", "events_shown", "events_kept", "disclosure_lookback_days",
 )
 
 
@@ -31,6 +31,7 @@ class ReadingRule:
     unit: str
     company_only: bool
     statements: str  # OFFICIAL / ANY / NONE
+    own_gap: bool = False  # 缺口不属于行情、日线、财报三类事实，缺少输入时单独列入待补清单
 
     def accepts(self, grade: StatementGrade) -> bool:
         """这项读数能否用该可信等级的财报计算。"""
@@ -69,6 +70,7 @@ def parse_rules(raw: Dict[str, Any]) -> RuleBook:
         rule = ReadingRule(
             id=str(item.get("id") or ""), group=str(item.get("group") or ""), label=str(item.get("label") or ""),
             unit=str(item.get("unit") or ""), company_only=item.get("company_only"), statements=str(item.get("statements") or ""),
+            own_gap=item.get("own_gap", False),
         )
         if not rule.id or not rule.label:
             raise ValueError(f"读数规则缺少 id 或 label：{item}")
@@ -78,8 +80,8 @@ def parse_rules(raw: Dict[str, Any]) -> RuleBook:
             raise ValueError(f"读数 {rule.id} 的单位 {rule.unit} 不在允许范围 {UNITS}")
         if rule.statements not in STATEMENT_NEEDS:
             raise ValueError(f"读数 {rule.id} 的 statements 必须是 {STATEMENT_NEEDS} 之一")
-        if not isinstance(rule.company_only, bool):
-            raise ValueError(f"读数 {rule.id} 的 company_only 必须是 true 或 false")
+        if not isinstance(rule.company_only, bool) or not isinstance(rule.own_gap, bool):
+            raise ValueError(f"读数 {rule.id} 的 company_only、own_gap 必须是 true 或 false")
         readings.append(rule)
     ids = [r.id for r in readings]
     if not readings or len(set(ids)) != len(ids):
@@ -103,7 +105,8 @@ def parse_rules(raw: Dict[str, Any]) -> RuleBook:
         raise ValueError("个股分析规则表 credit_grades 为空")
     labels = raw.get("labels") or {}
     required = {"fact_states": set(FactState.__members__), "reading_states": set(ReadingState.__members__),
-                "verdicts": set(Verdict.__members__), "facts": {"quote", "bars", "statements", "events"}, "markets": {"US", "JP"}}
+                "verdicts": set(Verdict.__members__), "facts": {"quote", "bars", "statements", "events"}, "markets": {"US", "JP"},
+                "disclosure_stances": {"alert", "watch", "neutral"}}
     if not isinstance(labels.get("quote_sources"), dict) or not labels.get("unknown_quote_source"):
         raise ValueError("个股分析规则表 labels 缺少 quote_sources 或 unknown_quote_source")
     for name, keys in required.items():

@@ -78,10 +78,12 @@ export const CHINESE_LABELS: Record<string, string> = {
   P1: 'P1 重要关注',
   P2: 'P2 行业动态',
   P3: 'P3 常规资讯',
-  Confirmed_Fact: '官方权威核实',
+  Confirmed_Fact: '官方原文',
   Issuer_Statement: '公司自家发布',
-  Corroborated_Report: '多源佐证采信',
-  Unverified_Rumor: '待核实传闻隔离',
+  Corroborated_Report: '媒体报道',
+  Unregistered_Source: '来源未登记',
+  Unverified_Rumor: '待核实传闻',
+  Debunked: '已证伪',
   Pending_Verification: '待核验',
   ARCHIVED: '已归档',
 
@@ -306,21 +308,27 @@ export function getSeverityBadge(sev?: string): { text: string; cls: string } {
 }
 
 /**
- * 事实核验与传闻隔离徽章样式与自然中文文本映射 (SSOT)
+ * 核实状态徽章。文字以后端给出的 label 为准（取自消息来源登记表 config/news_sources.json）；
+ * 没有传 label 的旧调用处用下面的同名文字。样式只按状态标识区分。
  */
-export function getVerificationBadge(status?: string): { text: string; cls: string } {
+export function getVerificationBadge(status?: string, label?: string): { text: string; cls: string } {
+  const pick = (text: string, cls: string) => ({ text: label || text, cls })
   switch (status) {
     case 'Confirmed_Fact':
-      return { text: '官方权威核实', cls: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800' }
+      return pick('官方原文', 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800')
     case 'Issuer_Statement':
       // 公司官方博客、新闻室：来源属实，内容是公司自述，不与监管披露用同一个标签
-      return { text: '公司自家发布', cls: 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800' }
+      return pick('公司自家发布', 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800')
     case 'Corroborated_Report':
-      return { text: '主流媒体采信', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700' }
+      return pick('媒体报道', 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700')
+    case 'Unregistered_Source':
+      return pick('来源未登记', 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800')
     case 'Unverified_Rumor':
-      return { text: '待核实传闻隔离', cls: 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800' }
+      return pick('待核实传闻', 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800')
+    case 'Debunked':
+      return pick('已证伪', 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800')
     default:
-      return { text: '已归档', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700' }
+      return pick('已归档', 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700')
   }
 }
 

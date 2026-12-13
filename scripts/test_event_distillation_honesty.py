@@ -145,11 +145,14 @@ class TestFilingSeverityFollowsFocus(unittest.TestCase):
 
 class TestCompanyOwnChannelLabel(unittest.TestCase):
     def test_label_rule(self):
-        blog, filing = EventCategory.CORPORATE_RELEASE.value, EventCategory.CORPORATE_FILING.value
-        self.assertEqual(presented_verification_status("Confirmed_Fact", blog), ISSUER_STATEMENT)
-        self.assertEqual(presented_verification_status("Corroborated_Report", blog), ISSUER_STATEMENT)
-        self.assertEqual(presented_verification_status("Unverified_Rumor", blog), "Unverified_Rumor")
-        self.assertEqual(presented_verification_status("Confirmed_Fact", filing), "Confirmed_Fact")
+        # 按来源登记表判定：公司博客无论入库时写的是什么状态，都显示为公司自家发布
+        self.assertEqual(presented_verification_status("Confirmed_Fact", NVDA_BLOG), ISSUER_STATEMENT)
+        self.assertEqual(presented_verification_status("Corroborated_Report", NVDA_BLOG), ISSUER_STATEMENT)
+        self.assertEqual(presented_verification_status("Unverified_Rumor", NVDA_BLOG), "Unverified_Rumor")
+        self.assertEqual(presented_verification_status("Confirmed_Fact", SEC), "Confirmed_Fact")
+        # 未登记来源入库时即使写了“已核实”，没有对照原文的凭证也不算官方原文
+        self.assertEqual(presented_verification_status("Confirmed_Fact", "Some_Wire_Name"), "Unregistered_Source")
+        self.assertEqual(presented_verification_status("Confirmed_Fact", "Some_Wire_Name", has_evidence=True), "Confirmed_Fact")
 
     def test_frontend_knows_the_label(self):
         web = PROJECT_ROOT / "web" / "src"
@@ -195,10 +198,13 @@ class TestTerminalEventList(unittest.TestCase):
         tiny, big = by_title["8-K - TINY CO (0000000002) (Filer)"], by_title["8-K - BIG CO (0000000001) (Filer)"]
         self.assertEqual((tiny["severity"], tiny["severity_zh"]), ("P2", "行业动态"))
         self.assertEqual((big["severity"], big["severity_zh"]), ("P0", "极高影响"))
-        self.assertEqual(big["verification_status_zh"], "官方权威核实")
+        self.assertEqual(big["verification_status_zh"], "官方原文")
+        self.assertEqual((big["source_kind"], big["source_kind_zh"], big["counts_as_fact"]), ("regulatory_filing", "监管披露", True))
+        self.assertEqual((big["subject_ticker"], big["filing_form"], big["filing_items"]), ("BIGCO", "8-K", ["3.01"]))
         for title in ("NVIDIA Holiday Deals on GeForce", "NVIDIA Studio Spotlight"):
             self.assertEqual((by_title[title]["verification_status"], by_title[title]["verification_status_zh"]),
                              (ISSUER_STATEMENT, "公司自家发布"))
+            self.assertEqual((by_title[title]["source_kind"], by_title[title]["counts_as_fact"]), ("issuer_statement", False))
         self.assertEqual(data["severity_counts"], {"P0": 1, "P1": 0, "P2": 3, "P3": 0})
         self.assertEqual(data["verification_counts"], {"Confirmed_Fact": 2, ISSUER_STATEMENT: 2})
 

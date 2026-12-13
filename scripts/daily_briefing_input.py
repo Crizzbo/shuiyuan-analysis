@@ -170,26 +170,29 @@ def load_day_inputs(data_dir: Path, market: str, day: str, tickers: List[str]) -
 
 
 def load_official_news(db_path: Path, now: datetime, news_params: Dict[str, Any], market: str) -> List[Dict[str, str]]:
-    """事件雷达中已核实、来自本市场央行/监管/政府公报的事件：P0 > P1 > P2，同级按发布时间新到旧。"""
-    from urllib.parse import urlparse
+    """事件库里本市场官方机构发布的公告：P0 > P1 > P2，同级按发布时间新到旧。
 
-    hosts = frozenset(news_params["source_hosts"][market])
-    markers = news_params["exclude_title_markers"]  # EDGAR 公司申报（8-K、10-Q 等）标题的固定标记
+    来源类别与所属市场按消息来源登记表判定；库里判为传闻或已证伪的不取。
+    """
+    from financial_core.engines.event_radar.source_registry import load_registry
+    from finance_tools.events_and_verification.event_distillation_engine import EventDistillationEngine
+
+    kinds = frozenset(news_params["source_kinds"])
     lookback_hours, limit = news_params["lookback_hours"], news_params["max_items"]
     if not db_path.is_file():
         return []
-    from finance_tools.events_and_verification.event_distillation_engine import EventDistillationEngine
-
+    registry = load_registry()
     with sqlite3.connect(db_path) as conn:
         rows = conn.execute(
-            "SELECT title, raw_content, published_at, source_name, url FROM radar_events "
-            "WHERE verification_status='Confirmed_Fact'"
+            "SELECT title, raw_content, published_at, source_name, url, verification_status FROM radar_events"
         ).fetchall()
     since = now - timedelta(hours=lookback_hours)
     picked = []
     engine = EventDistillationEngine()
-    for title, raw_content, published, source, url in rows:
-        if urlparse(str(source or "")).netloc not in hosts or any(m in str(title or "") for m in markers):
+    for title, raw_content, published, source, url, stored_status in rows:
+        origin = registry.resolve(str(source or ""))
+        if (origin.kind.id not in kinds or origin.region != market
+                or registry.verification(str(source or ""), str(stored_status or "")) != origin.kind.verification):
             continue
         # 摘要与重要性按原文重算（旧记录的入库摘要可能来自关键词模板，不采用）
         view = engine.distill_single_event(str(title or ""), str(raw_content or ""), str(source or ""))

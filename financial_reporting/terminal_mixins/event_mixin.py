@@ -9,20 +9,21 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from financial_core.engines.data_lifecycle_engine import LifecyclePolicyConfig
 from finance_tools.events_and_verification.event_distillation_engine import severity_for_audience
-from financial_core.engines.event_radar_engine import EVENT_CATEGORY_ZH, EventCategory
+from financial_core.engines.event_radar_engine import EVENT_CATEGORY_ZH
+from financial_core.engines.event_radar.source_registry import load_registry
 
 from ._common import ROOT, _parse_event_datetime, _parse_json_list, _safe_read_json, _utc_now_iso, universe_counts
 
-# 核实状态的展示口径：公司自家渠道（官方博客、新闻室）发布的内容，来源属实，但内容是公司自述，
-# 既不标“官方权威核实”，也不标“主流媒体采信”。库里的原状态不改写，只在展示时换标。
+# 公司自家渠道（官方博客、新闻室）的核实状态标识。来源属实，但内容是公司自述，不算官方原文，也不算媒体报道。
 ISSUER_STATEMENT = "Issuer_Statement"
 
 
-def presented_verification_status(stored_status: str, category: str) -> str:
-    """页面展示用的核实状态；传闻隔离等其他状态原样保留."""
-    if category == EventCategory.CORPORATE_RELEASE.value and stored_status in ("Confirmed_Fact", "Corroborated_Report"):
-        return ISSUER_STATEMENT
-    return stored_status
+def presented_verification_status(stored_status: str, source: str, has_evidence: bool = False) -> str:
+    """页面展示用的核实状态：按消息来源登记表判定（config/news_sources.json）。
+
+    库里的原状态不改写。已判为传闻或已证伪的原样保留，其余按来源类别定。
+    """
+    return load_registry().verification(source, stored_status, has_evidence)
 
 
 class TerminalEventMixin:
@@ -95,6 +96,7 @@ class TerminalEventMixin:
             date_target = date.strip() if date and date.strip().upper() != "ALL" else None
             kw = q.strip().lower() if q else ""
             followed = self._followed_tickers()
+            registry = load_registry()
 
             for r in all_rows:
                 row_d = dict(r)
@@ -109,7 +111,10 @@ class TerminalEventMixin:
                 sev = severity_for_audience(view, followed)
                 if sev in sev_counts:
                     sev_counts[sev] += 1
-                vstat = presented_verification_status(str(row_d.get("verification_status") or "Unknown"), view["category"])
+                source_name = str(row_d.get("source_name") or "")
+                origin = registry.resolve(source_name)
+                vstat = registry.verification(source_name, str(row_d.get("verification_status") or ""),
+                                              has_evidence=bool(row_d.get("evidence_path")))
                 ver_counts[vstat] = ver_counts.get(vstat, 0) + 1
 
                 if sev_filter and sev not in sev_filter:
@@ -143,24 +148,7 @@ class TerminalEventMixin:
                     "P2": "info",
                     "P3": "muted",
                 }
-                ver_zh_map = {
-                    "Confirmed_Fact": "官方权威核实",
-                    ISSUER_STATEMENT: "公司自家发布",
-                    "Corroborated_Report": "主流媒体采信",
-                    "Unverified_Rumor": "待核实传闻隔离",
-                }
-                ver_tone_map = {
-                    "Confirmed_Fact": "success",
-                    ISSUER_STATEMENT: "info",
-                    "Corroborated_Report": "info",
-                    "Unverified_Rumor": "danger",
-                }
-                tier_val = row_d.get("credibility_tier")
-                tier_zh = (
-                    "官方原发 (一级)" if tier_val in (1, "1")
-                    else "权威媒体 (二级)" if tier_val in (2, "2")
-                    else "行业分析 (三级)"
-                )
+                vlabel = registry.verification_label(vstat)
 
                 raw_content = row_d.get("raw_content") or ""
                 micro_impact = view["micro_physical_impact"]
@@ -182,14 +170,23 @@ class TerminalEventMixin:
                         "published_time": pub_time,
                         "published_at_iso": pub_iso,
                         "collected_at": row_d.get("collected_at"),
-                        "source_name": row_d.get("source_name"),
+                        "source_name": source_name,
+                        # 来源类别、发布方、能否当事实用：按来源登记表判定
+                        "source_kind": origin.kind.id,
+                        "source_kind_zh": origin.kind.label,
+                        "source_publisher": origin.publisher,
+                        "counts_as_fact": origin.kind.counts_as_fact and vstat == origin.kind.verification,
+                        "subject_ticker": view.get("subject_ticker") or origin.subject_ticker or None,
+                        "filing_form": view.get("filing_form"),
+                        "filing_items": view.get("filing_items") or [],
                         "url": str(row_d.get("url") or "").strip(),
-                        "credibility_tier": tier_val,
-                        "credibility_tier_zh": tier_zh,
+                        # deprecated：入库时按名称字眼猜的权威层级，不再用于展示判断，保留给旧看板读取
+                        "credibility_tier": row_d.get("credibility_tier"),
+                        "credibility_tier_zh": origin.kind.label,
                         "credibility_score": row_d.get("credibility_score"),
                         "verification_status": vstat,
-                        "verification_status_zh": ver_zh_map.get(vstat, "待核实传闻隔离" if vstat == "Unverified_Rumor" else "主流媒体采信"),
-                        "verification_status_tone": ver_tone_map.get(vstat, "info"),
+                        "verification_status_zh": vlabel["label"],
+                        "verification_status_tone": vlabel["tone"],
                         "verification_note": row_d.get("verification_note"),
                         "micro_physical_impact": micro_impact,
                         "involved_entities": entities_list,

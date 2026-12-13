@@ -50,14 +50,17 @@ def format_value(reading: Reading, currency: str) -> str:
         return f"{value:.2f}"
     if unit == "count":
         return f"{value:.0f}/{reading.detail.get('total', '')} 项"
+    if unit == "docs":
+        return f"{value:.0f} 份"
     name = CURRENCY_NAMES.get(currency, currency)
     if unit == "money":
         return f"{value / 1e8:,.1f} 亿{name}"
     return f"{value:,.2f} {name}"
 
 
-def _conclude(pack: FactPack, readings: List[Reading]) -> Conclusion:
+def _conclude(pack: FactPack, readings: List[Reading], book: RuleBook) -> Conclusion:
     currency = pack.identity.currency
+    own_gap = {rule.id for rule in book.readings if rule.own_gap}
     strengths, concerns = [], []
     blocked: Dict[Tuple[str, ...], List[str]] = {}  # 缺的东西相同的读数并成一句
     to_collect: List[str] = []
@@ -84,8 +87,11 @@ def _conclude(pack: FactPack, readings: List[Reading]) -> Conclusion:
                 to_collect.append("官方财报")
             elif pack.statements.grade is StatementGrade.UNVERIFIED:
                 to_collect.append("官方财报原件（现有为人工整理稿）")
-        for r in readings:  # 官方财报已有、但个别科目或附注缺失的，逐项列出
-            if r.state is ReadingState.MISSING_INPUT and pack.statements.grade is StatementGrade.OFFICIAL:
+        for r in readings:
+            if r.state is not ReadingState.MISSING_INPUT:
+                continue
+            # 官方财报已有、但个别科目或附注缺失的，逐项列出；缺口自成一类的读数（如监管申报）也逐项列出
+            if r.id in own_gap or pack.statements.grade is StatementGrade.OFFICIAL:
                 to_collect.extend(item for item in r.missing if item not in to_collect)
     return Conclusion(tuple(strengths), tuple(concerns), tuple(unknowns), tuple(to_collect))
 
@@ -95,4 +101,4 @@ def analyze(pack: FactPack, rules: Optional[RuleBook] = None) -> StockAnalysis:
     book = rules or load_rules()
     check_registry(book)
     readings = [_gate(pack, rule) or RUNNERS[rule.id](pack, rule, book) for rule in book.readings]
-    return StockAnalysis(pack=pack, readings=tuple(readings), conclusion=_conclude(pack, readings), rules_version=book.version)
+    return StockAnalysis(pack=pack, readings=tuple(readings), conclusion=_conclude(pack, readings, book), rules_version=book.version)

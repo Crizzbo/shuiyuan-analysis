@@ -20,7 +20,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from financial_core.stock_analysis import (  # noqa: E402
-    Bar, BarsFact, EventsFact, FactPack, FactState, Identity, IndustryRef, QuoteFact, RateFact, ReadingState,
+    Bar, BarsFact, EventItem, EventsFact, FactPack, FactState, Identity, IndustryRef, QuoteFact, RateFact, ReadingState,
     StatementGrade, StatementsFact, ValuationFact, Verdict, analyze, load_rules, parse_rules,
 )
 from financial_core.stock_analysis.models import BENEISH_PARTS, beneish_m_score, realized_volatility  # noqa: E402
@@ -66,6 +66,16 @@ def make_pack(**changes) -> FactPack:
         generated_at="2026-12-13T00:00:00+00:00",
     )
     return replace(pack, **changes)
+
+
+def filing(day: str, *disclosures) -> EventItem:
+    """这家公司自己提交的一份监管申报。"""
+    return EventItem("EVT", "8-K - TEST CORP", day, "美国证监会申报系统", "监管披露", "重要关注", "官方原文", kind_id="regulatory_filing",
+                     counts_as_fact=True, own_filing=True, filing_form="8-K", disclosures=tuple(disclosures))
+
+
+def with_events(*items: EventItem) -> FactPack:
+    return make_pack(events=EventsFact(FactState.AVAILABLE, total=len(items), items=tuple(items), as_of=items[0].published_date))
 
 
 def by_id(pack: FactPack):
@@ -258,6 +268,35 @@ class TestStockAnalysisTrunk(unittest.TestCase):
         none = analyze(make_pack(bars=BarsFact(FactState.MISSING)))
         self.assertIs({r.id: r for r in none.readings}["volatility"].state, ReadingState.MISSING_INPUT)
         self.assertIn("过去一年的日线", none.conclusion.to_collect)
+
+    def test_only_own_regulatory_filings_drive_the_disclosure_reading(self):
+        # 没有这家公司的申报：不下判断，并把缺口列入待补清单
+        result = analyze(make_pack())
+        reading = {r.id: r for r in result.readings}["recent_disclosures"]
+        self.assertEqual((reading.state, reading.verdict), (ReadingState.MISSING_INPUT, Verdict.NONE))
+        self.assertIn("近 90 天这家公司的申报记录", result.conclusion.to_collect)
+
+        # 公司博客再多也不算申报；别家公司的申报、90 天以前的申报也不算
+        blog = EventItem("B", "新品发布", "2026-12-10", "测试公司官方博客", "公司自家发布", "常规资讯", "公司自家发布",
+                         kind_id="issuer_statement")
+        other = replace(filing("2026-12-09", ("公司破产重组或司法接管", "alert")), own_filing=False)
+        old = filing("2026-08-01", ("公司破产重组或司法接管", "alert"))
+        self.assertEqual(by_id(with_events(blog, other, old))["recent_disclosures"].state, ReadingState.MISSING_INPUT)
+
+        # 例行事项：中性；出现需关注、要立即核对的事项：各出一个判断，取最重的
+        routine = filing("2026-12-01", ("季度经营业绩与财务状况披露 (财报发布)", "neutral"))
+        calm = by_id(with_events(blog, routine))["recent_disclosures"]
+        self.assertEqual((calm.value, calm.verdict, calm.as_of), (1.0, Verdict.NEUTRAL, "2026-12-01"))
+        watch = filing("2026-11-20", ("独立审计师/会计师事务所聘任变更", "watch"))
+        self.assertEqual(by_id(with_events(routine, watch))["recent_disclosures"].verdict, Verdict.WATCH)
+        alert = filing("2026-11-10", ("前期财务报表重述不可信警示 (重大会计差错)", "alert"))
+        result = analyze(with_events(routine, watch, alert))
+        worst = {r.id: r for r in result.readings}["recent_disclosures"]
+        self.assertEqual((worst.value, worst.verdict), (3.0, Verdict.ALERT))
+        self.assertIn("前期财务报表重述不可信警示", worst.verdict_text)
+        self.assertNotIn("聘任变更", worst.verdict_text)
+        self.assertEqual(len(worst.detail["filings"]), 3)
+        self.assertTrue(any(line.startswith("近期申报事项：") and "3 份" in line for line in result.conclusion.concerns))
 
     def test_fund_like_instrument_skips_company_models(self):
         fund = make_pack(identity=replace(make_pack().identity, asset_class="Broad_Or_Sector_ETF", is_company=False),

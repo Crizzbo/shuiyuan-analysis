@@ -1,10 +1,11 @@
 {
-  "version": "2026-12-13.1",
+  "version": "2026-12-13.2",
   "说明": "个股分析主干的唯一规则表（financial_core/stock_analysis/rules.py 读取并校验）。新增一项读数：在 readings 追加一项，并在 financial_core/stock_analysis/readings.py 登记同名计算函数，页面无需改动。行业阈值不写在这里，一律取自 data/industry_knowledge 的行业档案。statements 取值：OFFICIAL＝只接受官方财报底账；ANY＝人工整理的财报也可计算但标注“未核对”；NONE＝不需要财报。改动请升级 version。",
   "groups": [
     {"id": "industry", "label": "行业方法", "hint": "用公司自己的数字对照所属行业的典型区间与红线"},
     {"id": "quality", "label": "经营与财务质量", "hint": "盈利能力、现金含量与报表可信度"},
     {"id": "risk", "label": "偿债与风险", "hint": "账上现金能否覆盖债务，以及股价波动有多大"},
+    {"id": "disclosure", "label": "监管申报", "hint": "只看这家公司依法提交的申报；公司博客与媒体报道不进入判断"},
     {"id": "trend", "label": "价格与趋势", "hint": "只用过去一年的日线价格计算"},
     {"id": "valuation", "label": "估值", "hint": "现金流折现给出的合理价值区间，以及现价隐含的增长预期"}
   ],
@@ -21,6 +22,7 @@
     {"id": "net_cash", "group": "risk", "label": "净现金", "unit": "money", "company_only": true, "statements": "ANY"},
     {"id": "default_distance", "group": "risk", "label": "违约安全距离", "unit": "times", "company_only": true, "statements": "OFFICIAL"},
     {"id": "volatility", "group": "risk", "label": "近 60 个交易日波动率", "unit": "pct", "company_only": false, "statements": "NONE"},
+    {"id": "recent_disclosures", "group": "disclosure", "label": "近期申报事项", "unit": "docs", "company_only": true, "statements": "NONE", "own_gap": true},
     {"id": "trend_structure", "group": "trend", "label": "均线趋势结构", "unit": "count", "company_only": false, "statements": "NONE"},
     {"id": "fair_value_range", "group": "valuation", "label": "合理价值区间", "unit": "price", "company_only": true, "statements": "OFFICIAL"},
     {"id": "implied_growth", "group": "valuation", "label": "现价隐含的增长预期", "unit": "pct", "company_only": true, "statements": "OFFICIAL"}
@@ -35,6 +37,8 @@
     "cash_conversion_good": 0.8,
     "cash_conversion_watch": 0.5,
     "events_shown": 8,
+    "events_kept": 60,
+    "disclosure_lookback_days": 90,
     "debt_parts_tolerance": 0.005
   },
   "statement_items": {
@@ -83,7 +87,8 @@
     "facts": {"quote": "行情", "bars": "日线", "statements": "财报", "events": "消息"},
     "markets": {"US": "美股", "JP": "日股"},
     "quote_sources": {"google_sheets_concurrent_collector": "Google 行情表", "google_finance_raw": "Google 行情表", "Yahoo Finance 历史归档日线 (前收盘基准)": "日线归档的最近收盘价"},
-    "unknown_quote_source": "未登记的行情来源"
+    "unknown_quote_source": "未登记的行情来源",
+    "disclosure_stances": {"alert": "要立即核对", "watch": "需关注", "neutral": "例行事项"}
   },
   "asset_class_labels": {
     "Growth_Equity": "上市公司",

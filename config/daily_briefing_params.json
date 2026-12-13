@@ -49,14 +49,10 @@
     "otherwise": "恐慌"
   },
   "news": {
-    "说明": "当日要闻：事件雷达中已核实、且来自本市场央行、监管机构与政府公报的事件（排除公司例行申报），按严重度与发布时间取最近若干条。美股研报只取美国机构，日股研报只取日本机构。",
+    "说明": "当日要闻：事件库里本市场官方机构（央行、监管机构、政府部门）发布的公告，按重要性与发布时间取最近若干条。哪些来源算官方机构、属于哪个市场，查消息来源登记表（config/news_sources.json）；公司申报、公司博客、媒体报道不进要闻。",
     "lookback_hours": 36,
     "max_items": 5,
-    "source_hosts": {
-      "US": ["www.federalreserve.gov", "www.federalregister.gov", "www.sec.gov", "home.treasury.gov", "www.bls.gov", "www.bea.gov"],
-      "JP": ["www.boj.or.jp", "www.mof.go.jp", "www.fsa.go.jp", "www.jpx.co.jp"]
-    },
-    "exclude_title_markers": ["(Filer)", "(Subject)", "(Reporting)"]
+    "source_kinds": ["official_release"]
   },
   "benchmarks": {
     "说明": "对账基准：美股标普 500 基金，日股东证指数基金。",

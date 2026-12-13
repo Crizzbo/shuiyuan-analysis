@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from statistics import fmean
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -280,6 +281,32 @@ def net_cash(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Reading:
     verdict, text = (Verdict.GOOD, "账上现金多于有息负债") if value >= 0 else (Verdict.NEUTRAL, "有息负债多于账上现金")
     return computed(pack, rule, value, verdict, text, inputs=used, caveats=caveats,
                     explanation="现金及现金等价物减有息负债")
+
+
+@register("recent_disclosures")
+def recent_disclosures(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Reading:
+    """近期申报事项：只看这家公司自己提交的监管申报，按披露事项登记的看法归类。"""
+    days = int(rules.thresholds["disclosure_lookback_days"])
+    today = date.fromisoformat(pack.generated_at[:10])
+    own = [e for e in pack.events.items
+           if e.own_filing and e.published_date and 0 <= (today - date.fromisoformat(e.published_date)).days <= days]
+    if not own:
+        return missing(rule, [f"近 {days} 天这家公司的申报记录"],
+                       explanation="事件库收的是监管机构发布的最新申报流；没有收到这家公司的申报时不下判断")
+    stances = rules.labels["disclosure_stances"]
+    named = {stance: sorted({name for e in own for name, s in e.disclosures if s == stance}) for stance in ("alert", "watch")}
+    if named["alert"]:
+        verdict, text = Verdict.ALERT, f"申报里有{stances['alert']}的事项：{'、'.join(named['alert'])}"
+    elif named["watch"]:
+        verdict, text = Verdict.WATCH, f"申报里有{stances['watch']}的事项：{'、'.join(named['watch'])}"
+    else:
+        verdict, text = Verdict.NEUTRAL, f"近 {days} 天的申报都是{stances['neutral']}"
+    filings = [{"date": e.published_date, "form": e.filing_form, "title": e.title, "url": e.url,
+                "items": [{"name": name, "stance": s, "stance_label": stances[s]} for name, s in e.disclosures]} for e in own]
+    return computed(pack, rule, float(len(own)), verdict, text,
+                    explanation=f"统计近 {days} 天这家公司自己提交的监管申报，逐份看披露了哪些事项",
+                    reference="每类披露事项的看法登记在消息来源登记表里；公司博客与媒体报道不计入",
+                    as_of=own[0].published_date, detail={"filings": filings})
 
 
 def _bars_caveat(pack: FactPack) -> str:

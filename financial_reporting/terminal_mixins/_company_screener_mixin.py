@@ -556,12 +556,11 @@ class _CompanyScreenerMixin:
             status="FRESH",
         )
 
-    def get_company_events(self, ticker: str, company_name: str = "") -> Dict[str, Any]:
-        """按标的与公司名称智能检索关联突发事件与微观商业冲击 (News & Event Radar Linkage)."""
+    def match_company_events(self, ticker: str, company_name: str = "") -> List[Dict[str, Any]]:
+        """事件库里与这家公司相关的全部事件（新的在前）；按涉及主体与原标题匹配，事件库不存在时为空。"""
         clean_t = ticker.strip().upper()
-        db_path = self.data_dir / "ledger" / "event_radar.sqlite3"
-        if not db_path.exists():
-            return {"total_events_count": 0, "recent_events": [], "sotp_impact": None}
+        if not (self.data_dir / "ledger" / "event_radar.sqlite3").exists():
+            return []
 
         # 搜索别名：代码、调用方给的名字，再加名称表简称、官方登记名与检索补充词
         aliases = {clean_t, *company_aliases(clean_t)}
@@ -599,6 +598,15 @@ class _CompanyScreenerMixin:
                         break
             if hit:
                 matched_events.append(ev)
+        return matched_events
+
+    def get_company_events(self, ticker: str, company_name: str = "") -> Dict[str, Any]:
+        """原版个股页的关联事件与业务分部冲击测算；匹配规则见 match_company_events。"""
+        clean_t = ticker.strip().upper()
+        db_path = self.data_dir / "ledger" / "event_radar.sqlite3"
+        matched_events = self.match_company_events(ticker, company_name)
+        if not db_path.exists():
+            return {"total_events_count": 0, "recent_events": [], "sotp_impact": None}
 
         # 尝试接入 SOTP 业务分部因果穿透
         sotp_impact = None

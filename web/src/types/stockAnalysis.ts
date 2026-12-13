@@ -3,7 +3,7 @@
 export type FactTone = 'AVAILABLE' | 'STALE' | 'MISSING'
 export type ReadingState = 'COMPUTED' | 'MISSING_INPUT' | 'NOT_APPLICABLE'
 export type ReadingVerdict = 'GOOD' | 'NEUTRAL' | 'WATCH' | 'ALERT' | 'NONE'
-export type ReadingUnit = 'pct' | 'days' | 'money' | 'price' | 'times' | 'score' | 'count'
+export type ReadingUnit = 'pct' | 'days' | 'money' | 'price' | 'times' | 'score' | 'count' | 'docs'
 
 export interface StockFactRow {
   id: string
@@ -34,6 +34,15 @@ export interface StockReadingDetail {
   notes?: string[]
   below_high?: number
   above_low?: number
+  filings?: StockFiling[]
+}
+
+export interface StockFiling {
+  date: string
+  form: string
+  title: string
+  url: string
+  items: { name: string; stance: 'alert' | 'watch' | 'neutral'; stance_label: string }[]
 }
 
 export interface StockReading {
@@ -72,6 +81,9 @@ export interface StockEventItem {
   importance: string
   verification: string
   url: string
+  kind_id: string
+  counts_as_fact: boolean
+  own_filing: boolean
 }
 
 export interface StockAnalysisData {
@@ -93,7 +105,7 @@ export interface StockAnalysisData {
     generic: { pricing_power: string; catalysts: string[]; bull_triggers: string[]; bear_triggers: string[]; red_flags: string[] }
   }
   groups: StockReadingGroup[]
-  events: { total: number; items: StockEventItem[] }
+  events: { total: number; by_kind: { label: string; count: number }[]; items: StockEventItem[] }
   conclusion: { strengths: string[]; concerns: string[]; unknowns: string[]; to_collect: string[] }
   rules_version: string
   generated_at: string
