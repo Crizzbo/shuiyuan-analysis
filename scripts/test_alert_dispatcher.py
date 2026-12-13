@@ -37,6 +37,19 @@ from financial_core.engines.sotp_event_penetration_engine import (
 )
 
 
+class _FixtureSotpAnalyzer:
+    """测试用分析器：从测试样本构造业务分部档案，经参数注入告警分发器。"""
+
+    def __init__(self, dispatcher: AlertDispatcher) -> None:
+        self._dispatcher = dispatcher
+
+    def get_company_sotp_profile(self, ticker: str):
+        from scripts.test_support.sotp_fixtures import SYNTHETIC_PROFILES
+
+        raw = SYNTHETIC_PROFILES.get(ticker)
+        return self._dispatcher._build_profile_from_synthetic_dict(raw, ticker) if raw else None
+
+
 class TestAlertDispatcher(unittest.TestCase):
     """突发重大事件告警分发系统核心功能测试集."""
 
@@ -163,7 +176,11 @@ class TestAlertDispatcher(unittest.TestCase):
             "published_at": datetime.now(timezone.utc).isoformat(),
         }
 
-        sotp_results = self.dispatcher.execute_sotp_penetration(corroborated_event)
+        # 正式代码不再自带合成样本：没有分析器时如实返回空结果
+        self.assertEqual(self.dispatcher.execute_sotp_penetration(corroborated_event), [])
+        sotp_results = self.dispatcher.execute_sotp_penetration(
+            corroborated_event, sotp_analyzer=_FixtureSotpAnalyzer(self.dispatcher)
+        )
         self.assertGreaterEqual(len(sotp_results), 1)
         res_tsm = sotp_results[0]
         self.assertEqual(res_tsm.ticker, "TSM")

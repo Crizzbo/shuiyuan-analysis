@@ -237,23 +237,18 @@ class AlertDispatcher:
                 except Exception as e:
                     logger.debug("SOTP 分析标的 %s 跳过: %s", t, e)
 
-        # 若未提供 analyzer 或全部失败，使用内置合成沙箱打样保证展示
+        # 2026-12-12：没有真实业务分部档案就如实返回空结果，不再用测试用的合成样本顶替。
+        # 正式代码不得引用 scripts 层的测试样本；测试需要样本时自行注入 sotp_analyzer。
         if not results:
-            from scripts.test_support.sotp_fixtures import SYNTHETIC_PROFILES
-            for t in target_tickers:
-                if t in SYNTHETIC_PROFILES:
-                    raw_prof = SYNTHETIC_PROFILES[t]
-                    try:
-                        prof = self._build_profile_from_synthetic_dict(raw_prof, t)
-                        res = self.sotp_engine.analyze_company_impact(prof, summary)
-                        results.append(res)
-                    except Exception as e:
-                        logger.debug("合成档案分析标的 %s 异常: %s", t, e)
+            logger.info("业务分部穿透无结果：未提供分析器或受波及标的没有真实分部档案 %s", target_tickers)
 
         return results
 
     def _build_profile_from_synthetic_dict(self, d: Dict[str, Any], ticker: str) -> CompanySotpProfile:
-        """从合成字典安全构建严格平账的 CompanySotpProfile 对象."""
+        """从字典安全构建严格平账的 CompanySotpProfile 对象。
+
+        正式流程不再调用（合成样本兜底已于 2026-12-12 移除）；仅供测试注入的分析器使用。
+        """
         segments = []
         for s in d.get("segments", []):
             seg = BusinessSegment(

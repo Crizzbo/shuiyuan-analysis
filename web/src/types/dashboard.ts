@@ -205,7 +205,7 @@ export interface HolisticPillarItem {
   responsibility_zh: string
   status: 'FAVORABLE' | 'NEUTRAL' | 'CAUTION' | 'ADVERSE' | 'UNAVAILABLE' | string
   tone: 'good' | 'accent' | 'warning' | 'critical' | 'info' | string
-  score: number
+  score: number | null
   summary_zh: string
 }
 
@@ -213,9 +213,10 @@ export interface HolisticMarketSynthesis {
   overall_stance: string
   overall_stance_zh: string
   stance_tone: 'good' | 'accent' | 'warning' | 'critical' | string
-  composite_score: number
-  recommended_strategy_model: string
-  suggested_equity_exposure_pct: number
+  // 行情不足时这三项为空：后端不输出仓位建议、置信分与模型路由
+  composite_score: number | null
+  recommended_strategy_model: string | null
+  suggested_equity_exposure_pct: number | null
   stop_loss_policy_zh: string
   executive_thesis_zh: string
   divergences: string[]
@@ -267,7 +268,7 @@ export interface MarketStatisticsData {
       decliners: number
       unchanged: number
       total: number
-      ad_ratio: number
+      ad_ratio: number | null
       advancers_pct: number
       decliners_pct: number
       regime: string
@@ -278,7 +279,7 @@ export interface MarketStatisticsData {
       decliners: number
       unchanged: number
       total: number
-      ad_ratio: number
+      ad_ratio: number | null
       advancers_pct: number
       decliners_pct: number
       regime: string

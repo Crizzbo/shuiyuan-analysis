@@ -34,6 +34,7 @@ from ._portfolio_risk_contracts import (
     VaRResult,
     stats,
 )
+from .quote_freshness_gateway import QuoteFreshnessGateway
 
 
 class PortfolioRiskAndVaREngine:
@@ -622,15 +623,7 @@ class PortfolioRiskAndVaREngine:
         if currency_symbol:
             return currency_symbol
         tickers = list(portfolio_positions.keys())
-        if tickers and all(
-            t.upper().endswith(".T")
-            or t.upper().endswith(".JP")
-            or (t.isdigit() and len(t) == 4)
-            or t.upper().endswith(".SS")
-            or t.upper().endswith(".SZ")
-            or (t.isdigit() and len(t) == 6)
-            for t in tickers
-        ):
+        if tickers and all(QuoteFreshnessGateway.currency_symbol(t) == "¥" for t in tickers):
             return "¥"
         return "$"
 

@@ -3,7 +3,7 @@
 """全盘流式分批并发采集管线测试 (Chunk-and-Stream Unit Tests).
 
 验证:
-1. 分块标的读取与 DCF/基准价格规范化 (load_chunk_universe);
+1. 分块标的读取（资产条目不带参考价）(load_chunk_universe);
 2. 单个分块多表并发采集与验真入账 (collect_chunk);
 3. 多个连续分块流式分批并发采集与断点续传 (stream_collect_chunks);
 4. 检查点状态一致性 (get_stream_chunk_status / checkpoint persistence).
@@ -47,7 +47,7 @@ class TestChunkStreamQuoteCollector(unittest.TestCase):
         self.assertIn("price", item)
         self.assertIn("currency", item)
         self.assertIn("market", item)
-        self.assertGreater(item["price"], 0)
+        self.assertIsNone(item["price"])  # 资产条目不带参考价，价格只来自实采行情
 
     def test_get_stream_chunk_status_initial(self):
         """测试初始状态下流式检查点默认值."""

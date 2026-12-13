@@ -79,6 +79,7 @@ export const CHINESE_LABELS: Record<string, string> = {
   P2: 'P2 行业动态',
   P3: 'P3 常规资讯',
   Confirmed_Fact: '官方权威核实',
+  Issuer_Statement: '公司自家发布',
   Corroborated_Report: '多源佐证采信',
   Unverified_Rumor: '待核实传闻隔离',
   Pending_Verification: '待核验',
@@ -289,6 +290,9 @@ export function getVerificationBadge(status?: string): { text: string; cls: stri
   switch (status) {
     case 'Confirmed_Fact':
       return { text: '官方权威核实', cls: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800' }
+    case 'Issuer_Statement':
+      // 公司官方博客、新闻室：来源属实，内容是公司自述，不与监管披露用同一个标签
+      return { text: '公司自家发布', cls: 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800' }
     case 'Corroborated_Report':
       return { text: '主流媒体采信', cls: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700' }
     case 'Unverified_Rumor':
@@ -402,23 +406,11 @@ export function cleanEntityList(entities?: string | string[], max: number = 3): 
   return result
 }
 
-const ENTITY_NAME_TICKER_ALIAS: Record<string, string> = {
-  苹果: 'AAPL',
-  英伟达: 'NVDA',
-  台积电: 'TSM',
-  微软: 'MSFT',
-  谷歌: 'GOOGL',
-  博通: 'AVGO',
-  特斯拉: 'TSLA',
-  亚马逊: 'AMZN',
-  META: 'META',
-  丰田: '7203',
-  丰田汽车: '7203',
-  东京电子: '8035',
-  爱德万测试: '6857',
-  软银: '9984',
-  软银集团: '9984',
-  日立: '6501',
+// 公司简称 → 代码：由 services/companyNames.ts 拉到后端名称表后写入，这里不另写名字
+let entityTickerAliases: Record<string, string> = {}
+
+export function setEntityTickerAliases(aliases: Record<string, string>): void {
+  entityTickerAliases = aliases
 }
 
 const NON_STOCK_ENTITIES = new Set([
@@ -439,8 +431,9 @@ export function extractCanonicalTicker(raw?: string | null): string {
     return parenMatch[1].trim().toUpperCase()
   }
   const upper = s.toUpperCase()
-  if (ENTITY_NAME_TICKER_ALIAS[s] || ENTITY_NAME_TICKER_ALIAS[upper]) {
-    return ENTITY_NAME_TICKER_ALIAS[s] || ENTITY_NAME_TICKER_ALIAS[upper]
+  const aliased = entityTickerAliases[s] || entityTickerAliases[upper]
+  if (aliased) {
+    return aliased
   }
   if (/^[A-Za-z0-9.\-^]{1,12}$/.test(s)) {
     return upper

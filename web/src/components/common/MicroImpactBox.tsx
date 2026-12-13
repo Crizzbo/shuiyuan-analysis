@@ -11,7 +11,7 @@ interface MicroImpactBoxProps {
 export const MicroImpactBox: React.FC<MicroImpactBoxProps> = ({
   impact,
   category,
-  title = '核心研判与业务影响',
+  title = '事件摘要',
   style,
 }) => {
   if (!impact) return null;

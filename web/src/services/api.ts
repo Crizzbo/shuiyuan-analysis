@@ -1,6 +1,7 @@
 import type {
   ApiResponse,
   AutomatedValuationData,
+  CompanyNameIndex,
   BatchQuotesResponseData,
   CandidatesData,
   CollectionOverviewData,
@@ -89,6 +90,9 @@ export const api = {
   // 3. 行情矩阵与批量采集
   getMarketQuotes: (market: 'ALL' | 'US' | 'JP' = 'ALL', signal?: AbortSignal) =>
     request<MarketQuotesData>(`/api/markets/quotes?market=${market}`, { signal }),
+
+  getCompanyNames: (signal?: AbortSignal) =>
+    request<CompanyNameIndex>('/api/companies/names', { signal }),
 
   getTickerSparkline: (ticker: string, signal?: AbortSignal) =>
     request<TickerSparklineData>(`/api/markets/sparkline?ticker=${encodeURIComponent(ticker)}`, { signal }),

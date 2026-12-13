@@ -257,6 +257,7 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
               >
                 <option value="ALL">全部核验状态</option>
                 <option value="Confirmed_Fact">官方权威核实</option>
+                <option value="Issuer_Statement">公司自家发布</option>
                 <option value="Corroborated_Report">主流媒体采信</option>
                 <option value="Unverified_Rumor">待核实传闻隔离</option>
               </select>
@@ -464,12 +465,11 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
                       </div>
                     </div>
 
-                    {/* 微观物理与买方研判解读 */}
+                    {/* 事件摘要：发布方、原标题与正文摘录，不含研判 */}
                     {ev.micro_physical_impact && (
                       <MicroImpactBox
                         impact={ev.micro_physical_impact}
                         category={ev.category_zh || ev.category}
-                        title="买方微观研判与传导影响"
                       />
                     )}
 

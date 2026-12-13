@@ -15,6 +15,8 @@ from dataclasses import dataclass
 import math
 from typing import Dict, Any, Optional
 
+from .quote_freshness_gateway import QuoteFreshnessGateway
+
 
 @dataclass
 class HallFrictionInput:
@@ -81,16 +83,7 @@ class HallDiscountFrictionEngine:
     def evaluate(self, inp: HallFrictionInput) -> HallFrictionResult:
         """测算加成率、成本通胀转嫁摩擦与预防性流动性囤积行为."""
         # 自适应推导市场与货币符号 (SSOT: 兼容美股、日股、A股多币种)
-        t_up = (inp.ticker or "").upper()
-        m_up = (inp.market or "").upper()
-        is_jp = m_up == "JP" or t_up.endswith(".T") or t_up.endswith(".JP") or (t_up.isdigit() and len(t_up) == 4)
-        is_cn = m_up == "CN" or t_up.endswith(".SS") or t_up.endswith(".SZ") or (t_up.isdigit() and len(t_up) == 6)
-        if inp.currency_symbol:
-            curr_sym = inp.currency_symbol
-        elif is_jp or is_cn:
-            curr_sym = "¥"
-        else:
-            curr_sym = "$"
+        curr_sym = inp.currency_symbol or QuoteFreshnessGateway.currency_symbol(inp.ticker, inp.market)
 
         # 1. 霍尔微观加成率计算 (Hall 1988: mu = (Revenue / COGS) * (1 / variable_cost_ratio))
         cogs_safe = max(1.0, inp.reported_cogs)

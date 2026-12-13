@@ -95,10 +95,18 @@ class TestHolisticMarketSynthesis(unittest.TestCase):
         hs = env["data"].get("holistic_synthesis")
         self.assertIsInstance(hs, dict)
         self.assertEqual(len(hs["pillars"]), 6)
-        self.assertIn(hs["recommended_strategy_model"], ("FULL_QUANTAMENTAL", "MOMENTUM_SEPA", "MOAT_VALUE", "VAR_TAIL_RISK"))
-        self.assertGreaterEqual(hs["suggested_equity_exposure_pct"], 0)
-        self.assertLessEqual(hs["suggested_equity_exposure_pct"], 95)
         self.assertTrue(hs.get("executive_thesis_zh"))
+        if hs.get("data_insufficient"):
+            # 2026-12-12：没有任何通过时效核验的行情时，不输出仓位建议、置信分与模型路由
+            self.assertEqual(hs["overall_stance"], "DATA_INSUFFICIENT")
+            self.assertIsNone(hs["recommended_strategy_model"])
+            self.assertIsNone(hs["suggested_equity_exposure_pct"])
+            self.assertIsNone(hs["composite_score"])
+            self.assertEqual(env["data"]["market_regime"]["regime_status"], "DATA_INSUFFICIENT")
+        else:
+            self.assertIn(hs["recommended_strategy_model"], ("FULL_QUANTAMENTAL", "MOMENTUM_SEPA", "MOAT_VALUE", "VAR_TAIL_RISK"))
+            self.assertGreaterEqual(hs["suggested_equity_exposure_pct"], 0)
+            self.assertLessEqual(hs["suggested_equity_exposure_pct"], 95)
 
     def test_recent_7d_event_window_and_position_budget_coupling(self) -> None:
         # 1. 历史 P0 累计 30 条但近 7 日活跃 P0=0 时，不应永久锁定 -0.75 极危惩罚
@@ -133,15 +141,19 @@ class TestHolisticMarketSynthesis(unittest.TestCase):
             "market": "US",
         })
         self.assertEqual(code, 200)
-        budget = resp["data"].get("holistic_regime_budget")
-        self.assertIsInstance(budget, dict)
-        self.assertIn("suggested_equity_exposure_pct", budget)
-        self.assertIn("regime_equity_cap_amount", budget)
-
-        # 3. 每日投委会晨报渲染支持六维协同研判输出，且仪表盘 market_regime 与之同向无矛盾
         dash = svc.get_dashboard_summary()["data"]
         hs = dash["holistic_synthesis"]
         mr = dash["market_regime"]
+        budget = resp["data"].get("holistic_regime_budget")
+        if hs.get("data_insufficient"):
+            # 行情不足时全盘不给仓位上限，单股仓位接口也不附带预算
+            self.assertIsNone(budget)
+        else:
+            self.assertIsInstance(budget, dict)
+            self.assertIn("suggested_equity_exposure_pct", budget)
+            self.assertIn("regime_equity_cap_amount", budget)
+
+        # 3. 每日投委会晨报渲染支持六维协同研判输出，且仪表盘 market_regime 与之同向无矛盾
         if hs.get("overall_stance") in ("CRISIS_CAPITAL_PRESERVATION", "DEFENSIVE_CASH_RESERVE"):
             self.assertEqual(mr.get("regime_tone"), hs.get("stance_tone"))
             self.assertNotEqual(mr.get("regime_status"), "NORMAL")
@@ -155,7 +167,11 @@ class TestHolisticMarketSynthesis(unittest.TestCase):
             "recommended_stocks": [],
         })
         self.assertIn("全盘六维协同研判", memo)
-        self.assertIn(hs["recommended_strategy_model"], memo)
+        if hs.get("data_insufficient"):
+            self.assertIn("行情不足", memo)
+            self.assertNotIn("建议权益上限", memo)
+        else:
+            self.assertIn(hs["recommended_strategy_model"], memo)
 
 
 if __name__ == "__main__":

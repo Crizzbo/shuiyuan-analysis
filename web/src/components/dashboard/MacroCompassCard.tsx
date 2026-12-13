@@ -152,16 +152,23 @@ export function MacroCompassCard({
                 <span className="text-xs font-bold text-[var(--text-primary)]">
                   全盘六维协同研判：{holisticSynthesis.overall_stance_zh}
                 </span>
-                <span className="text-[10px] px-2 py-0.5 rounded font-mono font-semibold bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
-                  路由模型 {holisticSynthesis.recommended_strategy_model}
-                </span>
-                <span className="text-[10px] px-2 py-0.5 rounded font-mono font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                  建议权益上限 {holisticSynthesis.suggested_equity_exposure_pct}%
-                </span>
+                {/* 行情不足时后端不给仓位数字，这里也不显示模型、仓位与置信分 */}
+                {holisticSynthesis.suggested_equity_exposure_pct != null && (
+                  <>
+                    <span className="text-[10px] px-2 py-0.5 rounded font-mono font-semibold bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                      路由模型 {holisticSynthesis.recommended_strategy_model}
+                    </span>
+                    <span className="text-[10px] px-2 py-0.5 rounded font-mono font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                      建议权益上限 {holisticSynthesis.suggested_equity_exposure_pct}%
+                    </span>
+                  </>
+                )}
               </div>
-              <span className="text-[11px] font-mono text-[var(--text-muted)]">
-                置信分 {formatNumber(holisticSynthesis.composite_score, { digits: 2, signed: true })} · {holisticSynthesis.stop_loss_policy_zh}
-              </span>
+              {holisticSynthesis.composite_score != null && (
+                <span className="text-[11px] font-mono text-[var(--text-muted)]">
+                  置信分 {formatNumber(holisticSynthesis.composite_score, { digits: 2, signed: true })} · {holisticSynthesis.stop_loss_policy_zh}
+                </span>
+              )}
             </div>
             <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
               {holisticSynthesis.executive_thesis_zh}

@@ -125,7 +125,7 @@ class MarketQuoteVerifier:
         """
         ticker_clean = ticker.strip().upper()
         # 日股标的代码加上交易所前缀
-        if ticker_clean.isdigit():
+        if QuoteFreshnessGateway.is_jp_stock_code(ticker_clean):
             symbol = f"TYO:{ticker_clean}"
         else:
             symbol = ticker_clean
@@ -211,7 +211,7 @@ class MarketQuoteVerifier:
             counter += 1
 
         # 执行 QuoteFreshnessGateway 前置核验
-        mkt = market if market else ("JP" if (ticker_clean.isdigit() or ticker_clean.startswith("TYO:") or ticker_clean.endswith(".T") or ticker_clean in ("^N225", "^N225VI", "USDJPY")) else "US")
+        mkt = market or QuoteFreshnessGateway.market_of_ticker(ticker_clean)
         is_weekend = now_utc.weekday() in (5, 6)
         staleness_limit = 96.0 if (is_weekend or session_type == "previous_close_baseline") else None
         gateway_res = QuoteFreshnessGateway.verify_quote(
@@ -286,7 +286,7 @@ class MarketQuoteVerifier:
         if not self.raw_dir.exists():
             raise QuoteVerificationError(f"行情归档目录不存在: {self.raw_dir}")
 
-        is_jp = ticker_clean.isdigit() or ticker_clean.startswith("TYO:")
+        is_jp = QuoteFreshnessGateway.market_of_ticker(ticker_clean) == "JP"
         market = "JP" if is_jp else "US"
         default_curr = "JPY" if is_jp else "USD"
 

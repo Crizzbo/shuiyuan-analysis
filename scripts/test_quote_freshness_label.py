@@ -158,7 +158,6 @@ class TestWatchlistUsesLabels(unittest.TestCase):
     def test_endpoint_wiring(self):
         src = (ROOT / "financial_reporting" / "terminal_mixins" / "_quotes_ohlcv_mixin.py").read_text(encoding="utf-8")
         self.assertIn('"freshness": freshness_label(data_status if cur_px is not None else "NO_QUOTE"', src)
-        self.assertIn('"company_name": TICKER_ZH_FALLBACK.get(tk) or c_name', src)
 
 
 if __name__ == "__main__":

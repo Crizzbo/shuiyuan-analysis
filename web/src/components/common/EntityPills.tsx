@@ -1,6 +1,7 @@
 import React from 'react';
 import { cleanEntityList, extractCanonicalTicker, isLikelyTradableTicker } from '../../utils/format';
 import { TickerHoverCard } from './TickerHoverCard';
+import { useCompanyNames } from '../../services/companyNames';
 
 interface EntityPillsProps {
   entities?: string | string[];
@@ -10,6 +11,7 @@ interface EntityPillsProps {
 }
 
 export const EntityPills: React.FC<EntityPillsProps> = ({ entities, max = 3, onSelectTicker, style }) => {
+  useCompanyNames(); // 名称表拉到后重新渲染，中文简称才能识别成可跳转的代码
   const list = cleanEntityList(entities, max);
   if (!list || list.length === 0) return null;
 

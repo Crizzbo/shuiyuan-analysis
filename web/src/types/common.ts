@@ -95,6 +95,12 @@ export interface MarketQuoteItem {
   sparkline_period?: string
 }
 
+/** 公司名称索引（后端名称表 config/company_names.json）：names 为代码到简称，aliases 为简称或检索词到代码 */
+export interface CompanyNameIndex {
+  names: Record<string, string>
+  aliases: Record<string, string>
+}
+
 export interface TickerSparklineData {
   ticker: string
   market: 'US' | 'JP' | string

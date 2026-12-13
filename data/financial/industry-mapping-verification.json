@@ -3,8 +3,8 @@
     {
       "entity_id": "US:INTU:CIK896878",
       "industry_candidate": "software",
-      "snapshot_path": "data/financial/objects/4b/4b136e64f89ed4ed895a9097ec090fc6eb47414e3a9b0e11912c51c682e7f378.json",
-      "sha256": "4b136e64f89ed4ed895a9097ec090fc6eb47414e3a9b0e11912c51c682e7f378",
+      "snapshot_path": "data/financial/objects/aa/aa5ba2565b970c12273483d705283d0e71ca0b59a35231527482d0ab28a28309.json",
+      "sha256": "aa5ba2565b970c12273483d705283d0e71ca0b59a35231527482d0ab28a28309",
       "computed": 2,
       "missing_required_metric_ids": [
         "software_driver_1",
@@ -15,8 +15,8 @@
     {
       "entity_id": "JP:6758:CIK313838",
       "industry_candidate": "hardware",
-      "snapshot_path": "data/financial/objects/2d/2d332a272697f71e6d1abf1663e101a93e963e976a1465d3e1a33f4ecf65252d.json",
-      "sha256": "2d332a272697f71e6d1abf1663e101a93e963e976a1465d3e1a33f4ecf65252d",
+      "snapshot_path": "data/financial/objects/39/3939d666e4728f26b3541bac0a645e4b34dc3c1a4c41b21a768e6eb57248150c.json",
+      "sha256": "3939d666e4728f26b3541bac0a645e4b34dc3c1a4c41b21a768e6eb57248150c",
       "computed": 2,
       "missing_required_metric_ids": [
         "hardware_driver_1",
@@ -27,8 +27,8 @@
     {
       "entity_id": "JP:7974",
       "industry_candidate": "media_entertainment",
-      "snapshot_path": "data/financial/objects/eb/ebcbb35f9fb90f3e58011e09eb52ac588701937f71bbbb135d5e4faad967c20b.json",
-      "sha256": "ebcbb35f9fb90f3e58011e09eb52ac588701937f71bbbb135d5e4faad967c20b",
+      "snapshot_path": "data/financial/objects/d8/d82d53dc69a69fd756634f7d351471e75e122ba069e0d8f1dda1298ee84b9d34.json",
+      "sha256": "d82d53dc69a69fd756634f7d351471e75e122ba069e0d8f1dda1298ee84b9d34",
       "computed": 2,
       "missing_required_metric_ids": [
         "media_entertainment_driver_1",

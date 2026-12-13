@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 from zoneinfo import ZoneInfo
 
+from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from finance_tools.governance_and_pipeline.append_only_store import content_hash as _content_hash
 from finance_tools.governance_and_pipeline.append_only_store import write_append_only
 from financial_core.engines.valuation_params import is_official_filing, valuation_params_version
@@ -96,7 +97,7 @@ def build_snapshot(svc: Any, ticker: str) -> Dict[str, Any]:
     clean = ticker.strip().upper()
     quotes_map, as_of_iso = svc._read_latest_raw_quotes()
     quote = quotes_map.get(clean) or {}
-    market = quote.get("market") or ("JP" if clean.isdigit() else "US")
+    market = quote.get("market") or QuoteFreshnessGateway.market_of_ticker(clean)
     code, envelope = svc.auto_calculate_company_valuation(clean, quotes_map=quotes_map, as_of_iso=as_of_iso)
     ok = code == 200 and envelope.get("ok")
     error = envelope.get("error") or {}

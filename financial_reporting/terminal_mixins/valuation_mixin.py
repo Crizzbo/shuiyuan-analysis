@@ -8,6 +8,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from financial_core.engines.company_facts_normalizer import build_normalized_company_facts
 from financial_core.engines.filing_mapper import OfficialFilingMapper
+from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from financial_core.engines.industry_taxonomy_bridge import IndustryTaxonomyBridge
 from financial_core.engines.multi_asset_screening_engine import AssetClassClassifier
 from financial_core.engines.prediction_ledger import PredictionLedger
@@ -31,7 +32,11 @@ from finance_tools.governance_and_pipeline.company_names import company_identity
 from finance_tools.governance_and_pipeline.financial_analysis_gateway import FinancialAnalysisGateway
 from finance_tools.governance_and_pipeline.service import calculate
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway, load_sec_history_and_quarter
-from financial_reporting.market_calibration import resolve_cost_of_capital_choice
+from financial_reporting.market_calibration import (
+    fear_index_reading,
+    resolve_cost_of_capital_choice,
+    usd_market_cap_for_size_tier,
+)
 
 from ._common import (
     _safe_read_json,
@@ -96,8 +101,8 @@ class TerminalValuationMixin:
                 "formatted_price": q.get("formatted_price") or (f"{currency} {price}" if price else "—"),
                 "has_quote": is_valid,
                 "has_filing": has_filing,
-                "fiscal_year": (sec_rec or {}).get("fiscal_year") or (dossier or {}).get("overview", {}).get("fiscal_period") or (2025 if has_filing else None),
-                "is_balanced": (sec_rec or {}).get("is_balanced") if sec_rec else (raw_t.get("balance_sheet_balanced", True) if raw_t else None),
+                "fiscal_year": (sec_rec or {}).get("fiscal_year") or (dossier or {}).get("overview", {}).get("fiscal_period") or None,
+                "is_balanced": (sec_rec or {}).get("is_balanced") if sec_rec else raw_t.get("balance_sheet_balanced"),
                 "data_status": q.get("data_status", "PREVIOUS_CLOSE" if is_valid else "ARCHIVED_BASELINE"),
                 "is_core": True,
             })
@@ -108,8 +113,7 @@ class TerminalValuationMixin:
             dossier = dossiers_idx.get(tk)
             ov = (dossier or {}).get("overview") or {}
             raw_t = (dossier or {}).get("raw_financials_table") or {}
-            is_jp = tk.isdigit() and len(tk) == 4
-            market = "JP" if is_jp else str(ov.get("market") or ("JP" if tk.endswith(".T") else "US"))
+            market = "JP" if QuoteFreshnessGateway.market_of_ticker(tk) == "JP" else str(ov.get("market") or "US")
             currency = "JPY" if market == "JP" else "USD"
             q = quotes_map.get(tk) or {}
             price = q.get("price")
@@ -118,21 +122,21 @@ class TerminalValuationMixin:
             sector_zh = str(ov.get("sector") or ov.get("industry") or ("东证核心标的" if market == "JP" else "SEC EDGAR 官方建档标的"))
             has_filing = bool(sec_rec is not None or raw_t)
             bal_flag = (sec_rec or {}).get("is_balanced")
-            if bal_flag is None and raw_t:
-                bal_flag = raw_t.get("balance_sheet_balanced", True)
+            if bal_flag is None:
+                bal_flag = raw_t.get("balance_sheet_balanced")  # 档案没写就是“未核验”，不默认通过
             items.append({
                 "ticker": tk,
                 "company_name": comp_name,
                 "market": market,
                 "currency": currency,
                 "sector_zh": sector_zh,
-                "beta": 1.15,
-                "beta_basis": "SECTOR_DEFAULT_FAST_LIST",
+                "beta": None,  # 列表不逐只回归；个股估值时按统一取值规则计算
+                "beta_basis": "NOT_COMPUTED",
                 "price": price if is_valid else None,
                 "formatted_price": q.get("formatted_price") or (f"{currency} {price}" if price else "—"),
                 "has_quote": is_valid,
                 "has_filing": has_filing,
-                "fiscal_year": (sec_rec or {}).get("fiscal_year") or ov.get("fiscal_period") or (2025 if has_filing else None),
+                "fiscal_year": (sec_rec or {}).get("fiscal_year") or ov.get("fiscal_period") or None,
                 "is_balanced": bal_flag,
                 "data_status": q.get("data_status", "PREVIOUS_CLOSE" if is_valid else "ARCHIVED_BASELINE"),
                 "is_core": False,
@@ -270,7 +274,7 @@ class TerminalValuationMixin:
         else:
             as_of_iso = as_of_iso or _utc_now_iso()
         quote_info = quotes_map.get(clean_ticker) or {}
-        market = quote_info.get("market") or ("JP" if clean_ticker.isdigit() else "US")
+        market = quote_info.get("market") or QuoteFreshnessGateway.market_of_ticker(clean_ticker)
         currency = "JPY" if market == "JP" else "USD"
         cur_price = float(quote_info["price"]) if quote_info.get("is_valid") and quote_info.get("price") else None
 
@@ -382,7 +386,7 @@ class TerminalValuationMixin:
                 422,
             )
 
-        is_balanced = True
+        is_balanced = True  # 不平的三表已在上面 ingest_company_financials 的刚性平账自检处被拦截
         balance_diff = round(assets - liabilities - equity, 2)
         net_debt: Optional[float] = (debt - cash) if debt is not None else None
 
@@ -413,8 +417,7 @@ class TerminalValuationMixin:
             )
 
         coc = load_valuation_params()["cost_of_capital"]  # 资本成本假设（config/valuation_params.json）
-        vix_quote = quotes_map.get("^VIX") or {}
-        raw_vix = float(vix_quote.get("price") or vix_quote.get("raw_price") or coc["vix_when_missing"])
+        raw_vix = fear_index_reading(quotes_map)
         currency_symbol = "$" if currency == "USD" else "¥"
         small_cap_add = 0.0
         valuation_diagnostics = []
@@ -426,15 +429,10 @@ class TerminalValuationMixin:
             valuation_diagnostics.append(jp_enrich_diag)
         if jp_split_diag:
             valuation_diagnostics.append(jp_split_diag)
-        pre_mcap = cur_price * shares
-        fx_q = quotes_map.get("USDJPY") or {}
-        usdjpy_px = fx_q.get("price") or fx_q.get("raw_price") or coc["usdjpy_when_missing"]
-        try:
-            usdjpy_val = float(usdjpy_px) if float(usdjpy_px) > coc["usdjpy_sanity_min"] else coc["usdjpy_when_missing"]
-        except (TypeError, ValueError):
-            usdjpy_val = coc["usdjpy_when_missing"]
-        pre_mcap_usd = pre_mcap / usdjpy_val if market == "JP" else pre_mcap
+        pre_mcap_usd, fx_notice = usd_market_cap_for_size_tier(cur_price * shares, market, quotes_map)
         if pre_mcap_usd > 0 and adj_discount_rate is None:
+            if fx_notice:
+                valuation_diagnostics.append(fx_notice)
             for tier in coc["small_cap_premium"]:  # 由小到大，命中第一档即止
                 if pre_mcap_usd < tier["market_cap_usd_below"]:
                     small_cap_add = tier["add"]

@@ -29,6 +29,7 @@ from finance_tools.governance_and_pipeline.data_readiness_tracker import (
     DataReadinessTracker,
     get_data_readiness_banner,
 )
+from finance_tools.governance_and_pipeline.company_names import display_name
 from finance_tools.governance_and_pipeline.market_quote_verifier import MarketQuoteVerifier
 from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 
@@ -178,7 +179,7 @@ class BatchUniverseReplenisher:
             ysym_map: Dict[str, str] = {}
             for ticker in chunk:
                 meta = REPLENISHMENT_UNIVERSE.get(ticker)
-                is_jp = (meta["market"] == "JP") if meta else (ticker.isdigit() or ticker.startswith("^N225") or ticker == "USDJPY")
+                is_jp = (meta["market"] == "JP") if meta else QuoteFreshnessGateway.market_of_ticker(ticker) == "JP"
                 ysym = to_yahoo_symbol("JP" if is_jp else "US", ticker)
                 if ysym:
                     ysym_map[ysym] = ticker
@@ -193,10 +194,10 @@ class BatchUniverseReplenisher:
 
             for seq_idx, ticker in enumerate(chunk):
                 meta = REPLENISHMENT_UNIVERSE.get(ticker)
-                is_jp = (meta["market"] == "JP") if meta else (ticker.isdigit() or ticker.startswith("^N225") or ticker == "USDJPY")
+                is_jp = (meta["market"] == "JP") if meta else QuoteFreshnessGateway.market_of_ticker(ticker) == "JP"
                 market = "JP" if is_jp else "US"
                 currency = (meta["currency"] if meta else ("JPY" if is_jp else "USD"))
-                name_zh = meta["name_zh"] if meta else f"标的 {ticker}"
+                name_zh = display_name(ticker, market)
 
                 live_q = live_quotes_by_ticker.get(ticker)
                 if not live_q or not live_q.get("latest_price"):

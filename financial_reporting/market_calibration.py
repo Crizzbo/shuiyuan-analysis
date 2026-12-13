@@ -205,6 +205,36 @@ def usable_implied_erp(calibration: Optional[Dict[str, Any]]) -> Optional[float]
     return None
 
 
+def fear_index_reading(quotes_map: Dict[str, Any]) -> Optional[float]:
+    """行情里的恐慌指数读数；没有时返回 None，由取值规则明示，不用常数顶替。"""
+    quote = quotes_map.get("^VIX") or {}
+    value = quote.get("price") or quote.get("raw_price")
+    return float(value) if value else None
+
+
+def usd_market_cap_for_size_tier(
+    market_cap: float, market: str, quotes_map: Dict[str, Any],
+) -> Tuple[float, Optional[str]]:
+    """把市值折成美元，用于判断小盘流动性溢价档位。
+
+    日股需要美元兑日元汇率；行情缺失或读数明显不合理时改用参数文件里的参考汇率，并返回一句说明供估值结果披露。
+    """
+    if market != "JP":
+        return market_cap, None
+    coc = load_valuation_params()["cost_of_capital"]
+    quote = quotes_map.get("USDJPY") or {}
+    try:
+        live = float(quote.get("price") or quote.get("raw_price") or 0.0)
+    except (TypeError, ValueError):
+        live = 0.0
+    if live > coc["usdjpy_sanity_min"]:
+        return market_cap / live, None
+    reference = coc["usdjpy_when_missing"]
+    return market_cap / reference, (
+        f"美元兑日元行情缺失：市值按参数文件里的参考汇率 {reference:.0f} 折算美元，仅用于判断小盘流动性溢价档位"
+    )
+
+
 @dataclass(frozen=True)
 class CostOfCapitalChoice:
     """贝塔与风险溢价的取值及来源说明；估值与模型套件共用，保证两处资本成本一致。"""
@@ -227,7 +257,7 @@ def resolve_cost_of_capital_choice(
     market: str,
     industry_id: str,
     quote: Dict[str, Any],
-    raw_vix: float,
+    raw_vix: Optional[float],
     small_cap_add: float = 0.0,
     adj_beta: Optional[float] = None,
     preloaded_bars: Optional[List[Dict[str, Any]]] = None,
@@ -237,7 +267,15 @@ def resolve_cost_of_capital_choice(
 
     coc = load_valuation_params()["cost_of_capital"]
     erp = coc["equity_risk_premium"]
-    long_run = erp["high_vix"] if raw_vix >= erp["high_vix_threshold"] else erp["normal"]
+    notices: List[str] = []
+    if raw_vix is None:
+        # 没有恐慌指数读数就无从判断是否处于高波动期：按常态档计，并在结果里明说
+        long_run = erp["normal"]
+        notices.append(
+            f"恐慌指数行情缺失：长期常规风险溢价按常态档 {erp['normal'] * 100:.1f}% 计，未判断是否需要按高波动期上调"
+        )
+    else:
+        long_run = erp["high_vix"] if raw_vix >= erp["high_vix_threshold"] else erp["normal"]
     calibration = load_latest_calibration(svc.data_dir, market, quote_trading_date(quote, market))
     implied = usable_implied_erp(calibration)
     if implied is not None:
@@ -250,7 +288,6 @@ def resolve_cost_of_capital_choice(
     else:
         erp_basis_zh = f"长期常规 {long_run * 100:.1f}%（当日未取得可用的市场隐含回报）"
 
-    notices: List[str] = []
     risk = resolve_empirical_risk_profile(svc, ticker, market, preloaded_bars=preloaded_bars)
     prior = beta_prior_for(calibration, industry_id)
     prior_zh = {"INDUSTRY": f"行业（{industry_id}，{prior.members} 家）", "MARKET": "全市场", "DEFAULT": "全市场默认"}[prior.scope]

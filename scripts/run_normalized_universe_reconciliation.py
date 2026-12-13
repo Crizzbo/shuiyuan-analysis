@@ -36,6 +36,7 @@ from financial_core.engines.normalized_reconciliation_engine import (
     ReconciliationRecord,
     ProcessLockError,
 )
+from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from financial_core.engines.tiered_universe_manager import TieredUniverseManager
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 
@@ -51,7 +52,7 @@ def sync_verified_japanese_dossiers(state_mgr: NormalizedReconciliationStateMana
 
     jp_d = {
         k: d for k, d in all_v.items()
-        if (k.isdigit() or k.startswith("JP") or k.startswith("TYO")) and d.get("raw_financials_table")
+        if QuoteFreshnessGateway.market_of_ticker(k) == "JP" and d.get("raw_financials_table")
     }
 
     synced = 0

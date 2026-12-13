@@ -130,6 +130,11 @@ export function CompanyHeaderCard({
 
   return (
     <div id="sec-header" className="scroll-mt-16 ice-panel rounded-2xl p-5 shadow-xs space-y-4">
+      {analysis.entity_warning && (
+        <p className="text-xs text-amber-800 dark:text-amber-200 bg-amber-50/70 dark:bg-amber-950/30 p-3 rounded-xl border border-amber-200/70 dark:border-amber-700/40">
+          {analysis.entity_warning}
+        </p>
+      )}
       <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 pb-4 border-b border-sky-200/60 dark:border-sky-800/50">
         <div>
           <div className="flex flex-wrap items-center gap-2.5">

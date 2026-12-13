@@ -1,4 +1,7 @@
 """清除旧模板与绕行入口；运行前原代码已归档，保留历史生成物待替换。"""
+
+# deprecated（2026-12-07）：已归档停用，源码只留作查阅；运行或导入即报错并给出替代入口。
+raise SystemExit('已停用（2026-12-07）：一次性改写脚本，改写对象 market_summary_generator 已归档停用。每日研报见 scripts/daily_briefing_input.py 与 scripts/cloud_daily_pipeline.py。')
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 

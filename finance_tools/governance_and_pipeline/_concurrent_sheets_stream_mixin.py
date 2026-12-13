@@ -29,7 +29,6 @@ import json
 import math
 from pathlib import Path
 import random
-import re
 import sys
 import time
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
@@ -134,7 +133,7 @@ def get_full_symbol(ticker: str, market: str = "US") -> str:
     t_clean = ticker.strip().upper()
     if t_clean in EXCHANGE_PREFIX_MAP:
         return EXCHANGE_PREFIX_MAP[t_clean]
-    if market == "JP" or t_clean.isdigit():
+    if market == "JP" or QuoteFreshnessGateway.is_jp_stock_code(t_clean):
         return f"TYO:{t_clean}"
     return f"NASDAQ:{t_clean}"
 
@@ -292,15 +291,6 @@ class _ConcurrentSheetsStreamMixin:
                     name = ov.get("company_name", clean_t)
                     ind_zh = ov.get("industry_name_zh", "")
 
-                    # 尝试从 DCF 中解析基准公允价
-                    dcf_str = entry.get("long_term_outlook", {}).get("dcf_valuation_matrix", {}).get("base_fair_value", "")
-                    price = 100.0
-                    m = re.search(r"[\$¥]?\s*(\d+(?:\.\d+)?)", dcf_str)
-                    if m:
-                        price = float(m.group(1))
-                    elif mkt == "JP" or clean_t.isdigit():
-                        price = 2500.0
-
                     universe[clean_t] = {
                         "ticker": clean_t,
                         "name": name,
@@ -308,7 +298,8 @@ class _ConcurrentSheetsStreamMixin:
                         "market": mkt,
                         "category": f"chunk_{chunk_num:03d}",
                         "industry": ind_zh,
-                        "price": price,
+                        # 资产条目不带参考价：原先把 DCF 公允价或写死的 100 / 2500 当作 price，价格只来自实采行情
+                        "price": None,
                         "currency": "USD" if mkt == "US" else "JPY",
                     }
                 return universe

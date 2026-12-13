@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
+from .quote_freshness_gateway import QuoteFreshnessGateway
+
 
 @dataclass(frozen=True)
 class ForensicInputData:
@@ -273,25 +275,7 @@ class ForensicSurgicalScalpel:
     @staticmethod
     def _resolve_currency_symbol(data: ForensicInputData) -> str:
         """根据证券代码和市场推导货币符号 (私有辅助方法)."""
-        t_up = (data.ticker or "").upper()
-        m_up = (data.market or "").upper()
-        is_jp = (
-            m_up == "JP"
-            or t_up.endswith(".T")
-            or t_up.endswith(".JP")
-            or (t_up.isdigit() and len(t_up) == 4)
-        )
-        is_cn = (
-            m_up == "CN"
-            or t_up.endswith(".SS")
-            or t_up.endswith(".SZ")
-            or (t_up.isdigit() and len(t_up) == 6)
-        )
-        if data.currency_symbol:
-            return data.currency_symbol
-        if is_jp or is_cn:
-            return "¥"
-        return "$"
+        return data.currency_symbol or QuoteFreshnessGateway.currency_symbol(data.ticker, data.market)
 
     @staticmethod
     def _dissect_cash_and_covenant(

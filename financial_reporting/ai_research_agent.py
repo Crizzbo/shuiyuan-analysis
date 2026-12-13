@@ -268,6 +268,9 @@ class AIResearchAgent:
 class AIEngineAdapter:
     """AI 推理引擎适配器 (支持 Live 实时调用与离线确定性回放)."""
 
+    # 研判档位规则版本：fact_based_verdict 或回放取档方式改动时更新；列表页估值索引里旧版本算出的档位不再展示
+    VERDICT_RULES_VERSION = "2026-12-07"
+
     @staticmethod
     def _resolve_industry_profile(
         industry_id: Optional[str],
@@ -308,6 +311,52 @@ class AIEngineAdapter:
         return f"{sign}{sym}{abs_v:,.0f}"
 
     _CITED_FY_PATTERN = re.compile(r"FY\s*(20\d{2})", re.IGNORECASE)
+
+    @classmethod
+    def fact_based_verdict(cls, audited_facts: Dict[str, Any], industry_name: str) -> Dict[str, str]:
+        """按最新三表事实给出研判档位、口径与操作纪律；人工档案回放与三表合成共用这一条规则.
+
+        audited_facts 的 filing_verified 为真才写“SEC/官方三表已平账”，否则写明是人工整理三表。
+        利润数据全缺时不定档（观望），不替公司下结论。
+        """
+        def _f(key: str) -> Optional[float]:
+            v = (audited_facts or {}).get(key)
+            return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+
+        verified = bool((audited_facts or {}).get("filing_verified"))
+        basis = "SEC/官方三表已平账" if verified else "人工整理三表（未与原件核对）"
+        source_filing = str((audited_facts or {}).get("source_filing") or ("官方已审计三表底账" if verified else "人工整理档案"))
+        ebit, ni, fcf = _f("operating_income"), _f("net_income"), _f("free_cash_flow")
+        if ebit is None and ni is None:
+            return {
+                "rating": "观望",
+                "stance": f"{basis} · 缺利润数据暂不定档",
+                "tactical_action": "买方纪律：三表缺营业利润与净利润，暂不给研判档位；补齐财报后再行决策。",
+            }
+        cash, debt, rev_cagr_3y = _f("cash"), _f("total_debt"), _f("revenue_cagr_3y")
+        is_profitable = (ebit is not None and ebit > 0) and (ni is None or ni > 0)
+        is_fcf_pos = fcf is not None and fcf > 0
+        is_rev_contracting = rev_cagr_3y is not None and rev_cagr_3y < -0.02
+        if is_profitable and is_rev_contracting:
+            rating = "中性观察"
+            stance = f"{basis} · 营收承压收缩 ({rev_cagr_3y * 100:.1f}% CAGR)"
+        elif is_profitable and (fcf is None or is_fcf_pos):
+            rating = "审慎增持"
+            stance = f"{basis} · {industry_name}正向现金流标的" if is_fcf_pos else f"{basis} · 具备盈利基础"
+        elif is_profitable:
+            rating = "中性观察"
+            stance = f"{basis} · 具备盈利基础"
+        else:
+            rating = "谨慎防守"
+            stance = f"{basis} · 亏损/现金流承压防守"
+        return {
+            "rating": rating,
+            "stance": stance,
+            "tactical_action": (
+                f"买方纪律：本研判由【{source_filing}】财报与【{industry_name}】产业图谱联合生成；"
+                "建仓前请交叉核对上方 DCF 估值边际、SEPA 第二阶段突破枢轴及 KMV 信用安全边际。"
+            ),
+        }
 
     @classmethod
     def narrative_basis_notice(cls, analysis: Dict[str, Any], audited_facts: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -375,54 +424,23 @@ class AIEngineAdapter:
             ind = verified_dossier.get("industry_dynamics", {})
             long_term = verified_dossier.get("long_term_outlook", {})
 
-            # 组装为标准 AI 结论格式
+            # 档案是人工整理资料：文字只用档案原文，缺项留空由页面写“未覆盖”，不代写结论；
+            # 研判档位与其余公司共用 fact_based_verdict，按最新三表事实给出（此前写死“买入”）。
             raw_analysis = {
-                "business_model": ov.get("business_model", f"{company_name} 核心主营业务与商业化路径"),
-                "revenue_mix": ov.get("revenue_mix", "主营产品与服务矩阵披露"),
-                "winner_factor": ind.get("winner_factor", "赛道技术与渠道核心壁垒"),
-                "market_share_and_crn": ind.get("market_share_and_crn", "头部市占率与竞争格局"),
-                "tam_and_cagr": ind.get("tam_and_cagr", "行业空间与稳健复合增长"),
-                "moat_analysis": moat if moat else {
-                    "network_effects": "网络效应待深度发掘",
-                    "switching_costs": "高转换成本护城河",
-                    "cost_advantage_and_scale": "规模化边际成本优势",
-                    "intangible_assets": "核心专利与品牌护城河",
-                    "reinvestment_efficiency": "资本再投资回报率维持健康中枢",
-                },
-                "supply_chain_analysis": sc if sc else {
-                    "upstream_suppliers": {
-                        "core_suppliers": "全球头部高精度供应商协同网络",
-                        "supplier_concentration": "供应链前五大集中度处于可控区间",
-                        "supply_chain_risks": "关键物料具备双备胎或安全库存缓冲",
-                    },
-                    "downstream_customers": {
-                        "customer_structure": "遍及全球的多元化机构或终端客群",
-                        "top5_customer_concentration": "单一客户依赖度适中，无致命单一依赖",
-                        "default_and_churn_risks": "客群粘性极高，年化续约率稳健",
-                    },
-                },
-                "financial_statement_deep_dive": f_deep if f_deep else {
-                    "profitability_quality": "主营业务获利能力扎实，现金流匹配度良好",
-                    "net_cash_status": "账面现金储备充裕，债务期限结构合理",
-                    "inventory_cycle_position": "存货周转效率位于行业优良水平",
-                },
-                "catalysts": long_term.get("catalysts", [
-                    f"{company_name} 核心新品放量驱动营收增长",
-                    "行业需求景气度回升带动产能利用率上行",
-                ]),
-                "kill_switch_risks": long_term.get("kill_switch_risks", [
-                    "宏观经济大幅走弱导致下游资本开支削减",
-                    "核心供应链突发地缘阻滞带来交付延迟",
-                ]),
-                "rating": "买入",
-                "stance": "估值洼地 (积极布局)",
-                "tactical_action": "买方纪律：首期底仓配置 20%~30%，若估值跌入悲观安全底线果断加码分批布局。",
-                "qualitative_scores": {
-                    "moat_score": 8.0,
-                    "supply_chain_risk_level": "LOW",
-                },
+                "business_model": ov.get("business_model"),
+                "revenue_mix": ov.get("revenue_mix"),
+                "winner_factor": ind.get("winner_factor"),
+                "market_share_and_crn": ind.get("market_share_and_crn"),
+                "tam_and_cagr": ind.get("tam_and_cagr"),
+                "moat_analysis": dict(moat or {}),
+                "supply_chain_analysis": dict(sc or {}),
+                "financial_statement_deep_dive": dict(f_deep or {}),
+                "catalysts": list(long_term.get("catalysts") or []),
+                "kill_switch_risks": list(long_term.get("kill_switch_risks") or []),
+                **cls.fact_based_verdict(audited_facts, industry_name),
+                "source_notice": UnifiedDataCollectionGateway.manual_dossier_notice(ticker),
             }
-            # 现期官方财报与历史精选档案交叉校验：若最新 10-K 出现营业亏损/净亏损或净债务过高，实时纠偏评级与负债描述
+            # 最新财报与档案文字交叉校验：最新年报出现营业亏损/净亏损或净债务过高时，补充写明（评级已由事实规则给出）
             def _opt_f(k: str) -> Optional[float]:
                 v = (audited_facts or {}).get(k)
                 return float(v) if isinstance(v, (int, float)) and math.isfinite(v) else None
@@ -434,12 +452,6 @@ class AIEngineAdapter:
             cur_ccy = str((audited_facts or {}).get("currency") or ("JPY" if str(market).upper() == "JP" else "USD"))
             cur_period = str((audited_facts or {}).get("period") or "最新完整财年")
             if (cur_ebit is not None and cur_ebit < 0) or (cur_ni is not None and cur_ni < 0):
-                raw_analysis["rating"] = "谨慎观察"
-                raw_analysis["stance"] = "精选档案 · 最新年报现亏损纠偏"
-                raw_analysis["tactical_action"] = (
-                    f"纠偏纪律：历史档案长期看多，但最新财报（{cur_period}）录得 GAAP 亏损，"
-                    "建议核查商誉减值/主营毛利下滑及现金流可持续性后再决定仓位。"
-                )
                 prof_txt = raw_analysis["financial_statement_deep_dive"].get("profitability_quality", "")
                 raw_analysis["financial_statement_deep_dive"]["profitability_quality"] = (
                     f"【最新年报纠偏 ({cur_period})】实证录得营业利润 {cls._format_compact_currency(cur_ebit, cur_ccy)} / 净利润 {cls._format_compact_currency(cur_ni, cur_ccy)}，"
@@ -739,23 +751,7 @@ class AIEngineAdapter:
                 if not is_profitable
                 else ("有息债务大于现金储备，利率高位或现金流走弱将放大财务杠杆压力" if (not is_net_cash and cash is not None and debt is not None) else "上游关键瓶颈交付延迟或主要客户订单集中度风险")
             ],
-            "rating": (
-                "中性观察" if (is_profitable and is_rev_contracting)
-                else ("审慎增持" if (is_profitable and (fcf is None or is_fcf_pos)) else ("中性观察" if is_profitable else "谨慎防守"))
-            ),
-            "stance": (
-                f"SEC/官方三表已平账 · 营收承压收缩 ({rev_cagr_3y * 100:.1f}% CAGR)"
-                if (is_profitable and is_rev_contracting and rev_cagr_3y is not None)
-                else (
-                    f"SEC/官方三表已平账 · {industry_name}正向现金流标的"
-                    if (is_profitable and is_fcf_pos)
-                    else ("SEC/官方三表已平账 · 具备盈利基础" if is_profitable else "SEC/官方三表已平账 · 亏损/现金流承压防守")
-                )
-            ),
-            "tactical_action": (
-                f"买方纪律：本研判由【{source_filing}】实证财报与【{industry_name}】产业图谱联合生成；"
-                "建仓前请交叉核对上方 DCF 估值边际、SEPA 第二阶段突破枢轴及 KMV 信用安全边际。"
-            ),
+            **cls.fact_based_verdict(audited_facts, industry_name),
             "qualitative_scores": {
                 "moat_score": moat_score,
                 "supply_chain_risk_level": "MEDIUM" if is_profitable else "HIGH",

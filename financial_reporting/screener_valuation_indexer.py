@@ -4,6 +4,7 @@
 每条记录带估值规则版本（假设参数版本 + 历史规律表版本）、估值时间与财报是否官方来源：
 - 读取时规则版本与当前不一致的记录不出数（fair_value / margin_of_safety_pct 置空，状态 STALE_RULES），
   避免列表页沿用旧规则算出的估值；
+- 研判档位另带档位规则版本（AIEngineAdapter.VERDICT_RULES_VERSION），版本不一致时只隐去档位与口径，估值照常；
 - 收盘后流水线按市场重算该市场全部已收录记录（build_screener_valuation_index(..., market=...)）。
 """
 from __future__ import annotations
@@ -50,6 +51,9 @@ def is_current_rule(rec: Dict[str, Any], stamp: Optional[Dict[str, str]] = None)
 
 
 def _hide_stale(rec: Dict[str, Any], stamp: Dict[str, str]) -> Dict[str, Any]:
+    if rec.get("verdict_rules_version") != AIEngineAdapter.VERDICT_RULES_VERSION:
+        # 旧档位规则算出的档位（如人工档案回放写死的“买入”）不展示，等重算
+        rec = {**rec, "fundamental_rating": None, "fundamental_stance": None}
     if is_current_rule(rec, stamp):
         return rec
     return {**rec, "fair_value": None, "margin_of_safety_pct": None, "valuation_status": STALE_RULES_STATUS}
@@ -128,6 +132,7 @@ def _extract_index_record(
             "fcf_conversion_pct": ratios.get("fcf_conversion_pct"),
             "revenue_cagr_3y": uf.get("revenue_cagr_3y"),
             "source_filing": uf.get("source_filing"),
+            "filing_verified": is_official_filing(uf.get("filing_provenance")),
             "period": uf.get("period_end"),
             "currency": vd.get("currency"),
         }
@@ -180,6 +185,7 @@ def _extract_index_record(
             "latest_quarter_op_margin_pct": q_op_m,
             "fundamental_rating": ai.get("rating"),
             "fundamental_stance": ai.get("stance"),
+            "verdict_rules_version": AIEngineAdapter.VERDICT_RULES_VERSION,
         }
 
     err_code = (val_resp.get("error") or {}).get("code") or "UNAVAILABLE"
@@ -216,6 +222,7 @@ def _extract_index_record(
         "latest_quarter_op_margin_pct": None if is_non_corp_err else q_op_m,
         "fundamental_rating": None,
         "fundamental_stance": (val_resp.get("error") or {}).get("message"),
+        "verdict_rules_version": AIEngineAdapter.VERDICT_RULES_VERSION,
     }
 
 
@@ -243,12 +250,12 @@ def build_screener_valuation_index(
         if not tk:
             continue
         if t_set is not None:
-            if tk in t_set and (it.get("has_sec_filing") or it.get("has_quote")):
+            if tk in t_set and (it.get("has_sec_filing") or it.get("has_manual_dossier") or it.get("has_quote")):
                 targets.append(it)
             continue
         is_pivot_fresh = (
             it.get("sepa_stage") == "PIVOT_READY"
-            and it.get("has_sec_filing") and it.get("sepa_screening_run_id")
+            and (it.get("has_sec_filing") or it.get("has_manual_dossier")) and it.get("sepa_screening_run_id")
             and mkt in session_days and it.get("sepa_input_last_date") == session_days[mkt]
         )
         if is_pivot_fresh or (market is not None and mkt == market and tk in existing):

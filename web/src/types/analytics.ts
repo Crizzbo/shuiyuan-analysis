@@ -12,7 +12,10 @@ export interface CandidateItem {
   currency: string
   data_status: string
   has_quote?: boolean
+  /** 三表有官方底账（目前只有 SEC）；人工整理档案不算 */
   has_sec_filing: boolean
+  /** 有人工整理的公司档案（未与原件核对） */
+  has_manual_dossier?: boolean
   sepa_stage?: 'PIVOT_READY' | 'WATCHLIST' | 'NONE' | string
   readiness_status?: string
   priority?: number
@@ -163,6 +166,7 @@ export interface CompanyAnalysisData {
   company_name: string
   is_tradable_entity?: boolean
   entity_warning?: string
+  identity_status?: 'KNOWN' | 'UNKNOWN_TICKER'
   asset_category?: 'Growth_Equity' | 'Broad_Or_Sector_ETF' | 'Gold_And_Commodity' | 'Dividend_And_Defensive' | string
   multi_asset_profile?: MultiAssetProfile | null
   scoring_disabled: boolean
@@ -229,35 +233,36 @@ export interface CompanyAnalysisData {
     } | null
   }
   industry_peers?: IndustryPeerItem[]
+  /** 人工整理档案缺的项为空，页面写“未覆盖”，不代写 */
   ai_qualitative_analysis: {
-    business_model: string
-    revenue_mix: string
-    winner_factor: string
-    market_share_and_crn: string
-    tam_and_cagr: string
+    business_model?: string | null
+    revenue_mix?: string | null
+    winner_factor?: string | null
+    market_share_and_crn?: string | null
+    tam_and_cagr?: string | null
     moat_analysis: {
-      network_effects: string
-      switching_costs: string
-      cost_advantage_and_scale: string
-      intangible_assets: string
-      reinvestment_efficiency: string
+      network_effects?: string
+      switching_costs?: string
+      cost_advantage_and_scale?: string
+      intangible_assets?: string
+      reinvestment_efficiency?: string
     }
     supply_chain_analysis: {
-      upstream_suppliers: {
-        core_suppliers: string
-        supplier_concentration: string
-        supply_chain_risks: string
+      upstream_suppliers?: {
+        core_suppliers?: string
+        supplier_concentration?: string
+        supply_chain_risks?: string
       }
-      downstream_customers: {
-        customer_structure: string
-        top5_customer_concentration: string
-        default_and_churn_risks: string
+      downstream_customers?: {
+        customer_structure?: string
+        top5_customer_concentration?: string
+        default_and_churn_risks?: string
       }
     }
     financial_statement_deep_dive: {
-      profitability_quality: string
-      net_cash_status: string
-      inventory_cycle_position: string
+      profitability_quality?: string
+      net_cash_status?: string
+      inventory_cycle_position?: string
     }
     catalysts: string[]
     kill_switch_risks: string[]
@@ -265,6 +270,8 @@ export interface CompanyAnalysisData {
     stance: string
     tactical_action: string
     analysis_mode: string
+    /** 文字来自人工整理的公司档案（未与公告原件核对）时出现 */
+    source_notice?: { kind: string; file_name: string | null; text: string } | null
     /** 精选档案文字引用的财年早于最新已审计年报时出现 */
     basis_notice?: {
       cited_fiscal_year: number
@@ -312,6 +319,8 @@ export interface CompanyAnalysisData {
     financial_audit: {
       has_audited_statement: boolean
       source_filing?: string
+      /** 三表来自官方底账（目前只有 SEC）；为 false 表示人工整理、未与原件核对 */
+      filing_verified?: boolean
       period?: string
       currency?: string
       balance_sheet_balanced: boolean
@@ -765,13 +774,17 @@ export interface ValuationCompanyItem {
   market: string
   currency: string
   sector_zh: string
-  beta: number
+  /** 列表不逐只回归，非核心标的为空；个股估值结果里有按统一规则取的值 */
+  beta: number | null
+  beta_basis: string
   price: number | null
   formatted_price: string
   has_quote: boolean
   has_filing: boolean
-  fiscal_year: number
-  is_balanced: boolean
+  /** 底账没写财年时为空，不补默认年份 */
+  fiscal_year: number | string | null
+  /** 底账没写平账结论时为空（未核验），不默认通过 */
+  is_balanced: boolean | null
   data_status: string
 }
 

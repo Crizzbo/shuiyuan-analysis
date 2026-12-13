@@ -11,6 +11,7 @@ from pathlib import Path
 import time
 from typing import Any, Dict, List, Set, Tuple
 
+from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from finance_tools.governance_and_pipeline.data_readiness_tracker import excluded_quote_stamps, is_excluded_quote
 
 from .common import (
@@ -147,7 +148,7 @@ class AuditQuotesMixin:
             for ticker, row in rows_to_check:
                 if ticker:
                     seen_tickers.add(ticker)
-                market = "JP" if (ticker.isdigit() or ticker.endswith(".T") or ticker in ("^N225", "^N225VI", "USDJPY")) else str(row.get("market") or "US").upper()
+                market = "JP" if QuoteFreshnessGateway.market_of_ticker(ticker) == "JP" else str(row.get("market") or "US").upper()
 
                 price = row.get("current_price")
                 if price is None:
@@ -257,7 +258,7 @@ class AuditQuotesMixin:
                     item_id=anom_id,
                     dimension="QUOTES",
                     ticker=mt,
-                    market="US" if not mt.isdigit() else "JP",
+                    market=QuoteFreshnessGateway.market_of_ticker(mt),
                     issue_type="INCOMPLETE",
                     severity="WARNING",
                     title=f"核心旗舰标的 {mt} 暂无行情快照",

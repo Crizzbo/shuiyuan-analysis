@@ -22,6 +22,8 @@ from datetime import datetime, timezone
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
+from .quote_freshness_gateway import QuoteFreshnessGateway
+
 
 @dataclass(frozen=True)
 class OptionContractInput:
@@ -127,13 +129,7 @@ class OptionAnalysisResult:
         Returns:
             包含合约信息、因果拆解、三态损益与配置决策的结构化字典.
         """
-        ticker_upper = self.underlying_ticker.upper()
-        is_jp = (
-            ticker_upper.endswith(".T")
-            or ticker_upper.endswith(".JP")
-            or (ticker_upper.isdigit() and len(ticker_upper) == 4)
-        )
-        curr = "¥" if is_jp else "$"
+        curr = QuoteFreshnessGateway.currency_symbol(self.underlying_ticker)
         return {
             "contract_profile": {
                 "ticker": self.underlying_ticker,
@@ -225,15 +221,7 @@ class OptionsCausalAnalyzer:
         if contract.market_premium <= 0:
             raise ValueError("期权买入权利金必须大于 0")
 
-        ticker_upper = contract.underlying_ticker.upper()
-        market_upper = (contract.market or "").upper()
-        is_jp = (
-            market_upper == "JP"
-            or ticker_upper.endswith(".T")
-            or ticker_upper.endswith(".JP")
-            or (ticker_upper.isdigit() and len(ticker_upper) == 4)
-        )
-        curr_sym = "¥" if is_jp else "$"
+        curr_sym = QuoteFreshnessGateway.currency_symbol(contract.underlying_ticker, contract.market)
 
         spot = contract.underlying_spot_price
         safe_spot = max(0.01, spot)

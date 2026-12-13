@@ -13,6 +13,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from finance_tools.governance_and_pipeline.company_names import load_company_names
 from scripts.batch_replenish_universe_quotes import (
     BASKET_DEFINITIONS,
     REPLENISHMENT_UNIVERSE,
@@ -34,8 +35,10 @@ class TestBatchUniverseReplenisher(unittest.TestCase):
     def test_universe_definitions_integrity(self):
         """测试资产池与篮子定义的完整性与格式规范."""
         self.assertGreaterEqual(len(REPLENISHMENT_UNIVERSE), 50)
+        names = load_company_names()
         for ticker, meta in REPLENISHMENT_UNIVERSE.items():
-            self.assertIn("name_zh", meta)
+            self.assertNotIn("name_zh", meta)  # 名称只在名称表登记
+            self.assertIn(ticker, names)
             self.assertIn("category", meta)
             self.assertIn("market", meta)
             self.assertIn(meta["market"], ("US", "JP"))

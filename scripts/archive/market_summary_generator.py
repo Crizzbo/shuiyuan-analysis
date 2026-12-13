@@ -1,5 +1,8 @@
 """美股与日股每日大盘总行情与深度推荐生成器 (升级版：集成宏观、恐慌度、资金期权动向、新闻异动、AI顶层研判，且推荐卡片深度推演悲观/乐观事件)."""
 
+# deprecated（2026-12-07）：已归档停用，源码只留作查阅；运行或导入即报错并给出替代入口。
+raise SystemExit('已停用（2026-12-07）：本模块把 VIX、资金流向、期权 PCR、价格与研判文字写死在代码里，生成的研报不是当日数据。每日研报改由 scripts/daily_briefing_input.py 按本地当日归档生成，scripts/cloud_daily_pipeline.py 渲染与上传。')
+
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List

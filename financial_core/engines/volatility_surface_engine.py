@@ -21,6 +21,8 @@ from typing import Any, Dict, List, Optional, Tuple
 # 2. 第三方数学与科学计算库
 import numpy as np
 
+from .quote_freshness_gateway import QuoteFreshnessGateway
+
 try:
     from scipy import optimize, stats
 
@@ -642,25 +644,9 @@ class VolatilitySurfaceGreeksEngine:
         ticker: Optional[str], market: Optional[str], currency_symbol: Optional[str]
     ) -> str:
         """根据证券代码和市场推导货币符号 (私有辅助方法)."""
-        t_up = (ticker or "").upper()
-        m_up = (market or "").upper()
-        is_jp = (
-            m_up == "JP"
-            or t_up.endswith(".T")
-            or t_up.endswith(".JP")
-            or (t_up.isdigit() and len(t_up) == 4)
-        )
-        is_cn = (
-            m_up == "CN"
-            or t_up.endswith(".SS")
-            or t_up.endswith(".SZ")
-            or (t_up.isdigit() and len(t_up) == 6)
-        )
         if currency_symbol and currency_symbol != "$":
             return currency_symbol
-        if is_jp or is_cn:
-            return "¥"
-        return currency_symbol or "$"
+        return QuoteFreshnessGateway.currency_symbol(ticker, market)
 
     @staticmethod
     def _compute_greeks_math(

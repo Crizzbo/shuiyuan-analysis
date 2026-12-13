@@ -15,6 +15,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 import uuid
 
+from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from financial_core.engines.data_lifecycle_engine import LifecyclePolicyConfig
 from financial_core.engines.prediction_contract import RATING_LABELS_ZH, build_review_scorecard, normalize_rating
 from financial_core.engines.prediction_ledger import PredictionLedger
@@ -157,7 +158,8 @@ class _PipelineAuditMixin:
         prev_count = sum(1 for q in latest_quotes.values() if q.get("session_type") in ("previous_close", "previous_close_baseline"))
         stale_count = sum(1 for q in latest_quotes.values() if not q.get("is_valid"))
         valid_count = sum(1 for q in latest_quotes.values() if q.get("is_valid"))
-        fresh_rate = round((valid_count / len(latest_quotes) * 100.0), 1) if latest_quotes else 100.0
+        # 没有行情时新鲜率为空（未知），不再记成 100%
+        fresh_rate = round((valid_count / len(latest_quotes) * 100.0), 1) if latest_quotes else None
 
         chunks_dir = self.data_dir / "universe" / "chunks"
         total_chunks = len(list(chunks_dir.glob("*.json"))) if chunks_dir.is_dir() else 100
@@ -647,7 +649,7 @@ class _PipelineAuditMixin:
         """前端触发已核实本地监管财报文档或结构化三表事实导入（严格限制相对路径在项目内）."""
         from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
         ticker = str(body.get("ticker") or "").strip().upper()
-        market = str(body.get("market") or ("JP" if ticker.isdigit() else "US")).strip().upper()
+        market = str(body.get("market") or QuoteFreshnessGateway.market_of_ticker(ticker)).strip().upper()
         if not ticker:
             return self.error_envelope("MISSING_TICKER", "股票代码不能为空", status_code=400)
 

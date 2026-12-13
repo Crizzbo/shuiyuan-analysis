@@ -12,17 +12,45 @@ from typing import Any, Dict, List, Optional, Tuple
 from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 from financial_core.engines.holistic_market_synthesis_engine import synthesize_holistic_market_thinking
 from financial_core.engines.prediction_ledger import PredictionLedger
+from finance_tools.governance_and_pipeline.company_names import display_name
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels
 
 from ._common import (
-    TICKER_ZH_FALLBACK,
     _safe_read_json,
     _utc_now_iso,
     compute_realized_volatility_pct,
 )
 
 from ._dashboard_stats_mixin import _DashboardStatsMixin
+
+
+def _withhold_synthesis_without_quotes(synthesis: Dict[str, Any]) -> Dict[str, Any]:
+    """没有任何通过时效核验的行情时，不输出仓位建议、置信分与模型路由。
+
+    缺数据不能当作结论：空行情下算出来的仓位上限、置信分没有依据，必须明确显示“行情不足”。
+    各分项（宏观、广度、漏斗、事件）保留各自状态，只收回汇总结论与仓位路由分项。
+    """
+    reason = "当前没有通过时效核验的行情，仓位建议、置信分与模型路由暂停输出；请先完成行情采集。"
+    pillars = [
+        {**p, "status": "UNAVAILABLE", "tone": "accent", "score": None, "summary_zh": "行情不足，暂不路由模型与仓位"}
+        if p.get("id") == "portfolio_model_stance" else p
+        for p in synthesis.get("pillars", [])
+    ]
+    return {
+        **synthesis,
+        "overall_stance": "DATA_INSUFFICIENT",
+        "overall_stance_zh": "行情不足 · 暂不给出仓位建议",
+        "stance_tone": "accent",
+        "composite_score": None,
+        "recommended_strategy_model": None,
+        "suggested_equity_exposure_pct": None,
+        "executive_thesis_zh": reason,
+        "divergences": [],
+        "pillars": pillars,
+        "action_checklist_zh": ["先完成行情采集并通过时效核验，再查看仓位建议。"],
+        "data_insufficient": True,
+    }
 
 
 class TerminalDashboardMixin(_DashboardStatsMixin):
@@ -34,7 +62,6 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
         benchmarks_meta = [
             {
                 "ticker": "SPY",
-                "name_zh": "标普500 ETF",
                 "role": "美股大盘蓝筹基准",
                 "detail": "追踪标普500指数，代表美国500家最具系统重要性蓝筹企业加权综合表现，全盘资产定价第一锚。",
                 "param_reflection": "当前报价与涨跌幅反映美股主流宽基与机构权重核心资产的风险偏好。正收益体现流动性接纳度良好，机构防守仓位向蓝筹巨头集聚。",
@@ -44,7 +71,6 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             },
             {
                 "ticker": "QQQ",
-                "name_zh": "纳斯达克100 ETF",
                 "role": "科技龙头与核心成长",
                 "detail": "追踪纳斯达克100核心科技、算力基础设施与数字经济龙头，衡量全市场科技风险偏好风向标。",
                 "param_reflection": "当前涨跌幅反映全球科技龙头、AI算力与数字经济成长股的风险偏好。弹性强于大盘体现资金正溢价追逐高成长确定性。",
@@ -54,7 +80,6 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             },
             {
                 "ticker": "DIA",
-                "name_zh": "道琼斯工业 ETF",
                 "role": "工业与价值蓝筹权重",
                 "detail": "追踪道琼斯工业平均指数，聚焦传统重工、医疗、消费品与金融防守类实体龙头价值溢价。",
                 "param_reflection": "当前涨跌幅反映传统重工业、消费与金融蓝筹的价值防御属性。波动较缓体现实体经济复苏基准面稳健。",
@@ -64,7 +89,6 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             },
             {
                 "ticker": "IWM",
-                "name_zh": "罗素2000 ETF",
                 "role": "中小盘流动性敏感标的",
                 "detail": "追踪美国中小市值企业，对美元流动性收紧与短端借贷利率变动最敏感的风险偏好温度计。",
                 "param_reflection": "当前涨跌幅反映美国本土中小市值企业流动性与信贷承压状况。负向波动反映短端高利率对中小微企业融资成本形成实质压制。",
@@ -74,7 +98,6 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             },
             {
                 "ticker": "1306",
-                "name_zh": "东证 TOPIX ETF",
                 "role": "日本全市场核心基准",
                 "detail": "追踪东证全市场指数（TOPIX），穿透覆盖日本制造业、银行综合商社与内需消费基础底账。",
                 "param_reflection": "当前涨跌幅反映日本东证全市场基础实体制造与金融商社盈利景气度。温和上行反映企业治理改善与稳健分红回购预期。",
@@ -84,7 +107,6 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             },
             {
                 "ticker": "^N225",
-                "name_zh": "日经225指数",
                 "role": "日本出口与半导体风向标",
                 "detail": "追踪日经225价格加权指数，高权重覆盖东京电子、爱德万测试、软银等高端半导体与出口制造业。",
                 "param_reflection": "当前涨跌幅反映日本高端出口半导体与科技巨头对全球周期敏感度。正向扩张反映全球科技资本开支对日本供应链拉动。",
@@ -94,7 +116,6 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             },
             {
                 "ticker": "SMH",
-                "name_zh": "半导体行业 ETF",
                 "role": "全球芯片与算力风向标",
                 "detail": "重仓英伟达、台积电、博通、ASML等全球半导体产业链核心，决定高科技牛市主升浪核心动能。",
                 "param_reflection": "当前涨跌幅反映全球芯片、GPU算力与代工全产业链资本开支景气度。领涨大盘反映AI算力硬件军备竞赛处于高景气周期。",
@@ -104,7 +125,6 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             },
             {
                 "ticker": "USDJPY",
-                "name_zh": "美元兑日元 (USD/JPY)",
                 "role": "日美利差与汇率承压",
                 "detail": "日美两大利率体系利差主导的汇率指标，直接影响日企海外汇回利润结算与全球套息交易流动性。",
                 "param_reflection": "当前汇率涨跌反映日美央行利差博弈与全球套息交易流动性。美元走强意味着日元贬值，利好日企出口利润但加剧输入型通胀。",
@@ -161,7 +181,7 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
 
             result.append({
                 "ticker": ticker,
-                "name_zh": meta["name_zh"],
+                "name_zh": display_name(ticker, meta["market"]),
                 "price": price_val,
                 "formatted_price": formatted_price,
                 "change": chg_str,
@@ -540,16 +560,29 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
         if isinstance(vix_val, (int, float)) and math.isfinite(vix_val) and vix_val > 0:
             vix_num = float(vix_val)
         net_exp = int(hl.get("net_expansion") or 0)
-        us_ad = us_b.get("ad_ratio", 1.0)
-        jp_ad = jp_b.get("ad_ratio", 1.0)
-        us_med = us_b.get("median_return_pct", "+0.00%")
-        jp_med = jp_b.get("median_return_pct", "+0.00%")
+        # 没有样本的市场如实写“暂无”，不再默认成涨跌比 1.0、中位数 +0.00%
+        us_ad = us_b.get("ad_ratio") if us_b.get("ad_ratio") is not None else "暂无"
+        jp_ad = jp_b.get("ad_ratio") if jp_b.get("ad_ratio") is not None else "暂无"
+        us_med = us_b.get("median_return_pct", "暂无")
+        jp_med = jp_b.get("median_return_pct", "暂无")
 
         hs = holistic_synthesis or {}
         hs_stance = str(hs.get("overall_stance") or "")
         hs_stance_zh = str(hs.get("overall_stance_zh") or "")
         hs_exposure = hs.get("suggested_equity_exposure_pct")
         vix_tag = f"VIX {vix_num:.2f}" if vix_num is not None else "VIX 待同步"
+
+        if hs.get("data_insufficient"):
+            return {
+                "regime_title": hs_stance_zh,
+                "regime_status": "DATA_INSUFFICIENT",
+                "regime_status_zh": "行情不足",
+                "regime_tone": "accent",
+                "strategy_guidance": str(hs.get("executive_thesis_zh") or ""),
+                "adr_us": "暂无",
+                "adr_jp": "暂无",
+                "net_highs_52w": "暂无",
+            }
 
         if hs_stance == "CRISIS_CAPITAL_PRESERVATION":
             regime_title = hs_stance_zh or "危机防线 · 现金为王 / 暂停新开仓"
@@ -690,6 +723,8 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             qualified_meta=qualified_meta,
             events_summary=events_summary_payload,
         )
+        if not any(isinstance(q, dict) and q.get("is_valid") for q in (quotes_map or {}).values()):
+            holistic_synthesis = _withhold_synthesis_without_quotes(holistic_synthesis)
         market_regime = self._build_market_regime(market_stats, quotes_map, holistic_synthesis=holistic_synthesis)
         sepa_total = qualified_meta.get("total_qualified_count")
         sepa_val = f"{sepa_total}" if isinstance(sepa_total, int) and sepa_total > 0 else "待核验"

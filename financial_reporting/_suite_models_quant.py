@@ -258,7 +258,7 @@ def compute_quant_and_timing_models(
         cov_basis = "LEDOIT_WOLF_EMPIRICAL_OHLCV"
         if len(common_dates) >= 30:
             aligned_mat = [[ret_series[col][d] * math.sqrt(252.0) for col in range(3)] for d in common_dates[-252:]]
-            shrink_res = bl_engine.shrink_covariance(aligned_mat)
+            shrink_res = bl_engine.compute_ledoit_wolf_shrinkage(aligned_mat)
             cov_mat = shrink_res.shrunk_covariance
             shrink_delta = shrink_res.optimal_shrinkage_intensity
             excess_ann = sum(ret_series[0][d] - ret_series[2][d] for d in common_dates[-60:]) / max(1, len(common_dates[-60:])) * 252.0

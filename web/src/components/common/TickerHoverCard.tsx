@@ -4,6 +4,7 @@ import { Sparkline } from './Sparkline'
 import { api } from '../../services/api'
 import type { TickerSparklineData } from '../../types/api'
 import { extractCanonicalTicker, formatMoney, formatPct } from '../../utils/format'
+import { useCompanyNames } from '../../services/companyNames'
 
 const sparkCache = new Map<string, TickerSparklineData>()
 
@@ -14,26 +15,9 @@ export interface TickerHoverCardProps {
   market?: string
 }
 
-// 常用龙头基础标签（仅保留中文简称与市场属性，严禁硬编码虚假静态报价）
-const TICKER_LABELS: Record<
-  string,
-  { name: string; market: 'US' | 'JP'; balanced: boolean; stage: string }
-> = {
-  NVDA: { name: '英伟达 (NVIDIA)', market: 'US', balanced: true, stage: '第二阶段跟踪' },
-  AAPL: { name: '苹果公司 (Apple)', market: 'US', balanced: true, stage: '多头跟踪' },
-  MSFT: { name: '微软 (Microsoft)', market: 'US', balanced: true, stage: '多头跟踪' },
-  VRT: { name: '维谛技术 (Vertiv)', market: 'US', balanced: true, stage: 'AI 电力温控' },
-  '8035': { name: '东京电子 (Tokyo Electron)', market: 'JP', balanced: true, stage: '半导体设备' },
-  '6857': { name: '爱德万测试 (Advantest)', market: 'JP', balanced: true, stage: 'AI 测试设备' },
-  '7203': { name: '丰田汽车 (Toyota)', market: 'JP', balanced: true, stage: '日本旗舰制造' },
-  '9984': { name: '软银集团 (SoftBank)', market: 'JP', balanced: true, stage: 'AI 基础设施' },
-  TSM: { name: '台积电 (TSMC)', market: 'US', balanced: true, stage: '先进制程代工' },
-  SMCI: { name: '超微电脑 (SMCI)', market: 'US', balanced: false, stage: '待核验复核' },
-}
-
 /**
- * 纯本地轻量即时决策悬停卡片 (Contextual Ticker Hover Card)
- * 鼠标悬停 200ms 即时浮出决策底稿，无需切屏即可快速获悉现价、平账状态与主升阶段
+ * 标的悬停卡片：鼠标悬停 200ms 浮出公司名、现价与近期走势。
+ * 公司名取自后端名称表（行情接口与 /api/companies/names 同源），前端不另写名字。
  */
 export const TickerHoverCard: React.FC<TickerHoverCardProps> = ({
   ticker,
@@ -69,13 +53,9 @@ export const TickerHoverCard: React.FC<TickerHoverCardProps> = ({
     return () => controller.abort()
   }, [isVisible, cleanTicker])
 
-  const staticSnap = TICKER_LABELS[cleanTicker]
-  const snap = staticSnap || {
-    name: `${cleanTicker} 上市主体`,
-    market: (propMarket as 'US' | 'JP') || (/^\d{4}$/.test(cleanTicker) ? 'JP' : 'US'),
-    balanced: true,
-    stage: '阶段待核验',
-  }
+  const { names } = useCompanyNames()
+  const fallbackMarket: 'US' | 'JP' =
+    propMarket === 'US' || propMarket === 'JP' ? propMarket : /^\d{4}$/.test(cleanTicker) ? 'JP' : 'US'
 
   const clearTimers = useCallback(() => {
     if (timerRef.current) {
@@ -155,7 +135,8 @@ export const TickerHoverCard: React.FC<TickerHoverCardProps> = ({
   const liveSpark =
     sparkCache.get(cleanTicker) ?? (remoteSpark?.ticker === cleanTicker ? remoteSpark : null)
   const market =
-    liveSpark?.market === 'JP' || liveSpark?.market === 'US' ? liveSpark.market : snap.market
+    liveSpark?.market === 'JP' || liveSpark?.market === 'US' ? liveSpark.market : fallbackMarket
+  const companyName = liveSpark?.company_name || names[cleanTicker] || cleanTicker
   const displayPrice =
     liveSpark?.price !== null && liveSpark?.price !== undefined ? liveSpark.price : null
   const displayChangePct =
@@ -201,27 +182,18 @@ export const TickerHoverCard: React.FC<TickerHoverCardProps> = ({
               <span className="font-mono font-black text-xs text-sky-950 dark:text-sky-200">{cleanTicker}</span>
               <span
                 className={`text-[9px] px-1.5 py-0.2 rounded font-bold font-mono ${
-                  snap.market === 'US'
+                  market === 'US'
                     ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800'
                     : 'bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800'
                 }`}
               >
-                {snap.market}
+                {market}
               </span>
             </div>
-            <span
-              className={`text-[9px] px-1.5 py-0.2 rounded font-semibold ${
-                snap.balanced
-                  ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
-                  : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
-              }`}
-            >
-              {snap.balanced ? '勾稽平衡' : '待复核'}
-            </span>
           </div>
 
           <div className="text-[11px] text-[var(--text-secondary)] font-medium truncate mt-1">
-            {snap.name}
+            {companyName}
           </div>
 
           {/* 中部现价与微走势 */}
@@ -270,10 +242,9 @@ export const TickerHoverCard: React.FC<TickerHoverCardProps> = ({
             )}
           </div>
 
-          {/* 底部阶段与快捷直达按钮 */}
-          <div className="mt-2.5 pt-1.5 border-t border-sky-100 dark:border-slate-800 flex items-center justify-between text-[10px]">
-            <span className="text-[var(--text-muted)] font-mono">{snap.stage}</span>
-            {onSelectTicker && (
+          {/* 底部直达按钮 */}
+          {onSelectTicker && (
+            <div className="mt-2.5 pt-1.5 border-t border-sky-100 dark:border-slate-800 flex items-center justify-end text-[10px]">
               <button
                 type="button"
                 onClick={() => {
@@ -284,8 +255,8 @@ export const TickerHoverCard: React.FC<TickerHoverCardProps> = ({
               >
                 查看深度投研 ↵
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </div>,
         document.body
       )}

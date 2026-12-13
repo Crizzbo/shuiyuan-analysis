@@ -32,6 +32,7 @@ from ._sepa_contracts import (
     VcpContractionStatus,
     get_sepa_state_metadata,
 )
+from .quote_freshness_gateway import QuoteFreshnessGateway
 
 
 # 四、 核心引擎实现 (SepaBuySignalEngine)
@@ -417,25 +418,7 @@ class SepaBuySignalEngine:
     @staticmethod
     def _resolve_currency_symbol(facts: SepaInputFacts) -> str:
         """根据标的代码和市场推断货币符号 (私有辅助方法)."""
-        t_up = (facts.ticker or "").upper()
-        m_up = (facts.market or "").upper()
-        is_jp = (
-            m_up == "JP"
-            or t_up.endswith(".T")
-            or t_up.endswith(".JP")
-            or (t_up.isdigit() and len(t_up) == 4)
-        )
-        is_cn = (
-            m_up == "CN"
-            or t_up.endswith(".SS")
-            or t_up.endswith(".SZ")
-            or (t_up.isdigit() and len(t_up) == 6)
-        )
-        if facts.currency_symbol:
-            return facts.currency_symbol
-        if is_jp or is_cn:
-            return "¥"
-        return "$"
+        return facts.currency_symbol or QuoteFreshnessGateway.currency_symbol(facts.ticker, facts.market)
 
     @staticmethod
     def _check_trend_template_criteria(

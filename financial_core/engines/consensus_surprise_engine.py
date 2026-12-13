@@ -13,6 +13,8 @@
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
+from .quote_freshness_gateway import QuoteFreshnessGateway
+
 
 @dataclass(frozen=True)
 class ConsensusDataInput:
@@ -138,14 +140,7 @@ class ConsensusSurpriseEngine:
 
         # 6. 综合投研解读 (消除双重负号语病，多市场货币自适应，通俗买方自然语言)
         # 自适应推导市场与货币符号
-        market_val = (inp.market or "").upper()
-        ticker_val = (inp.ticker or "").upper()
-        is_jp = (
-            market_val == "JP"
-            or ticker_val.endswith(".T")
-            or ticker_val.endswith(".JP")
-            or (ticker_val.isdigit() and len(ticker_val) == 4)
-        )
+        is_jp = QuoteFreshnessGateway.listing_market(inp.ticker, inp.market) == "JP"
         curr_sym = "¥" if is_jp else "$"
         rev_unit = "百万日元" if is_jp else "百万美元"
 

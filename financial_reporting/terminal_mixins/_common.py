@@ -33,6 +33,8 @@ US_INDEX_TICKERS = ("SPY", "QQQ", "DIA", "SMH", "^VIX", "^TNX", "DXY")
 JP_INDEX_TICKERS = ("1306", "^N225VI", "USDJPY")
 JP_CORE_EQUITIES = ("8035", "6857", "9984")
 
+# deprecated（2026-12-07）：已无代码读取。页面公司名统一查 finance_tools/governance_and_pipeline/company_names.py，
+# 名称在 config/company_names.json 维护。本表待用户确认后删除，不要再新增引用。
 TICKER_ZH_FALLBACK: Dict[str, str] = {
     "SPY": "标普500指数 ETF",
     "QQQ": "纳斯达克100 ETF",

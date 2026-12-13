@@ -12,6 +12,7 @@ import math
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from .market_adaptive_params import GoldValuationAdaptiveParams
+from .quote_freshness_gateway import QuoteFreshnessGateway
 
 
 @dataclass(frozen=True)
@@ -268,16 +269,7 @@ class CrossAssetValuationEngine:
         Drag(T): C0 * [(1 + r_exp)^T - 1]
         """
         # 自适应推导市场与货币符号 (SSOT: 兼容多市场多币种)
-        t_up = (ticker or "").upper()
-        m_up = (market or "").upper()
-        is_jp = m_up == "JP" or t_up.endswith(".T") or t_up.endswith(".JP") or (t_up.isdigit() and len(t_up) == 4)
-        is_cn = m_up == "CN" or t_up.endswith(".SS") or t_up.endswith(".SZ") or (t_up.isdigit() and len(t_up) == 6)
-        if currency_symbol:
-            curr_sym = currency_symbol
-        elif is_jp or is_cn:
-            curr_sym = "¥"
-        else:
-            curr_sym = "$"
+        curr_sym = currency_symbol or QuoteFreshnessGateway.currency_symbol(ticker, market)
 
         cr10 = sum(float(w) for w in top_holdings.values()) * 100.0
         hhi = sum((float(w) * 100.0) ** 2 for w in top_holdings.values())
@@ -461,16 +453,7 @@ class CrossAssetValuationEngine:
         Fair Price = (FCF / Shares) * Multiple
         """
         # 自适应推导标的市场与货币符号 (SSOT: 兼容多市场多币种)
-        t_up = (ticker or "").upper()
-        m_up = (market or "").upper()
-        is_jp = m_up == "JP" or t_up.endswith(".T") or t_up.endswith(".JP") or (t_up.isdigit() and len(t_up) == 4)
-        is_cn = m_up == "CN" or t_up.endswith(".SS") or t_up.endswith(".SZ") or (t_up.isdigit() and len(t_up) == 6)
-        if currency_symbol:
-            curr_sym = currency_symbol
-        elif is_jp or is_cn:
-            curr_sym = "¥"
-        else:
-            curr_sym = "$"
+        curr_sym = currency_symbol or QuoteFreshnessGateway.currency_symbol(ticker, market)
 
         cur_p = max(0.01, float(current_price))
         spot = max(100.0, float(spot_gold_price))

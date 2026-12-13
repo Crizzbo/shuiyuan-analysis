@@ -10,6 +10,9 @@
 
 from __future__ import annotations
 
+# deprecated（2026-12-07）：已归档停用，源码只留作查阅；运行或导入即报错并给出替代入口。
+raise SystemExit('已停用（2026-12-07）：本脚本自行拼接 Yahoo 地址取数，绕过统一采集出口 data_ingestion（共享额度、限速、原始响应先归档）。收盘价与收盘后全流程用 scripts/market_close_pipeline.py（定时任务 US_CLOSE / JP_CLOSE），日线由终端调度任务 US_DAILY / JP_DAILY 采集。')
+
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 import hashlib

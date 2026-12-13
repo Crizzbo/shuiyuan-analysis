@@ -114,7 +114,13 @@ class PredictionLedger:
             conn.close()
 
     def _init_tables(self) -> None:
-        """初始化底账数据库表结构及高频检索索引 (私有方法)."""
+        """新账本一次建好完整结构；已有的账本原样打开，不改动文件 (私有方法).
+
+        下面的建表、建索引语句对已存在的表和索引不产生任何写入。旧账本缺少后来新增的列时，
+        读取按“没有行情出处”处理（见 _baseline_source_sql），第一次记账前才补齐
+        （见 _upgrade_legacy_schema）。因此验签、统计、页面展示、跑测试这类只读打开，
+        不会让账本文件发生变化。
+        """
         with self._connection() as conn:
             cursor = conn.cursor()
             cursor.execute(
@@ -144,7 +150,8 @@ class PredictionLedger:
                     counterparty_type TEXT NOT NULL,
                     second_order_thesis TEXT NOT NULL,
                     status TEXT NOT NULL DEFAULT 'ACTIVE',
-                    created_at TEXT NOT NULL
+                    created_at TEXT NOT NULL,
+                    baseline_source TEXT NOT NULL DEFAULT ''
                 )
                 """
             )
@@ -164,15 +171,6 @@ class PredictionLedger:
                 )
                 """
             )
-            try:
-                cursor.execute("ALTER TABLE outcomes ADD COLUMN hash TEXT")
-            except Exception:
-                pass
-            # 买入价行情出处（2026-12 起必填）；旧记录为空串，不影响其原有签名
-            try:
-                cursor.execute("ALTER TABLE predictions ADD COLUMN baseline_source TEXT NOT NULL DEFAULT ''")
-            except sqlite3.OperationalError:
-                pass
             cursor.execute(
                 """
                 CREATE TABLE IF NOT EXISTS retrospective_reviews (
@@ -208,6 +206,27 @@ class PredictionLedger:
                 " outcomes(prediction_id)"
             )
             conn.commit()
+
+    @staticmethod
+    def _columns(conn: sqlite3.Connection, table: str) -> set:
+        """某张表当前实际拥有的列名 (私有方法)."""
+        return {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+
+    @classmethod
+    def _baseline_source_sql(cls, conn: sqlite3.Connection, prefix: str = "") -> str:
+        """查询语句里代表“买入价行情出处”的写法：旧账本没有这一列时按空出处处理 (私有方法)."""
+        return f"{prefix}baseline_source" if "baseline_source" in cls._columns(conn, "predictions") else "''"
+
+    @classmethod
+    def _upgrade_legacy_schema(cls, conn: sqlite3.Connection) -> None:
+        """记账前补齐旧账本缺少的列；只在真正写入时发生一次，只读打开不触发 (私有方法).
+
+        买入价行情出处自 2026-12 起必填；旧记录补为空串，不影响其原有签名。
+        """
+        if "hash" not in cls._columns(conn, "outcomes"):
+            conn.execute("ALTER TABLE outcomes ADD COLUMN hash TEXT")
+        if "baseline_source" not in cls._columns(conn, "predictions"):
+            conn.execute("ALTER TABLE predictions ADD COLUMN baseline_source TEXT NOT NULL DEFAULT ''")
 
     @staticmethod
     def _compute_outcome_hash(prediction_id: str, outcome: ActualMarketOutcome) -> str:
@@ -324,6 +343,7 @@ class PredictionLedger:
                 record_hash = self._compute_hash(prev_hash, snapshot)
                 now_iso = datetime.now(timezone.utc).isoformat()
 
+                self._upgrade_legacy_schema(conn)
                 cursor.execute(
                     """
                     INSERT INTO predictions (
@@ -403,6 +423,7 @@ class PredictionLedger:
 
                 now_iso = datetime.now(timezone.utc).isoformat()
                 outcome_hash = self._compute_outcome_hash(prediction_id, outcome)
+                self._upgrade_legacy_schema(conn)
                 cursor.execute(
                     """
                     INSERT OR REPLACE INTO outcomes (
@@ -642,12 +663,13 @@ class PredictionLedger:
         没有到期规则字段）的预测：后者到期时照常对账，结果覆盖提前写入的盘面结果。
         """
         with self._connection() as conn:
+            source = self._baseline_source_sql(conn)
             rows = conn.execute(
                 f"""
                 SELECT * FROM predictions p
                 WHERE market = ?
                   AND (status = 'ACTIVE'
-                       OR (baseline_source <> '' AND NOT EXISTS (
+                       OR ({source} <> '' AND NOT EXISTS (
                            SELECT 1 FROM retrospective_reviews r
                            WHERE r.prediction_id = p.prediction_id
                              AND json_extract(r.raw_json, '$.{SETTLEMENT_RULE_FIELD}') IS NOT NULL)))
@@ -657,13 +679,29 @@ class PredictionLedger:
             ).fetchall()
         return [self._row_to_prediction(r) for r in rows]
 
+    def get_unsourced_active_predictions(self) -> List[HistoricalPredictionSnapshot]:
+        """没有买入价出处的旧 ACTIVE 预测（不含做市与测试编号），按入账先后排序，供旧记录对账使用."""
+        with self._connection() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT * FROM predictions
+                WHERE status = 'ACTIVE'
+                  AND prediction_id NOT LIKE 'MM-%'
+                  AND prediction_id NOT LIKE 'PRED-TEST-%'
+                  AND {self._baseline_source_sql(conn)} = ''
+                ORDER BY id ASC
+                """
+            ).fetchall()
+        return [self._row_to_prediction(r) for r in rows]
+
     def get_review_rows(self) -> List[ReviewRow]:
         """读取全部已复盘预测，供复盘口径 (prediction_contract.build_review_scorecard) 统计."""
         with self._connection() as conn:
+            source = self._baseline_source_sql(conn, "p.")
             rows = conn.execute(
-                """
+                f"""
                 SELECT p.prediction_id, p.ticker, p.market, p.prediction_date, p.baseline_price,
-                       p.baseline_source, p.rating, r.realized_return_pct, r.excess_alpha_pct,
+                       {source} AS baseline_source, p.rating, r.realized_return_pct, r.excess_alpha_pct,
                        r.corridor_hit, r.raw_json
                 FROM retrospective_reviews r
                 JOIN predictions p ON p.prediction_id = r.prediction_id
@@ -701,7 +739,7 @@ class PredictionLedger:
             total_reviews = cursor.fetchone()["cnt"]
 
             # 可核实：记账时附有行情出处（写入时已核对出处里的基准价）；早期记录没有出处，只保留不删除
-            cursor.execute("SELECT COUNT(*) as cnt FROM predictions WHERE baseline_source <> ''")
+            cursor.execute(f"SELECT COUNT(*) as cnt FROM predictions WHERE {self._baseline_source_sql(conn)} <> ''")
             verifiable_predictions = cursor.fetchone()["cnt"]
 
             cursor.execute(

@@ -14,6 +14,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from financial_core.pipeline.information_pipeline_board_engine import MACRO_INDICATORS_TEMPLATE_SPECS
+from finance_tools.governance_and_pipeline.company_names import display_name
 from finance_tools.governance_and_pipeline.data_readiness_tracker import is_excluded_quote
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels
@@ -21,7 +22,6 @@ from financial_reporting.quote_freshness_label import freshness_label, load_fres
 from ._common import (
     JP_CORE_EQUITIES,
     JP_INDEX_TICKERS,
-    TICKER_ZH_FALLBACK,
     US_INDEX_TICKERS,
     _safe_read_json,
     _utc_now_iso,
@@ -49,8 +49,6 @@ class TerminalQuotesMixin(_QuotesOhlcvMixin, _QuotesMacroMixin):
             filtered = [q for q in all_items if q["market"] == m_filter]
         else:
             filtered = all_items
-
-        index_names = {"RUT": "罗素2000指数", "^N225": "日经225指数", "IWM": "罗素2000 ETF"}
 
         # 仅按需提取 ~12 个大盘指数符号的日线收盘基线（O(1) 命中缓存，避免序列化全市场 5,700+ 只标的）
         ohlcv_index = self._load_ohlcv_archive_index()
@@ -86,7 +84,7 @@ class TerminalQuotesMixin(_QuotesOhlcvMixin, _QuotesMacroMixin):
                     res.append({
                         "ticker": clean_ticker,
                         "market": market,
-                        "company_name": index_names.get(clean_ticker) or TICKER_ZH_FALLBACK.get(clean_ticker, clean_ticker),
+                        "company_name": display_name(clean_ticker, market),
                         "price": close_val,
                         "currency": cur,
                         "formatted_price": fmt_price,
@@ -104,7 +102,7 @@ class TerminalQuotesMixin(_QuotesOhlcvMixin, _QuotesMacroMixin):
                     res.append({
                         "ticker": clean_ticker,
                         "market": market,
-                        "company_name": index_names.get(clean_ticker) or TICKER_ZH_FALLBACK.get(clean_ticker, clean_ticker),
+                        "company_name": display_name(clean_ticker, market),
                         "price": None,
                         "currency": "USD" if market == "US" else "JPY",
                         "formatted_price": "—",
@@ -154,7 +152,8 @@ class TerminalQuotesMixin(_QuotesOhlcvMixin, _QuotesMacroMixin):
         """批量收集指定股票价格数据并执行美分级精度与时效门禁核验.
 
         功能说明：
-        1. 接收股票代码列表（支持逗号/空格/换行分隔或列表）；
+        1. 接收股票代码列表（支持逗号/空格/换行分隔或列表）；名单为空直接拒绝，
+           全市场采集只走专用入口 stream_collect_full_universe_quotes；
         2. 自动标准代码规范化（去除空格、大写、东证代码数字/TYO 前缀适配）；
         3. 依据交易所当地时钟通过 QuoteFreshnessGateway 动态解析所属市场交易时段状态；
         4. 执行美分级与日元精度强制检验，并自动增量不可篡改归档至 data/google-finance/raw/；
@@ -180,9 +179,11 @@ class TerminalQuotesMixin(_QuotesOhlcvMixin, _QuotesMacroMixin):
             if item and item not in cleaned_tickers:
                 cleaned_tickers.append(item)
 
-        # 默认一键跑完全盘美日万家标的 (14,897 家上市公司全盘流式覆盖)
-        if not cleaned_tickers or (len(cleaned_tickers) == 1 and cleaned_tickers[0] in ("ALL", "FULL", "FULL_UNIVERSE", "GLOBAL")):
-            return self.stream_collect_full_universe_quotes(market="ALL", dry_run=False)
+        # 不带名单不采集：漏传名单不能变成上万家公司的全市场采集。
+        # “ALL”这类字样也按普通代码处理（ALL 本身就是好事达的股票代码），不当作全市场指令。
+        if not cleaned_tickers:
+            return self.error_envelope(
+                "MISSING_TICKERS", "请至少提供一只股票代码；全市场采集请使用专用的全市场采集入口", status_code=400)
 
         verifier = MarketQuoteVerifier(self.root)
 
@@ -195,8 +196,8 @@ class TerminalQuotesMixin(_QuotesOhlcvMixin, _QuotesMacroMixin):
             filter_targets = None if is_full else cleaned_tickers
             shards = collector.create_shards(tickers_filter=filter_targets)
             collector.collect_all(shards=shards, max_workers=4)
-        except Exception:
-            pass
+        except Exception as exc:
+            self._append_log("WARN", "collection_hub", f"表格并发采集未完成，改由备用行情源补齐：{exc}")
 
         # 清理内部缓存以便实时读取最新落盘结果
         self._raw_quotes_cache = None
@@ -217,8 +218,7 @@ class TerminalQuotesMixin(_QuotesOhlcvMixin, _QuotesMacroMixin):
 
                 y_to_tk: Dict[str, str] = {}
                 for tk in missing_or_stale:
-                    is_jp_t = (tk.isdigit() or tk.endswith(".T") or tk in ("^N225", "^N225VI", "1306", "USDJPY"))
-                    ysym = to_yahoo_symbol("JP" if is_jp_t else "US", tk)
+                    ysym = to_yahoo_symbol(QuoteFreshnessGateway.market_of_ticker(tk), tk)
                     if ysym:
                         y_to_tk[ysym] = tk
                 if y_to_tk:
@@ -227,8 +227,9 @@ class TerminalQuotesMixin(_QuotesOhlcvMixin, _QuotesMacroMixin):
                         orig_tk = y_to_tk.get(ysym)
                         if orig_tk:
                             direct_fetched[orig_tk] = qinfo
-            except Exception:
+            except Exception as exc:
                 direct_fetched = {}
+                self._append_log("WARN", "collection_hub", f"备用行情源补齐失败，{len(missing_or_stale)} 只标的保持缺失：{exc}")
 
         # 动态市场时段
         us_session = QuoteFreshnessGateway.resolve_latest_market_session("US")
@@ -239,8 +240,8 @@ class TerminalQuotesMixin(_QuotesOhlcvMixin, _QuotesMacroMixin):
         failed_count = 0
 
         for ticker in cleaned_tickers:
-            is_jp = (ticker.isdigit() or ticker.endswith(".T") or ticker in ("^N225", "^N225VI", "1306", "USDJPY"))
-            market = "JP" if is_jp else "US"
+            market = QuoteFreshnessGateway.market_of_ticker(ticker)
+            is_jp = market == "JP"
             currency = "JPY" if is_jp else "USD"
             session = jp_session if is_jp else us_session
 
@@ -249,18 +250,15 @@ class TerminalQuotesMixin(_QuotesOhlcvMixin, _QuotesMacroMixin):
 
             price = None
             prev_close = None
-            company_name = TICKER_ZH_FALLBACK.get(ticker, ticker)
+            company_name = display_name(ticker, market)
             volume: Any = "—"
 
             if live_q and isinstance(live_q.get("latest_price"), (int, float)) and math.isfinite(live_q["latest_price"]) and live_q["latest_price"] > 0:
                 price = float(live_q["latest_price"])
                 prev_close = live_q.get("previous_close")
-                if existing_q and existing_q.get("company_name"):
-                    company_name = existing_q["company_name"]
             elif existing_q and existing_q.get("price") is not None and existing_q.get("is_valid"):
                 price = float(existing_q["price"])
                 prev_close = existing_q.get("previous_close")
-                company_name = existing_q.get("company_name", company_name)
                 volume = str(existing_q.get("volume", "—"))
 
             if price is None or not math.isfinite(price) or price <= 0:

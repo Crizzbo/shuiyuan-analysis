@@ -17,6 +17,8 @@
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
+from .quote_freshness_gateway import QuoteFreshnessGateway
+
 
 @dataclass(frozen=True)
 class BaselineFinancials:
@@ -285,25 +287,7 @@ class IntegratedThreeStatementEngine:
     @staticmethod
     def _resolve_currency_symbol(base: BaselineFinancials) -> str:
         """根据证券代码和市场推导货币符号 (私有辅助方法)."""
-        t_up = (base.ticker or "").upper()
-        m_up = (base.market or "").upper()
-        is_jp = (
-            m_up == "JP"
-            or t_up.endswith(".T")
-            or t_up.endswith(".JP")
-            or (t_up.isdigit() and len(t_up) == 4)
-        )
-        is_cn = (
-            m_up == "CN"
-            or t_up.endswith(".SS")
-            or t_up.endswith(".SZ")
-            or (t_up.isdigit() and len(t_up) == 6)
-        )
-        if base.currency_symbol:
-            return base.currency_symbol
-        if is_jp or is_cn:
-            return "¥"
-        return "$"
+        return base.currency_symbol or QuoteFreshnessGateway.currency_symbol(base.ticker, base.market)
 
     @staticmethod
     def _evaluate_cash_runway(

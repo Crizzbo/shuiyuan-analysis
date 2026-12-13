@@ -185,14 +185,14 @@ export default function App() {
         // 网络暂不可用或请求取消时静默跳过
       })
 
-    // 终端首屏加载默认核验当日闭市全市场分析是否就绪；若未覆盖最新交易日，自动触发后台全盘分析
+    // 终端首屏加载只核验当日闭市全市场分析是否就绪，不派发任何采集任务；未覆盖最新交易日时只提示，由用户手动重扫或开启自动调度
     void api
       .ensureDailyAnalysis(false)
       .then((res) => {
-        if (!controller.signal.aborted && res.ok && res.data.triggered) {
+        if (!controller.signal.aborted && res.ok && res.data.status === 'NEEDS_REFRESH') {
           showToast({
             type: 'info',
-            title: '已自动启动当日全市场分析',
+            title: '当日全市场分析尚未更新',
             message: res.data.message,
           })
         }

@@ -16,6 +16,8 @@ export function FinancialStatementsSection({
   const audit = analysis?.quantitative_probes?.financial_audit
   const m = (audit?.metrics || {}) as Record<string, unknown>
   const hasAny = Boolean(audit?.has_audited_statement || facts)
+  // 三表不是官方底账（人工整理档案）时，标题和来源都写明
+  const isManual = Boolean(audit?.has_audited_statement && audit?.filing_verified === false)
   const stmtSym = currencyCodeToSymbol(audit?.currency || activeValuation?.currency, sym)
 
   return (
@@ -23,10 +25,11 @@ export function FinancialStatementsSection({
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-color)]">
         <div>
           <h3 className="text-sm font-bold text-[var(--text-primary)]">
-            官方财务三表底稿与平账核验 (Three-Statement Audit)
+            {isManual ? '财务三表与平账核验（人工整理资料）' : '官方财务三表底稿与平账核验 (Three-Statement Audit)'}
           </h3>
           <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
             原档来源: {facts?.source_filing || audit?.source_filing || '待补全官方披露'}
+            {isManual ? '（人工整理、未与原件核对）' : ''}
             {(facts?.period_end || audit?.period) ? ` · 会计期: ${facts?.period_end || audit?.period}` : ''}
           </p>
         </div>

@@ -43,6 +43,7 @@ from financial_core.engines.dynamic_universe_screener import (
 from financial_core.engines.forensics_and_trailing_exit_engine import ForensicsAndTrailingExitEngine
 from financial_core.engines.black_litterman_shrinkage_engine import BlackLittermanShrinkageEngine
 from financial_core.engines.amihud_liquidity_engine import AmihudLiquidityEngine
+from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from financial_core.data_interface.market_adapter import MarketDataAdapter
 from financial_core.engines.portfolio_backtest_engine import (
     DailySnapshot,
@@ -222,7 +223,7 @@ def execute_adaptive_regime_backtest(
 
                             if alloc > 1000.0:
                                 # 6. 整手规则约束 (美股 1 股，日股 100 股)
-                                lot_size = 100 if sym.endswith(".T") or sym.isdigit() else 1
+                                lot_size = 100 if QuoteFreshnessGateway.market_of_ticker(sym) == "JP" else 1
                                 shares = MarketDataAdapter.round_to_lot_size(alloc / fill_p, lot_size=lot_size)
                                 if shares > 0:
                                     comm = fill_p * shares * (commission_bps / 10000.0)

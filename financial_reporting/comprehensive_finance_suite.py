@@ -23,6 +23,8 @@ import sys
 import time
 from typing import Any, Dict, List, Optional
 
+from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -106,8 +108,8 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
     from financial_core.engines.company_facts_normalizer import build_normalized_company_facts
     from financial_core.engines.multi_asset_screening_engine import AssetClassClassifier
     from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
+    from finance_tools.governance_and_pipeline.company_names import company_identity
     from financial_reporting.terminal_mixins._common import (
-        TICKER_ZH_FALLBACK,
         resolve_empirical_risk_profile,
         resolve_verified_archive_quote_fallback,
     )
@@ -119,7 +121,7 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
         re.fullmatch(r"[A-Z0-9.\-\^]{1,12}", clean_ticker)
         and clean_ticker not in ("UNKNOWN", "UNKNOWN_CO", "US_JP_UNIVERSE", "NONE")
     )
-    is_jp = clean_ticker.isdigit() or clean_ticker in ("1306", "^N225", "^N225VI")
+    is_jp = QuoteFreshnessGateway.market_of_ticker(clean_ticker) == "JP"
     currency_symbol = "¥" if is_jp else "$"
 
     svc = svc or WatersourceTerminalService()
@@ -212,14 +214,14 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
     if rf_rate is None and is_jp:
         missing_reasons.append("JPY 币种无风险利率官方归档")
 
-    vix_q = quotes_map.get("^VIX") or {}
-    raw_vix = float(vix_q.get("price") or vix_q.get("raw_price") or 20.0)
-    comp_name_resolved = TICKER_ZH_FALLBACK.get(clean_ticker) or quote.get("company_name") or overview.get("company_name") or clean_ticker
-    is_non_corp = AssetClassClassifier.is_non_corporate_instrument(clean_ticker, comp_name_resolved)
+    from financial_reporting.market_calibration import fear_index_reading, resolve_cost_of_capital_choice
+
+    raw_vix = fear_index_reading(quotes_map)
+    identity = company_identity(clean_ticker, market)
+    comp_name_resolved = identity["display_name"]
+    is_non_corp = AssetClassClassifier.is_non_corporate_instrument(clean_ticker, identity["official_name"] or comp_name_resolved)
     emp_risk = resolve_empirical_risk_profile(svc, clean_ticker, market, preloaded_bars=ohlcv_bars)
     # 贝塔与风险溢价与个股估值同一取值规则（行业收缩贝塔；中性用市场隐含风险溢价）
-    from financial_reporting.market_calibration import resolve_cost_of_capital_choice
-
     choice = resolve_cost_of_capital_choice(
         svc, ticker=clean_ticker, market=market, industry_id=industry_id, quote=quote, raw_vix=raw_vix,
         preloaded_bars=ohlcv_bars,

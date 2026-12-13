@@ -94,8 +94,8 @@ export function MarketBreadthAndSectorsCard({
                 <span className="px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-500/35 font-mono text-[10px] font-bold">US</span>
                 <span>美股全市场涨跌统计 (10,000+ 标的)</span>
               </span>
-              <span className={`font-mono font-bold ${usAD.ad_ratio >= 1.0 ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-sky-400'}`}>
-                涨跌比: {usAD.ad_ratio}
+              <span className={`font-mono font-bold ${usAD.ad_ratio == null ? 'text-[var(--text-muted)]' : usAD.ad_ratio >= 1.0 ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-sky-400'}`}>
+                涨跌比: {usAD.ad_ratio ?? '暂无'}
               </span>
             </div>
             {/* 比例条 (红涨蓝跌) */}
@@ -140,8 +140,8 @@ export function MarketBreadthAndSectorsCard({
                 <span className="px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-500/35 font-mono text-[10px] font-bold">JP</span>
                 <span>东证全市场涨跌统计 (4,400+ 标的)</span>
               </span>
-              <span className={`font-mono font-bold ${jpAD.ad_ratio >= 1.0 ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-sky-400'}`}>
-                涨跌比: {jpAD.ad_ratio}
+              <span className={`font-mono font-bold ${jpAD.ad_ratio == null ? 'text-[var(--text-muted)]' : jpAD.ad_ratio >= 1.0 ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-sky-400'}`}>
+                涨跌比: {jpAD.ad_ratio ?? '暂无'}
               </span>
             </div>
             {/* 比例条 (红涨蓝跌) */}
