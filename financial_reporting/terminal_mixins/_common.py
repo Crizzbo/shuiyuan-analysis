@@ -419,6 +419,31 @@ def sec_primary_listing(data_dir: Path) -> Dict[str, str]:
     return _PRIMARY_LISTING_CACHE[key]
 
 
+_SIZE_RANK_CACHE: Dict[Tuple[str, int], Dict[str, int]] = {}
+
+
+def sec_size_rank(data_dir: Path) -> Dict[str, int]:
+    """股票代码 → 公司规模名次（0 最大）。
+
+    取 SEC 官方 company_tickers 名单的公司顺序（SEC 按市值排序），同一家公司（CIK）的各个代码用同一个名次。
+    只是名次，不是市值本身；按文件修改时间缓存。
+    """
+    path = data_dir / "universe" / "sec_company_tickers.json"
+    try:
+        key = (str(path), path.stat().st_mtime_ns)
+    except OSError:
+        return {}
+    if key not in _SIZE_RANK_CACHE:
+        rank_of_cik: Dict[Any, int] = {}
+        ranks: Dict[str, int] = {}
+        for row in (_safe_read_json(path, {}) or {}).values():
+            if isinstance(row, dict) and row.get("ticker") and row.get("cik_str") is not None:
+                ranks[str(row["ticker"]).upper()] = rank_of_cik.setdefault(row["cik_str"], len(rank_of_cik))
+        _SIZE_RANK_CACHE.clear()
+        _SIZE_RANK_CACHE[key] = ranks
+    return _SIZE_RANK_CACHE[key]
+
+
 def build_industry_peers_and_benchmark(
     svc: Any,
     clean_ticker: str,
@@ -433,7 +458,7 @@ def build_industry_peers_and_benchmark(
     """抽取同细分行业可比竞对公司快照，并将标的实际毛利/DIO与行业经济基线对标.
 
     gross_margin_status：ABOVE 高于常态带、WITHIN 带内、BELOW 低于下沿、CYCLICAL 周期行业（只列数不判断）、
-    UNDISCLOSED 营业成本未披露、NOT_APPLICABLE 主营在知识库里没有合适基准（config/industry_peer_exclusions.json）；dio_status：HEALTHY、SLOW、WARNING、PROCESS_INVENTORY（矿山工艺库存，不按积压判断）。
+    UNDISCLOSED 营业成本未披露、NOT_APPLICABLE 主营在知识库里没有合适基准或该行业主要成本不记在营业成本里（config/industry_peer_exclusions.json）；dio_status：HEALTHY、SLOW、WARNING、PROCESS_INVENTORY（矿山工艺库存，不按积压判断）。
     周期行业名单与说明取估值参数 cyclical 节（与周期估值规则同一份名单）。
     """
     from financial_core.engines.industry_taxonomy_bridge import IndustryTaxonomyBridge
@@ -493,9 +518,18 @@ def build_industry_peers_and_benchmark(
                 p["ticker"],
             )
         )
-        # 兼顾行业蓝筹标杆 (representative_tickers) 与高 RS 二阶段突破挑战者
-        bench_set = set(getattr(ind_rep, "representative_tickers", ()) or ())
-        bench_peers = [p for p in peers if p["ticker"] in bench_set][: max(1, limit // 2)]
+        # 一半是规模最接近的同行（按 SEC 名单的市值名次，名次之比越接近 1 越近），一半是高 RS 二阶段突破挑战者。
+        # 原来“标杆”取行业代表名单的前 8 个，而那份名单按字母排，可口可乐的同行里没有百事、杜克能源的没有新纪元能源。
+        # 没有名次（日股、标的本身不在名单）时沿用行业代表名单
+        size_rank = sec_size_rank(Path(svc.data_dir))
+        own_rank = size_rank.get(clean_ticker)
+        if own_rank is not None:
+            ranked = [p for p in peers if p["market"] == market and p["ticker"] in size_rank]
+            ranked.sort(key=lambda p: (abs(math.log((size_rank[p["ticker"]] + 1) / (own_rank + 1))), p["ticker"]))
+            bench_peers = ranked[: max(1, limit // 2)]
+        else:
+            bench_set = set(getattr(ind_rep, "representative_tickers", ()) or ())
+            bench_peers = [p for p in peers if p["ticker"] in bench_set][: max(1, limit // 2)]
         used = {p["ticker"] for p in bench_peers}
         extra_peers = [p for p in peers if p["ticker"] not in used][: max(0, limit - len(bench_peers))]
         peers = (bench_peers + extra_peers)[:limit]
@@ -508,7 +542,10 @@ def build_industry_peers_and_benchmark(
     actual_gm_pct: Optional[float] = None
     gm_verdict: Optional[str] = None
     gm_status: Optional[str] = None
-    if rev is not None and rev > 0 and cogs is None:
+    gm_not_applicable = ((exclusions.get("gross_margin_not_applicable") or {}).get("industries") or {}).get(industry_id)
+    if gm_not_applicable and rev is not None and rev > 0:
+        gm_status, gm_verdict = "NOT_APPLICABLE", gm_not_applicable
+    elif rev is not None and rev > 0 and cogs is None:
         gm_status, gm_verdict = "UNDISCLOSED", "营业成本未披露，无法与行业对比"
     elif rev is not None and rev > 0 and cogs is not None and cogs >= 0:
         actual_gm_pct = round(((rev - cogs) / rev) * 100.0, 1)
@@ -550,7 +587,7 @@ def build_industry_peers_and_benchmark(
         "actual_gross_margin_pct": actual_gm_pct,
         "gross_margin_verdict": gm_verdict,
         "gross_margin_status": gm_status,
-        "industry_gross_margin_range_pct": [gm_rng[0], gm_rng[1]],
+        "industry_gross_margin_range_pct": None if gm_status == "NOT_APPLICABLE" else [gm_rng[0], gm_rng[1]],
         "cost_of_revenue_basis": cost_basis,
         "actual_dio_days": round(dio_days, 1) if dio_days is not None else None,
         "dio_verdict": dio_verdict,
