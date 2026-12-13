@@ -447,6 +447,16 @@ class OfficialSecEdgarCollector:
             excl_da_val = _series_val_for_date(excl_da_series, best_end, strict=False) or 0.0
             if excl_da_val > 0:
                 cogs_series, cogs_val, cogs_basis = excl_da_series, excl_da_val, _tags.COGS_BASIS_EXCL_DA
+        if cogs_val <= 0:
+            # 只列示毛利的公司：营业成本 = 营业收入 − 毛利。两者须是同一天的数，且毛利落在 0 与营业收入之间
+            gp_series = get_all_series(_tags.GROSS_PROFIT_TAGS, prefer_ccy=primary_ccy)
+            gp_val = _series_val_for_date(gp_series, best_end, strict=True)
+            if gp_val is not None and 0.0 < gp_val < rev_val:
+                cogs_basis = _tags.COGS_BASIS_FROM_GROSS_PROFIT
+                cogs_val = rev_val - gp_val
+                # 各期营业成本同样由该期营业收入减毛利得出，供上一期比较使用
+                cogs_series = {day: (rev_series[day][0] - gp, meta) for day, (gp, meta) in gp_series.items()
+                               if day in rev_series and 0.0 < gp < rev_series[day][0]}
         op_inc_val = _series_val_for_date(op_inc_series, best_end, strict=False) or 0.0
         net_inc_val = _series_val_for_date(net_inc_series, best_end, strict=False) or 0.0
 
@@ -491,7 +501,8 @@ class OfficialSecEdgarCollector:
 
         gross_profit = (rev_val - cogs_val) if cogs_val > 0 else 0.0
 
-        fcf_val = cfo_val - capex_val if cfo_val != 0.0 else op_inc_val * 0.8 - capex_val
+        # 没有经营现金流就没有自由现金流：不拿营业利润折算代替，输出时标为未披露
+        fcf_val = cfo_val - capex_val if cfo_val != 0.0 else 0.0
 
         # 4. 扩展提取当前年份真实税率、利息费用、债务期限拆分、营运资本与 SBC 等明细
         tax_exp = get_optional_for_date(cls.TAX_EXPENSE_TAGS, best_end)
@@ -686,7 +697,7 @@ class OfficialSecEdgarCollector:
             "net_income": facts.net_income,
             "operating_cash_flow": facts.operating_cash_flow,
             "capex": facts.capex,
-            "free_cash_flow": facts.free_cash_flow,
+            "free_cash_flow": facts.free_cash_flow if facts.operating_cash_flow != 0.0 else None,
             "cash": facts.cash_and_equivalents,
             "total_debt": facts.total_debt,
             "total_debt_basis": facts.total_debt_basis,

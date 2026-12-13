@@ -44,6 +44,9 @@ COGS_EXCL_DA_TAGS: Tuple[str, ...] = (
     "CostOfGoodsSoldExcludingDepreciationDepletionAndAmortization",
 )
 COGS_BASIS_EXCL_DA = "EXCLUDING_DEPRECIATION_AND_AMORTIZATION"
+# 公司只列示毛利、不单列营业成本时，营业成本按恒等式“营业收入 − 毛利”得出（同一报告期、同一币种）
+GROSS_PROFIT_TAGS: Tuple[str, ...] = ("GrossProfit",)
+COGS_BASIS_FROM_GROSS_PROFIT = "REVENUE_MINUS_GROSS_PROFIT"
 
 OP_INCOME_TAGS: Tuple[str, ...] = (
     "OperatingIncomeLoss",
