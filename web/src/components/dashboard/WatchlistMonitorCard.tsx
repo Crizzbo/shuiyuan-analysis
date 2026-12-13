@@ -293,7 +293,6 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
               {visibleItems.map((row) => {
-                const isUp = (row.change_percent ?? 0) >= 0
                 const pxStr = formatMoney(row.price, row.market)
                 const pivStr = formatMoney(row.pivot_price, row.market)
                 const editingAlert = alertEditTicker === row.ticker
@@ -332,11 +331,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                         <div className="text-xs font-bold text-[var(--text-primary)]">{pxStr}</div>
                         <div
                           className={`text-xs font-bold ${
-                            row.change_percent == null
-                              ? 'text-[var(--text-muted)]'
-                              : isUp
-                                ? 'text-rose-600 dark:text-rose-400'
-                                : 'text-blue-600 dark:text-sky-400'
+                            row.change_percent == null ? 'text-[var(--text-muted)]' : changeToneClass(row.change_percent)
                           }`}
                         >
                           {formatPct(row.change_percent, { digits: 2, signed: true })}
@@ -530,7 +525,6 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
               {openPositions.length > 0 && (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
                   {openPositions.map((pos) => {
-                    const isProfit = (pos.unrealized_pnl ?? 0) >= 0
                     return (
                       <div
                         key={pos.position_id}
@@ -559,7 +553,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                         </div>
                         <div className="text-right font-mono shrink-0 flex items-center gap-2">
                           <div>
-                            <div className={`text-xs font-bold ${changeToneClass(isProfit)}`}>
+                            <div className={`text-xs font-bold ${changeToneClass(pos.unrealized_pnl ?? 0)}`}>
                               {formatMoney(pos.unrealized_pnl, pos.market, { signed: true })}
                             </div>
                             <div className="text-xs text-[var(--text-muted)]">
@@ -583,7 +577,6 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
               {showClosedJournal && closedPositions.length > 0 && (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 pt-1">
                   {closedPositions.map((pos) => {
-                    const isWin = (pos.unrealized_pnl ?? 0) > 0
                     return (
                       <div
                         key={pos.position_id}
@@ -601,7 +594,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
                           <div className="text-right">
-                            <div className={`font-bold ${changeToneClass(isWin)}`}>
+                            <div className={`font-bold ${changeToneClass(pos.unrealized_pnl ?? 0)}`}>
                               {formatMoney(pos.unrealized_pnl, pos.market, { signed: true })}
                             </div>
                             <div className="text-[var(--text-muted)]">

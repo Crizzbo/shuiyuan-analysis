@@ -1,6 +1,6 @@
 import type { CompanyAnalysisData } from '../../types/api'
 import { EventCard } from '../common'
-import { formatPct, changeToneClass } from '../../utils/format'
+import { FLAT_TONE_BADGE, formatPct, changeToneClass } from '../../utils/format'
 
 interface EventImpactStreamCardProps {
   eventsAnalysis: CompanyAnalysisData['events_analysis']
@@ -28,9 +28,11 @@ export function EventImpactStreamCard({
           </span>
           {eventsAnalysis?.sotp_impact?.estimated_enterprise_value_delta_pct !== undefined && (
             <span className={`text-xs font-mono font-bold px-2.5 py-0.5 rounded border ${
-              eventsAnalysis.sotp_impact.estimated_enterprise_value_delta_pct >= 0
+              eventsAnalysis.sotp_impact.estimated_enterprise_value_delta_pct > 0
                 ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/35'
-                : 'bg-blue-50 dark:bg-sky-950/50 text-blue-700 dark:text-sky-300 border-blue-200 dark:border-sky-500/35'
+                : eventsAnalysis.sotp_impact.estimated_enterprise_value_delta_pct < 0
+                  ? 'bg-blue-50 dark:bg-sky-950/50 text-blue-700 dark:text-sky-300 border-blue-200 dark:border-sky-500/35'
+                  : FLAT_TONE_BADGE
             }`}>
               企业价值预估变动: {eventsAnalysis.sotp_impact.estimated_enterprise_value_delta_pct > 0 ? '+' : ''}
               {formatPct(eventsAnalysis.sotp_impact.estimated_enterprise_value_delta_pct, { digits: 2 })}

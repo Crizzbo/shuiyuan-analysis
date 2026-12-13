@@ -1,5 +1,5 @@
 import type { BatchQuoteCollectedItem, StreamChunkStatusData, StreamFullUniverseData } from '../../types/api'
-import { formatDeviceTime, formatNumber, formatPct } from '../../utils/format'
+import { FLAT_TONE_BADGE, changeBadgeClass, changeDirection, formatDeviceTime, formatNumber, formatPct } from '../../utils/format'
 import {
   BarChartIcon,
   CheckIcon,
@@ -378,7 +378,7 @@ export function BatchQuotesWorkbench({
               </thead>
               <tbody className="divide-y divide-[var(--border-color)]/50 font-mono">
                 {filteredQuotes.map((item) => {
-                  const isUp = (item.change_percent ?? 0) >= 0
+                  const dir = changeDirection(item.change_percent)
                   return (
                     <tr key={`${item.market}-${item.ticker}`} className="hover:bg-sky-50/40 dark:hover:bg-sky-900/20 transition-colors">
                       <td className="py-2.5 px-3 font-bold text-[var(--text-primary)]">
@@ -392,8 +392,8 @@ export function BatchQuotesWorkbench({
                       <td className="py-2.5 px-3 text-[var(--text-secondary)] font-sans max-w-[200px] truncate">{item.company_name}</td>
                       <td className="py-2.5 px-3 text-right font-black text-[var(--text-primary)]">{item.formatted_price}</td>
                       <td className="py-2.5 px-3 text-right">
-                        <span className={`px-2 py-0.5 rounded text-xs font-bold ${isUp ? 'flame-badge' : 'frost-badge'}`}>
-                          {isUp ? '▲ ' : '▼ '}
+                        <span className={`px-2 py-0.5 rounded text-xs font-bold border ${dir ? changeBadgeClass(dir) : FLAT_TONE_BADGE}`}>
+                          {dir === 'up' ? '▲ ' : dir === 'down' ? '▼ ' : ''}
                           {formatPct(item.change_percent, { digits: 2, signed: true })}
                         </span>
                       </td>

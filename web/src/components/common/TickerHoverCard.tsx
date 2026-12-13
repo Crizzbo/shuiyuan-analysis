@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { Sparkline } from './Sparkline'
 import { api } from '../../services/api'
 import type { TickerSparklineData } from '../../types/api'
-import { extractCanonicalTicker, formatMoney, formatPct } from '../../utils/format'
+import { changeDirection, changeToneClass, extractCanonicalTicker, formatMoney, formatPct } from '../../utils/format'
 import { useCompanyNames } from '../../services/companyNames'
 
 const sparkCache = new Map<string, TickerSparklineData>()
@@ -143,7 +143,7 @@ export const TickerHoverCard: React.FC<TickerHoverCardProps> = ({
     liveSpark?.change_percent !== null && liveSpark?.change_percent !== undefined
       ? liveSpark.change_percent
       : null
-  const isUp = (displayChangePct ?? 0) >= 0
+  const dir = changeDirection(displayChangePct)
   const sym = market === 'JP' ? '¥' : '$'
   const sparkData =
     liveSpark?.sparkline_data && liveSpark.sparkline_data.length >= 3
@@ -206,11 +206,7 @@ export const TickerHoverCard: React.FC<TickerHoverCardProps> = ({
               </div>
               <div
                 className={`text-xs font-mono font-semibold ${
-                  displayChangePct === null
-                    ? 'text-[var(--text-muted)]'
-                    : isUp
-                      ? 'text-rose-600 dark:text-rose-400'
-                      : 'text-blue-600 dark:text-sky-400'
+                  dir === null ? 'text-[var(--text-muted)]' : changeToneClass(dir)
                 }`}
               >
                 {displayChangePct !== null
@@ -226,7 +222,7 @@ export const TickerHoverCard: React.FC<TickerHoverCardProps> = ({
                   currencySymbol={sym}
                   width={68}
                   height={22}
-                  trend={isUp ? 'up' : 'down'}
+                  trend={dir === 'up' ? 'up' : dir === 'down' ? 'down' : 'neutral'}
                   showAnchor={false}
                 />
                 {liveSpark?.sparkline_period && (

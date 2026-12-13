@@ -4,7 +4,7 @@ import { Pagination } from '../Pagination'
 import { mosBadge, trendBadge } from '../../utils/marketTone'
 import { ValuationIndexPill } from '../common'
 import { valuationIndexNote, valuationIndexState } from '../../utils/valuationIndex'
-import { formatMoney, formatMultiple, formatNumber, formatPct } from '../../utils/format'
+import { changeToneClass, formatMoney, formatMultiple, formatNumber, formatPct } from '../../utils/format'
 
 interface CandidateListSidebarProps {
   candidatesData: CandidatesData | null
@@ -372,11 +372,7 @@ export function CandidateListSidebar({
                         </span>
                         {item.change_percent != null && Number.isFinite(item.change_percent) && (
                           <span
-                            className={`text-xs font-bold ${
-                              item.change_percent >= 0
-                                ? 'text-rose-600 dark:text-rose-400'
-                                : 'text-blue-600 dark:text-sky-400'
-                            }`}
+                            className={`text-xs font-bold ${changeToneClass(item.change_percent)}`}
                           >
                             {item.change_percent >= 0 ? '+' : ''}{formatPct(Number(item.change_percent), { digits: 2 })}
                           </span>

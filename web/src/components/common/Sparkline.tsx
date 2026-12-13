@@ -75,8 +75,11 @@ export const Sparkline: React.FC<SparklineProps> = ({
   }
 
   const isMultiPoint = cleanData.length >= 3
-  const isUp = trend ? trend === 'up' : cleanData[cleanData.length - 1] >= cleanData[0]
-  const strokeColor = trend === 'neutral' ? '#64748b' : isUp ? '#dc2626' : '#2563eb'
+  const first = cleanData[0]
+  const last = cleanData[cleanData.length - 1]
+  // 首尾相同（涨跌恰好为 0）按“平”画中性灰，与全站涨跌配色一致
+  const dir = trend ?? (last > first ? 'up' : last < first ? 'down' : 'neutral')
+  const strokeColor = dir === 'neutral' ? '#64748b' : dir === 'up' ? '#dc2626' : '#2563eb'
   const gradientId = `spark-grad-${uid}`
   const activePt = hoverIdx !== null ? points.coords[hoverIdx] : points.lastPt
 

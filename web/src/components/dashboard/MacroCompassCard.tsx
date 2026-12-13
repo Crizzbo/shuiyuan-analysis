@@ -1,5 +1,5 @@
 import type { HolisticMarketSynthesis, MarketQuoteItem, MarketRegimeData, QuoteFreshness } from '../../types/api'
-import { MISSING_VALUE, formatMoney } from '../../utils/format'
+import { MISSING_VALUE, changeBadgeClass, directionFromFlag, formatMoney } from '../../utils/format'
 import { MarketVerdictPanel } from './MarketVerdictPanel'
 import {
   CompassIcon,
@@ -113,8 +113,7 @@ export function MacroCompassCard({
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {benchmarkIndices.map((idx) => {
             const q = idx.quote
-            const noDirection = idx.is_up == null  // 没有涨跌读数：不着涨跌色
-            const isUp = idx.is_up === true
+            const dir = directionFromFlag(idx.is_up, idx.change_pct)  // 没有涨跌读数为 null：不着涨跌色；恰好为 0 为平
             const chgPct = idx.change_pct || MISSING_VALUE
 
             return (
@@ -130,7 +129,7 @@ export function MacroCompassCard({
                   }
                 }}
                 title={onSelectTicker ? `点击下钻分析 ${idx.ticker} (${idx.nameZh})` : undefined}
-                className={`ice-block ${noDirection ? '' : isUp ? 'flame-surge' : 'frost-crystal'} ${onSelectTicker ? 'cursor-pointer hover:ring-1 hover:ring-sky-400/60' : ''} rounded-xl p-3.5 flex flex-col justify-between transition-all group relative`}
+                className={`ice-block ${dir === 'up' ? 'flame-surge' : dir === 'down' ? 'frost-crystal' : ''} ${onSelectTicker ? 'cursor-pointer hover:ring-1 hover:ring-sky-400/60' : ''} rounded-xl p-3.5 flex flex-col justify-between transition-all group relative`}
               >
                 <div>
                   <div className="flex items-center justify-between gap-1">
@@ -190,9 +189,9 @@ export function MacroCompassCard({
 
                   <div className="flex items-center justify-between gap-2 mt-1 text-xs font-mono font-bold">
                     <span className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded border shrink-0 ${
-                      noDirection ? 'border-[var(--border-color)] text-[var(--text-muted)]' : isUp ? 'flame-badge font-black' : 'frost-badge font-bold'
+                      dir === null ? 'border-[var(--border-color)] text-[var(--text-muted)]' : `${changeBadgeClass(dir)} ${dir === 'up' ? 'font-black' : 'font-bold'}`
                     }`}>
-                      {noDirection ? null : isUp ? <TrendUpIcon className="w-2.5 h-2.5 stroke-[3] text-rose-600" /> : <TrendDownIcon className="w-2.5 h-2.5 stroke-[3] text-blue-600" />}
+                      {dir === 'up' ? <TrendUpIcon className="w-2.5 h-2.5 stroke-[3] text-rose-600" /> : dir === 'down' ? <TrendDownIcon className="w-2.5 h-2.5 stroke-[3] text-blue-600" /> : null}
                       <span>{chgPct}</span>
                     </span>
                     {(() => {
@@ -210,7 +209,7 @@ export function MacroCompassCard({
                             currencySymbol={idx.symbol}
                             width={68}
                             height={22}
-                            trend={isUp ? 'up' : 'down'}
+                            trend={dir === 'up' ? 'up' : dir === 'down' ? 'down' : 'neutral'}
                             showAnchor={false}
                           />
                         </div>

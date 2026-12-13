@@ -1,6 +1,6 @@
 import type { MarketStatisticsData } from '../../types/api'
 import type { BreadthTone } from '../../types/dashboard'
-import { MISSING_VALUE, formatNumber, changeToneClass } from '../../utils/format'
+import { FLAT_TONE_BADGE, MISSING_VALUE, formatNumber, changeBadgeClass, changeToneClass, directionFromFlag } from '../../utils/format'
 import {
   BarChartIcon,
   InfoTooltip,
@@ -48,7 +48,7 @@ function sampledCount(ad: AdvanceDecline): number {
   return ad.advancers + ad.decliners + ad.unchanged
 }
 
-/** 中位数涨幅：带正负号的百分比才着色，0 为中性灰；没有读数时显示“—” */
+/** 中位数涨幅：正为红、负为蓝、恰好为 0 为中性灰；没有读数时显示“—” */
 function MedianBadge({ name, ad }: { name: string; ad: AdvanceDecline }) {
   const raw = ad.median_return_pct
   const num = sampledCount(ad) > 0 ? Number.parseFloat(raw) : Number.NaN
@@ -58,7 +58,7 @@ function MedianBadge({ name, ad }: { name: string; ad: AdvanceDecline }) {
       ? 'text-rose-600 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-500/35'
       : num < 0
         ? 'text-blue-600 dark:text-sky-300 bg-blue-50 dark:bg-sky-950/50 border-blue-200 dark:border-sky-500/35'
-        : 'text-[var(--text-secondary)] bg-[var(--surface-color)] border-[var(--border-color)]'
+        : FLAT_TONE_BADGE
   return (
     <span className={`px-2 py-0.5 rounded border ${tone}`}>
       {name} {Number.isFinite(num) ? raw : MISSING_VALUE}
@@ -80,7 +80,7 @@ function AdvanceDeclineBlock({ code, name, ad }: { code: string; name: string; a
             {name}当日涨跌统计（{hasSample ? `${formatNumber(sampled, { digits: 0 })} 只有行情` : '没有可统计的行情'}）
           </span>
         </span>
-        <span className={`font-mono font-bold ${!hasSample || ad.ad_ratio == null ? 'text-[var(--text-muted)]' : changeToneClass(ad.ad_ratio >= 1.0)}`}>
+        <span className={`font-mono font-bold ${!hasSample || ad.ad_ratio == null ? 'text-[var(--text-muted)]' : changeToneClass(ad.ad_ratio - 1)}`}>
           涨跌比: {hasSample && ad.ad_ratio != null ? ad.ad_ratio : MISSING_VALUE}
         </span>
       </div>
@@ -188,9 +188,9 @@ export function MarketBreadthAndSectorsCard({
             {(() => {
               const maxBucketPct = Math.max(1, ...histogram.map((b) => b.pct || 0))
               return histogram.map((bucket) => {
-                const isUp = bucket.tone === 'up'
-                const barColor = isUp ? 'bg-rose-500' : 'bg-blue-500'
-                const textColor = changeToneClass(isUp)
+                const dir = bucket.tone === 'up' ? 'up' : bucket.tone === 'down' ? 'down' : 'flat'
+                const barColor = dir === 'up' ? 'bg-rose-500' : dir === 'down' ? 'bg-blue-500' : 'bg-slate-400'
+                const textColor = changeToneClass(dir)
                 const barHeightPct =
                   bucket.pct <= 0 ? 4 : Math.max(12, Math.round((bucket.pct / maxBucketPct) * 100))
                 return (
@@ -244,10 +244,12 @@ export function MarketBreadthAndSectorsCard({
         </div>
 
         <div className="space-y-2">
-          {sectors.map((sec) => (
+          {sectors.map((sec) => {
+            const dir = directionFromFlag(sec.is_up, sec.return_pct)
+            return (
             <div
               key={sec.id}
-              className={`ice-block ${sec.is_up == null ? '' : sec.is_up ? 'flame-surge' : 'frost-crystal'} rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 transition-all shadow-2xs`}
+              className={`ice-block ${dir === 'up' ? 'flame-surge' : dir === 'down' ? 'frost-crystal' : ''} rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 transition-all shadow-2xs`}
             >
               {/* 左：排名与板块名称 */}
               <div className="flex items-center gap-3 min-w-[200px]">
@@ -311,16 +313,17 @@ export function MarketBreadthAndSectorsCard({
                 </div>
                 <div className="min-w-[80px] text-right">
                   <span className={`inline-block px-2.5 py-1 rounded-lg text-xs font-black font-mono border ${
-                    sec.is_up == null
+                    dir === null
                       ? 'border-[var(--border-color)] text-[var(--text-muted)] font-normal'
-                      : sec.is_up ? 'flame-badge font-black' : 'frost-badge font-bold'
+                      : `${changeBadgeClass(dir)} ${dir === 'up' ? 'font-black' : 'font-bold'}`
                   }`}>
                     {sec.return_formatted}
                   </span>
                 </div>
               </div>
             </div>
-          ))}
+            )
+          })}
         </div>
       </div>
 
