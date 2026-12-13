@@ -297,8 +297,15 @@ def build_growth_and_discount_scenarios(
             f"高杠杆保守校准：净负债/市值比 {(float(net_debt or 0.0) / max(market_equity, 1.0)) * 100:.0f}% 偏高，下调永续增速并设定风险折现率 {base_r * 100:.1f}%"
         )
 
-    if base_term_g >= min(base_r, base_terminal_r):
-        base_term_g = round(min(base_r, base_terminal_r) - gap, 3)
+    # 永续增速与折现率至少差 min_gap_over_terminal_growth：用户手填的两项太接近时终值会被放大到不合理
+    if base_term_g > min(base_r, base_terminal_r) - gap + 1e-9:
+        capped = round(min(base_r, base_terminal_r) - gap, 4)
+        if adj_terminal_growth is not None or adj_discount_rate is not None:
+            diagnostics.append(
+                f"永续增速 {base_term_g * 100:.2f}% 与折现率 {min(base_r, base_terminal_r) * 100:.2f}% 相差不足 "
+                f"{gap * 100:.1f} 个百分点，按 {capped * 100:.2f}% 计算"
+            )
+        base_term_g = capped
 
     cons_term_g = opt_term_g = base_term_g
     cons_r = opt_r = base_r

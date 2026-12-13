@@ -26,5 +26,31 @@ class TestBreadthRegimeUsesSharedBands(unittest.TestCase):
         self.assertEqual(reading_band(rules, "us_ad", 1.0)["label"], "涨跌大致相当")
 
 
+class TestUserTerminalGrowthKeepsGap(unittest.TestCase):
+    def _run(self, **kw):
+        from financial_core.engines.valuation_corridor_builder import build_growth_and_discount_scenarios
+        diag = []
+        args = dict(clean_ticker="TEST", market="US", industry_id="software", rev=1000.0, op_inc=200.0,
+                    net_debt=0.0, market_equity=5000.0, risk_free_rate=0.04, base_wacc=0.09, long_run_wacc=0.09,
+                    base_terminal_wacc=0.09, long_run_terminal_wacc=0.09, raw_growth=[0.05] * 5,
+                    raw_rev_cagr=0.05, raw_fcf_cagr=0.05, adj_discount_rate=None, adj_terminal_growth=None,
+                    diagnostics=diag)
+        args.update(kw)
+        return build_growth_and_discount_scenarios(**args), diag
+
+    def _terminal(self, res):
+        return res["base_terminal_growth"]
+
+    def test_too_close_user_inputs_are_capped_and_explained(self) -> None:
+        res, diag = self._run(adj_discount_rate=0.05, adj_terminal_growth=0.045)
+        self.assertAlmostEqual(self._terminal(res), 0.035, places=4)
+        self.assertTrue(any("相差不足" in d for d in diag), diag)
+
+    def test_default_path_unchanged(self) -> None:
+        res, diag = self._run()
+        self.assertAlmostEqual(self._terminal(res), 0.025, places=4)
+        self.assertFalse(any("相差不足" in d for d in diag))
+
+
 if __name__ == "__main__":
     unittest.main()
