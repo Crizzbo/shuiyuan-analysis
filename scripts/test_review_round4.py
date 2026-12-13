@@ -52,5 +52,14 @@ class TestUserTerminalGrowthKeepsGap(unittest.TestCase):
         self.assertFalse(any("相差不足" in d for d in diag))
 
 
+class TestCollectionProgressHasNoMadeUpNumbers(unittest.TestCase):
+    def test_no_default_hundred_batches_and_no_file_path(self) -> None:
+        text = (ROOT / "web/src/components/collection/BatchQuotesWorkbench.tsx").read_text(encoding="utf-8")
+        self.assertNotIn("?? 100", text)
+        self.assertNotIn("|| 100", text)
+        self.assertNotIn("data/google-finance", text)
+        self.assertNotIn("next_chunk_to_process ?? 1", text)
+
+
 if __name__ == "__main__":
     unittest.main()

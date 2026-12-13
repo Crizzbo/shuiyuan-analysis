@@ -1,5 +1,5 @@
 import type { BatchQuoteCollectedItem, StreamChunkStatusData, StreamFullUniverseData } from '../../types/api'
-import { FLAT_TONE_BADGE, changeBadgeClass, changeDirection, formatDeviceTime, formatNumber, formatPct } from '../../utils/format'
+import { FLAT_TONE_BADGE, MISSING_VALUE, changeBadgeClass, changeDirection, formatDeviceTime, formatNumber, formatPct } from '../../utils/format'
 import {
   BarChartIcon,
   CheckIcon,
@@ -252,24 +252,24 @@ export function BatchQuotesWorkbench({
 
           <div className="flex items-center gap-2 text-xs">
             <span className="text-xs font-mono text-[var(--text-secondary)] bg-[var(--surface-color)] border border-[var(--border-color)] px-2.5 py-1 rounded-lg">
-              已保存报价: <strong className="text-emerald-600 dark:text-emerald-400">{streamStatus?.total_tickers_archived ?? 0}</strong> 条
+              已保存报价: <strong className="text-emerald-600 dark:text-emerald-400">{streamStatus ? formatNumber(streamStatus.total_tickers_archived) : MISSING_VALUE}</strong> 条
             </span>
             <span className="text-xs font-mono text-[var(--text-secondary)] bg-[var(--surface-color)] border border-[var(--border-color)] px-2.5 py-1 rounded-lg">
-              已完成批次: <strong className="text-sky-600 dark:text-sky-400">{streamStatus?.completed_chunks_count ?? 0}</strong> / {streamStatus?.total_chunks_available ?? 100}
+              已完成批次: <strong className="text-sky-600 dark:text-sky-400">{streamStatus ? streamStatus.completed_chunks_count : MISSING_VALUE}</strong> / {streamStatus?.total_chunks_available || MISSING_VALUE}
             </span>
           </div>
         </div>
 
-        {streamStatus && (
+        {streamStatus && streamStatus.total_chunks_available > 0 && (
           <div className="space-y-1">
             <div className="flex justify-between items-center text-xs font-mono text-[var(--text-muted)]">
               <span>批次进度: {streamStatus.completed_chunks_count} / {streamStatus.total_chunks_available} 批</span>
-              <span>{Math.round(((streamStatus.completed_chunks_count || 0) / (streamStatus.total_chunks_available || 100)) * 100)}%</span>
+              <span>{Math.round(((streamStatus.completed_chunks_count || 0) / streamStatus.total_chunks_available) * 100)}%</span>
             </div>
             <div className="w-full bg-slate-200/70 dark:bg-slate-800 rounded-full h-2 overflow-hidden">
               <div
                 className="bg-gradient-to-r from-sky-500 to-indigo-600 h-2 rounded-full transition-all duration-500"
-                style={{ width: `${Math.min(100, Math.round(((streamStatus.completed_chunks_count || 0) / (streamStatus.total_chunks_available || 100)) * 100))}%` }}
+                style={{ width: `${Math.min(100, Math.round(((streamStatus.completed_chunks_count || 0) / streamStatus.total_chunks_available) * 100))}%` }}
               />
             </div>
           </div>
@@ -279,7 +279,7 @@ export function BatchQuotesWorkbench({
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[var(--text-muted)]">下次从这里开始:</span>
             <span className="font-mono font-bold text-sky-700 dark:text-sky-300 bg-sky-100/80 dark:bg-sky-900/50 border border-sky-200/70 dark:border-sky-500/30 px-2 py-0.5 rounded-md">
-              第 {streamStatus?.next_chunk_to_process ?? 1} 批（全市场 {formatNumber(totalUniverse)} 家上市公司）
+              第 {streamStatus?.next_chunk_to_process ?? MISSING_VALUE} 批（全市场 {formatNumber(totalUniverse)} 家上市公司）
             </span>
             <span className="text-xs text-[var(--text-muted)]">
               · 最近一次运行: {streamStatus?.last_run_at ? formatDeviceTime(streamStatus.last_run_at) : '尚未运行'}
@@ -301,7 +301,7 @@ export function BatchQuotesWorkbench({
               </span>
             </div>
             <div className="text-xs text-[var(--text-muted)] font-mono">
-              最新检查点已保存至 data/google-finance/manifests/stream_chunk_checkpoint.json
+              进度已保存，下次从停下的批次接着更新
             </div>
           </div>
         )}
