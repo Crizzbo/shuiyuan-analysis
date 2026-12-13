@@ -111,6 +111,7 @@ def _statements(nf: NormalizedCompanyFacts, official: bool) -> StatementsFact:
         state=FactState.AVAILABLE, grade=StatementGrade.OFFICIAL if official else StatementGrade.UNVERIFIED,
         period_end=nf.period_end or None, source=_FILING_NUMBER.sub(r"（文件编号 \1）", nf.source_filing or ""),
         balanced=nf.is_balanced, current=current, prior=prior,
+        debt_basis=str(nf.normalized_table.get("total_debt_basis") or ""),
         note="" if official else "人工整理稿，未与官方原件核对",
     )
 

@@ -103,6 +103,7 @@ class SecExtractedFinancialFacts:
     revenue_cagr_3y: Optional[float] = None
     fcf_cagr_3y: Optional[float] = None
     intangible_capex: Optional[float] = None
+    total_debt_basis: str = _tags.DEBT_BASIS_NOT_REPORTED  # 有息负债合计的得出方式，取值见 sec_xbrl_tags.DEBT_BASIS_*
     operating_income_basis: str = "REPORTED"  # REPORTED：年报单列；PRETAX_PLUS_INTEREST：未单列，按税前利润 + 利息费用推算
 
 
@@ -125,14 +126,11 @@ class OfficialSecEdgarCollector:
     CAPEX_TAGS = _tags.CAPEX_TAGS
     INTANGIBLE_CAPEX_TAGS = _tags.INTANGIBLE_CAPEX_TAGS
     CASH_TAGS = _tags.CASH_TAGS
-    TOTAL_DEBT_TAGS = _tags.TOTAL_DEBT_TAGS
     SHARES_TAGS = _tags.SHARES_TAGS
     INVENTORY_TAGS = _tags.INVENTORY_TAGS
     TAX_EXPENSE_TAGS = _tags.TAX_EXPENSE_TAGS
     PRETAX_INCOME_TAGS = _tags.PRETAX_INCOME_TAGS
     INTEREST_EXPENSE_TAGS = _tags.INTEREST_EXPENSE_TAGS
-    SHORT_TERM_DEBT_TAGS = _tags.SHORT_TERM_DEBT_TAGS
-    LONG_TERM_DEBT_TAGS = _tags.LONG_TERM_DEBT_TAGS
     DEPRECIATION_TAGS = _tags.DEPRECIATION_TAGS
     AR_TAGS = _tags.AR_TAGS
     CURRENT_ASSETS_TAGS = _tags.CURRENT_ASSETS_TAGS
@@ -461,7 +459,9 @@ class OfficialSecEdgarCollector:
         capex_val = abs(_series_val_for_date(capex_series, best_end, strict=False) or 0.0)
         cash_series = {d: v for d, v in get_all_series(cls.CASH_TAGS).items() if tot_a <= 0 or 0.0 <= v[0] <= tot_a * 1.05}
         cash_val = _series_val_for_date(cash_series, best_end, strict=False) or 0.0
-        debt_val = get_best_flow_for_date(cls.TOTAL_DEBT_TAGS, best_end)
+        # 有息负债：同一报表日的各组科目按含义相加（口径见 sec_xbrl_tags.compose_debt），不跨日期借数
+        debt = _tags.compose_debt(lambda tag_group: get_optional_for_date(tag_group, best_end))
+        debt_val = float(debt.total or 0.0)
         inv_val = get_best_flow_for_date(cls.INVENTORY_TAGS, best_end)
 
         # 稀释股数：合并 ifrs-full、dei 与 us-gaap，严限 <=400 天内匹配；若维度拆分缺档则通过同区间分红/EPS精确反推，末位兜底最近期 10-Q/6-K 股本
@@ -508,10 +508,7 @@ class OfficialSecEdgarCollector:
             op_inc_val = float(pretax_inc) + float(interest_exp or 0.0)
             op_inc_basis = "PRETAX_PLUS_INTEREST"
 
-        st_debt = get_optional_for_date(cls.SHORT_TERM_DEBT_TAGS, best_end)
-        lt_debt = get_optional_for_date(cls.LONG_TERM_DEBT_TAGS, best_end)
-        if debt_val <= 0.0 and ((st_debt or 0.0) + (lt_debt or 0.0)) > 0.0:
-            debt_val = float(st_debt or 0.0) + float(lt_debt or 0.0)
+        st_debt, lt_debt = debt.short_term, debt.long_term
 
         dep_val = get_optional_for_date(cls.DEPRECIATION_TAGS, best_end)
         ar_val = get_optional_for_date(cls.AR_TAGS, best_end)
@@ -554,7 +551,7 @@ class OfficialSecEdgarCollector:
         ca_prior = get_optional_for_date(cls.CURRENT_ASSETS_TAGS, prior_end) if prior_end else None
         cl_prior = get_optional_for_date(cls.CURRENT_LIAB_TAGS, prior_end) if prior_end else None
         ppe_prior = get_optional_for_date(cls.PPE_NET_TAGS, prior_end) if prior_end else None
-        debt_prior = get_optional_for_date(cls.TOTAL_DEBT_TAGS, prior_end) if prior_end else None
+        debt_prior = _tags.compose_debt(lambda tag_group: get_optional_for_date(tag_group, prior_end)).total if prior_end else None
 
         # 6. 历史 3 年 / 2 年复合增长率 CAGR（用于代替 DCF 硬编码增速阶梯）
         rev_cagr_3y: Optional[float] = None
@@ -610,6 +607,7 @@ class OfficialSecEdgarCollector:
             free_cash_flow=fcf_val,
             cash_and_equivalents=cash_val,
             total_debt=debt_val,
+            total_debt_basis=debt.basis,
             diluted_shares=shares_val,
             inventory=inv_val,
             balance_sheet_diff=best_diff,
@@ -691,6 +689,7 @@ class OfficialSecEdgarCollector:
             "free_cash_flow": facts.free_cash_flow,
             "cash": facts.cash_and_equivalents,
             "total_debt": facts.total_debt,
+            "total_debt_basis": facts.total_debt_basis,
             "shares": facts.diluted_shares,
             "balance_sheet_balanced": facts.is_balanced,
             "balance_sheet_abs_diff": facts.balance_sheet_diff,

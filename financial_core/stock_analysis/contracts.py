@@ -101,6 +101,7 @@ class StatementsFact:
     current: Mapping[str, Optional[float]] = field(default_factory=dict)
     prior: Mapping[str, Optional[float]] = field(default_factory=dict)
     note: str = ""
+    debt_basis: str = ""  # 有息负债合计的得出方式（财报摘录给出）；来源没有说明时为空
 
 
 @dataclass(frozen=True)

@@ -112,8 +112,8 @@ class TestNewlyArchivedNames(unittest.TestCase):
         from financial_core.engines import sec_xbrl_tags as tags
         from financial_core.engines.industry_taxonomy_bridge import IndustryTaxonomyBridge
         self.assertEqual(IndustryTaxonomyBridge().resolve_industry_from_ticker_or_sector("B", "").industry_id, "mining")
-        self.assertIn("LongtermBorrowings", tags.LONG_TERM_DEBT_TAGS)
-        self.assertIn("CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings", tags.SHORT_TERM_DEBT_TAGS)
+        self.assertIn("LongtermBorrowings", tags.LONG_DEBT_NONCURRENT_TAGS)
+        self.assertIn("CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings", tags.DEBT_CURRENT_ALL_TAGS)
 
 
 if __name__ == "__main__":

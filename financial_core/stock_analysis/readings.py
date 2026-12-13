@@ -271,13 +271,9 @@ def net_cash(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Reading:
     cur, _, lacking, used = _take(pack, rules, ("cash", "total_debt"))
     if lacking:
         return missing(rule, lacking)
-    debt, caveats = cur["total_debt"], ["只计现金及现金等价物，短期理财与有价证券未计入"]
-    # 财报摘录的合计数有时只含一年以上的部分：短期与长期两项都有且相加更大时，按相加的口径算并写明
-    parts, _, no_split, split_used = _take(pack, rules, ("short_term_debt", "long_term_debt"))
-    if not no_split and sum(parts.values()) > debt * (1.0 + rules.thresholds["debt_parts_tolerance"]):
-        debt, used = sum(parts.values()), [used[0], *split_used]
-        caveats.append("财报摘录的有息负债合计小于短期与长期之和，合计数可能漏了一年内到期的部分，这里按两项相加计算")
-    value = cur["cash"] - debt
+    # 合计的口径在财报摘录处统一得出；合计可能不完整时，摘录会给出得出方式，这里照登记的说明写明
+    caveats = ["只计现金及现金等价物，短期理财与有价证券未计入", rules.labels["debt_basis_notes"].get(pack.statements.debt_basis, "")]
+    value = cur["cash"] - cur["total_debt"]
     verdict, text = (Verdict.GOOD, "账上现金多于有息负债") if value >= 0 else (Verdict.NEUTRAL, "有息负债多于账上现金")
     return computed(pack, rule, value, verdict, text, inputs=used, caveats=caveats,
                     explanation="现金及现金等价物减有息负债")
@@ -332,6 +328,9 @@ def volatility(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Reading:
 
 @register("default_distance")
 def default_distance(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Reading:
+    total_debt = pack.statements.current.get("total_debt")
+    if total_debt is not None and total_debt <= 0:
+        return not_applicable(rule, "财报没有列示有息负债，不存在债务违约问题")
     cur, _, lacking, used = _take(pack, rules, ("diluted_shares", "short_term_debt", "long_term_debt"))
     vol = _volatility_of(pack, rules)
     if pack.quote.state is FactState.MISSING or pack.quote.price is None:

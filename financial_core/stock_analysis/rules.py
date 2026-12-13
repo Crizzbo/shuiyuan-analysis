@@ -18,7 +18,7 @@ RULES_PATH = Path(__file__).resolve().parents[2] / "config" / "stock_analysis_ru
 STATEMENT_NEEDS = ("OFFICIAL", "ANY", "NONE")
 UNITS = ("pct", "days", "money", "price", "times", "score", "count", "docs")
 THRESHOLD_KEYS = (
-    "bars_stale_after_days", "debt_parts_tolerance", "bars_quote_ratio_min", "bars_quote_ratio_max", "bars_min_for_trend", "volatility_window", "trading_days_per_year",
+    "bars_stale_after_days", "bars_quote_ratio_min", "bars_quote_ratio_max", "bars_min_for_trend", "volatility_window", "trading_days_per_year",
     "cash_conversion_good", "cash_conversion_watch", "events_shown", "events_kept", "disclosure_lookback_days",
 )
 
@@ -109,6 +109,9 @@ def parse_rules(raw: Dict[str, Any]) -> RuleBook:
                 "disclosure_stances": {"alert", "watch", "neutral"}}
     if not isinstance(labels.get("quote_sources"), dict) or not labels.get("unknown_quote_source"):
         raise ValueError("个股分析规则表 labels 缺少 quote_sources 或 unknown_quote_source")
+    notes = labels.get("debt_basis_notes")
+    if not isinstance(notes, dict) or not all(isinstance(v, str) and v for v in notes.values()):
+        raise ValueError("个股分析规则表 labels.debt_basis_notes 缺失或含空文字")
     for name, keys in required.items():
         table = labels.get(name) or {}
         if not keys <= set(table) or not all(isinstance(v, str) and v for v in table.values()):

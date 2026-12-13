@@ -3,7 +3,7 @@
 从 sec_edgar_collector 剥离的权威 XBRL 标签优先级字典，按报表精确程度降序排列。
 """
 
-from typing import Tuple
+from typing import Callable, NamedTuple, Optional, Tuple
 
 REVENUE_TAGS: Tuple[str, ...] = (
     "Revenues",
@@ -89,18 +89,6 @@ CASH_TAGS: Tuple[str, ...] = (
     "Cash",
 )
 
-TOTAL_DEBT_TAGS: Tuple[str, ...] = (
-    "LongTermDebtAndFinanceLeaseObligationsIncludingCurrentMaturities",
-    "DebtAndFinanceLeaseObligations",
-    "DebtAndCapitalLeaseObligations",
-    "LongTermDebtAndCapitalLeaseObligations",
-    "LongTermDebtNoncurrent",
-    "LongTermDebt",
-    "Borrowings",
-    "NoncurrentBorrowings",
-    "CurrentBorrowings",
-)
-
 SHARES_TAGS: Tuple[str, ...] = (
     "WeightedAverageNumberOfDilutedSharesOutstanding",
     "WeightedAverageNumberOfOrdinarySharesIssued",
@@ -136,21 +124,153 @@ INTEREST_EXPENSE_TAGS: Tuple[str, ...] = (
     "InterestAndDebtExpense",
 )
 
-SHORT_TERM_DEBT_TAGS: Tuple[str, ...] = (
+# —— 有息负债：按含义分组 ——
+# 记 短借 = 短期借款（不含长期债务到期部分）；到期 = 长期债务一年内到期部分；长期 = 一年以上的长期债务。
+# 则 一年内到期合计 = 短借 + 到期；长期债务含到期 = 长期 + 到期；有息负债合计 = 短借 + 到期 + 长期。
+# 同组科目含义相同、只是包含范围有宽有窄（如是否含融资租赁），组内取最大的一个。
+# 合计由 compose_debt 得出，不在含义不同的科目之间“取第一个”。
+DEBT_ALL_TAGS: Tuple[str, ...] = (  # 已是合计：短期 + 长期
+    "DebtAndFinanceLeaseObligations",
+    "DebtAndCapitalLeaseObligations",
+    "DebtLongtermAndShorttermCombinedAmount",
+    "Borrowings",  # IFRS
+)
+DEBT_CURRENT_ALL_TAGS: Tuple[str, ...] = (  # 一年内到期合计：短借 + 到期
     "DebtCurrent",
-    "ShortTermBorrowings",
-    "LongTermDebtCurrent",
-    "CurrentBorrowings",
     "CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings",  # IFRS（如巴里克 40-F）
 )
-
-LONG_TERM_DEBT_TAGS: Tuple[str, ...] = (
+SHORT_BORROWINGS_TAGS: Tuple[str, ...] = (  # 短借
+    "ShortTermBorrowings",
+    "ShortTermBankLoansAndNotesPayable",
+    "CommercialPaper",
+    "OtherShortTermBorrowings",
+    "CurrentBorrowings",    # IFRS
+    "ShorttermBorrowings",  # IFRS
+)
+LONG_DEBT_CURRENT_PORTION_TAGS: Tuple[str, ...] = (  # 到期
+    "LongTermDebtCurrent",
+    "LongTermDebtAndCapitalLeaseObligationsCurrent",
+    "CurrentPortionOfLongtermBorrowings",  # IFRS
+)
+LONG_DEBT_NONCURRENT_TAGS: Tuple[str, ...] = (  # 长期
     "LongTermDebtNoncurrent",
     "LongTermDebtAndCapitalLeaseObligations",
-    "LongTermDebt",
     "NoncurrentBorrowings",
     "LongtermBorrowings",  # IFRS（如巴里克 40-F）
 )
+LONG_DEBT_WITH_CURRENT_TAGS: Tuple[str, ...] = (  # 长期债务含到期：长期 + 到期
+    "LongTermDebtAndFinanceLeaseObligationsIncludingCurrentMaturities",
+    "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities",
+    "LongTermDebt",
+)
+# 单项债务工具：有的公司不列示上面的汇总科目，只按工具列示。各工具之间可能互相包含，
+# 所以不相加，只取其中最大的一项，当作“至少有这么多”。
+DEBT_INSTRUMENT_CURRENT_TAGS: Tuple[str, ...] = (
+    "ConvertibleDebtCurrent", "SeniorNotesCurrent", "NotesPayableCurrent", "LoansPayableCurrent",
+    "NotesAndLoansPayableCurrent", "LineOfCreditCurrent",
+)
+DEBT_INSTRUMENT_NONCURRENT_TAGS: Tuple[str, ...] = (
+    "ConvertibleDebtNoncurrent", "ConvertibleLongTermNotesPayable", "SeniorLongTermNotes", "UnsecuredLongTermDebt",
+    "SecuredLongTermDebt", "LongTermNotesPayable", "LongTermLoansPayable", "LongTermNotesAndLoans",
+    "LongTermLineOfCredit", "OtherLongTermDebtNoncurrent",
+)
+DEBT_INSTRUMENT_ANY_TERM_TAGS: Tuple[str, ...] = (
+    "SeniorNotes", "UnsecuredDebt", "SecuredDebt", "ConvertibleDebt", "ConvertibleNotesPayable", "NotesPayable",
+    "LoansPayable", "NotesAndLoansPayable", "LineOfCredit", "OtherBorrowings", "SubordinatedDebt", "OtherLongTermDebt",
+)
+
+# 合计的得出方式（写入财报摘录结果，页面据此说明口径）
+DEBT_BASIS_REPORTED_TOTAL = "REPORTED_TOTAL"                    # 财报直接列示合计
+DEBT_BASIS_CURRENT_PLUS_NONCURRENT = "CURRENT_PLUS_NONCURRENT"  # 一年内到期 + 一年以上
+DEBT_BASIS_LONG_PLUS_SHORT = "LONG_WITH_CURRENT_PLUS_SHORT"     # 长期债务含到期 + 短期借款
+DEBT_BASIS_NONCURRENT_ONLY = "NONCURRENT_ONLY"                  # 只列示一年以上部分
+DEBT_BASIS_CURRENT_ONLY = "CURRENT_ONLY"                        # 只列示一年内到期部分
+DEBT_BASIS_SINGLE_INSTRUMENT = "SINGLE_INSTRUMENT"              # 只按单项债务工具列示，合计可能偏低
+DEBT_BASIS_NOT_REPORTED = "NOT_REPORTED"                        # 财报没有任何有息负债科目
+# 合计覆盖了全部有息负债的得出方式；其余方式的合计可能偏低，页面按规则表登记的说明提示
+DEBT_COMPLETE_BASES = (DEBT_BASIS_REPORTED_TOTAL, DEBT_BASIS_CURRENT_PLUS_NONCURRENT, DEBT_BASIS_LONG_PLUS_SHORT)
+DEBT_SPLIT_TOLERANCE = 0.02  # 期限拆分两项相加与合计的差在此比例以内才给出拆分（差额多为未摊销的发行费用与折价）
+
+
+class DebtFigures(NamedTuple):
+    """同一个资产负债表日的有息负债。拆不出来的项为 None，不用零顶替。"""
+
+    total: Optional[float]       # 有息负债合计
+    short_term: Optional[float]  # 一年内到期（短期借款 + 长期债务到期部分）
+    long_term: Optional[float]   # 一年以上
+    basis: str                   # 合计的得出方式
+
+
+def compose_debt(value_of: Callable[[Tuple[str, ...]], Optional[float]]) -> DebtFigures:
+    """由同一报表日的各组科目得出有息负债合计与期限拆分。
+
+    value_of(科目) 返回这些科目在目标报表日的数，没有则返回 None；本函数逐个科目询问。
+    每个科目覆盖的都是全部有息负债的一部分，各种凑法通常只会少算，所以取其中最大的一种。
+    同一笔债务被标两次造成的多算由两条拦下：金额完全相同只算一次；凑出的合计超过负债合计时，
+    短期借款与长期债务到期部分改为只取较大的一项。年报、历史多年、最近季度三处摘录都调用本函数。
+    """
+    def widest(tags: Tuple[str, ...]) -> Optional[float]:
+        found = [v for v in (value_of((tag,)) for tag in tags) if v is not None]
+        return max(found) if found else None
+
+    def largest(*values: Optional[float]) -> Optional[float]:
+        found = [v for v in values if v is not None]
+        return max(found) if found else None
+
+    all_in = widest(DEBT_ALL_TAGS)
+    current_all = widest(DEBT_CURRENT_ALL_TAGS)
+    short_borrowings = widest(SHORT_BORROWINGS_TAGS)
+    current_portion = widest(LONG_DEBT_CURRENT_PORTION_TAGS)
+    noncurrent = widest(LONG_DEBT_NONCURRENT_TAGS)
+    long_with_current = widest(LONG_DEBT_WITH_CURRENT_TAGS)
+    instrument_any = widest(DEBT_INSTRUMENT_ANY_TERM_TAGS)
+    instrument_current = widest(DEBT_INSTRUMENT_CURRENT_TAGS)
+    instrument_noncurrent = widest(DEBT_INSTRUMENT_NONCURRENT_TAGS)
+    ceiling = value_of(LIABILITIES_TAGS)
+    if short_borrowings is not None and short_borrowings == current_portion:
+        short_borrowings = None  # 金额完全相同：同一笔债务被标了两次，只算一次
+    short_parts = [v for v in (short_borrowings, current_portion) if v is not None]
+    short_complete = current_all is not None or current_portion is not None  # 一年内那一边含长期债务到期部分才算完整
+    derived = None if long_with_current is None or current_portion is None else max(long_with_current - current_portion, 0.0)
+    long_ = largest(noncurrent, derived)
+
+    def attempt(parts_overlap: bool) -> Tuple[Optional[float], list]:
+        """一种读法下的（一年内到期、各凑法的合计）；parts_overlap 表示短期借款已含长期债务到期部分。"""
+        parts = None if not short_parts else (max(short_parts) if parts_overlap else sum(short_parts))
+        short = largest(current_all, parts)
+        found = []
+        if all_in is not None:
+            found.append((all_in, DEBT_BASIS_REPORTED_TOTAL))
+        if short is not None and long_ is not None:
+            found.append((short + long_, DEBT_BASIS_CURRENT_PLUS_NONCURRENT))
+        if long_with_current is not None:
+            found.append((long_with_current + (0.0 if parts_overlap else short_borrowings or 0.0), DEBT_BASIS_LONG_PLUS_SHORT))
+        if long_ is not None:
+            found.append((long_, DEBT_BASIS_NONCURRENT_ONLY))
+        if short is not None:
+            found.append((short, DEBT_BASIS_CURRENT_ONLY))
+        single = largest(instrument_any, largest(instrument_noncurrent, long_, 0.0) + largest(instrument_current, short, 0.0))
+        if single:
+            found.append((single, DEBT_BASIS_SINGLE_INSTRUMENT))
+        return short, found
+
+    short, found = attempt(parts_overlap=False)
+    if ceiling is not None and ceiling > 0 and found and max(found)[0] > ceiling:
+        short, found = attempt(parts_overlap=True)
+        found = [c for c in found if c[0] <= ceiling]
+    if not found:
+        return DebtFigures(None, None, None, DEBT_BASIS_NOT_REPORTED)
+    total, basis = max(found, key=lambda c: c[0])  # 并列时排在前面的得出方式优先
+
+    # 期限拆分：只知道一边时按 合计 = 一年内 + 一年以上 推出另一边；只有短期借款时一年内那一边不完整，不推
+    if long_ is None and short_complete and short <= total:
+        long_ = total - short
+    elif short is None and long_ is not None and long_ <= total:
+        short = total - long_
+    if short is not None and long_ is not None and abs(short + long_ - total) <= DEBT_SPLIT_TOLERANCE * max(total, 1.0):
+        return DebtFigures(total, short, long_, basis)
+    return DebtFigures(total, None, None, basis)
+
 
 DEPRECIATION_TAGS: Tuple[str, ...] = (
     "DepreciationDepletionAndAmortization",

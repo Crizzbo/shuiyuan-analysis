@@ -282,18 +282,18 @@ def build_trailing_twelve_months(companyfacts: Dict[str, Any], annual_table: Dic
         table["cash"] = cash
     else:
         notes.append("季报现金无同口径科目，沿用年报")
-    debt = _same_tag_instant(namespaces, _tags.TOTAL_DEBT_TAGS, unit, annual_end, annual_table.get("total_debt"), q_end)
-    if debt is None:
-        st = _same_tag_instant(namespaces, _tags.SHORT_TERM_DEBT_TAGS, unit, annual_end, annual_table.get("short_term_debt"), q_end)
-        lt = _same_tag_instant(namespaces, _tags.LONG_TERM_DEBT_TAGS, unit, annual_end, annual_table.get("long_term_debt"), q_end)
-        if st is not None and lt is not None and abs(float(annual_table.get("total_debt") or 0.0)
-                                                     - float(annual_table["short_term_debt"]) - float(annual_table["long_term_debt"])) <= 1.0:
-            debt = st + lt
-            table.update(short_term_debt=st, long_term_debt=lt)
-    if debt is not None:
-        table["total_debt"] = debt
+    # 有息负债：季末各组科目按与年报相同的方式得出合计。季末合计完整、或得出方式与年报相同时采用；
+    # 季报列示得比年报少（合计可能偏低）时沿用年报，不混口径
+    debt = _tags.compose_debt(lambda tag_group: _instant(namespaces, tag_group, unit, q_end, QUARTERLY_FORMS)[0])
+    if debt.total is not None and (debt.basis in _tags.DEBT_COMPLETE_BASES or debt.basis == annual_table.get("total_debt_basis")):
+        table.update(total_debt=debt.total, total_debt_basis=debt.basis)
+        for key, value in (("short_term_debt", debt.short_term), ("long_term_debt", debt.long_term)):
+            if value is not None:
+                table[key] = value
+            else:
+                table.pop(key, None)
     elif float(annual_table.get("total_debt") or 0.0) > 0:
-        notes.append("季报有息负债无同口径科目，沿用年报")
+        notes.append("季报列示的有息负债科目不全，沿用年报")
     shares = _quarter_shares(namespaces, annual_end, annual_table.get("shares"), q_end)
     cover = _latest([facts.get("dei") or {}], "EntityCommonStockSharesOutstanding", "shares",
                     lambda i: i.get("accn") == accn and float(i.get("val") or 0) > 0)

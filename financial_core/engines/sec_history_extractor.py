@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
+from . import sec_xbrl_tags as _tags
+
 
 def _resolve_primary_filing_currency(facts: Dict[str, Any]) -> Optional[str]:
     """探测财报主体资产负债表主计价币种，防止多币种双报科目混算."""
@@ -101,9 +103,16 @@ def extract_multi_year_history(
     cap_s = _ann(collector_cls.CAPEX_TAGS)
     intang_s = _ann(collector_cls.INTANGIBLE_CAPEX_TAGS)
     cash_s = _ann(collector_cls.CASH_TAGS)
-    debt_s = _ann(collector_cls.TOTAL_DEBT_TAGS)
-    st_debt_s = _ann(collector_cls.SHORT_TERM_DEBT_TAGS)
-    lt_debt_s = _ann(collector_cls.LONG_TERM_DEBT_TAGS)
+    debt_series: Dict[Tuple[str, ...], Any] = {}  # 有息负债各组科目的年度序列，按组缓存
+
+    def _debt_at(end_dt: str) -> Optional[float]:
+        """该财年末的有息负债合计（口径见 sec_xbrl_tags.compose_debt）。"""
+        def value_of(tag_group: Tuple[str, ...]) -> Optional[float]:
+            if tag_group not in debt_series:
+                debt_series[tag_group] = _ann(tag_group)
+            return collector_cls._match_series_val(debt_series[tag_group], end_dt, strict=True)
+        return _tags.compose_debt(value_of).total
+
     eq_s = _ann(("StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", "Equity"))
     tax_s = _ann(collector_cls.TAX_EXPENSE_TAGS)
     pre_s = _ann(collector_cls.PRETAX_INCOME_TAGS)
@@ -131,12 +140,7 @@ def extract_multi_year_history(
         icx = abs(collector_cls._match_series_val(intang_s, end_dt, strict=True) or 0.0)
         fcf = (cfo - cap) if cfo is not None else None
         cash = collector_cls._match_series_val(cash_s, end_dt, strict=True)
-        debt = collector_cls._match_series_val(debt_s, end_dt, strict=True)
-        if not debt or debt <= 0:
-            st_v = collector_cls._match_series_val(st_debt_s, end_dt, strict=True) or 0.0
-            lt_v = collector_cls._match_series_val(lt_debt_s, end_dt, strict=True) or 0.0
-            if st_v + lt_v > 0:
-                debt = st_v + lt_v
+        debt = _debt_at(end_dt)
         eq = collector_cls._match_series_val(eq_s, end_dt, strict=True)
         shares = collector_cls._match_series_val(sh_s, end_dt, strict=True)
         tax_e = collector_cls._match_series_val(tax_s, end_dt, strict=True)

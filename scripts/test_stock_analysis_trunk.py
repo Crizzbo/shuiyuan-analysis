@@ -230,21 +230,24 @@ class TestStockAnalysisTrunk(unittest.TestCase):
         swing = [100.0 * (1.01 if i % 2 else 1.0) for i in range(61)]   # 每天涨跌约 1%
         self.assertAlmostEqual(realized_volatility(swing, 60, 252), 0.1593, places=3)
 
-    def test_net_cash_uses_fuller_debt_figure_and_says_so(self):
-        # 合计 200 与“短期 50 + 长期 150”一致：按合计算
+    def test_net_cash_takes_the_extracted_total_and_states_its_basis(self):
+        # 合计由财报摘录统一得出，读数照用；合计完整时不加口径说明
         plain = by_id(make_pack())["net_cash"]
         self.assertAlmostEqual(plain.value, 100.0)
-        self.assertNotIn("两项相加", plain.caveat)
+        self.assertEqual([i.label for i in plain.inputs], ["现金", "有息负债"])
         self.assertIn("有价证券未计入", plain.caveat)
-        # 合计只摘到长期部分（150），短期 50 被漏掉：按两项相加算，并在使用限制里写明
-        understated = {**CURRENT, "total_debt": 150.0}
-        fixed = by_id(make_pack(statements=replace(make_pack().statements, current=understated)))["net_cash"]
-        self.assertAlmostEqual(fixed.value, 100.0)
-        self.assertIn("两项相加", fixed.caveat)
-        self.assertEqual([i.label for i in fixed.inputs], ["现金", "短期有息负债", "长期有息负债"])
-        # 没有拆分时只能用合计
-        no_split = {**CURRENT, "total_debt": 150.0, "short_term_debt": None}
-        self.assertAlmostEqual(by_id(make_pack(statements=replace(make_pack().statements, current=no_split)))["net_cash"].value, 150.0)
+        self.assertNotIn("偏低", plain.caveat)
+        # 摘录说明合计只来自单项债务工具：读数照登记的说明写进使用限制
+        partial = by_id(make_pack(statements=replace(make_pack().statements, debt_basis="SINGLE_INSTRUMENT")))["net_cash"]
+        self.assertAlmostEqual(partial.value, 100.0)
+        self.assertIn(load_rules().labels["debt_basis_notes"]["SINGLE_INSTRUMENT"], partial.caveat)
+
+    def test_company_without_debt_has_no_default_question(self):
+        no_debt = {**CURRENT, "total_debt": 0.0, "short_term_debt": None, "long_term_debt": None}
+        pack = make_pack(statements=replace(make_pack().statements, current=no_debt, debt_basis="NOT_REPORTED"))
+        readings = by_id(pack)
+        self.assertIs(readings["default_distance"].state, ReadingState.NOT_APPLICABLE)
+        self.assertIn(load_rules().labels["debt_basis_notes"]["NOT_REPORTED"], readings["net_cash"].caveat)
 
     def test_share_count_is_not_shown_as_money(self):
         units = {i.label: i.unit for i in by_id(make_pack())["default_distance"].inputs}
