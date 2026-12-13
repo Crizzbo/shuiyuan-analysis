@@ -147,6 +147,9 @@ export function IndustrySupplyChainCard({
                 <div className="font-mono font-bold text-[var(--text-primary)] mt-0.5">
                   {eco.typical_gross_margin_range_pct[0]}% ~ {eco.typical_gross_margin_range_pct[1]}%
                 </div>
+                {vsInd?.gross_margin_range_basis_zh && (
+                  <div className="text-xs text-[var(--text-muted)] mt-0.5 leading-snug">{vsInd.gross_margin_range_basis_zh}</div>
+                )}
               </div>
               <div className="p-2 rounded-lg bg-slate-50/70 dark:bg-slate-900/50 border border-[var(--border-color)]/50">
                 <div className="text-xs text-[var(--text-muted)]">经营杠杆属性</div>
@@ -164,7 +167,12 @@ export function IndustrySupplyChainCard({
                 <div className="text-[var(--text-secondary)]">• 毛利率：{vsInd.gross_margin_verdict}</div>
               )}
               {vsInd.dio_verdict && (
-                <div className="text-[var(--text-secondary)]">• 存货周转：{vsInd.dio_verdict}</div>
+                <div className="text-[var(--text-secondary)]">
+                  • 存货周转：{vsInd.dio_verdict}
+                  {vsInd.dio_benchmark_basis_zh && (
+                    <span className="text-[var(--text-muted)]">（行业线来源：{vsInd.dio_benchmark_basis_zh}）</span>
+                  )}
+                </div>
               )}
             </div>
           )}

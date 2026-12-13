@@ -230,6 +230,9 @@ export interface CompanyAnalysisData {
       dio_verdict?: string | null
       dio_status?: 'HEALTHY' | 'SLOW' | 'WARNING' | 'PROCESS_INVENTORY' | null
       industry_dio_warning_days?: number | null
+      /** 区间与存货线的来源：同行几家哪年年报，或未经财报核对 */
+      gross_margin_range_basis_zh?: string | null
+      dio_benchmark_basis_zh?: string | null
       /** 与规模最接近的同行逐项比较：只标高低，不下结论 */
       peer_comparison?: {
         peer_tickers: string[]
