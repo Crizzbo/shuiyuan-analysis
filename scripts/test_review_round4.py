@@ -60,6 +60,13 @@ class TestCollectionProgressHasNoMadeUpNumbers(unittest.TestCase):
         self.assertNotIn("data/google-finance", text)
         self.assertNotIn("next_chunk_to_process ?? 1", text)
 
+    def test_kline_card_has_no_made_up_universe_or_green_default(self) -> None:
+        text = (ROOT / "web/src/components/collection/KlineCalibrationPanel.tsx").read_text(encoding="utf-8")
+        self.assertNotIn("10445", text)
+        self.assertNotIn("4447", text)
+        self.assertNotIn("is_balanced !== false", text)
+        self.assertNotIn("调度器", text)
+
 
 if __name__ == "__main__":
     unittest.main()
