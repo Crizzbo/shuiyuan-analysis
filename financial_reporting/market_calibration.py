@@ -292,7 +292,8 @@ class CostOfCapitalChoice:
     erp_basis_zh: str
     calibration: Optional[Dict[str, Any]]
     notices: List[str]
-    # 永续阶段贝塔：市场整体贝塔按本公司负债换算后的值；没有负债与税率输入时为 None（调用方用参数文件 mature_beta）
+    # 永续阶段贝塔：有行业贝塔时取它向 1 回归后的值（有无日线同一口径），否则取市场整体贝塔按本公司负债换算后的值；
+    # 没有负债与税率输入时为 None（调用方用参数文件 mature_beta）
     mature_beta: Optional[float] = None
 
 
@@ -310,8 +311,10 @@ def resolve_cost_of_capital_choice(
     debt_to_equity: Optional[float] = None,
     tax_rate: Optional[float] = None,
 ) -> CostOfCapitalChoice:
-    """debt_to_equity（有息负债/市值）与 tax_rate 都给出时，收缩目标与回归目标按本公司负债重新加杠杆
-    （cost_of_capital.beta_shrinkage.relever）；实测回归贝塔本身已含本公司杠杆，不再调整。"""
+    """debt_to_equity（有息负债/市值）与 tax_rate 都给出时，收缩目标按本公司负债重新加杠杆
+    （cost_of_capital.beta_shrinkage.relever）；实测回归贝塔本身已含本公司杠杆，不再调整。
+    回归目标为 1（relever.relever_reversion_target 为 true 时按本公司负债放大）；行业有贝塔时，
+    有无日线都向同一行业贝塔收缩，永续期贝塔取它向 1 回归后的值（industry_asset_beta.apply_to_measured）。"""
     from financial_core.engines.market_calibration_math import BetaPrior as _Prior, relever_beta, shrink_beta
     from financial_reporting.terminal_mixins._common import resolve_empirical_risk_profile
 
@@ -354,8 +357,13 @@ def resolve_cost_of_capital_choice(
     # 没有校准时用参数文件的参考值
     agg_w = (calibration or {}).get("aggregate_debt_weight")
     market_de = agg_w / (1.0 - agg_w) if isinstance(agg_w, (int, float)) and 0.0 <= agg_w < 1.0 else rel["market_debt_to_equity"][market]
+    shrink_cfg = coc["beta_shrinkage"]
+    asset_cfg = shrink_cfg["industry_asset_beta"]
+    # 回归目标：2026-12-14.12 起按 1（Blume 的经验规律本身就是“股权贝塔向 1 靠拢”，与没有行情时的行业贝塔同一口径）；
+    # relever.relever_reversion_target 为 true 时恢复旧口径（市场贝塔 1 按本公司负债放大，高负债公司会被拉向 1.6 以上）
     target = (
-        relever_beta(1.0, from_debt_to_equity=market_de, to_debt_to_equity=debt_to_equity, tax_rate=tax_rate) if relevered else 1.0
+        relever_beta(1.0, from_debt_to_equity=market_de, to_debt_to_equity=debt_to_equity, tax_rate=tax_rate)
+        if relevered and rel.get("relever_reversion_target", True) else shrink_cfg["market_mean"]
     )
     mature_beta = (
         relever_beta(coc["mature_beta"], from_debt_to_equity=market_de, to_debt_to_equity=debt_to_equity, tax_rate=tax_rate)
@@ -366,10 +374,11 @@ def resolve_cost_of_capital_choice(
         if risk.get("raw_beta") is not None else None
     )
     # 没有自身日线回归贝塔时按行业平均（cost_of_capital.beta_shrinkage.industry_asset_beta）：
-    # 全市场平均按本公司负债放大会把高负债低风险行业（公用事业、电信）抬到 1.6 以上
+    # 全市场平均按本公司负债放大会把高负债低风险行业（公用事业、电信）抬到 1.6 以上。
+    # 有实测贝塔时（industry_asset_beta.apply_to_measured），收缩目标与永续期贝塔也取这个行业贝塔
     industry_anchor = None
-    if adj_beta is None and estimate is None and relevered:
-        asset_table = coc["beta_shrinkage"]["industry_asset_beta"]["by_industry"]
+    if adj_beta is None and relevered and (estimate is None or asset_cfg.get("apply_to_measured", False)):
+        asset_table = asset_cfg["by_industry"]
         if prior.scope == "INDUSTRY" and prior.debt_to_equity is not None:
             industry_anchor = (
                 relever_beta(prior.mean, from_debt_to_equity=prior.debt_to_equity, to_debt_to_equity=debt_to_equity, tax_rate=tax_rate),
@@ -383,15 +392,17 @@ def resolve_cost_of_capital_choice(
                 "INDUSTRY_ASSET_PRIOR",
                 f"行业（{industry_id}）去杠杆贝塔 {unlevered:.2f}（Damodaran 美国行业数据）",
             )
+    lo, hi = shrink_cfg["final_bounds"]
+    reversion = shrink_cfg["mean_reversion_weight"]
+    anchor_pulled = None
+    if industry_anchor is not None:
+        # 与实测贝塔同样向 1 回归 mean_reversion_weight（三分之一）：低贝塔按公式算出的回报要求往往低于市场实际要求
+        anchor_pulled = (1.0 - reversion) * industry_anchor[0] + reversion * shrink_cfg["market_mean"]
     if adj_beta is not None:
         beta, basis, basis_zh = adj_beta, "USER_CUSTOM_BETA", "用户自定义压力测试 Beta"
-    elif industry_anchor is not None:
+    elif industry_anchor is not None and estimate is None:
         anchor_beta, basis, source_zh = industry_anchor
-        shrink_cfg = coc["beta_shrinkage"]
-        lo, hi = shrink_cfg["final_bounds"]
-        # 与实测贝塔同样向 1 回归 mean_reversion_weight（三分之一）：低贝塔按公式算出的回报要求往往低于市场实际要求
-        reversion = shrink_cfg["mean_reversion_weight"]
-        pulled = (1.0 - reversion) * anchor_beta + reversion * shrink_cfg["market_mean"]
+        pulled = anchor_pulled
         beta = round(max(lo, min(hi, pulled)), 4)
         mature_beta = beta  # 没有自身数据时永续期也按同一贝塔
         basis_zh = (
@@ -402,8 +413,20 @@ def resolve_cost_of_capital_choice(
             notices.append(f"贝塔合理区间保护：行业贝塔回归后 {pulled:.2f} 超出 {lo}~{hi}，按 {beta:.2f} 计")
     else:
         prior_used = prior
+        prior_used_zh = f"{prior_zh}平均"
+        prior_scope = prior.scope
         relever_zh = ""
-        if relevered:
+        if industry_anchor is not None:
+            # 收缩目标取行业贝塔（行业实测平均或行业去杠杆贝塔，已按本公司负债换算），
+            # 永续期贝塔取没有行情时的同一行业贝塔（已向 1 回归），不再用全市场平均按本公司负债放大
+            prior_used = _Prior(mean=industry_anchor[0], variance=prior.variance, members=prior.members,
+                                scope=prior.scope, debt_to_equity=debt_to_equity)
+            if industry_anchor[1] == "INDUSTRY_ASSET_PRIOR":
+                prior_scope = "INDUSTRY_ASSET"
+                prior_used_zh = f"行业（{industry_id}）贝塔"
+            mature_beta = round(max(lo, min(hi, anchor_pulled)), 4)
+            relever_zh = f"（按本公司有息负债/市值 {debt_to_equity * 100:.0f}% 换算杠杆；永续期按行业贝塔 {mature_beta:.2f}）"
+        elif relevered:
             # 行业平均在行业负债中位数下测得；全市场与默认平均（=1）按全市场参考负债水平；旧校准缺行业负债时不换算行业平均
             prior_de = prior.debt_to_equity if prior.scope == "INDUSTRY" else market_de
             if prior_de is not None:
@@ -418,14 +441,14 @@ def resolve_cost_of_capital_choice(
         lo, hi = coc["beta_shrinkage"]["final_bounds"]
         beta = round(max(lo, min(hi, shrunk)), 4)
         if estimate is not None:
-            basis = f"SHRUNK_TO_{prior.scope}"
+            basis = f"SHRUNK_TO_{prior_scope}"
             basis_zh = (
                 f"相对 {risk['benchmark_symbol']} 实测 {estimate.observations} 日回归 {estimate.raw:.2f}"
-                f"（可信度权重 {weight:.0%}），向{prior_zh}平均 {prior_used.mean:.2f} 收缩，再向 {target:.2f} 回归{relever_zh}"
+                f"（可信度权重 {weight:.0%}），向{prior_used_zh} {prior_used.mean:.2f} 收缩，再向 {target:.2f} 回归{relever_zh}"
             )
         else:
-            basis = f"{prior.scope}_PRIOR"
-            basis_zh = f"日线重合样本不足 30 日 · 采用{prior_zh}平均贝塔 {prior_used.mean:.2f}，再向 {target:.2f} 回归{relever_zh}"
+            basis = f"{prior_scope}_PRIOR"
+            basis_zh = f"日线重合样本不足 30 日 · 采用{prior_used_zh}贝塔 {prior_used.mean:.2f}，再向 {target:.2f} 回归{relever_zh}"
         if beta != round(shrunk, 4):
             notices.append(f"贝塔合理区间保护：收缩后贝塔 {shrunk:.2f} 超出 {lo}~{hi}，按 {beta:.2f} 计")
     return CostOfCapitalChoice(

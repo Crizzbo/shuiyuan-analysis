@@ -91,11 +91,12 @@ class TestChoiceRelevers(unittest.TestCase):
         self.assertAlmostEqual(same.mature_beta, 1.0)
 
     def test_measured_beta_part_is_not_relevered(self) -> None:
-        # 实测贝塔精确时（标准误小）几乎全取实测值，只有回归部分随负债变化
+        # 实测贝塔精确时（标准误小）几乎全取实测值；2026-12-14.12 起回归目标是 1，不随负债变化，
+        # 只有收缩目标（行业贝塔）与永续期贝塔按本公司负债换算
         light = _choose("telecom", 0.05, raw_beta=0.6)
         heavy = _choose("telecom", 1.0, raw_beta=0.6)
-        rev = load_valuation_params()["cost_of_capital"]["beta_shrinkage"]["mean_reversion_weight"]
-        self.assertAlmostEqual(heavy.beta - light.beta, rev * (heavy.mature_beta - light.mature_beta), delta=0.03)
+        self.assertLess(abs(heavy.beta - light.beta), 0.03)
+        self.assertGreater(heavy.mature_beta, light.mature_beta)
 
 
 if __name__ == "__main__":
