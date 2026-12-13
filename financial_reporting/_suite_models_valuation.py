@@ -6,6 +6,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from financial_core.engines.valuation_corridor_builder import IMPLIED_GROWTH_BOUNDS
 from financial_reporting.valuation_anchor import implied_growth
+from financial_core.engines.valuation_params import load_valuation_params
+from financial_core.engines.industry_catalog_data import INDUSTRY_RECORDS
 
 _RANGE_TXT = f"[{IMPLIED_GROWTH_BOUNDS[0]*100:+.0f}%, {IMPLIED_GROWTH_BOUNDS[1]*100:+.0f}%]"
 
@@ -13,6 +15,19 @@ _RANGE_TXT = f"[{IMPLIED_GROWTH_BOUNDS[0]*100:+.0f}%, {IMPLIED_GROWTH_BOUNDS[1]*
 # 有任何输入用了代理变量、固定假设或缺数回退 -> 按估算输入计算，并写明哪些输入是估算的。
 STATUS_VERIFIED = "CALCULATED_VERIFIED"
 STATUS_ESTIMATED = "CALCULATED_ESTIMATED"
+
+
+def industry_ev_ebitda_multiple(industry_id: str, first_year_growth: float) -> float:
+    """行业 EV/EBITDA 锚（config/valuation_params.json relative_multiple）：行业代号 → 所属板块 → 缺省，再按第一年增长加减."""
+    rm = load_valuation_params()["relative_multiple"]
+    record = INDUSTRY_RECORDS.get(industry_id)
+    sector_id = record.sector_id if record else ""
+    base = rm["by_industry"].get(industry_id, rm["by_sector"].get(sector_id, rm["default"]))
+    if first_year_growth >= rm["high_growth_at"]:
+        base += rm["high_growth_adjust"]
+    elif first_year_growth <= rm["low_growth_at"]:
+        base += rm["low_growth_adjust"]
+    return round(base, 1)
 
 
 def with_input_basis(entry: Dict[str, Any], estimated: List[str]) -> Dict[str, Any]:
@@ -282,30 +297,8 @@ def compute_valuation_and_credit_models(
         t0 = time.perf_counter()
         has_real_dep = facts["dep_m"] > 0
         ebitda_val = max(1.0, facts["op_inc_m"] + facts["dep_m"]) if has_real_dep else max(1.0, facts["op_inc_m"] * 1.15)
-        ind_ev_mult = {
-            "semiconductors": 24.0,
-            "ai_data_center_liquid_cooling": 22.0,
-            "software": 24.0,
-            "digital_platforms": 22.0,
-            "cybersecurity": 25.0,
-            "cloud_infrastructure": 23.0,
-            "biotech": 18.0,
-            "pharma": 15.5,
-            "medical_devices": 18.5,
-            "aerospace_defense": 16.5,
-            "equity_reit": 16.0,
-            "capital_goods": 14.0,
-            "consumer_staples": 15.0,
-            "utilities": 11.5,
-            "telecom": 9.5,
-            "autos": 9.0,
-            "chemicals": 10.5,
-            "oil_gas": 8.0,
-            "gold_mining": 9.5,
-            "banks": 10.0,
-        }.get(facts.get("industry_id") or "", 15.5)
         g_anchor = growth_rates[0] if growth_rates else 0.08
-        target_mult = round(ind_ev_mult + (2.5 if g_anchor >= 0.15 else (-1.5 if g_anchor <= 0.04 else 0.0)), 1)
+        target_mult = industry_ev_ebitda_multiple(facts.get("industry_id") or "", g_anchor)
         m7 = calculate("multiple_valuation", {
             "metric_value": ebitda_val,
             "target_multiple": target_mult,

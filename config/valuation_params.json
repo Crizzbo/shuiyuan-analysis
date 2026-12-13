@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-14.2",
+  "version": "2026-12-14.3",
   "说明": "个股现金流折现估值的全部假设参数（单一来源）。由 financial_core/engines/valuation_params.py 读取；估值结果与每日分析快照都记录本版本号。修改任何数值都必须同时升版本号。",
   "calibration_status": "部分校准（2026-12-04.5）：美股增长路径与三种情景改按 SEC 官方年报历史规律表（config/valuation_base_rates.json，含留出检验与幸存者偏差说明）；三种情景只改变经营结果，折现率与永续增速统一（2026-12-04.5 起，此前四项假设同向叠加使区间过宽）；中性公允价的风险溢价每日由全市场价格反推（只计官方财报的公司）；贝塔收缩、成熟期折现为方法修正；日股增长路径、杠杆与折现率加减项仍为旧经验值，未经回测拟合。2026-12-05.1 起周期行业不外推商品价格带来的营收增长、保守情景按周期中位现金流（见 cyclical 节，主观规则，非统计结果）。",
   "forecast_years": 10,
@@ -27,7 +27,8 @@
     "terminal_growth": {"US": 0.025, "JP": 0.015},
     "min_gap_over_terminal_growth": 0.015,
     "asset_risk_spread": {"US": 0.038, "JP": 0.042},
-    "low_risk_industries": ["utilities", "equity_reit"],
+    "low_risk_industries": ["utilities", "regulated_utilities", "equity_reit"],
+    "low_risk_industries_说明": "按估值用的行业代号匹配。2026-12-14.3 起补上 regulated_utilities：此前只写了板块名 utilities，受监管公用事业从未命中低风险档。",
     "low_risk_asset_spread": 0.030
   },
   "growth": {
@@ -60,9 +61,24 @@
     "fallback_paths": [
       {"tickers": ["NVDA", "AMD", "PLTR", "TSLA"], "rates": [0.22, 0.18, 0.14, 0.10, 0.06]},
       {"tickers": ["AAPL", "MSFT", "GOOGL", "META", "AVGO", "TSM", "8035", "6857"], "rates": [0.13, 0.11, 0.09, 0.07, 0.05]},
-      {"industries": ["autos", "oil_gas", "metals_mining", "chemicals", "transport_logistics"], "rates": [0.045, 0.038, 0.032, 0.025, 0.020]},
+      {"industries": ["autos", "oil_gas", "mining", "metals_mining", "chemicals", "transport_logistics"], "rates": [0.045, 0.038, 0.032, 0.025, 0.020]},
       {"rates": [0.08, 0.07, 0.055, 0.045, 0.035]}
     ]
+  },
+  "relative_multiple": {
+    "说明": "综合分析页“相对估值乘数”模型的行业 EV/EBITDA 锚。先按估值用的行业代号查 by_industry，查不到再按该行业所属板块查 by_sector，都没有用 default；再按第一年增长率加减。2026-12-14.3 起从代码移到这里，并补上板块查找与 mining：此前表里写的是板块名（utilities、consumer_staples）和 gold_mining，与行业代号对不上，公用事业、必需消费和采矿一律按默认 15.5 倍。经验值，未经统计校准。",
+    "by_industry": {
+      "semiconductors": 24.0, "ai_data_center_liquid_cooling": 22.0, "software": 24.0, "digital_platforms": 22.0,
+      "cybersecurity": 25.0, "cloud_infrastructure": 23.0, "biotech": 18.0, "pharma": 15.5, "medical_devices": 18.5,
+      "aerospace_defense": 16.5, "equity_reit": 16.0, "capital_goods": 14.0, "telecom": 9.5, "autos": 9.0,
+      "chemicals": 10.5, "oil_gas": 8.0, "gold_mining": 9.5, "mining": 9.5, "banks": 10.0
+    },
+    "by_sector": {"consumer_staples": 15.0, "utilities": 11.5},
+    "default": 15.5,
+    "high_growth_at": 0.15,
+    "high_growth_adjust": 2.5,
+    "low_growth_at": 0.04,
+    "low_growth_adjust": -1.5
   },
   "cyclical": {
     "说明": "周期行业（营收主要随商品价格涨跌）：近 3 年营收增速反映的是价格周期而非公司扩张，历史规律表查表时改用 assumed_trailing_cagr（营收大致持平那一档）；保守情景的现金流基数改用近 mid_cycle_years 年报表自由现金流的平均（周期中位），中性情景用当前与周期中位的加权（current_weight_in_base 为当前现金流的权重，0.5 即中间值，不押注商品价格一直停在高位），乐观情景用当前现金流；仅当周期中位低于当前现金流时采用，且至少要有 min_years 年历史。主观规则，未经统计校准。",
