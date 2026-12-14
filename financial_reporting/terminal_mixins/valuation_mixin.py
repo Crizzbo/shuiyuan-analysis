@@ -21,6 +21,7 @@ from financial_core.engines.reit_and_relative_valuation import (
 )
 from financial_core.engines.base_rate_paths import nopat_conversion
 from financial_core.engines.cost_of_debt import resolve_cost_of_debt
+from financial_core.engines.data_hygiene import data_hygiene_flag
 from financial_core.engines.valuation_params import is_official_filing, load_valuation_params
 from financial_core.engines.valuation_profile import resolve_valuation_profile
 from financial_core.engines.valuation_corridor_builder import (
@@ -247,6 +248,7 @@ class TerminalValuationMixin:
     def _mid_cycle_cash_flow(
         self, ticker: str, market: str, industry_id: str, current_fcf: float, currency_symbol: str, diagnostics: list,
         *, is_cyclical: Optional[bool] = None, owner_adjustment: float = 0.0, current_weight: Optional[float] = None,
+        fx_multiplier: float = 1.0,
     ) -> Optional[float]:
         """周期行业的周期中位现金流：近几年 SEC 年报自由现金流的平均。
 
@@ -264,6 +266,9 @@ class TerminalValuationMixin:
         history, _ = load_sec_history_and_quarter(self.data_dir, ticker, max_years=cyc["mid_cycle_years"])
         flows = [float(r["free_cash_flow"]) for r in history if isinstance(r.get("free_cash_flow"), (int, float))]
         flows = flows[-cyc["mid_cycle_years"]:]
+        # 境外公司年报按申报币种，当前现金流已换成显示币种；历史平均按同一汇率换算（data_hygiene.history_cash_flow_fx）
+        if abs(fx_multiplier - 1.0) > 1e-9 and data_hygiene_flag("history_cash_flow_fx"):
+            flows = [v * fx_multiplier for v in flows]
         if len(flows) < cyc["min_years"]:
             return None
         mid = sum(flows) / len(flows)
@@ -680,7 +685,7 @@ class TerminalValuationMixin:
         mid_cycle_cash_flow = self._mid_cycle_cash_flow(
             clean_ticker, market, resolved_ind.industry_id, fcf, currency_symbol, valuation_diagnostics,
             is_cyclical=is_cyclical_val, owner_adjustment=fcf - reported_fcf,
-            current_weight=val_profile["current_weight_in_base"],
+            current_weight=val_profile["current_weight_in_base"], fx_multiplier=float(nf.fx_multiplier or 1.0),
         ) if adj_cash_flow is None else None
         try:
             scenario_params = build_growth_and_discount_scenarios(
