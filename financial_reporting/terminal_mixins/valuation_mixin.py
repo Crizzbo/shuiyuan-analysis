@@ -861,6 +861,8 @@ class TerminalValuationMixin:
                 multiple_caps=((reit_params.get("market_multiple_caps") or {})
                                if (reit_params.get("market_multiple_caps") or {}).get("enabled") and market == "US"
                                and adj_discount_rate is None else None),
+                preferred_dividends=(nf.extra_fields.get("preferred_dividends")
+                                     if reit_params.get("ffo_deducts_preferred_dividends", True) else None),
             )
             if use_reit_ffo
             else None

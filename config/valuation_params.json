@@ -85,6 +85,8 @@
   "reit": {
     "说明": "权益型房地产信托（equity_reit）按运营现金流（FFO）估值，见 financial_core/engines/reit_and_relative_valuation.py。",
     "ffo_excludes_property_gains": true,
+    "ffo_deducts_preferred_dividends": true,
+    "ffo_deducts_preferred_dividends_说明": "2026-12-14.37 起：FFO 扣优先股股息，按普通股股东的 FFO 估每股价值（公共存储 PSA 年度优先股股息 1.95 亿美元）。少数股东应占的折旧年报多不单列，仍未扣。设为 false 恢复旧做法",
     "ffo_excludes_property_gains_说明": "2026-12-14.14 起：FFO 按美国房地产信托协会口径扣出售房产收益、加回房产减值（此前直接用净利润 + 折旧摊销，出售房产多的年份虚高，如 CPT 2025 年出售收益 2.61 亿美元）。科目见 sec_xbrl_tags.REAL_ESTATE_SALE_GAIN_TAGS。设为 false 恢复旧做法",
     "allow_missing_capex": true,
     "allow_missing_capex_说明": "2026-12-14.14 起：房地产信托不用自由现金流估值，资本开支用公司自定义科目（SEC 汇总数据里没有）时不再停估（此前 PLD、PSA、DLR、FRT、ESS、REG、ARE 因此显示“等待补全”）。设为 false 恢复旧做法",

@@ -116,12 +116,14 @@ def compute_reit_ffo_valuation(
     cost_of_equity: Optional[float] = None,
     growth_cap: Optional[float] = None,
     multiple_caps: Optional[Dict[str, Any]] = None,
+    preferred_dividends: Optional[float] = None,
 ) -> Optional[Dict[str, Any]]:
     """计算权益型 REIT (equity_reit) P/FFO 与隐含资本化率 (Cap Rate) 三态估值走廊.
 
     sale_gain / impairment：出售房产收益与房产减值（调用方按开关传入；None 表示不调整）。
     cost_of_equity：给出时基准倍数 = 1 ÷（股权成本 − 增速），增速不超过 growth_cap；不给沿用经验资本化率。
     multiple_caps：{"conservative","base","optimistic","source_zh"}，三档倍数各不超过上市同类的市价倍数（调用方按开关传入）。
+    preferred_dividends：优先股股息，从 FFO 里扣掉，得到普通股股东的 FFO（调用方按开关传入；None 不扣）。
     """
     if shares <= 0 or cur_price <= 0:
         return None
@@ -137,6 +139,9 @@ def compute_reit_ffo_valuation(
         if impairment is not None and float(impairment) > 0:
             ffo += float(impairment)
             adjust_parts.append("加回房产减值")
+        if preferred_dividends is not None and float(preferred_dividends) > 0:
+            ffo -= float(preferred_dividends)
+            adjust_parts.append("扣优先股股息")
         if adjust_parts:
             ffo_basis = "NAREIT_FFO"
             ffo_basis_zh = "净利润 + 折旧摊销，" + "、".join(adjust_parts)
