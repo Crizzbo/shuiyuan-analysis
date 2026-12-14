@@ -954,6 +954,15 @@ class TerminalValuationMixin:
             )
         except Exception as exc:
             return self.error_envelope("DCF_CALCULATION_FAILED", f"多阶段 DCF 估值计算失败: {exc}", 400)
+        below_zero = corridor_res.get("scenarios_below_zero") or []
+        if below_zero:
+            names = {"base": "中性", "conservative": "保守", "optimistic": "乐观"}
+            valuation_diagnostics.append(
+                "、".join(names[n] for n in below_zero)
+                + "情景算出的每股价值为负（现金流折现值不够覆盖净负债"
+                + ("、少数股东权益与优先股" if other_claims else "")
+                + "），按 0 显示，不是估值为零的意思"
+            )
         reinvest_info = corridor_res["corridor_block"]["base_fair_value"].get("terminal_reinvestment")
         if reinvest_info and reinvest_info["terminal_cash_flow_ratio"] < 1.0:
             base_block = corridor_res["corridor_block"]["base_fair_value"]

@@ -195,6 +195,47 @@ class MidCycleTwoSided(unittest.TestCase):
         self.assertAlmostEqual(mid_old, 2.5e9)
 
 
+class NetIncomeExcludesMinority(unittest.TestCase):
+    """年报只申报合并净利润时，净利润减去少数股东损益（financial_basis.net_income_excludes_minority_interest）。"""
+
+    FCX = ROOT / "data" / "official_filings" / "sec" / "CIK0000831259.json"
+
+    def _facts(self, enabled=True):
+        import json
+        from financial_core.engines import sec_edgar_collector as sec
+
+        if not self.FCX.exists():
+            self.skipTest("本地没有自由港的 SEC 底账")
+        params = copy.deepcopy(load_valuation_params())
+        params["financial_basis"]["net_income_excludes_minority_interest"] = enabled
+        with patch.object(sec, "load_valuation_params", return_value=params):
+            return sec.OfficialSecEdgarCollector.extract_aligned_financial_facts(
+                json.loads(self.FCX.read_text(encoding="utf-8")), ticker="FCX", prefer_year=2025)
+
+    def test_fcx_net_income_is_parent_share(self):
+        facts = self._facts()
+        self.assertAlmostEqual(facts.net_income / 1e9, 2.204, places=2)
+        self.assertEqual(facts.net_income_basis, "CONSOLIDATED_MINUS_MINORITY")
+
+    def test_switch_off_keeps_consolidated(self):
+        facts = self._facts(enabled=False)
+        self.assertAlmostEqual(facts.net_income / 1e9, 4.152, places=2)
+
+
+class NegativeScenarioFlagged(unittest.TestCase):
+    def test_negative_value_reported(self):
+        def calc(method, params):
+            return {"result": {"value_per_share": (params["cash_flow"] * 10 - params["net_debt"]) / params["shares"],
+                               "enterprise_value": params["cash_flow"] * 10}}
+
+        out = execute_corridor_valuation(calc, use_residual_income=False, cur_price=0.0, currency_symbol="$", shares=10.0,
+                                         equity=1000.0, net_inc=100.0, fcf=60.0, net_debt=500.0, ke_val_dec=0.09,
+                                         long_run_ke_dec=0.09, adj_discount_rate=None, scenarios=_scenarios(100.0),
+                                         after_tax_interest=0.0, other_claims=200.0)
+        self.assertEqual(out["scenarios_below_zero"], ["conservative"])
+        self.assertEqual(out["corridor_block"]["conservative_floor"]["value_per_share"], 0.0)
+
+
 class EventDirectionAndP1(unittest.TestCase):
     def setUp(self):
         from finance_tools.events_and_verification import event_distillation_engine as ede

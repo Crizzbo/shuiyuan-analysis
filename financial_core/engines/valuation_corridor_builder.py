@@ -690,6 +690,9 @@ def execute_corridor_valuation(
         sc_cons_g, sc_base_g, sc_opt_g = cons_g, base_g, opt_g
 
     fair_val = max(0.0, round(float(dcf_base["result"]["value_per_share"]), 2))
+    # 每股价值算出负数（扣完负债、少数股东权益与优先股后不剩）时显示 0，并告诉调用方哪些情景是这样
+    below_zero = [name for name, res in (("base", dcf_base), ("conservative", dcf_cons), ("optimistic", dcf_opt))
+                  if float(res["result"]["value_per_share"]) < 0]
     floor_val = min(fair_val, max(0.0, round(float(dcf_cons["result"]["value_per_share"]), 2)))
     target_val = max(fair_val, max(0.0, round(float(dcf_opt["result"]["value_per_share"]), 2)))
     normalized_block = None
@@ -804,6 +807,7 @@ def execute_corridor_valuation(
     }
     return {
         "corridor_block": corridor_block,
+        "scenarios_below_zero": below_zero,
         "growth_basis": growth_basis,
         "base_discount_rate": base_r,
         "method_version": dcf_base.get("method_version"),
