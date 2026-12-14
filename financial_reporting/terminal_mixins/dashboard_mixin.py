@@ -631,8 +631,12 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
         recent_7d_p0 = 0
         recent_7d_p1 = 0
         radar_all = self._read_radar_events_and_cycles(limit=100000)
+        # 只数坏消息和方向不明的（event_levels.count_directions）；没有这一项时所有 P0、P1 都算
+        counted_directions = load_regime_rules()["event_levels"].get("count_directions")
         for ev in radar_all["events"]:
             ev_dt = str(ev.get("published_at_iso") or ev.get("collected_at") or "")[:10]
+            if counted_directions and str(ev.get("market_direction") or "uncertain") not in counted_directions:
+                continue
             if ev_dt >= cutoff_7d:
                 # 大盘判断用事件本身的等级；自选股升级后的等级只用于列表标签，不影响大盘结论
                 ev_sev = str(ev.get("market_severity") or ev.get("severity") or "").upper()

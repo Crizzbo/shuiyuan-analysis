@@ -85,6 +85,11 @@ class TestMarketSeverityIndependentOfWatchlist(unittest.TestCase):
         radar = svc._read_radar_events_and_cycles(limit=50)
         for ev in radar["events"]:
             self.assertIn(ev["market_severity"], ("P0", "P1", "P2", "P3"))
+            # 2026-12-14 起每条消息另标对大盘的方向，近期冲击只数坏消息与方向不明的
+            self.assertIn(ev["market_direction"], ("negative", "uncertain", "routine", "positive"))
+
+    def test_shock_counts_only_bad_or_unclear_directions(self) -> None:
+        self.assertEqual(RULES["event_levels"]["count_directions"], ["negative", "uncertain"])
 
 
 class TestNonCommonSecuritiesBlocked(unittest.TestCase):

@@ -169,6 +169,8 @@ class TerminalEventMixin:
                         "severity": sev,
                         # 大盘消息冲击只看事件本身的等级，不随个人自选股升级
                         "market_severity": view["severity_level"],
+                        # 对大盘的方向：negative 坏消息 / uncertain 方向不明 / routine 例行 / positive 好消息
+                        "market_direction": view.get("market_direction") or "uncertain",
                         "severity_zh": sev_zh_map.get(sev, "常规资讯"),
                         "severity_tone": sev_tone_map.get(sev, "muted"),
                         "published_at": pub_raw,
