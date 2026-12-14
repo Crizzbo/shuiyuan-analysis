@@ -44,6 +44,8 @@ _FLOWS: Tuple[Tuple[str, Tuple[str, ...], bool], ...] = (
     ("interest_expense", _tags.INTEREST_EXPENSE_TAGS, True),
     ("income_tax_expense", _tags.TAX_EXPENSE_TAGS, False),
     ("pretax_income", _tags.PRETAX_INCOME_TAGS, False),
+    ("real_estate_sale_gain", _tags.REAL_ESTATE_SALE_GAIN_TAGS, False),
+    ("real_estate_impairment", _tags.REAL_ESTATE_IMPAIRMENT_TAGS, True),
 )
 # 季报缺数时按营收比例折算年报数的费用细项
 _SCALE_WITH_REVENUE = ("cost_of_revenue", "depreciation", "stock_based_compensation", "intangible_capex", "sga_expense")
@@ -276,6 +278,15 @@ def build_trailing_twelve_months(companyfacts: Dict[str, Any], annual_table: Dic
         notes.append(f"{len(scaled)} 项费用细项季报未单列，按营收比例折算年报数")
     if ttm["interest_expense"] is not None:
         table["interest_expense"] = ttm["interest_expense"]
+    # 出售房产收益、房产减值是一次性的，不按营收折算：季报能对齐就用最近四个季度，否则沿用年报数并注明
+    annual_only = []
+    for key in ("real_estate_sale_gain", "real_estate_impairment"):
+        if ttm[key] is not None:
+            table[key] = ttm[key]
+        elif annual_table.get(key) is not None:
+            annual_only.append(key)
+    if annual_only:
+        notes.append("出售房产收益或房产减值季报未单列，沿用年报数")
     rate = effective_tax_rate(ttm["income_tax_expense"], ttm["pretax_income"])
     if rate is not None:
         table.update(income_tax_expense=ttm["income_tax_expense"], pretax_income=ttm["pretax_income"], effective_tax_rate=rate)

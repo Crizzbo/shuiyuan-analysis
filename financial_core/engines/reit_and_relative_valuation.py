@@ -111,8 +111,16 @@ def compute_reit_ffo_valuation(
     currency_symbol: str,
     custom_discount_rate: Optional[float] = None,
     custom_terminal_growth: Optional[float] = None,
+    sale_gain: Optional[float] = None,
+    impairment: Optional[float] = None,
+    cost_of_equity: Optional[float] = None,
+    growth_cap: Optional[float] = None,
 ) -> Optional[Dict[str, Any]]:
-    """计算权益型 REIT (equity_reit) P/FFO 与隐含资本化率 (Cap Rate) 三态估值走廊."""
+    """计算权益型 REIT (equity_reit) P/FFO 与隐含资本化率 (Cap Rate) 三态估值走廊.
+
+    sale_gain / impairment：出售房产收益与房产减值（调用方按开关传入；None 表示不调整）。
+    cost_of_equity：给出时基准倍数 = 1 ÷（股权成本 − 增速），增速不超过 growth_cap；不给沿用经验资本化率。
+    """
     if shares <= 0 or cur_price <= 0:
         return None
 
@@ -120,6 +128,16 @@ def compute_reit_ffo_valuation(
         ffo = float(net_income) + float(depreciation)
         ffo_basis = "NET_INCOME_PLUS_DA"
         ffo_basis_zh = "净利润 + 折旧摊销"
+        adjust_parts = []
+        if sale_gain is not None and float(sale_gain) != 0.0:
+            ffo -= float(sale_gain)
+            adjust_parts.append("扣出售房产收益" if float(sale_gain) > 0 else "加回出售房产亏损")
+        if impairment is not None and float(impairment) > 0:
+            ffo += float(impairment)
+            adjust_parts.append("加回房产减值")
+        if adjust_parts:
+            ffo_basis = "NAREIT_FFO"
+            ffo_basis_zh = "净利润 + 折旧摊销，" + "、".join(adjust_parts)
     elif operating_cash_flow is not None and operating_cash_flow > 0:
         ffo = float(operating_cash_flow) * 0.85
         ffo_basis = "OCF_ADJUSTED_PROXY"
@@ -144,6 +162,12 @@ def compute_reit_ffo_valuation(
         base_cap = max(0.035, min(0.18, float(custom_discount_rate)))
         cons_cap = max(0.045, base_cap + 0.014)
         opt_cap = max(0.030, base_cap - 0.010)
+    elif cost_of_equity is not None and math.isfinite(cost_of_equity):
+        # 运营现金流按股权成本资本化（股东拿到的是扣完利息的现金），增速不超过永续增速
+        g_cap = affo_g if growth_cap is None else min(affo_g, float(growth_cap))
+        base_cap = max(0.045, float(cost_of_equity) - g_cap)
+        cons_cap = max(0.055, base_cap + 0.014)
+        opt_cap = max(0.040, base_cap - 0.010)
     else:
         cons_cap = max(0.055, risk_free_rate + 0.042 - affo_g * 0.5)
         base_cap = max(0.045, risk_free_rate + 0.028 - affo_g)

@@ -110,6 +110,8 @@ class SecExtractedFinancialFacts:
     operating_income_basis: str = "REPORTED"  # REPORTED：年报单列；PRETAX_PLUS_INTEREST：未单列，按税前利润 + 利息费用推算
     capex_basis: Optional[str] = None  # None 为主科目；否则为补充科目名
     short_term_investments: Optional[float] = None  # 可随时变现的短期投资（现金科目已含时为 None）
+    real_estate_sale_gain: Optional[float] = None  # 出售房产收益（亏损为负），房地产信托算运营现金流时扣除
+    real_estate_impairment: Optional[float] = None  # 房产减值，房地产信托算运营现金流时加回
 
 
 def effective_tax_rate(tax_expense: Optional[float], pretax_income: Optional[float]) -> Optional[float]:
@@ -650,6 +652,9 @@ class OfficialSecEdgarCollector:
         st_debt, lt_debt = debt.short_term, debt.long_term
 
         dep_val = get_optional_for_date(cls.DEPRECIATION_TAGS, best_end)
+        re_gain_val = get_optional_for_date(_tags.REAL_ESTATE_SALE_GAIN_TAGS, best_end)
+        re_impair_raw = get_optional_for_date(_tags.REAL_ESTATE_IMPAIRMENT_TAGS, best_end)
+        re_impair_val = abs(re_impair_raw) if re_impair_raw is not None else None
         ar_val = get_optional_for_date(cls.AR_TAGS, best_end)
         ca_val = get_optional_for_date(cls.CURRENT_ASSETS_TAGS, best_end)
         cl_val = get_optional_for_date(cls.CURRENT_LIAB_TAGS, best_end)
@@ -766,6 +771,8 @@ class OfficialSecEdgarCollector:
             short_term_debt=st_debt,
             long_term_debt=lt_debt,
             depreciation=dep_val,
+            real_estate_sale_gain=re_gain_val,
+            real_estate_impairment=re_impair_val,
             accounts_receivable=ar_val,
             current_assets=ca_val,
             current_liabilities=cl_val,
@@ -875,6 +882,8 @@ class OfficialSecEdgarCollector:
             ("intangible_capex", facts.intangible_capex),
             ("capex_basis", facts.capex_basis),
             ("short_term_investments", facts.short_term_investments),
+            ("real_estate_sale_gain", facts.real_estate_sale_gain),
+            ("real_estate_impairment", facts.real_estate_impairment),
         )
         for k, v in optional_fields:
             if v is not None:

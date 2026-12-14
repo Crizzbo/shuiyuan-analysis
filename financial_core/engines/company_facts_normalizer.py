@@ -42,6 +42,8 @@ _PRIOR_MONETARY_KEYS = (
     "retained_earnings",
     "ppe_net",
     "sga_expense",
+    "real_estate_sale_gain",
+    "real_estate_impairment",
 )
 
 

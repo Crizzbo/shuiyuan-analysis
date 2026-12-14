@@ -351,6 +351,12 @@ class TerminalValuationMixin:
             if fcf is None and is_financial_ind and filing["operating_cash_flow"] is not None:
                 fcf = filing["operating_cash_flow"]
                 financial_cash_flow_note = "年报未单列资本开支，现金流一栏按经营现金流列示；银行与保险按剩余收益估值，不用这个数"
+            # 权益型房地产信托按运营现金流（FFO）估值，不用自由现金流；资本开支用自定义科目时不因此停估
+            reit_params = load_valuation_params().get("reit", {})
+            if (fcf is None and resolved_ind.industry_id == "equity_reit" and reit_params.get("allow_missing_capex")
+                    and not adjustments.get("force_dcf") and filing["operating_cash_flow"] is not None):
+                fcf = filing["operating_cash_flow"]
+                financial_cash_flow_note = "年报资本开支用公司自定义科目，现金流一栏按经营现金流列示；房地产信托按运营现金流（FFO）估值，不用这个数"
             shares = nf.diluted_shares
             if any(value is None for value in (op_inc, net_inc, cash, fcf, shares)) or shares <= 0:
                 raise ValueError("等待补全现金流、资本结构或股本")
@@ -705,6 +711,13 @@ class TerminalValuationMixin:
                 currency_symbol=currency_symbol,
                 custom_discount_rate=adj_discount_rate,
                 custom_terminal_growth=adj_terminal_growth,
+                sale_gain=(nf.extra_fields.get("real_estate_sale_gain")
+                           if reit_params.get("ffo_excludes_property_gains") else None),
+                impairment=(nf.extra_fields.get("real_estate_impairment")
+                            if reit_params.get("ffo_excludes_property_gains") else None),
+                cost_of_equity=ke_val_dec if reit_params.get("multiple_from_cost_of_equity") else None,
+                growth_cap=(float(load_valuation_params()["discount"]["terminal_growth"].get(market, 0.025))
+                            if reit_params.get("multiple_from_cost_of_equity") else None),
             )
             if use_reit_ffo
             else None

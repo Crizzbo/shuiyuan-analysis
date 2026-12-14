@@ -352,6 +352,19 @@ DEPRECIATION_TAGS: Tuple[str, ...] = (
     "DepreciationAmortizationAndAccretionNet",
 )
 
+# 房地产信托的运营现金流（FFO，美国房地产信托协会口径）= 净利润 + 房产折旧摊销 − 出售房产收益 + 房产减值。
+# 出售收益按顺序取第一个有数的科目（信托公司处置的基本都是房产）；减值只认房产减值科目
+REAL_ESTATE_SALE_GAIN_TAGS: Tuple[str, ...] = (
+    "GainsLossesOnSalesOfInvestmentRealEstate",
+    "GainLossOnSaleOfProperties",
+    "GainLossOnDispositionOfAssets",
+    "GainLossOnDispositionOfAssets1",
+    "GainLossOnSaleOfPropertyPlantEquipment",
+)
+REAL_ESTATE_IMPAIRMENT_TAGS: Tuple[str, ...] = (
+    "ImpairmentOfRealEstate",
+)
+
 AR_TAGS: Tuple[str, ...] = (
     "AccountsReceivableNetCurrent",
     "ReceivablesNetCurrent",
