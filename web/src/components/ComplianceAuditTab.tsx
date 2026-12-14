@@ -8,6 +8,7 @@ import type {
   SettingsData,
 } from '../types/api'
 import { api, loadErrorOf } from '../services/api'
+import { schedulerChipText } from '../services/schedulerState'
 import { formatDeviceTime, formatMoney, formatNumber, formatPct } from '../utils/format'
 import { getErrorMessage, showToast } from '../utils/toast'
 import {
@@ -363,7 +364,7 @@ export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: Compli
             ]
           : []),
         { text: `本地数据库${healthData.workspace_db_ok ? '正常' : '无法访问'}`, alert: !healthData.workspace_db_ok },
-        { text: `自动调度${healthData.scheduler_alive ? '运行中' : '未运行'}` },
+        { text: schedulerChipText(healthData) },
         ...(healthData.scheduler_heartbeat
           ? [
               {

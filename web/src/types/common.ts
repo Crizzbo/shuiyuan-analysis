@@ -36,6 +36,8 @@ export interface HealthData {
   open_positions_count?: number
   sse_subscribers?: number
   scheduler_alive?: boolean
+  /** 自动调度总开关；null 表示读不到 */
+  scheduler_automatic_enabled?: boolean | null
   scheduler_heartbeat?: {
     last_beat_at: string | null
     mode: 'service' | 'cycle' | null
