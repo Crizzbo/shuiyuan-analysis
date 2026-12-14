@@ -115,7 +115,8 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
         resolve_empirical_risk_profile,
         resolve_verified_archive_quote_fallback,
     )
-    from financial_reporting.valuation_anchor import capital_inputs, corridor_anchor
+    from financial_reporting.valuation_anchor import capital_inputs, corridor_anchor, residual_income_anchor
+    from financial_core.engines.valuation_profile import resolve_valuation_profile
     from financial_reporting.watersource_terminal_service import WatersourceTerminalService
 
     clean_ticker = (ticker or "NVDA").strip().upper()
@@ -185,6 +186,11 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
     assets, equity, liabilities = nf.total_assets, nf.stockholders_equity, nf.total_liabilities
     cash, debt, shares = nf.cash, nf.total_debt, nf.diluted_shares
     raw_table = nf.normalized_table
+    # 银行、保险、托管与券商：年报多不单列资本开支，与个股估值页同样按经营现金流列示（这些公司按剩余收益估值，不用这个数）
+    suite_vp = load_valuation_params()
+    if (fcf is None and ocf is not None and suite_vp["financial_basis"].get("suite_financials_use_operating_cash_flow", True)
+            and industry_id and resolve_valuation_profile(clean_ticker, industry_id)["financial_balance_sheet"]):
+        fcf = ocf
 
     missing_reasons: List[str] = []
     if not is_valid_ticker:
@@ -371,6 +377,7 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
             base_wacc = None
 
     corridor_dcf_anchor = corridor_anchor(display_valuation, scale)
+    corridor_ri_anchor = residual_income_anchor(display_valuation)
     # 个股页有现金流折现估值时，增长路径、永续增速与折现率全部取自它：25 项指标里的各个现金流模型与估值区间同一套
     if corridor_dcf_anchor:
         growth_rates = list(corridor_dcf_anchor["growth_rates"])
@@ -387,6 +394,7 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
         "has_real_price": has_real_price,
         "quote_basis": quote_basis_fingerprint(quotes_map, clean_ticker),
         "has_real_filings": has_real_filings,
+        "corridor_ri_anchor": corridor_ri_anchor,
         "has_real_ohlcv": has_real_ohlcv,
         "missing_reasons": missing_reasons,
         "price": price,

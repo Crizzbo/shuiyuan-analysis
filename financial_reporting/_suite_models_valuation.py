@@ -168,7 +168,20 @@ def compute_valuation_and_credit_models(
         ))
 
     # [模型 3] EBO 剩余收益估值模型
-    if can_calc_filings and facts["rf_rate"] is not None and facts["equity_m"] > 0:
+    # 个股页本身按剩余收益估值（银行、保险等）时直接取那一份，不另按简化假设再算一个数
+    ri_anchor = facts.get("corridor_ri_anchor")
+    if can_calc_filings and ri_anchor:
+        models_results.append(with_input_basis({
+            "model_id": "residual_income",
+            "name_zh": "EBO 剩余收益超额利润估值",
+            "category": "估值走廊模型群",
+            "status": STATUS_VERIFIED,
+            "execution_ms": 0.0,
+            "theory_origin": "Ohlson (1995) 账面价值与未来超常盈利能力贴现",
+            "output_summary": f"与估值区间同一份剩余收益估值，每股价值: {sym}{ri_anchor['value_per_share']:.2f}",
+            "details": {**ri_anchor, "ssot_aligned": True},
+        }, []))
+    elif can_calc_filings and facts["rf_rate"] is not None and facts["equity_m"] > 0:
         t0 = time.perf_counter()
         bvps = max(0.01, round(facts["equity_m"] / max(0.01, facts["shares_m"]), 2))
         roe_val = min(0.85, max(0.02, facts["net_inc_m"] / max(1.0, facts["equity_m"])))

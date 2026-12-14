@@ -17,6 +17,22 @@ IMPLIED_GROWTH_YEARS = 5
 from financial_core.engines.valuation_corridor_builder import IMPLIED_GROWTH_BOUNDS  # noqa: E402
 
 
+def residual_income_anchor(valuation: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """个股页按剩余收益（银行、保险、托管与券商、受监管公用事业）估值时，取中性情景的每股价值与股权成本。"""
+    if not valuation or valuation.get("valuation_mode") != "RESIDUAL_INCOME":
+        return None
+    base = (valuation.get("valuation_corridor") or {}).get("base_fair_value") or {}
+    per_share, discount_pct = base.get("value_per_share"), base.get("discount_rate_pct")
+    if not (isinstance(per_share, (int, float)) and per_share > 0 and isinstance(discount_pct, (int, float))):
+        return None
+    terminal_pct = base.get("terminal_growth_pct")
+    return {
+        "value_per_share": float(per_share),
+        "cost_of_equity": round(float(discount_pct) / 100.0, 4),
+        "terminal_growth": round(float(terminal_pct) / 100.0, 4) if isinstance(terminal_pct, (int, float)) else None,
+    }
+
+
 def corridor_anchor(valuation: Optional[Dict[str, Any]], scale: float = 1.0) -> Optional[Dict[str, Any]]:
     """从 DCF 估值结果取出中性情景的锚定参数；金额除以 scale（25 项指标按百万计）。非 DCF 或缺字段时返回 None。"""
     if not valuation or valuation.get("valuation_mode") != "DCF":

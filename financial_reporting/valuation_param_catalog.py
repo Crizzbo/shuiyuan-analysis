@@ -162,6 +162,8 @@ COMMON_PARAMS: List[Dict[str, Any]] = [
      "unit": "", "doc": "data_hygiene.dedupe_events_by_title_time_说明", "source": "方法设定"},
     {"key": "history_cash_flow_fx", "group": "数据清理", "label": "境外公司历史现金流先换汇再比较", "path": "data_hygiene.history_cash_flow_fx",
      "unit": "", "doc": "data_hygiene.history_cash_flow_fx_说明", "source": "帝国石油年报（SEC 官方年报，加元申报）"},
+    {"key": "suite_financials_ocf", "group": "现金流", "label": "综合分析页金融公司按经营现金流列示", "path": "financial_basis.suite_financials_use_operating_cash_flow",
+     "unit": "", "doc": "financial_basis.suite_financials_use_operating_cash_flow_说明", "source": "方法设定（与个股估值页同一做法）"},
     {"key": "core_lines_same_period_only", "group": "现金流", "label": "利润、现金流、存货、股数只认当期", "path": "financial_basis.core_lines_same_period_only",
      "unit": "", "doc": "financial_basis.core_lines_same_period_only_说明", "source": "迪尔 2025 财年年报（SEC 官方年报财务数据未单列营业利润）"},
     {"key": "ttm_anchor_fallback", "group": "现金流", "label": "近四季利润被一次性费用压低时改用年报", "path": "financial_basis.ttm_earnings_anchor_fallback.enabled",

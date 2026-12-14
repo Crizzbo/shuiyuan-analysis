@@ -33,6 +33,8 @@
   "financial_basis": {
     "说明": "2026-12-06.1 起：美股估值优先用最近四个季度（年报全年 + 本财年至今 − 上年同期，取自同一份 SEC 官方底账里的季报），资产负债表、现金、负债与股本取最新季报当日数据。年报之后尚无季报、季报科目对不齐或资产负债表不平账时沿用年报。三年营收增速与财务造假筛查仍按年报。计算见 financial_core/engines/sec_trailing_twelve_months.py。",
     "use_trailing_twelve_months": true,
+    "suite_financials_use_operating_cash_flow": true,
+    "suite_financials_use_operating_cash_flow_说明": "2026-12-14.37 起：综合分析页（25 项指标）对银行、保险、托管与券商，年报没单列资本开支时与个股估值页一样按经营现金流列示，不再整页空白；个股页按剩余收益估值时，剩余收益一项直接取那一份估值。设为 false 恢复旧做法",
     "core_lines_same_period_only": true,
     "ttm_earnings_anchor_fallback": {
       "enabled": true,
