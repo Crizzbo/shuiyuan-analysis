@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-14.14",
+  "version": "2026-12-14.15",
   "说明": "个股现金流折现估值的全部假设参数（单一来源）。由 financial_core/engines/valuation_params.py 读取；估值结果与每日分析快照都记录本版本号。修改任何数值都必须同时升版本号。",
   "calibration_status": "部分校准（2026-12-04.5）：美股增长路径与三种情景改按 SEC 官方年报历史规律表（config/valuation_base_rates.json，含留出检验与幸存者偏差说明）；三种情景只改变经营结果，折现率与永续增速统一（2026-12-04.5 起，此前四项假设同向叠加使区间过宽）；中性公允价的风险溢价每日由全市场价格反推（只计官方财报的公司）；贝塔收缩、成熟期折现为方法修正；日股增长路径、杠杆与折现率加减项仍为旧经验值，未经回测拟合。2026-12-05.1 起周期行业不外推商品价格带来的营收增长、保守情景按周期中位现金流（见 cyclical 节，主观规则，非统计结果）。",
   "forecast_years": 10,
@@ -55,6 +55,15 @@
     "allow_missing_capex_说明": "2026-12-14.14 起：房地产信托不用自由现金流估值，资本开支用公司自定义科目（SEC 汇总数据里没有）时不再停估（此前 PLD、PSA、DLR、FRT、ESS、REG、ARE 因此显示“等待补全”）。设为 false 恢复旧做法",
     "multiple_from_cost_of_equity": false,
     "multiple_from_cost_of_equity_说明": "待用户定：为 true 时基准市价/运营现金流倍数 = 1 ÷（股权成本 − 增速），股权成本与其他公司同一套贝塔和市场风险溢价，增速不超过永续增速；保守、乐观各加减 1.4、1.0 个百分点。为 false 沿用经验资本化率（无风险利率 + 2.8% − 增速，增速最高 4.5%，基准倍数常到 20 倍以上）"
+  },
+  "adr": {
+    "说明": "在美上市的境外公司（申报 20-F、40-F）一份美国上市证券对应几股普通股。登记表见 config/adr_ratio_registry.json，折算见 financial_core/engines/adr_fx_normalizer.py。",
+    "apply_same_currency_ratio": true,
+    "apply_same_currency_ratio_说明": "2026-12-14.15 起：财报本来就用美元的境外公司（如 HSBC、BHP、SHEL、BP）也按登记的换股比例把普通股数折成存托凭证份数（此前只在财报币种不是美元时折算，HSBC 每份存托凭证 = 5 股、BHP = 2 股却按 1 股算，每份价值被低估成五分之一、二分之一）。设为 false 恢复旧做法",
+    "block_unregistered_foreign_filers": true,
+    "block_unregistered_foreign_filers_说明": "2026-12-14.15 起：申报 20-F、40-F 但没进登记表的公司暂不估值，提示换股比例未登记（此前默认按 1 份 = 1 股算，比例不是 1 的公司每份价值会差几倍）。场外交易、代码 5 个字母且以 F 结尾的是普通股本身，不受影响。设为 false 恢复旧做法",
+    "share_check_financials_revenue_only": true,
+    "share_check_financials_revenue_only_说明": "2026-12-14.15 起：境外银行、保险做市值与财报量级核对时只比营收，不比现金和经营现金流（银行现金常超过市值，HSBC 按正确股数折算后被误拦）。设为 false 恢复旧做法"
   },
   "discount": {
     "说明": "折现率与永续增速。中性情景折现率 = max(永续增速+最小间隔, 市场隐含回报下的加权资本成本)；市场估值回落参考价另受“无风险利率+资产风险溢价”下限约束。",

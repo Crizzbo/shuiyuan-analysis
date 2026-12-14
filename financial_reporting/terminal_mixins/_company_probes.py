@@ -44,6 +44,11 @@ def build_credit_kmv_probe(
             "status": "CURRENCY_MISMATCH_BLOCKED",
             "note": f"财报币种 [{nf.adr_currency_blocked}] 尚未与市场计价币种 [{expected_ccy}] 对齐，已拦截 KMV 跨币种混算",
         }
+    if getattr(nf, "adr_ratio_unregistered", False):
+        return {
+            "status": "ADR_RATIO_UNREGISTERED",
+            "note": "境外公司在美上市证券与普通股的换股比例未登记，股权市值算不准，暂不做 KMV 违约测算",
+        }
 
     num_shares = nf.diluted_shares
     num_assets = nf.total_assets

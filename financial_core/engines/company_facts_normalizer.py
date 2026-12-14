@@ -12,9 +12,14 @@ import math
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from .adr_fx_normalizer import compute_adr_normalization_details
+from .adr_fx_normalizer import (
+    compute_adr_normalization_details,
+    lookup_adr_registry_entry,
+    same_currency_adr_share_ratio,
+)
 from .filing_mapper import OfficialFilingMapper
 from .reit_and_relative_valuation import enrich_jp_dossier_table
+from .valuation_params import load_valuation_params
 
 VERIFIED_CORPORATE_SPLITS: Dict[str, Tuple[float, float, str]] = {
     "6501": (5.0, 2_000_000_000.0, "2024-07-01 东证 5:1 官方拆股"),
@@ -141,6 +146,8 @@ class NormalizedCompanyFacts:
     fx_multiplier: float = 1.0
     shares_ratio: float = 1.0
     adr_currency_blocked: Optional[str] = None
+    # 申报 20-F/40-F 但换股比例未登记（valuation_params.adr.block_unregistered_foreign_filers）
+    adr_ratio_unregistered: bool = False
     debt_unverified_equity_only: bool = False
     adr_fx_diag: Optional[str] = None
     jp_enrich_diag: Optional[str] = None
@@ -219,6 +226,8 @@ def build_normalized_company_facts(
     shares_ratio = 1.0
     adr_blocked: Optional[str] = None
     adr_diag: Optional[str] = None
+    adr_fx_applied = False
+    adr_ratio_unregistered = False
 
     if has_stmt and data_dir is not None:
         mismatch_ccy = detect_foreign_reporting_currency(
@@ -248,9 +257,19 @@ def build_normalized_company_facts(
                 adr_diag = details["diagnostic"]
                 fx_mult = float(details["fx_multiplier"])
                 shares_ratio = float(details["shares_ratio"])
+                adr_fx_applied = True
                 diagnostics.append(adr_diag)
             else:
                 adr_blocked = mismatch_ccy
+
+    is_foreign_filer = any(tag in source_filing for tag in ("20-F", "40-F"))
+    adr_cfg = (load_valuation_params().get("adr") or {}) if (has_stmt and data_dir is not None and is_foreign_filer) else {}
+    if adr_cfg and adr_blocked is None and not adr_fx_applied:
+        if lookup_adr_registry_entry(clean_tk, data_dir) is None:
+            # 场外交易的 5 字母、F 结尾代码是普通股本身，1 份 = 1 股
+            is_otc_ordinary = len(clean_tk) == 5 and clean_tk.endswith("F")
+            if bool(adr_cfg.get("block_unregistered_foreign_filers", False)) and not is_otc_ordinary:
+                adr_ratio_unregistered = True
 
     tbl, jp_diag, debt_unverified = enrich_jp_dossier_table(
         market=mkt,
@@ -280,6 +299,24 @@ def build_normalized_company_facts(
             if tbl.get("diluted_shares") is not None:
                 tbl["diluted_shares"] = shares
             jp_split_diag = f"已按 {sp_label} 比例校准稀释股本至拆股后口径 ({shares / 1e9:.2f}B 股)"
+
+    if (
+        adr_cfg
+        and bool(adr_cfg.get("apply_same_currency_ratio", False))
+        and adr_blocked is None
+        and not adr_fx_applied
+        and shares is not None
+        and shares > 0
+    ):
+        same_ratio = same_currency_adr_share_ratio(clean_tk, ccy, data_dir)
+        if same_ratio is not None and abs(same_ratio - 1.0) > 1e-9:
+            shares = round(shares / same_ratio, 0)
+            for sk in ("shares", "shares_outstanding", "diluted_shares"):
+                if tbl.get(sk) is not None:
+                    tbl[sk] = shares
+            shares_ratio = same_ratio
+            adr_diag = f"在美上市证券 1 份 = {same_ratio:g} 股普通股，股数已折成约 {shares / 1e6:.1f}M 份"
+            diagnostics.append(adr_diag)
             diagnostics.append(jp_split_diag)
 
     rev = _parse_field(tbl, "revenue", "operating_revenue")
@@ -391,6 +428,7 @@ def build_normalized_company_facts(
         fx_multiplier=fx_mult,
         shares_ratio=shares_ratio,
         adr_currency_blocked=adr_blocked,
+        adr_ratio_unregistered=adr_ratio_unregistered,
         debt_unverified_equity_only=debt_unverified,
         adr_fx_diag=adr_diag,
         jp_enrich_diag=jp_diag,

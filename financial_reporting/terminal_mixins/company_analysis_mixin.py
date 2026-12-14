@@ -303,7 +303,7 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
             floor_v = None
             fair_v = None
             target_v = None
-            if not nf.adr_currency_blocked and market in ("US", "JP") and num_fcf is not None and num_shares is not None and num_fcf > 0 and num_shares > 0:
+            if not nf.adr_currency_blocked and not nf.adr_ratio_unregistered and market in ("US", "JP") and num_fcf is not None and num_shares is not None and num_fcf > 0 and num_shares > 0:
                 net_cash_ps = ((num_cash or 0.0) - (num_debt or 0.0)) / num_shares
                 fcf_ps = num_fcf / num_shares
                 mults = (16.0, 22.0, 28.0) if market == "JP" else (18.0, 25.0, 32.0)

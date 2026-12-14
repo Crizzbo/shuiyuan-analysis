@@ -200,10 +200,13 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
 
     if nf.adr_currency_blocked:
         missing_reasons.append(f"SEC 20-F/40-F 财报原币种 [{nf.adr_currency_blocked}] 与交易币种 [{expected_currency}] 不一致，已拦截混合测算")
+    if nf.adr_ratio_unregistered:
+        missing_reasons.append("境外公司在美上市证券与普通股的换股比例未登记，已拦截按股测算")
 
     has_real_filings = (
         is_valid_ticker
         and not nf.adr_currency_blocked
+        and not nf.adr_ratio_unregistered
         and rev is not None and op_inc is not None and net_inc is not None and fcf is not None
         and assets is not None and assets > 0 and equity is not None and liabilities is not None
         and cash is not None and debt is not None and shares is not None and shares > 0

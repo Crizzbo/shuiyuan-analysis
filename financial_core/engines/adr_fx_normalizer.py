@@ -65,6 +65,31 @@ def _load_adr_registry(data_dir: Path) -> Dict[str, Any]:
     return merged
 
 
+def lookup_adr_registry_entry(ticker: str, data_dir: Path) -> Optional[Dict[str, Any]]:
+    """登记表里该代码的条目；没登记返回 None。"""
+    meta = _load_adr_registry(data_dir).get(str(ticker or "").strip().upper())
+    return meta if isinstance(meta, dict) else None
+
+
+def same_currency_adr_share_ratio(ticker: str, reporting_ccy: str, data_dir: Path) -> Optional[float]:
+    """财报币种已与股价币种一致时（如用美元出财报的 HSBC、BHP），返回每份美国上市证券对应的普通股数。
+
+    没登记、登记币种对不上或股数口径不是普通股时返回 None。
+    """
+    meta = lookup_adr_registry_entry(ticker, data_dir)
+    if meta is None:
+        return None
+    if str(meta.get("reporting_currency") or "").upper() != str(reporting_ccy or "").upper():
+        return None
+    if str(meta.get("shares_basis") or "ordinary").lower() != "ordinary":
+        return None
+    try:
+        ratio = float(meta.get("ordinary_shares_per_adr") or 1.0)
+    except (TypeError, ValueError):
+        return None
+    return ratio if math.isfinite(ratio) and ratio > 0 else None
+
+
 def _resolve_usd_multiplier(
     fx_pair: str,
     fx_convention: str,

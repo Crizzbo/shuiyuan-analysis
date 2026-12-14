@@ -1,6 +1,6 @@
 {
-  "version": "2026-12-14.1",
-  "说明": "境外公司在美上市证券与财报币种的换算登记。只收已确认的条目：ordinary_shares_per_adr 为每一份美国上市证券对应的普通股数，fx_pair 为行情里的汇率代码，fx_convention 为 quote_per_usd（1 美元兑多少外币）或 usd_per_quote（1 外币兑多少美元）。未登记的公司财报币种与股价币种不一致时不估值，也不把外币当美元显示。",
+  "version": "2026-12-14.2",
+  "说明": "境外公司在美上市证券与财报币种的换算登记。只收已确认的条目：ordinary_shares_per_adr 为每一份美国上市证券对应的普通股数，fx_pair 为行情里的汇率代码，fx_convention 为 quote_per_usd（1 美元兑多少外币）或 usd_per_quote（1 外币兑多少美元）；财报本来就用美元的公司 fx_pair 留空（fx_convention 写 usd_per_quote，不参与换汇），只按换股比例折算股数。source 写明比例出处。未登记的公司财报币种与股价币种不一致时不估值，也不把外币当美元显示。",
   "entries": {
     "ENB":  {"reporting_currency": "CAD", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "USDCAD", "fx_convention": "quote_per_usd", "listing": "普通股在纽交所和多伦多交易所同时上市"},
     "CNI":  {"reporting_currency": "CAD", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "USDCAD", "fx_convention": "quote_per_usd", "listing": "普通股在纽交所和多伦多交易所同时上市"},
@@ -15,6 +15,25 @@
     "RY":   {"reporting_currency": "CAD", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "USDCAD", "fx_convention": "quote_per_usd", "listing": "普通股在纽交所和多伦多交易所同时上市"},
     "SPOT": {"reporting_currency": "EUR", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "EURUSD", "fx_convention": "usd_per_quote", "listing": "普通股直接在纽交所上市"},
     "RACE": {"reporting_currency": "EUR", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "EURUSD", "fx_convention": "usd_per_quote", "listing": "普通股在纽交所和米兰交易所同时上市"},
-    "ONON": {"reporting_currency": "CHF", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "USDCHF", "fx_convention": "quote_per_usd", "listing": "A 类普通股直接在纽交所上市"}
+    "ONON": {"reporting_currency": "CHF", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "USDCHF", "fx_convention": "quote_per_usd", "listing": "A 类普通股直接在纽交所上市"},
+    "SHEL": {"reporting_currency": "USD", "ordinary_shares_per_adr": 2, "shares_basis": "ordinary", "fx_pair": "", "fx_convention": "usd_per_quote", "listing": "每份美国存托凭证 = 2 股普通股", "source": "Shell 2024 年 20-F 封面"},
+    "BP":   {"reporting_currency": "USD", "ordinary_shares_per_adr": 6, "shares_basis": "ordinary", "fx_pair": "", "fx_convention": "usd_per_quote", "listing": "每份美国存托凭证 = 6 股普通股", "source": "bp 2025 年年报暨 20-F 术语表"},
+    "HSBC": {"reporting_currency": "USD", "ordinary_shares_per_adr": 5, "shares_basis": "ordinary", "fx_pair": "", "fx_convention": "usd_per_quote", "listing": "每份美国存托凭证 = 5 股普通股", "source": "HSBC 2025 年 20-F 封面"},
+    "BHP":  {"reporting_currency": "USD", "ordinary_shares_per_adr": 2, "shares_basis": "ordinary", "fx_pair": "", "fx_convention": "usd_per_quote", "listing": "每份美国存托凭证 = 2 股普通股", "source": "BHP 2025 年 F-6EF 登记"},
+    "RIO":  {"reporting_currency": "USD", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "", "fx_convention": "usd_per_quote", "listing": "每份美国存托凭证 = 1 股普通股", "source": "Rio Tinto 2025 年 F-6 登记"},
+    "PBR":  {"reporting_currency": "USD", "ordinary_shares_per_adr": 2, "shares_basis": "ordinary", "fx_pair": "", "fx_convention": "usd_per_quote", "listing": "每份美国存托凭证 = 2 股普通股（普通股）", "source": "Petrobras 2024 年 20-F 封面"},
+    "AZN":  {"reporting_currency": "USD", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "", "fx_convention": "usd_per_quote", "listing": "2026-02-02 起普通股直接在纽交所上市（此前存托凭证 1 份 = 0.5 股）", "source": "AstraZeneca 2026 年新闻稿"},
+    "TTE":  {"reporting_currency": "USD", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "", "fx_convention": "usd_per_quote", "listing": "2025-12-08 起普通股在纽交所交易，存托凭证 1:1 转换", "source": "TotalEnergies 2025-12-07 公告"},
+    "NVS":  {"reporting_currency": "USD", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "", "fx_convention": "usd_per_quote", "listing": "每份美国存托凭证 = 1 股普通股", "source": "Novartis 2025 年 20-F 封面"},
+    "VALE": {"reporting_currency": "USD", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "", "fx_convention": "usd_per_quote", "listing": "每份美国存托凭证 = 1 股普通股", "source": "Vale 2025 年 20-F"},
+    "ARM":  {"reporting_currency": "USD", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "", "fx_convention": "usd_per_quote", "listing": "每份美国存托凭证 = 1 股普通股", "source": "Arm 20-F 证券说明附件"},
+    "SE":   {"reporting_currency": "USD", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "", "fx_convention": "usd_per_quote", "listing": "每份美国存托凭证 = 1 股 A 类普通股", "source": "Sea 2024 年 20-F 封面"},
+    "TM":   {"reporting_currency": "JPY", "ordinary_shares_per_adr": 10, "shares_basis": "ordinary", "fx_pair": "USDJPY", "fx_convention": "quote_per_usd", "listing": "每份美国存托凭证 = 10 股普通股", "source": "Toyota 2025 年 20-F 封面"},
+    "SONY": {"reporting_currency": "JPY", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "USDJPY", "fx_convention": "quote_per_usd", "listing": "每份美国存托凭证 = 1 股普通股", "source": "Sony 2025 年 20-F 封面"},
+    "NVO":  {"reporting_currency": "DKK", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "USDDKK", "fx_convention": "quote_per_usd", "listing": "每份美国存托凭证 = 1 股 B 股", "source": "Novo Nordisk 2025 年 20-F 封面"},
+    "PDD":  {"reporting_currency": "CNY", "ordinary_shares_per_adr": 4, "shares_basis": "ordinary", "fx_pair": "USDCNY", "fx_convention": "quote_per_usd", "listing": "每份美国存托凭证 = 4 股 A 类普通股", "source": "PDD 2024 年 20-F 封面"},
+    "BUD":  {"reporting_currency": "USD", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "", "fx_convention": "usd_per_quote", "listing": "每份美国存托凭证 = 1 股普通股", "source": "AB InBev 2024 年 20-F 封面"},
+    "UBS":  {"reporting_currency": "USD", "ordinary_shares_per_adr": 1, "shares_basis": "ordinary", "fx_pair": "", "fx_convention": "usd_per_quote", "listing": "普通股直接在纽交所上市，没有存托凭证", "source": "UBS 2025 年 20-F 封面"},
+    "DEO":  {"reporting_currency": "USD", "ordinary_shares_per_adr": 4, "shares_basis": "ordinary", "fx_pair": "", "fx_convention": "usd_per_quote", "listing": "每份美国存托凭证 = 4 股普通股", "source": "Diageo 投资者页存托凭证说明、券商 Hargreaves Lansdown 证券名称"}
   }
 }

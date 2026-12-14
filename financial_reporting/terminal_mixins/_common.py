@@ -728,10 +728,18 @@ def detect_sec_adr_share_mismatch(
     cash: float,
     revenue: float,
     fcf: float,
+    is_financial: bool = False,
 ) -> Optional[str]:
-    """检测 20-F/40-F 海外存托凭证底层普通股股本与 ADR 交易市价之间的量级错配."""
+    """检测 20-F/40-F 海外存托凭证底层普通股股本与 ADR 交易市价之间的量级错配.
+
+    银行、保险的现金和经营现金流本来就是业务的一部分，常超过市值，只比营收。
+    """
     is_adr_form = any(tag in str(source_filing or "").upper() for tag in ("20-F", "40-F"))
     if not is_adr_form or market_equity <= 0:
+        return None
+    if is_financial:
+        if revenue > market_equity * 6.0:
+            return f"推算市值 (${market_equity / 1e6:.1f}M) 与营收 (${revenue / 1e6:.1f}M) 量级悬殊"
         return None
     if cash > market_equity * 1.25 or revenue > market_equity * 6.0 or abs(fcf) > market_equity * 0.55:
         return (

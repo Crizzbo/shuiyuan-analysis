@@ -330,6 +330,13 @@ class TerminalValuationMixin:
                 f"还没有可用的汇率或换股比例登记，暂不估值，也不把 {nf.adr_currency_blocked} 金额当 {currency} 显示。",
                 422,
             )
+        if nf.adr_ratio_unregistered:
+            return self.error_envelope(
+                "VALUATION_ADR_RATIO_UNREGISTERED",
+                f"{clean_ticker} 是在美上市的境外公司，一份美国上市证券对应几股普通股还没核实登记；"
+                "按 1 份 = 1 股算可能差几倍，暂不估值。",
+                422,
+            )
 
         adr_fx_diag = nf.adr_fx_diag
         jp_enrich_diag = nf.jp_enrich_diag
@@ -375,7 +382,9 @@ class TerminalValuationMixin:
             return self.error_envelope("VALUATION_INPUT_BLOCKED", f"暂缓自动估值：{exc}", 422)
 
         adr_share_issue = detect_sec_adr_share_mismatch(
-            source_filing, cur_price * shares, cash, rev, fcf
+            source_filing, cur_price * shares, cash, rev, fcf,
+            is_financial=is_financial_ind and bool(
+                (load_valuation_params().get("adr") or {}).get("share_check_financials_revenue_only", False)),
         )
         if adr_share_issue:
             return self.error_envelope(
