@@ -160,6 +160,8 @@ COMMON_PARAMS: List[Dict[str, Any]] = [
      "unit": "", "doc": "data_hygiene.fiscal_year_from_period_end_说明", "source": "SEC 官方年报财务数据的期间起止日"},
     {"key": "dedupe_events_by_title_time", "group": "数据清理", "label": "同来源同时间同标题的新闻只算一条", "path": "data_hygiene.dedupe_events_by_title_time",
      "unit": "", "doc": "data_hygiene.dedupe_events_by_title_time_说明", "source": "方法设定"},
+    {"key": "core_lines_same_period_only", "group": "现金流", "label": "利润、现金流、存货、股数只认当期", "path": "financial_basis.core_lines_same_period_only",
+     "unit": "", "doc": "financial_basis.core_lines_same_period_only_说明", "source": "迪尔 2025 财年年报（SEC 官方年报财务数据未单列营业利润）"},
     {"key": "valuation_cap", "group": "折现与永续", "label": "市场估值回落参考价的折现率上限", "path": "market_normalized.discount_cap",
      "unit": "pct", "min": 0.05, "max": 0.3, "doc": "market_normalized.说明", "source": "方法设定"},
 ]

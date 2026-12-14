@@ -586,10 +586,13 @@ class OfficialSecEdgarCollector:
             excerpt_cost = _filing_excerpts.cost_of_revenue(cik, best_end, rev_val, excerpt_files, excerpt_tol)
             if excerpt_cost is not None:
                 cogs_val, cogs_basis = excerpt_cost, _tags.COGS_BASIS_FILING_STATEMENT_EXCERPT
-        op_inc_val = _series_val_for_date(op_inc_series, best_end, strict=False) or 0.0
-        net_inc_val = _series_val_for_date(net_inc_series, best_end, strict=False) or 0.0
+        # 营业利润、净利润、经营现金流、存货、股数只认同一结账日（相差不超过 25 天）的数；此前取不到时
+        # 会借最近 400 天内的数，迪尔 2025 财年没报营业利润就用了 2024 财年的 90.39 亿（开关见 financial_basis）
+        core_strict = bool(fin_basis.get("core_lines_same_period_only", True))
+        op_inc_val = _series_val_for_date(op_inc_series, best_end, strict=core_strict) or 0.0
+        net_inc_val = _series_val_for_date(net_inc_series, best_end, strict=core_strict) or 0.0
         net_inc_basis = "REPORTED"
-        if _series_val_for_date(net_inc_series, best_end, strict=False) is None:
+        if _series_val_for_date(net_inc_series, best_end, strict=core_strict) is None:
             # 年报里通常的净利润科目都没有数：改用“归属普通股股东净利润”，并把这个科目补到缺数的年份
             common_series = get_all_series(_tags.NET_INCOME_COMMON_FALLBACK_TAGS, prefer_ccy=primary_ccy)
             common_val = _series_val_for_date(common_series, best_end, strict=True)
@@ -616,7 +619,7 @@ class OfficialSecEdgarCollector:
             op_exp_val = get_best_flow_for_date(cls.OPERATING_EXPENSES_TAGS, best_end)
             if op_exp_val > 0.0:
                 rev_val = op_exp_val + op_inc_val
-        cfo_val = _series_val_for_date(cfo_series, best_end, strict=False) or 0.0
+        cfo_val = _series_val_for_date(cfo_series, best_end, strict=core_strict) or 0.0
         # 没有资本开支科目时记为未披露，不当成 0（当成 0 会把整笔经营现金流都算成自由现金流）
         # 顺序：主科目当期 → 补充科目当期 → 主科目相邻一年（改了科目名的公司不会拿到上一年的旧数）
         raw_capex = _series_val_for_date(capex_series, best_end, strict=True)
@@ -650,7 +653,10 @@ class OfficialSecEdgarCollector:
         debt = _tags.compose_debt(lambda tag_group: get_optional_for_date(tag_group, best_end))
         debt_val: Optional[float] = float(debt.total) if debt.total is not None else None
         debt_basis = debt.basis
-        inv_val = get_best_flow_for_date(cls.INVENTORY_TAGS, best_end)
+        if core_strict:
+            inv_val = float(get_optional_for_date(cls.INVENTORY_TAGS, best_end) or 0.0)
+        else:
+            inv_val = get_best_flow_for_date(cls.INVENTORY_TAGS, best_end)
 
         # 稀释股数：合并 ifrs-full、dei 与 us-gaap，严限 <=400 天内匹配；若维度拆分缺档则通过同区间分红/EPS精确反推，末位兜底最近期 10-Q/6-K 股本
         shares_merged = {
@@ -658,7 +664,7 @@ class OfficialSecEdgarCollector:
             **get_all_series(cls.SHARES_TAGS, dei),
             **get_all_series(cls.SHARES_TAGS, us_gaap),
         }
-        shares_val = _series_val_for_date(shares_merged, best_end, strict=False) or 0.0
+        shares_val = _series_val_for_date(shares_merged, best_end, strict=core_strict) or 0.0
         if shares_val <= 0.0:
             shares_val = cls._derive_shares_by_period_ratio([us_gaap, ifrs], best_end)
         if shares_val <= 0.0:
@@ -699,7 +705,7 @@ class OfficialSecEdgarCollector:
 
         # 部分公司（如金矿）年报不单列营业利润：不当作 0，按税前利润 + 利息费用推算并注明口径
         op_inc_basis = "REPORTED"
-        if _series_val_for_date(op_inc_series, best_end, strict=False) is None and pretax_inc is not None:
+        if _series_val_for_date(op_inc_series, best_end, strict=core_strict) is None and pretax_inc is not None:
             op_inc_val = float(pretax_inc) + float(interest_exp or 0.0)
             op_inc_basis = "PRETAX_PLUS_INTEREST"
 

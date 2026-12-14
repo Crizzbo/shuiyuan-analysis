@@ -33,6 +33,8 @@
   "financial_basis": {
     "说明": "2026-12-06.1 起：美股估值优先用最近四个季度（年报全年 + 本财年至今 − 上年同期，取自同一份 SEC 官方底账里的季报），资产负债表、现金、负债与股本取最新季报当日数据。年报之后尚无季报、季报科目对不齐或资产负债表不平账时沿用年报。三年营收增速与财务造假筛查仍按年报。计算见 financial_core/engines/sec_trailing_twelve_months.py。",
     "use_trailing_twelve_months": true,
+    "core_lines_same_period_only": true,
+    "core_lines_same_period_only_说明": "2026-12-14.37 起：营业利润、净利润、经营现金流、存货与稀释股数只认与营业收入同一结账日（相差不超过 25 天）的数，取不到时营业利润按税前利润加利息推算，其余留空或走原有推算。此前会借最近 400 天内的数，迪尔 2025 财年没单列营业利润，用了 2024 财年的 90.39 亿且标成年报原值。设为 false 恢复旧做法",
     "min_days_after_annual": 60,
     "max_days_after_annual": 300,
     "date_tolerance_days": 10,
