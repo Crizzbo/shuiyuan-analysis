@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-14.32",
+  "version": "2026-12-14.33",
   "说明": "个股现金流折现估值的全部假设参数（单一来源）。由 financial_core/engines/valuation_params.py 读取；估值结果与每日分析快照都记录本版本号。修改任何数值都必须同时升版本号。",
   "calibration_status": "部分校准（2026-12-04.5）：美股增长路径与三种情景改按 SEC 官方年报历史规律表（config/valuation_base_rates.json，含留出检验与幸存者偏差说明）；三种情景只改变经营结果，折现率与永续增速统一（2026-12-04.5 起，此前四项假设同向叠加使区间过宽）；中性公允价的风险溢价每日由全市场价格反推（只计官方财报的公司）；贝塔收缩、成熟期折现为方法修正；日股增长路径、杠杆与折现率加减项仍为旧经验值，未经回测拟合。2026-12-05.1 起周期行业不外推商品价格带来的营收增长、保守情景按周期中位现金流（见 cyclical 节，主观规则，非统计结果）。",
   "forecast_years": 10,
@@ -242,6 +242,8 @@
     "apply_same_currency_ratio_说明": "2026-12-14.15 起：财报本来就用美元的境外公司（如 HSBC、BHP、SHEL、BP）也按登记的换股比例把普通股数折成存托凭证份数（此前只在财报币种不是美元时折算，HSBC 每份存托凭证 = 5 股、BHP = 2 股却按 1 股算，每份价值被低估成五分之一、二分之一）。设为 false 恢复旧做法",
     "block_unregistered_foreign_filers": true,
     "block_unregistered_foreign_filers_说明": "2026-12-14.15 起：申报 20-F、40-F 但没进登记表的公司暂不估值，提示换股比例未登记（此前默认按 1 份 = 1 股算，比例不是 1 的公司每份价值会差几倍）。场外交易、代码 5 个字母且以 F 结尾的是普通股本身，不受影响。设为 false 恢复旧做法",
+    "add_registered_other_share_classes": true,
+    "add_registered_other_share_classes_说明": "2026-12-14.33 起：登记表写明公司另有同权股份（如 Petrobras 的 5,446,501,379 股优先股，来源为 2025 年 20-F 封面）时，股数按两类合计再折成存托凭证份数（此前只算普通股，每份价值高估约 1.73 倍）。设为 false 恢复旧做法",
     "share_check_financials_revenue_only": true,
     "share_check_financials_revenue_only_说明": "2026-12-14.15 起：境外银行、保险做市值与财报量级核对时只比营收，不比现金和经营现金流（银行现金常超过市值，HSBC 按正确股数折算后被误拦）。设为 false 恢复旧做法"
   },

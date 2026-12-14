@@ -136,6 +136,12 @@ COMMON_PARAMS: List[Dict[str, Any]] = [
      "unit": "x", "min": 5.0, "max": 40.0, "doc": "reit.market_multiple_caps.说明", "source": "Nareit 12 家市价/FFO 中位数"},
     {"key": "reit_cap_optimistic", "group": "房地产信托", "label": "乐观倍数上限", "path": "reit.market_multiple_caps.optimistic",
      "unit": "x", "min": 5.0, "max": 40.0, "doc": "reit.market_multiple_caps.说明", "source": "Nareit 12 家市价/FFO 最高"},
+    {"key": "adr_same_ccy_ratio", "group": "境外公司", "label": "美元财报也按换股比例折算", "path": "adr.apply_same_currency_ratio",
+     "unit": "", "doc": "adr.apply_same_currency_ratio_说明", "source": "config/adr_ratio_registry.json，每家注明 20-F、40-F 封面"},
+    {"key": "adr_block_unregistered", "group": "境外公司", "label": "换股比例未登记的不估值", "path": "adr.block_unregistered_foreign_filers",
+     "unit": "", "doc": "adr.block_unregistered_foreign_filers_说明", "source": "方法设定"},
+    {"key": "adr_other_classes", "group": "境外公司", "label": "另有同权股份时按合计股数", "path": "adr.add_registered_other_share_classes",
+     "unit": "", "doc": "adr.add_registered_other_share_classes_说明", "source": "Petrobras 2025 年 20-F 封面（普通股与优先股股数）"},
     {"key": "valuation_cap", "group": "折现与永续", "label": "市场估值回落参考价的折现率上限", "path": "market_normalized.discount_cap",
      "unit": "pct", "min": 0.05, "max": 0.3, "doc": "market_normalized.说明", "source": "方法设定"},
 ]

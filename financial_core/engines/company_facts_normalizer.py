@@ -177,6 +177,31 @@ def _parse_field(mapping: Dict[str, Any], target_key: str, *aliases: str) -> Opt
     return OfficialFilingMapper.parse_optional_financial_number(raw, target_key)
 
 
+def _add_registered_other_share_classes(
+    ticker: str, shares: float, data_dir: Path
+) -> Optional[Tuple[float, str]]:
+    """登记表写明公司还有另一类同权股份（如 Petrobras 的优先股）时，把它加进股数。
+
+    只在财报股数与登记的普通股数相差 5% 以内时才加，避免财报已含两类股时重复计入。
+    """
+    meta = lookup_adr_registry_entry(ticker, data_dir)
+    if not meta:
+        return None
+    try:
+        other = float(meta.get("other_share_class_shares") or 0)
+        ordinary = float(meta.get("registered_ordinary_shares") or 0)
+    except (TypeError, ValueError):
+        return None
+    if not (math.isfinite(other) and other > 0 and math.isfinite(ordinary) and ordinary > 0):
+        return None
+    if not str(meta.get("other_share_class_source") or "").strip():
+        return None
+    if abs(shares - ordinary) / ordinary > 0.05:
+        return None
+    total = round(shares + other, 0)
+    return total, f"登记表注明另有 {other / 1e9:.2f}B 股同权股份，股数按合计 {total / 1e9:.2f}B 股计"
+
+
 def build_normalized_company_facts(
     *,
     ticker: str,
@@ -305,6 +330,22 @@ def build_normalized_company_facts(
             if tbl.get("diluted_shares") is not None:
                 tbl["diluted_shares"] = shares
             jp_split_diag = f"已按 {sp_label} 比例校准稀释股本至拆股后口径 ({shares / 1e9:.2f}B 股)"
+
+    if (
+        adr_cfg
+        and bool(adr_cfg.get("add_registered_other_share_classes", False))
+        and adr_blocked is None
+        and not adr_fx_applied
+        and shares is not None
+        and shares > 0
+    ):
+        other_diag = _add_registered_other_share_classes(clean_tk, shares, data_dir)
+        if other_diag is not None:
+            shares, msg = other_diag
+            for sk in ("shares", "shares_outstanding", "diluted_shares"):
+                if tbl.get(sk) is not None:
+                    tbl[sk] = shares
+            diagnostics.append(msg)
 
     if (
         adr_cfg

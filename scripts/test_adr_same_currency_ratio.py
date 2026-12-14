@@ -97,6 +97,46 @@ class SameCurrencyRatioTests(unittest.TestCase):
         self.assertTrue(adr["share_check_financials_revenue_only"])
 
 
+class NewRegistryEntriesTests(unittest.TestCase):
+    """2026-12-14 按 20-F、40-F 封面补登的 8 家。"""
+
+    def test_new_entries_ratio_and_source(self):
+        from financial_core.engines.adr_fx_normalizer import lookup_adr_registry_entry
+        data_dir = Path(tempfile.gettempdir())
+        expected = {"AER": 1, "BN": 1, "TRI": 1, "NU": 1, "EQNR": 1, "MNDY": 1, "GLBE": 1, "PBR-A": 2, "PBR": 2}
+        for tk, ratio in expected.items():
+            meta = lookup_adr_registry_entry(tk, data_dir)
+            self.assertIsNotNone(meta, tk)
+            self.assertEqual(float(meta["ordinary_shares_per_adr"]), float(ratio), tk)
+            self.assertTrue("20-F" in meta["source"] or "40-F" in meta["source"], tk)
+            self.assertEqual(meta["reporting_currency"], "USD", tk)
+            self.assertFalse(_build(tk, _table(shares=1_000_000_000.0)).adr_ratio_unregistered, tk)
+
+
+class OtherShareClassTests(unittest.TestCase):
+    """Petrobras 普通股与优先股同权，股数按合计再折成存托凭证份数。"""
+
+    COMMON = 7_442_231_382.0
+    PREF = 5_446_501_379.0
+
+    def test_preferred_added_then_folded(self):
+        nf = _build("PBR", _table(shares=self.COMMON))
+        self.assertAlmostEqual(nf.diluted_shares, (self.COMMON + self.PREF) / 2, delta=1)
+        nf_a = _build("PBR-A", _table(shares=self.COMMON))
+        self.assertAlmostEqual(nf_a.diluted_shares, (self.COMMON + self.PREF) / 2, delta=1)
+
+    def test_not_added_when_filing_already_has_total(self):
+        nf = _build("PBR", _table(shares=self.COMMON + self.PREF))
+        self.assertAlmostEqual(nf.diluted_shares, (self.COMMON + self.PREF) / 2, delta=1)
+
+    def test_switch_off_keeps_common_only(self):
+        nf = _build("PBR", _table(shares=self.COMMON), params=_params(add_registered_other_share_classes=False))
+        self.assertAlmostEqual(nf.diluted_shares, self.COMMON / 2, delta=1)
+
+    def test_config_default_on(self):
+        self.assertTrue(load_valuation_params()["adr"]["add_registered_other_share_classes"])
+
+
 class ShareMismatchCheckTests(unittest.TestCase):
     def test_bank_cash_above_market_cap_not_flagged(self):
         src = "SEC EDGAR 20-F (accn: 1)"
