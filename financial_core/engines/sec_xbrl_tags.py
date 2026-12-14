@@ -352,6 +352,26 @@ DEPRECIATION_TAGS: Tuple[str, ...] = (
     "DepreciationAmortizationAndAccretionNet",
 )
 
+# 少数股东权益与优先股：估值时从企业价值里扣除，剩余收益模型的账面净资产只算普通股东部分（2026-12-14.17 起）
+PARENT_EQUITY_TAGS: Tuple[str, ...] = (
+    "StockholdersEquity",
+)
+MINORITY_INTEREST_TAGS: Tuple[str, ...] = (
+    "MinorityInterest",
+)
+# 优先股股息（年度流量；归属普通股的净利润 = 净利润 − 优先股股息）
+PREFERRED_DIVIDEND_TAGS: Tuple[str, ...] = (
+    "PreferredStockDividendsAndOtherAdjustments",
+    "DividendsPreferredStock",
+    "DividendsPreferredStockCash",
+    "PreferredStockDividendsIncomeStatementImpact",
+)
+PREFERRED_EQUITY_TAGS: Tuple[str, ...] = (
+    "PreferredStockValue",
+    "PreferredStockIncludingAdditionalPaidInCapital",
+    "PreferredStockValueOutstanding",
+)
+
 # 房地产信托的运营现金流（FFO，美国房地产信托协会口径）= 净利润 + 房产折旧摊销 − 出售房产收益 + 房产减值。
 # 出售收益按顺序取第一个有数的科目（信托公司处置的基本都是房产）；减值只认房产减值科目
 REAL_ESTATE_SALE_GAIN_TAGS: Tuple[str, ...] = (
@@ -434,6 +454,40 @@ def order_cost_tags_for_company(tags: Tuple[str, ...], namespaces) -> Tuple[str,
     （某一分部的小项），CostOfRevenue 才是 447 亿的总额，按固定顺序取第一个会算出 99.9% 的毛利率与 13 万天的库存周转。
     只在两个以上科目落在同一个最新年报截止日时调整，其余情况保持原顺序。
     """
+    latest = _latest_annual_by_tag(tags, namespaces)
+    if len(latest) < 2:
+        return tuple(tags)
+    newest_end = max(k[0] for k, _ in latest.values())
+    tied = [t for t in tags if t in latest and latest[t][0][0] == newest_end]
+    if len(tied) < 2:
+        return tuple(tags)
+    ranked = sorted(tied, key=lambda t: -latest[t][1])
+    return tuple(ranked) + tuple(t for t in tags if t not in ranked)
+
+
+def order_depreciation_tags_for_company(tags: Tuple[str, ...], namespaces, min_share_of_largest: float) -> Tuple[str, ...]:
+    """折旧摊销科目合理性检查：最新年报里排在前面的科目远小于同期另一个折旧科目时，改用大的那个。
+
+    折旧摊销合计不会小于其中任何一项。瓦莱罗 2025 年报 DepreciationAndAmortization 只申报了 6,300 万
+    （某一小项），同一年 Depreciation 23 亿、DepreciationAmortizationAndAccretionNet 31.6 亿，
+    按固定顺序取第一个会把维持性资本开支几乎算成扩张投入。只在排在前面的科目不到最大者的
+    min_share_of_largest 时调整，相差不大的保持原顺序（避免把含弃置义务增值的合计数换进来）。
+    """
+    latest = _latest_annual_by_tag(tags, namespaces)
+    if len(latest) < 2:
+        return tuple(tags)
+    newest_end = max(k[0] for k, _ in latest.values())
+    tied = [t for t in tags if t in latest and latest[t][0][0] == newest_end]
+    if len(tied) < 2:
+        return tuple(tags)
+    largest = max(tied, key=lambda t: latest[t][1])
+    if largest == tied[0] or latest[tied[0]][1] >= latest[largest][1] * min_share_of_largest:
+        return tuple(tags)
+    return (largest,) + tuple(t for t in tags if t != largest)
+
+
+def _latest_annual_by_tag(tags: Tuple[str, ...], namespaces) -> dict:
+    """各科目最新一份全年年报数：{科目: ((截止日, 提交日), 数值)}。"""
     from datetime import date
 
     latest = {}
@@ -454,11 +508,4 @@ def order_cost_tags_for_company(tags: Tuple[str, ...], namespaces) -> Tuple[str,
                     key = (str(it["end"])[:10], str(it.get("filed", "")))
                     if tag not in latest or key > latest[tag][0]:
                         latest[tag] = (key, float(it["val"]))
-    if len(latest) < 2:
-        return tuple(tags)
-    newest_end = max(k[0] for k, _ in latest.values())
-    tied = [t for t in tags if t in latest and latest[t][0][0] == newest_end]
-    if len(tied) < 2:
-        return tuple(tags)
-    ranked = sorted(tied, key=lambda t: -latest[t][1])
-    return tuple(ranked) + tuple(t for t in tags if t not in ranked)
+    return latest

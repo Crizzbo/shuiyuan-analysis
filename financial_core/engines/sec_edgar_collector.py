@@ -112,6 +112,10 @@ class SecExtractedFinancialFacts:
     short_term_investments: Optional[float] = None  # 可随时变现的短期投资（现金科目已含时为 None）
     real_estate_sale_gain: Optional[float] = None  # 出售房产收益（亏损为负），房地产信托算运营现金流时扣除
     real_estate_impairment: Optional[float] = None  # 房产减值，房地产信托算运营现金流时加回
+    parent_equity: Optional[float] = None  # 归属母公司股东权益（含优先股、不含少数股东）
+    minority_interest: Optional[float] = None  # 少数股东权益
+    preferred_equity: Optional[float] = None  # 优先股账面值
+    preferred_dividends: Optional[float] = None  # 年度优先股股息
 
 
 def effective_tax_rate(tax_expense: Optional[float], pretax_income: Optional[float]) -> Optional[float]:
@@ -651,7 +655,16 @@ class OfficialSecEdgarCollector:
 
         st_debt, lt_debt = debt.short_term, debt.long_term
 
-        dep_val = get_optional_for_date(cls.DEPRECIATION_TAGS, best_end)
+        dep_tags = cls.DEPRECIATION_TAGS
+        if fin_basis.get("depreciation_tag_sanity_check"):
+            dep_tags = _tags.order_depreciation_tags_for_company(
+                dep_tags, [us_gaap, ifrs], float(fin_basis["depreciation_min_share_of_largest"]))
+        dep_val = get_optional_for_date(dep_tags, best_end)
+        parent_eq_val = get_optional_for_date(_tags.PARENT_EQUITY_TAGS, best_end)
+        nci_val = get_optional_for_date(_tags.MINORITY_INTEREST_TAGS, best_end)
+        pref_val = get_optional_for_date(_tags.PREFERRED_EQUITY_TAGS, best_end)
+        pref_div_raw = get_optional_for_date(_tags.PREFERRED_DIVIDEND_TAGS, best_end)
+        pref_div_val = abs(pref_div_raw) if pref_div_raw is not None else None
         re_gain_val = get_optional_for_date(_tags.REAL_ESTATE_SALE_GAIN_TAGS, best_end)
         re_impair_raw = get_optional_for_date(_tags.REAL_ESTATE_IMPAIRMENT_TAGS, best_end)
         re_impair_val = abs(re_impair_raw) if re_impair_raw is not None else None
@@ -693,7 +706,7 @@ class OfficialSecEdgarCollector:
         net_inc_prior = _series_val_for_date(net_inc_series, prior_end, strict=True) if prior_end else None
         assets_prior = _series_val_for_date(assets_series, prior_end, strict=True) if prior_end else None
         ar_prior = get_optional_for_date(cls.AR_TAGS, prior_end) if prior_end else None
-        dep_prior = get_optional_for_date(cls.DEPRECIATION_TAGS, prior_end) if prior_end else None
+        dep_prior = get_optional_for_date(dep_tags, prior_end) if prior_end else None
         sga_prior = get_optional_for_date(cls.SGA_TAGS, prior_end) if prior_end else None
         ca_prior = get_optional_for_date(cls.CURRENT_ASSETS_TAGS, prior_end) if prior_end else None
         cl_prior = get_optional_for_date(cls.CURRENT_LIAB_TAGS, prior_end) if prior_end else None
@@ -773,6 +786,10 @@ class OfficialSecEdgarCollector:
             depreciation=dep_val,
             real_estate_sale_gain=re_gain_val,
             real_estate_impairment=re_impair_val,
+            parent_equity=parent_eq_val,
+            minority_interest=nci_val,
+            preferred_equity=pref_val,
+            preferred_dividends=pref_div_val,
             accounts_receivable=ar_val,
             current_assets=ca_val,
             current_liabilities=cl_val,
@@ -884,6 +901,10 @@ class OfficialSecEdgarCollector:
             ("short_term_investments", facts.short_term_investments),
             ("real_estate_sale_gain", facts.real_estate_sale_gain),
             ("real_estate_impairment", facts.real_estate_impairment),
+            ("parent_equity", facts.parent_equity),
+            ("minority_interest", facts.minority_interest),
+            ("preferred_equity", facts.preferred_equity),
+            ("preferred_dividends", facts.preferred_dividends),
         )
         for k, v in optional_fields:
             if v is not None:

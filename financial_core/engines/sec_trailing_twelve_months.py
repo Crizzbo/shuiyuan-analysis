@@ -237,6 +237,10 @@ def build_trailing_twelve_months(companyfacts: Dict[str, Any], annual_table: Dic
     # 营业成本：同一份年报申报多个成本科目时取总额那个（见 order_cost_tags_for_company）
     flows = tuple((key, _tags.order_cost_tags_for_company(tags, namespaces) if key == "cost_of_revenue" else tags, take_abs)
                   for key, tags, take_abs in _FLOWS)
+    if rules.get("depreciation_tag_sanity_check"):
+        dep_tags = _tags.order_depreciation_tags_for_company(
+            _tags.DEPRECIATION_TAGS, namespaces, float(rules["depreciation_min_share_of_largest"]))
+        flows = tuple((key, dep_tags if key == "depreciation" else tags, take_abs) for key, tags, take_abs in flows)
     pairs = {key: _flow_ttm(namespaces, tags, unit, annual_end, q_end, tol) for key, tags, _abs in flows}
     ttm = {key: pair[0] for key, pair in pairs.items()}
     # 年报资本开支取自补充科目时，季报按同样的科目逐个合计（任一科目对不上就当没取到）
@@ -325,6 +329,22 @@ def build_trailing_twelve_months(companyfacts: Dict[str, Any], annual_table: Dic
                 table.pop(key, None)
     elif float(annual_table.get("total_debt") or 0.0) > 0:
         notes.append("季报列示的有息负债科目不全，沿用年报")
+    # 母公司股东权益、少数股东权益、优先股：与年报同一科目取季末数，取不到沿用年报
+    claims_annual_only = []
+    for key, tags in (("parent_equity", _tags.PARENT_EQUITY_TAGS), ("minority_interest", _tags.MINORITY_INTEREST_TAGS),
+                      ("preferred_equity", _tags.PREFERRED_EQUITY_TAGS)):
+        if annual_table.get(key) is None:
+            continue
+        value = _same_tag_instant(namespaces, tags, unit, annual_end, annual_table.get(key), q_end)
+        if value is not None and 0.0 <= value <= sheet["total_assets"]:
+            table[key] = value
+        elif key == "parent_equity":
+            # 母公司股东权益要与季末总股东权益同一时点才能相减，取不到季末数就不用
+            table.pop(key, None)
+        else:
+            claims_annual_only.append(key)
+    if claims_annual_only:
+        notes.append("季报少数股东权益或优先股无同口径科目，沿用年报")
     shares = _quarter_shares(namespaces, annual_end, annual_table.get("shares"), q_end)
     cover = _latest([facts.get("dei") or {}], "EntityCommonStockSharesOutstanding", "shares",
                     lambda i: i.get("accn") == accn and float(i.get("val") or 0) > 0)

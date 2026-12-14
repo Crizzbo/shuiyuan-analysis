@@ -49,6 +49,10 @@ _PRIOR_MONETARY_KEYS = (
     "sga_expense",
     "real_estate_sale_gain",
     "real_estate_impairment",
+    "parent_equity",
+    "minority_interest",
+    "preferred_equity",
+    "preferred_dividends",
 )
 
 
