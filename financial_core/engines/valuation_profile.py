@@ -61,6 +61,9 @@ def resolve_valuation_profile(ticker: str, industry_id: str) -> Dict[str, Any]:
         # 按金融机构资产负债表处理（不要求披露负债明细、跳过非金融的自由现金流回退等）
         "financial_balance_sheet": industry_id in RESIDUAL_INCOME_INDUSTRIES,
         "residual_income_params": dict(params["residual_income"]),
+        # 细分业务的永续增速上限、周期行业中性情景里当前现金流的权重；None 为按默认
+        "terminal_growth": None,
+        "current_weight_in_base": None,
     }
     routing = params.get("model_routing") or {}
     if not routing.get("enabled"):
@@ -77,6 +80,10 @@ def resolve_valuation_profile(ticker: str, industry_id: str) -> Dict[str, Any]:
         if "financial_balance_sheet" in profile:
             out["financial_balance_sheet"] = bool(profile["financial_balance_sheet"])
         out["residual_income_params"].update(profile.get("residual_income_params") or {})
+        if profile.get("terminal_growth") is not None:
+            out["terminal_growth"] = float(profile["terminal_growth"])
+        if profile.get("current_weight_in_base") is not None:
+            out["current_weight_in_base"] = float(profile["current_weight_in_base"])
         break
     return out
 

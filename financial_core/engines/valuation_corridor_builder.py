@@ -41,8 +41,11 @@ def add_back_growth_capex(
     资本开支口径对它没有意义。返回 (调整后自由现金流, 加回金额或 None)。
     """
     rules = load_valuation_params()["maintenance_capex"]
+    cyclical = is_cyclical if is_cyclical is not None else industry_id in load_valuation_params()["cyclical"]["industries"]
+    # 周期行业一般不加回；cyclical_add_back_industries 里的行业（矿业，2026-12-14.19 起用户定）照常加回
+    cyclical_add_back = cyclical and industry_id in (rules.get("cyclical_add_back_industries") or [])
     if (capex is None or depreciation is None or depreciation <= 0 or (operating_income or 0.0) <= 0
-            or (is_cyclical if is_cyclical is not None else industry_id in load_valuation_params()["cyclical"]["industries"])
+            or (cyclical and not cyclical_add_back)
             or (net_income or 0.0) > 0 and fcf > net_income * rules["skip_when_fcf_over_net_income"]):
         return fcf, None
     spend = abs(capex)
@@ -53,6 +56,7 @@ def add_back_growth_capex(
         f"扩张期资本开支：资本开支 {currency_symbol}{spend / 1e9:.2f}B 是折旧摊销 {currency_symbol}{depreciation / 1e9:.2f}B 的 "
         f"{spend / depreciation:.1f} 倍，超出折旧的 {currency_symbol}{growth / 1e9:.2f}B 视为扩张投入，估值只按折旧扣维持性开支；"
         "若扩张投入带不来相应增长，估值会偏高"
+        + ("；矿业的新矿与扩产按扩张投入算，资源消耗部分已按折旧扣除" if cyclical_add_back else "")
     )
     return round(fcf + growth, 2), growth
 
@@ -184,6 +188,8 @@ def build_growth_and_discount_scenarios(
     mid_cycle_cash_flow: Optional[float] = None,
     cap_conversion_at_start: bool = False,
     is_cyclical: Optional[bool] = None,
+    terminal_growth_cap: Optional[float] = None,
+    current_weight_in_base: Optional[float] = None,
 ) -> Dict[str, Any]:
     """构建保守/基准/乐观三态增长曲线与折现参数（全部假设取自 config/valuation_params.json）.
 
@@ -208,6 +214,13 @@ def build_growth_and_discount_scenarios(
     asset_floor = round(risk_free_rate + spread, 4)
 
     base_term_g = adj_terminal_growth if adj_terminal_growth is not None else disc["terminal_growth"][market]
+    # 细分业务的永续增速上限（valuation_params.model_routing，如炼油）；用户手填永续增速时不覆盖
+    if adj_terminal_growth is None and terminal_growth_cap is not None and terminal_growth_cap < base_term_g:
+        diagnostics.append(
+            f"细分业务永续增速：按 {terminal_growth_cap * 100:.1f}% 计（市场默认 {base_term_g * 100:.1f}%），"
+            "长期需求不随经济同步增长"
+        )
+        base_term_g = terminal_growth_cap
     if adj_discount_rate is not None:
         base_r = adj_discount_rate
         base_terminal_r = adj_discount_rate
@@ -394,7 +407,9 @@ def build_growth_and_discount_scenarios(
         "growth_drivers": drivers,
         "is_cyclical": is_cyclical,
         "cons_cash_flow": mid_cycle_cash_flow if (is_cyclical and mid_cycle_cash_flow) else None,
-        "cyclical_current_weight_in_base": cyc["current_weight_in_base"],
+        "cyclical_current_weight_in_base": (
+            current_weight_in_base if current_weight_in_base is not None else cyc["current_weight_in_base"]
+        ),
         "params_version": params["version"],
         "base_rates_version": base_rates_version() if use_base_rates else None,
     }

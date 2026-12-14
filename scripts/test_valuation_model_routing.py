@@ -236,6 +236,68 @@ class NegativeScenarioFlagged(unittest.TestCase):
         self.assertEqual(out["corridor_block"]["conservative_floor"]["value_per_share"], 0.0)
 
 
+class RefiningTerminalGrowthAndMiningAddBack(unittest.TestCase):
+    """炼油永续增速 1%、中性按五年平均；矿业加回扩张期资本开支（valuation_params 2026-12-14.19）。"""
+
+    def test_refining_profile_overrides(self):
+        prof = vp.resolve_valuation_profile("VLO", "midstream")
+        self.assertEqual(prof["profile_id"], "refining")
+        self.assertAlmostEqual(prof["terminal_growth"], 0.01)
+        self.assertAlmostEqual(prof["current_weight_in_base"], 0.0)
+        other = vp.resolve_valuation_profile("KMI", "midstream")
+        self.assertIsNone(other["terminal_growth"])
+        self.assertIsNone(other["current_weight_in_base"])
+
+    def _scen(self, **kw):
+        from financial_core.engines.valuation_corridor_builder import build_growth_and_discount_scenarios
+
+        diags = []
+        args = dict(clean_ticker="VLO", market="US", industry_id="midstream", rev=1000.0, op_inc=100.0, net_debt=0.0,
+                    market_equity=1000.0, risk_free_rate=0.043, base_wacc=0.07, long_run_wacc=0.08,
+                    base_terminal_wacc=0.07, long_run_terminal_wacc=0.08, raw_growth="3,3,3", raw_rev_cagr=None,
+                    raw_fcf_cagr=None, adj_discount_rate=None, adj_terminal_growth=None, diagnostics=diags,
+                    mid_cycle_cash_flow=50.0, is_cyclical=True)
+        args.update(kw)
+        return build_growth_and_discount_scenarios(**args), diags
+
+    def test_terminal_growth_cap_and_weight(self):
+        out, diags = self._scen(terminal_growth_cap=0.01, current_weight_in_base=0.0)
+        self.assertAlmostEqual(out["base_terminal_growth"], 0.01)
+        self.assertEqual(out["cyclical_current_weight_in_base"], 0.0)
+        self.assertTrue(any("细分业务永续增速" in d for d in diags))
+        default, _ = self._scen()
+        self.assertAlmostEqual(default["base_terminal_growth"], load_valuation_params()["discount"]["terminal_growth"]["US"])
+        self.assertEqual(default["cyclical_current_weight_in_base"], load_valuation_params()["cyclical"]["current_weight_in_base"])
+
+    def test_user_terminal_growth_not_overridden(self):
+        out, _ = self._scen(terminal_growth_cap=0.01, adj_terminal_growth=0.02)
+        self.assertAlmostEqual(out["base_terminal_growth"], 0.02)
+
+    def _add_back(self, industry, params=None):
+        from financial_core.engines import valuation_corridor_builder as vcb
+
+        diags = []
+        with patch.object(vcb, "load_valuation_params", return_value=params or load_valuation_params()):
+            return vcb.add_back_growth_capex(fcf=100.0, capex=-450.0, depreciation=150.0, operating_income=400.0,
+                                             net_income=250.0, industry_id=industry, currency_symbol="$",
+                                             diagnostics=diags, is_cyclical=True), diags
+
+    def test_mining_adds_back_growth_capex(self):
+        (fcf, growth), diags = self._add_back("mining")
+        self.assertEqual((fcf, growth), (400.0, 300.0))
+        self.assertTrue(any("矿业的新矿与扩产" in d for d in diags))
+
+    def test_other_cyclical_still_excluded(self):
+        (fcf, growth), _ = self._add_back("chemicals")
+        self.assertEqual((fcf, growth), (100.0, None))
+
+    def test_switch_off_restores_old(self):
+        params = copy.deepcopy(load_valuation_params())
+        params["maintenance_capex"]["cyclical_add_back_industries"] = []
+        (fcf, growth), _ = self._add_back("mining", params)
+        self.assertEqual((fcf, growth), (100.0, None))
+
+
 class EventDirectionAndP1(unittest.TestCase):
     def setUp(self):
         from finance_tools.events_and_verification import event_distillation_engine as ede

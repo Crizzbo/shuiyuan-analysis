@@ -212,7 +212,7 @@ class TerminalValuationMixin:
 
     def _mid_cycle_cash_flow(
         self, ticker: str, market: str, industry_id: str, current_fcf: float, currency_symbol: str, diagnostics: list,
-        *, is_cyclical: Optional[bool] = None, owner_adjustment: float = 0.0,
+        *, is_cyclical: Optional[bool] = None, owner_adjustment: float = 0.0, current_weight: Optional[float] = None,
     ) -> Optional[float]:
         """周期行业的周期中位现金流：近几年 SEC 年报自由现金流的平均。
 
@@ -221,6 +221,8 @@ class TerminalValuationMixin:
         与调整后的当前值同一口径。
         """
         cyc = load_valuation_params()["cyclical"]
+        # 细分业务可另定中性情景里当前现金流的权重（如炼油偏向五年平均）
+        w = cyc["current_weight_in_base"] if current_weight is None else current_weight
         if is_cyclical is None:
             is_cyclical = industry_id in cyc["industries"]
         if market != "US" or not is_cyclical or current_fcf <= 0:
@@ -237,7 +239,7 @@ class TerminalValuationMixin:
             diagnostics.append(
                 f"周期低谷：近 {len(flows)} 年年报自由现金流平均 {currency_symbol}{mid / 1e9:.2f}B"
                 f"（与本年同一口径），高于当前 {currency_symbol}{current_fcf / 1e9:.2f}B；"
-                f"保守情景按当前现金流，乐观情景按周期中位，中性按两者加权（当前占 {cyc['current_weight_in_base'] * 100:.0f}%），"
+                f"保守情景按当前现金流，乐观情景按周期中位，中性按两者加权（当前占 {w * 100:.0f}%），"
                 "不把低谷当成常态"
             )
             return round(mid, 2)
@@ -246,7 +248,7 @@ class TerminalValuationMixin:
         diagnostics.append(
             f"周期中位现金流：近 {len(flows)} 年年报自由现金流平均 {currency_symbol}{mid / 1e9:.2f}B"
             f"（当前 {currency_symbol}{current_fcf / 1e9:.2f}B），作为保守情景的现金流基数；"
-            f"中性情景按两者加权（当前占 {cyc['current_weight_in_base'] * 100:.0f}%），不押注商品价格一直停在高位"
+            f"中性情景按两者加权（当前占 {w * 100:.0f}%），不押注商品价格一直停在高位"
         )
         return round(mid, 2)
 
@@ -601,6 +603,7 @@ class TerminalValuationMixin:
         mid_cycle_cash_flow = self._mid_cycle_cash_flow(
             clean_ticker, market, resolved_ind.industry_id, fcf, currency_symbol, valuation_diagnostics,
             is_cyclical=is_cyclical_val, owner_adjustment=fcf - reported_fcf,
+            current_weight=val_profile["current_weight_in_base"],
         ) if adj_cash_flow is None else None
         try:
             scenario_params = build_growth_and_discount_scenarios(
@@ -626,6 +629,8 @@ class TerminalValuationMixin:
                 mid_cycle_cash_flow=mid_cycle_cash_flow,
                 cap_conversion_at_start=cap_conversion_at_start,
                 is_cyclical=is_cyclical_val,
+                terminal_growth_cap=val_profile["terminal_growth"],
+                current_weight_in_base=val_profile["current_weight_in_base"],
             )
         except (TypeError, ValueError) as exc:
             return self.error_envelope("INVALID_VALUATION_ADJUSTMENT", f"调整参数 growth_rates 非法: {exc}", 400)
