@@ -284,6 +284,7 @@ class TestOwnTrailingGrowth(unittest.TestCase):
 
         params = copy.deepcopy(vcb.load_valuation_params())
         params["growth"]["own_trailing_growth"] = {"industries": industries}
+        params["growth"]["fade_end_not_above_explicit"] = False  # 本组只比第 1–5 年；后五年封顶另见 test_fade_not_above_explicit
         diags = []
         with patch.object(vcb, "load_valuation_params", return_value=params):
             out = _scenarios(rev_cagr=rev_cagr, diagnostics=diags, industry_id=industry_id)

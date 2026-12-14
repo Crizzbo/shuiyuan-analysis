@@ -376,7 +376,7 @@ def build_growth_and_discount_scenarios(
         growth_shift, industry_shift, own_reference = rs["growth_shift"], rs["industry_shift"], rs["own_reference"]
         paths = {s: _base_rate_scenario(raw_rev_cagr, start_conversion, revenue_quantile[s], SCENARIO_QUANTILE[s],
                                         terminal[s], params["forecast_years"], cap_conversion_at_start, margin,
-                                        fade_end[s], growth_shift + industry_shift)
+                                        fade_end[s], growth_shift + industry_shift, rs["fade_not_above_start"])
                  for s in SCENARIO_QUANTILE}
         cons_rates, base_rates, opt_rates = (paths[s]["cash_flow_growth"] for s in ("conservative", "base", "optimistic"))
         drivers = {s: {k: v for k, v in p.items() if k != "cash_flow_growth"} for s, p in paths.items()}
@@ -481,7 +481,8 @@ def revenue_path_settings(industry_id: str, raw_rev_cagr: float, terminal: Dict[
     if bias_cfg.get("enabled") and own_reference is None:
         industry_shift = float((bias_cfg.get("by_industry") or {}).get(industry_id) or 0.0)
     return {"revenue_quantile": revenue_quantile, "margin": margin, "fade_spread": fade_spread, "fade_end": fade_end,
-            "growth_shift": growth_shift, "industry_shift": industry_shift, "own_reference": own_reference}
+            "growth_shift": growth_shift, "industry_shift": industry_shift, "own_reference": own_reference,
+            "fade_not_above_start": bool(grow.get("fade_end_not_above_explicit", True))}
 
 
 def base_revenue_growth_path(industry_id: str, raw_rev_cagr: float, terminal_growth: float, op_inc: Optional[float],
@@ -490,7 +491,8 @@ def base_revenue_growth_path(industry_id: str, raw_rev_cagr: float, terminal_gro
     terminal = {s: terminal_growth for s in SCENARIO_QUANTILE}
     rs = revenue_path_settings(industry_id, raw_rev_cagr, terminal, op_inc, rev, params)
     path = revenue_growth_path(raw_rev_cagr, rs["revenue_quantile"]["base"], terminal_growth, params["forecast_years"],
-                               rs["margin"], rs["fade_end"]["base"], rs["growth_shift"] + rs["industry_shift"])
+                               rs["margin"], rs["fade_end"]["base"], rs["growth_shift"] + rs["industry_shift"],
+                               rs["fade_not_above_start"])
     return [round(g, 4) for g in path]
 
 
@@ -505,13 +507,15 @@ def _base_rate_scenario(
     operating_margin: Optional[float] = None,
     fade_end: Optional[float] = None,
     growth_shift: float = 0.0,
+    fade_not_above_start: bool = False,
 ) -> Dict[str, Any]:
     """一个情景的营收增速、现金转化率与合成后的现金流增速。
 
     转化率路径使某年现金流增速超出计算器允许范围（±95%）时，该情景不做转化率回归。
     cap_conversion_at_start：已按折旧加回扩张期资本开支时，转化率路径不高于当年值（历史规律里的回升含资本开支回落，不重复计入）。
     """
-    revenue = revenue_growth_path(trailing_cagr, revenue_quantile, terminal_growth, horizon, operating_margin, fade_end, growth_shift)
+    revenue = revenue_growth_path(trailing_cagr, revenue_quantile, terminal_growth, horizon, operating_margin, fade_end, growth_shift,
+                                  fade_not_above_start)
     conversions = conversion_path(start_conversion, conversion_quantile, horizon) if start_conversion is not None else None
     if conversions is not None and cap_conversion_at_start:
         conversions = [min(c, start_conversion) for c in conversions]

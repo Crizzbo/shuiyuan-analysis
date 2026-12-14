@@ -67,17 +67,22 @@ def margin_tier_label(operating_margin: float) -> str:
 def revenue_growth_path(
     trailing_cagr: float, quantile: Union[str, Mapping[str, float]], terminal_growth: float, horizon: int,
     operating_margin: Optional[float] = None, fade_end: Optional[float] = None, growth_shift: float = 0.0,
+    fade_not_above_start: bool = False,
 ) -> List[float]:
     """第 1–5 年：同类公司之后 5 年实际营收增速的分位（在相邻分组间按近 3 年增速插值）；
     第 6 年起直线过渡，最后一年等于永续增速。quantile 可为单个分位，或 {分位: 权重} 的加权组合。
     operating_margin 给出时按营业利润率分档的表查（valuation_params.growth.revenue_growth_by_margin）。
     fade_end 给出时第 6–10 年改为直线过渡到 fade_end（valuation_params.growth.fade_end_over_terminal），永续期仍按永续增速。
-    growth_shift：第 1–5 年增速整体下调的幅度（valuation_params.growth.own_trailing_growth，按公司自身近 3 年增速出发）。"""
+    growth_shift：第 1–5 年增速整体下调的幅度（valuation_params.growth.own_trailing_growth，按公司自身近 3 年增速出发）。
+    fade_not_above_start：fade_end 不高于第 1–5 年增速（但不低于永续增速），第 6–10 年不再比前五年快
+    （valuation_params.growth.fade_end_not_above_explicit）。"""
     weights = {quantile: 1.0} if isinstance(quantile, str) else dict(quantile)
     g = sum(w * _growth_at(trailing_cagr, q, operating_margin) for q, w in weights.items()) / sum(weights.values()) - growth_shift
     explicit = min(EXPLICIT_YEARS, horizon)
     remaining = horizon - explicit
     target = terminal_growth if fade_end is None else fade_end
+    if fade_not_above_start and fade_end is not None:
+        target = max(terminal_growth, min(fade_end, g))
     return [g] * explicit + [g + (target - g) * k / remaining for k in range(1, remaining + 1)]
 
 

@@ -166,6 +166,8 @@ COMMON_PARAMS: List[Dict[str, Any]] = [
      "unit": "", "doc": "financial_basis.ttm_earnings_anchor_fallback.说明", "source": "默沙东、吉利德、辉瑞 2026 年季报（SEC 官方季报财务数据）"},
     {"key": "ttm_anchor_fallback_ratio", "group": "现金流", "label": "近四季营业利润低于年报的比例", "path": "financial_basis.ttm_earnings_anchor_fallback.max_ratio",
      "unit": "pct", "min": 0.3, "max": 0.95, "doc": "financial_basis.ttm_earnings_anchor_fallback.说明", "source": "方法设定（标普 100 里只有默沙东、吉利德、辉瑞、通用汽车低于七成）"},
+    {"key": "fade_not_above_explicit", "group": "增长", "label": "第 6–10 年增速不高于前五年", "path": "growth.fade_end_not_above_explicit",
+     "unit": "", "doc": "growth.fade_end_not_above_explicit_说明", "source": "方法设定（奥驰亚、3M、UPS 后五年增速反升）"},
     {"key": "leverage_exempt_book_value", "group": "资本成本", "label": "按净资产估值的金融公司不判高杠杆", "path": "leverage.exempt_book_value_models",
      "unit": "", "doc": "leverage.exempt_book_value_models_说明", "source": "方法设定（高盛、大摩与摩根大通的对照）"},
     {"key": "leverage_reported_growth", "group": "资本成本", "label": "中度杠杆按公司实际增速判断", "path": "leverage.moderate_uses_reported_growth",
