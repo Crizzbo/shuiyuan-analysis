@@ -102,6 +102,8 @@ def extract_multi_year_history(
     cogs_s = _ann(_tags.order_cost_tags_for_company(collector_cls.COGS_TAGS, namespaces))
     op_s = _ann(collector_cls.OP_INCOME_TAGS)
     ni_s = _ann(collector_cls.NET_INCOME_TAGS)
+    # 通常的净利润科目缺数的年份用“归属普通股股东净利润”补上（见 sec_xbrl_tags.NET_INCOME_COMMON_FALLBACK_TAGS）
+    ni_s = {**_ann(_tags.NET_INCOME_COMMON_FALLBACK_TAGS), **ni_s}
     cfo_s = _ann(collector_cls.CFO_TAGS)
     cap_s = _ann(collector_cls.CAPEX_TAGS)
     cap_fallback_s = {tag: _ann((tag,)) for tag in

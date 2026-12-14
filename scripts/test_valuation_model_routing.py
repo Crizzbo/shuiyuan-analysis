@@ -222,6 +222,38 @@ class NetIncomeExcludesMinority(unittest.TestCase):
         self.assertAlmostEqual(facts.net_income / 1e9, 4.152, places=2)
 
 
+class NetIncomeCommonStockholdersFallback(unittest.TestCase):
+    """通常的净利润科目年报里没有数时，改用“归属普通股股东净利润”（BKNG 2011 年起只报这一科目）。"""
+
+    BKNG = ROOT / "data" / "official_filings" / "sec" / "CIK0001075531.json"
+
+    def test_bkng_net_income_from_common_stockholders_tag(self):
+        import json
+        from financial_core.engines import sec_edgar_collector as sec
+        from financial_core.engines.sec_history_extractor import extract_multi_year_history
+
+        if not self.BKNG.exists():
+            self.skipTest("本地没有缤客的 SEC 底账")
+        raw = json.loads(self.BKNG.read_text(encoding="utf-8"))
+        facts = sec.OfficialSecEdgarCollector.extract_aligned_financial_facts(raw, ticker="BKNG", prefer_year=2025)
+        self.assertAlmostEqual(facts.net_income / 1e9, 5.404, places=2)
+        self.assertAlmostEqual(facts.net_income_prior / 1e9, 5.882, places=2)
+        self.assertEqual(facts.net_income_basis, "AVAILABLE_TO_COMMON_STOCKHOLDERS")
+        rows = {r["fiscal_year"]: r for r in extract_multi_year_history(sec.OfficialSecEdgarCollector, raw, max_years=6)}
+        self.assertAlmostEqual(rows[2024]["net_income"] / 1e9, 5.882, places=2)
+
+    def test_reported_tag_still_preferred(self):
+        import json
+        from financial_core.engines import sec_edgar_collector as sec
+
+        abt = ROOT / "data" / "official_filings" / "sec" / "CIK0000001800.json"
+        if not abt.exists():
+            self.skipTest("本地没有雅培的 SEC 底账")
+        facts = sec.OfficialSecEdgarCollector.extract_aligned_financial_facts(
+            json.loads(abt.read_text(encoding="utf-8")), ticker="ABT", prefer_year=2025)
+        self.assertEqual(facts.net_income_basis, "REPORTED")
+
+
 class NegativeScenarioFlagged(unittest.TestCase):
     def test_negative_value_reported(self):
         def calc(method, params):

@@ -570,6 +570,14 @@ class OfficialSecEdgarCollector:
         op_inc_val = _series_val_for_date(op_inc_series, best_end, strict=False) or 0.0
         net_inc_val = _series_val_for_date(net_inc_series, best_end, strict=False) or 0.0
         net_inc_basis = "REPORTED"
+        if _series_val_for_date(net_inc_series, best_end, strict=False) is None:
+            # 年报里通常的净利润科目都没有数：改用“归属普通股股东净利润”，并把这个科目补到缺数的年份
+            common_series = get_all_series(_tags.NET_INCOME_COMMON_FALLBACK_TAGS, prefer_ccy=primary_ccy)
+            common_val = _series_val_for_date(common_series, best_end, strict=True)
+            if common_val is not None:
+                net_inc_val = common_val
+                net_inc_basis = _tags.NET_INCOME_BASIS_COMMON_FALLBACK
+                net_inc_series = {**common_series, **net_inc_series}
         if fin_basis.get("net_income_excludes_minority_interest"):
             # 年报没有申报归属母公司的净利润、只有合并净利润（含少数股东）时，减去少数股东损益
             # （FCX 2025 年报：合并 41.5 亿，其中少数股东 19.5 亿，归属母公司 22.0 亿）

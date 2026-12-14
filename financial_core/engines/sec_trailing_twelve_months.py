@@ -252,6 +252,9 @@ def build_trailing_twelve_months(companyfacts: Dict[str, Any], annual_table: Dic
     for key, _, take_abs in _FLOWS:
         if take_abs and ttm[key] is not None:
             ttm[key] = abs(ttm[key])
+    if annual_table.get("net_income_basis") == _tags.NET_INCOME_BASIS_COMMON_FALLBACK and ttm["net_income"] is None:
+        # 年报净利润取自“归属普通股股东净利润”：近一年也按同一科目
+        ttm["net_income"] = _flow_ttm(namespaces, _tags.NET_INCOME_COMMON_FALLBACK_TAGS, unit, annual_end, q_end, tol)[0]
     if annual_table.get("net_income_basis") == _tags.NET_INCOME_BASIS_MINUS_MINORITY and ttm["net_income"] is not None:
         # 年报净利润是合并数减少数股东损益：近一年也同样减去，少数股东损益季报对不上时沿用年报
         minority_ttm, _ = _flow_ttm(namespaces, _tags.MINORITY_NET_INCOME_TAGS, unit, annual_end, q_end, tol)

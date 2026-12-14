@@ -361,6 +361,10 @@ MINORITY_NET_INCOME_TAGS: Tuple[str, ...] = (
     "ProfitLossAttributableToNoncontrollingInterest",
 )
 NET_INCOME_BASIS_MINUS_MINORITY = "CONSOLIDATED_MINUS_MINORITY"
+# 年报净利润的兜底科目：上面的净利润科目在年报里都没有数时才用（BKNG 2011 年起年报只报“归属普通股股东净利润”，
+# 通常的净利润科目只出现在委托书的高管薪酬表里），输出里注明口径
+NET_INCOME_COMMON_FALLBACK_TAGS: Tuple[str, ...] = ("NetIncomeLossAvailableToCommonStockholdersBasic",)
+NET_INCOME_BASIS_COMMON_FALLBACK = "AVAILABLE_TO_COMMON_STOCKHOLDERS"
 PARENT_EQUITY_TAGS: Tuple[str, ...] = (
     "StockholdersEquity",
 )
