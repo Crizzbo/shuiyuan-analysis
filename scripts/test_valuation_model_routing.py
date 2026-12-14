@@ -43,7 +43,7 @@ class ModelRoutingProfiles(unittest.TestCase):
         self.assertTrue(self._p("CB", "insurance")["residual_income"])  # 承保公司不变
 
     def test_custody_banks_and_brokers_use_residual_income(self):
-        for t in ("STT", "NTRS", "SCHW", "IBKR", "BK"):
+        for t in ("STT", "NTRS", "SCHW", "IBKR", "BK", "BNY"):
             p = self._p(t, "asset_management")
             self.assertTrue(p["residual_income"], t)
             self.assertTrue(p["financial_balance_sheet"], t)
