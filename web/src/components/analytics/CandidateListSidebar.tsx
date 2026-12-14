@@ -46,10 +46,10 @@ interface CandidateListSidebarProps {
 
 const ASSET_CATEGORIES = [
   { id: 'ALL', label: '全部分类' },
-  { id: 'Growth_Equity', label: '成长动量' },
-  { id: 'Broad_Or_Sector_ETF', label: '核心ETF' },
-  { id: 'Gold_And_Commodity', label: '黄金大宗' },
-  { id: 'Dividend_And_Defensive', label: '红利防御' },
+  { id: 'Growth_Equity', label: '普通股票' },
+  { id: 'Broad_Or_Sector_ETF', label: '指数与行业基金' },
+  { id: 'Gold_And_Commodity', label: '贵金属与商品' },
+  { id: 'Dividend_And_Defensive', label: '高股息股' },
 ] as const
 
 export function CandidateListSidebar({
@@ -510,15 +510,15 @@ export function CandidateListSidebar({
                     </span>
                     {item.asset_category === 'Gold_And_Commodity' ? (
                       <span className="px-1.5 py-0.2 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-mono text-xs font-bold">
-                        黄金大宗
+                        贵金属与商品
                       </span>
                     ) : item.asset_category === 'Broad_Or_Sector_ETF' ? (
                       <span className="px-1.5 py-0.2 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-mono text-xs font-bold">
-                        核心ETF
+                        指数与行业基金
                       </span>
                     ) : item.asset_category === 'Dividend_And_Defensive' ? (
                       <span className="px-1.5 py-0.2 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-mono text-xs font-bold">
-                        红利防御
+                        高股息股
                       </span>
                     ) : item.sepa_stage === 'PIVOT_READY' ? (
                       <span className="px-1.5 py-0.2 rounded bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 font-mono text-xs font-bold">
@@ -530,7 +530,7 @@ export function CandidateListSidebar({
                       </span>
                     ) : (
                       <span className="px-1.5 py-0.2 rounded bg-cyan-50 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-800 font-mono text-xs">
-                        个股追踪
+                        普通股票
                       </span>
                     )}
                   </div>

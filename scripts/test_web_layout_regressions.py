@@ -226,7 +226,9 @@ class TestLeftoverJargonReplaced(unittest.TestCase):
     TERMS = ("标的资产池索引", "全态", "SEPA枢轴", "可DCF财报", "价值共振", "观察池", "单季加速",
              "快速注入核心资产池", "增量断点续传", "日线时序自动保鲜", "批量行情同步工作台",
              "待补充权威财报清单", "全市场投研核心数据资产盘点", "一键跑完全盘", "二阶形态观察",
-             "标的深度投研与估值模型台", "仅看低估共振", "选股器展开")
+             "标的深度投研与估值模型台", "仅看低估共振", "选股器展开",
+             # 左栏资产分类名：用户确认也换成直白说法
+             "成长动量", "核心ETF", "黄金大宗", "红利防御", "个股追踪")
     FILES = ("components/analytics/CandidateListSidebar.tsx", "components/AnalyticsTab.tsx",
              "components/CollectionTab.tsx", "components/collection/BatchQuotesWorkbench.tsx",
              "components/collection/DataInventoryOverview.tsx", "components/collection/KlineCalibrationPanel.tsx",
