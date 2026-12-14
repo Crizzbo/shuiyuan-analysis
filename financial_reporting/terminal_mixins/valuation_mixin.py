@@ -562,6 +562,10 @@ class TerminalValuationMixin:
             currency_symbol=currency_symbol,
             diagnostics=valuation_diagnostics,
         )
+        # 转化率起点与路径作用的现金流同一口径（growth.conversion_start_after_owner_adjustments）：
+        # 报表现金流远超利润时，校准里已压过一次，起点仍按调整前计会让转化率路径再压一次
+        if adj_cash_flow is None and load_valuation_params()["growth"].get("conversion_start_after_owner_adjustments"):
+            start_conversion = nopat_conversion(fcf, op_inc, rev)
 
 
         raw_int_exp = nf.interest_expense

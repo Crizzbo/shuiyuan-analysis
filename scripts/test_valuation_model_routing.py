@@ -298,6 +298,49 @@ class RefiningTerminalGrowthAndMiningAddBack(unittest.TestCase):
         self.assertEqual((fcf, growth), (100.0, None))
 
 
+class MemoryStorageCyclical(unittest.TestCase):
+    def test_memory_tickers_cyclical(self):
+        for ticker, industry in (("MU", "semiconductors"), ("SNDK", "hardware"), ("WDC", "hardware"), ("STX", "hardware")):
+            prof = vp.resolve_valuation_profile(ticker, industry)
+            self.assertEqual(prof["profile_id"], "memory_storage", ticker)
+            self.assertTrue(prof["cyclical"], ticker)
+        self.assertFalse(vp.resolve_valuation_profile("NVDA", "semiconductors")["cyclical"])
+
+
+class ConversionStartSameBasis(unittest.TestCase):
+    """现金转化率起点按校准后的股东自由现金流（growth.conversion_start_after_owner_adjustments）。"""
+
+    def _start_conversion(self, enabled):
+        import re
+        import financial_reporting.terminal_mixins.valuation_mixin as vm
+        from financial_reporting.watersource_terminal_service import WatersourceTerminalService
+
+        if not (ROOT / "data" / "official_filings" / "sec" / "CIK0000310158.json").exists():
+            self.skipTest("本地没有默克的 SEC 底账")
+        params = copy.deepcopy(load_valuation_params())
+        params["growth"]["conversion_start_after_owner_adjustments"] = enabled
+        as_of = "2026-12-11T21:00:00Z"
+        quote = {"price": 139.17, "raw_price": 139.17, "is_valid": True, "market": "US", "currency": "USD",
+                 "timestamp_iso": as_of, "staleness_status": "fresh", "data_status": "VERIFIED"}
+        qm = {"^TNX": {"ticker": "^TNX", "price": 4.88, "is_valid": True, "market": "US", "timestamp_iso": as_of},
+              "MRK": {"ticker": "MRK", **quote}}
+        with patch("financial_reporting.market_calibration.load_latest_calibration", return_value=None), \
+                patch.object(vm, "load_valuation_params", return_value=params):
+            code, env = WatersourceTerminalService().auto_calculate_company_valuation(
+                "MRK", quotes_map=qm, as_of_iso=as_of, skip_ledger_verify=True)
+        if code != 200:
+            self.skipTest(f"默克估值不可用：{code}")
+        text = next((d for d in env["data"]["valuation_diagnostics"] if "现金转化率由当年" in d), None)
+        if text is None:
+            self.skipTest("默克没有走现金转化率路径")
+        return float(re.search(r"现金转化率由当年 ([0-9.]+)", text).group(1))
+
+    def test_start_uses_owner_cash_flow(self):
+        new, old = self._start_conversion(True), self._start_conversion(False)
+        self.assertLess(new, 1.5)
+        self.assertGreater(old, 2.0)
+
+
 class EventDirectionAndP1(unittest.TestCase):
     def setUp(self):
         from finance_tools.events_and_verification import event_distillation_engine as ede
