@@ -65,6 +65,47 @@ class TestCompanyPageIndustry(_ResetCaches):
             self.assertEqual(Bridge.get_manual_classification(), {})
 
 
+class TestJapanReitsAndNewCompanies(unittest.TestCase):
+    """2026-12-14.3：东证 J-REIT 按市场区分归房地产信托，基础设施基金除外；派拉蒙天舞归媒体娱乐."""
+
+    def setUp(self) -> None:
+        self._saved = (Bridge._JPX_REIT_CACHE, Bridge._MANUAL_CACHE)
+
+    def tearDown(self) -> None:
+        Bridge._JPX_REIT_CACHE, Bridge._MANUAL_CACHE = self._saved
+
+    def test_config_explains_rule_and_source(self) -> None:
+        cfg = MANUAL["jpx_reit_segment"]
+        self.assertTrue(cfg["enabled"])
+        self.assertIn("インフラ", cfg["exclude_name_keywords"])
+        self.assertIn("jpx_company_tickers.json", cfg["说明"])
+        self.assertIn("enabled 设为 false", cfg["说明"])
+
+    def test_reits_resolve_and_infra_funds_do_not(self) -> None:
+        Bridge._JPX_REIT_CACHE = None
+        b = Bridge()
+        self.assertEqual(b.resolve_industry_from_ticker_or_sector("TYO:8951", "").industry_id, "equity_reit")
+        self.assertEqual(b.resolve_industry_from_ticker_or_sector("8951", "").industry_id, "equity_reit")
+        self.assertNotEqual(b.resolve_industry_from_ticker_or_sector("TYO:9282", "").industry_id, "equity_reit")
+        self.assertGreaterEqual(len(Bridge.get_jpx_reit_codes()), 50)
+
+    def test_switch_off_restores_general(self) -> None:
+        Bridge._JPX_REIT_CACHE = None
+        real = json.loads
+        def fake(text, *a, **k):
+            d = real(text, *a, **k)
+            if isinstance(d, dict) and "jpx_reit_segment" in d:
+                d = {**d, "jpx_reit_segment": {**d["jpx_reit_segment"], "enabled": False}}
+            return d
+        with mock.patch("financial_core.engines.industry_taxonomy_bridge.json.loads", side_effect=fake):
+            self.assertEqual(Bridge.get_jpx_reit_codes(), frozenset())
+
+    def test_paramount_skydance_is_media(self) -> None:
+        b = Bridge()
+        for tk in ("PSKY", "SKYD"):
+            self.assertEqual(b.resolve_industry_from_ticker_or_sector(tk, "").industry_id, "media_entertainment", tk)
+
+
 class TestMembership(_ResetCaches):
     def test_unlabelled_but_classified_tickers_join_after_official(self) -> None:
         Bridge._MANUAL_CACHE = {"AZN": "pharma", "ZZZ": "pharma"}

@@ -32,6 +32,7 @@ class IndustryTaxonomyBridge:
     _SEC_SIC_CACHE: Optional[Dict[str, Dict[str, Any]]] = None
     _INDUSTRY_TICKERS_CACHE: Optional[Dict[str, List[str]]] = None
     _MANUAL_CACHE: Optional[Dict[str, str]] = None
+    _JPX_REIT_CACHE: Optional[frozenset] = None
 
     # 高确定性核心标的代码特征优先兜底（公司页归类与行业成员名单共用）
     _EXPLICIT_TICKER_MAP: Dict[str, str] = {
@@ -78,6 +79,29 @@ class IndustryTaxonomyBridge:
                 mapping = {}
             cls._MANUAL_CACHE = mapping
         return cls._MANUAL_CACHE
+
+    @classmethod
+    def get_jpx_reit_codes(cls) -> frozenset:
+        """东证 REIT 市场区分里的房地产投资信托代码（industry_manual_classification.json 的 jpx_reit_segment）；关闭时为空."""
+        if cls._JPX_REIT_CACHE is None:
+            codes = set()
+            root = Path(__file__).resolve().parents[2]
+            try:
+                cfg = (json.loads((root / "config" / "industry_manual_classification.json").read_text(encoding="utf-8"))
+                       .get("jpx_reit_segment") or {})
+                if cfg.get("enabled"):
+                    seg = str(cfg.get("segment") or "")
+                    excl = [str(k) for k in (cfg.get("exclude_name_keywords") or [])]
+                    for item in json.loads((root / "data" / "universe" / "jpx_company_tickers.json").read_text(encoding="utf-8")):
+                        name = str(item.get("name") or "")
+                        if seg and str(item.get("market_segment") or "") == seg and not any(k in name for k in excl):
+                            code = str(item.get("code") or "").strip().upper()
+                            if code:
+                                codes.add(code)
+            except (OSError, ValueError):
+                codes = set()
+            cls._JPX_REIT_CACHE = frozenset(codes)
+        return cls._JPX_REIT_CACHE
 
     @staticmethod
     def _map_sec_sic_to_industry(sic_val: Any, combined_text: str = "") -> Optional[str]:
@@ -349,6 +373,9 @@ class IndustryTaxonomyBridge:
         manual_id = self.get_manual_classification().get(t)
         if manual_id:
             return self._RECORDS[manual_id]
+        # 东证 J-REIT 没有 33 业种代码，按市场区分归房地产信托（基础设施基金除外）
+        if t in self.get_jpx_reit_codes():
+            return self._RECORDS["equity_reit"]
 
         # 查全市场 S&P 500 GICS / JPX 33 业种 / SEC 企业全名
         meta_sector, meta_ind, meta_title = self._get_universe_meta(t)
