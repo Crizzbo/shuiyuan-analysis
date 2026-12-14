@@ -132,12 +132,13 @@ export function MacroCompassCard({
                 className={`ice-block ${dir === 'up' ? 'flame-surge' : dir === 'down' ? 'frost-crystal' : ''} ${onSelectTicker ? 'cursor-pointer hover:ring-1 hover:ring-sky-400/60' : ''} rounded-xl p-3.5 flex flex-col justify-between transition-all group relative`}
               >
                 <div>
-                  <div className="flex items-center justify-between gap-1">
+                  {/* 时效标签带日期，卡片窄时整组换到下一行，不把右侧说明图标挤出卡片 */}
+                  <div className="flex flex-wrap items-center justify-between gap-1">
                     <span className="font-mono font-bold text-xs text-[var(--text-primary)] group-hover:text-sky-700 dark:group-hover:text-sky-300 transition-colors">
                       {idx.ticker}
                     </span>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-1.5 shrink-0 ml-auto">
                       <FreshnessBadge freshness={idx.freshness} />
 
                       <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>

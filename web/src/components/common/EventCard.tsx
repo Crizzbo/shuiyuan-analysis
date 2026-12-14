@@ -61,8 +61,9 @@ export const EventCard: React.FC<EventCardProps> = ({
       } ${className}`}
     >
       {/* 头部标题与徽章行 */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
+      {/* 按卡片自身宽度换行：放在总览右侧窄栏时标题一行、核验与时间另起一行，徽章不再叠在一起 */}
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+        <div className="flex items-center gap-2 min-w-0 flex-1 basis-64">
           <SeverityBadge level={severity} />
           <h4 className="text-xs font-bold text-[var(--text-primary)] hover:text-sky-700 dark:hover:text-sky-300 leading-snug truncate transition-colors">
             {title}

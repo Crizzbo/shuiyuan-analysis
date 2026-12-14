@@ -62,13 +62,15 @@ export const MacroMultiAssetMatrixCard: React.FC<MacroMultiAssetMatrixCardProps>
                     <span className="font-mono font-bold text-xs text-[var(--text-primary)]">
                       {row.ticker}
                     </span>
-                    <span className="text-xs px-1.5 py-0.2 rounded bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)] truncate">
+                    <span className="text-xs px-1.5 py-0.2 rounded bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)] truncate" title={row.group}>
                       {row.group}
                     </span>
                   </div>
                   <div className="text-xs font-medium text-[var(--text-secondary)] truncate mt-0.5">
                     {row.name_zh}
                   </div>
+                  {/* 时效标签放在名称下面：放在价格栏会把左侧分组标签挤成“宽基与…” */}
+                  <FreshnessBadge freshness={row.freshness} className="mt-1" />
                 </div>
                 <div className="text-right shrink-0">
                   <div className="font-mono font-bold text-xs text-[var(--text-primary)]">
@@ -77,7 +79,6 @@ export const MacroMultiAssetMatrixCard: React.FC<MacroMultiAssetMatrixCardProps>
                   <div className={`font-mono text-xs font-semibold ${chgTone}`}>
                     {row.change_pct_str}
                   </div>
-                  <FreshnessBadge freshness={row.freshness} className="mt-0.5" />
                 </div>
               </div>
 

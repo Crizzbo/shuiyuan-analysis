@@ -41,7 +41,7 @@ export function Header({
           <BrandLogo size="md" className="rounded-xl shadow-xs" />
           <div>
             <div className="flex items-center gap-2.5">
-              <h1 className="text-xl font-bold tracking-tight text-[var(--text-primary)]">
+              <h1 className="text-xl font-bold tracking-tight text-[var(--text-primary)] whitespace-nowrap">
                 水源分析终端
               </h1>
               <span className="text-xs px-2 py-0.5 rounded-full font-semibold bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-mono">
@@ -87,7 +87,8 @@ export function Header({
             title="全局搜索标的、重大事件或切换功能 (Ctrl+K / ⌘K)"
           >
             <SearchIcon className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 group-hover:scale-110 transition-transform" />
-            <span className="text-xs font-medium">全局搜索 / 命令...</span>
+            {/* 窄屏只留“全局搜索”四个字，不再把按钮挤成两三行 */}
+            <span className="text-xs font-medium whitespace-nowrap">全局搜索<span className="hidden xl:inline"> / 命令...</span></span>
             <kbd className="hidden sm:inline-flex items-center text-xs font-mono px-1.5 py-0.5 rounded bg-sky-100/80 dark:bg-slate-700 text-sky-700 dark:text-sky-300 border border-sky-200/90 dark:border-slate-600 shadow-2xs">
               ⌘K
             </kbd>

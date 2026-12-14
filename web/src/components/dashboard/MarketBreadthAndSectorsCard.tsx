@@ -136,7 +136,9 @@ export function MarketBreadthAndSectorsCard({
   onSelectTicker,
 }: MarketBreadthAndSectorsCardProps) {
   const hl = ma.high_low
-  const signed = (n: number) => (available ? `${n >= 0 ? '+' : ''}${n}` : MISSING_VALUE)
+  // 历史不足（后端标 NO_DATA）时新高、新低家数都是占位的 0，不能显示成“+0 家”
+  const hlAvailable = available && hl.status_code !== 'NO_DATA'
+  const signed = (n: number) => (hlAvailable ? `${n >= 0 ? '+' : ''}${n}` : MISSING_VALUE)
   return (
     <div className="space-y-5">
       {/* 2. 全市场每日股票涨跌分布统计 (Market Advance-Decline Breadth & Return Histogram) */}
@@ -449,20 +451,20 @@ export function MarketBreadthAndSectorsCard({
           <div className="flex items-center gap-4 font-mono">
             <div className="text-center">
               <div className="text-xs text-[var(--text-muted)]">52周新高</div>
-              <div className={`text-sm font-black ${available ? 'text-rose-600' : 'text-[var(--text-muted)]'}`}>
-                {available ? `+${hl.new_52w_highs} 家` : MISSING_VALUE}
+              <div className={`text-sm font-black ${hlAvailable ? 'text-rose-600' : 'text-[var(--text-muted)]'}`}>
+                {hlAvailable ? `+${hl.new_52w_highs} 家` : MISSING_VALUE}
               </div>
             </div>
             <div className="text-center">
               <div className="text-xs text-[var(--text-muted)]">52周新低</div>
-              <div className={`text-sm font-black ${available ? 'text-blue-600' : 'text-[var(--text-muted)]'}`}>
-                {available ? `-${hl.new_52w_lows} 家` : MISSING_VALUE}
+              <div className={`text-sm font-black ${hlAvailable ? 'text-blue-600' : 'text-[var(--text-muted)]'}`}>
+                {hlAvailable ? `-${hl.new_52w_lows} 家` : MISSING_VALUE}
               </div>
             </div>
             <div className="text-center pl-3 border-l border-[var(--border-color)]">
               <div className="text-xs text-[var(--text-muted)]">净扩展指数</div>
-              <div className={`text-base font-black ${available ? changeToneClass(hl.net_expansion) : 'text-[var(--text-muted)]'}`}>
-                {available ? `${signed(hl.net_expansion)} 家` : MISSING_VALUE}
+              <div className={`text-base font-black ${hlAvailable ? changeToneClass(hl.net_expansion) : 'text-[var(--text-muted)]'}`}>
+                {hlAvailable ? `${signed(hl.net_expansion)} 家` : MISSING_VALUE}
               </div>
             </div>
           </div>
