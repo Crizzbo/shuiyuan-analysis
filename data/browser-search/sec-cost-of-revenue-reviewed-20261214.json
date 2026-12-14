@@ -969,8 +969,160 @@
     "Exploration expense 249 275 441",
     "Total 19,023 18,930 19,595"
    ],
-   "observations": [],
-   "not_used_zh": "利润表没有单一的营业成本行，只有油气开采作业费、运输集输费、外购商品及中游销售成本等分项（折旧摊销另列）。哪些分项算营业成本需要使用者决定，暂不录入；旧申报的 CostOfGoodsAndServicesSold 只是化工与中游的销售成本，不是全部成本"
+   "observations": [
+    {
+     "component": "total_revenue",
+     "role": "revenue_check",
+     "name_zh": "营业总收入",
+     "limitation_zh": "2026-12-14 起按“前三项合计、不含折旧”录入（用户定的九项之一，取当时建议的默认做法）：利润表没有单一营业成本行，营业成本取油气开采作业费、运输集输费、外购商品及中游销售成本三项之和；折旧摊销、勘探费、税金、管理费等另列，不计入。成本合计 19,023 还含本摘录未抄的利息等项，不作合计核对",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "21,593",
+     "value": "21593000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "consolidated_total_revenue",
+     "excerpt_indices": [
+      0,
+      1
+     ]
+    },
+    {
+     "component": "lease_operating_expense",
+     "role": "cost_of_revenue_part",
+     "name_zh": "油气开采作业费",
+     "limitation_zh": "2026-12-14 起按“前三项合计、不含折旧”录入（用户定的九项之一，取当时建议的默认做法）：利润表没有单一营业成本行，营业成本取油气开采作业费、运输集输费、外购商品及中游销售成本三项之和；折旧摊销、勘探费、税金、管理费等另列，不计入。成本合计 19,023 还含本摘录未抄的利息等项，不作合计核对",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "4,681",
+     "value": "4681000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "oil_and_gas",
+     "excerpt_indices": [
+      0,
+      2
+     ]
+    },
+    {
+     "component": "transportation_and_gathering",
+     "role": "cost_of_revenue_part",
+     "name_zh": "运输集输费",
+     "limitation_zh": "2026-12-14 起按“前三项合计、不含折旧”录入（用户定的九项之一，取当时建议的默认做法）：利润表没有单一营业成本行，营业成本取油气开采作业费、运输集输费、外购商品及中游销售成本三项之和；折旧摊销、勘探费、税金、管理费等另列，不计入。成本合计 19,023 还含本摘录未抄的利息等项，不作合计核对",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "1,660",
+     "value": "1660000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "oil_and_gas",
+     "excerpt_indices": [
+      0,
+      3
+     ]
+    },
+    {
+     "component": "purchased_commodities",
+     "role": "cost_of_revenue_part",
+     "name_zh": "外购商品及中游销售成本",
+     "limitation_zh": "2026-12-14 起按“前三项合计、不含折旧”录入（用户定的九项之一，取当时建议的默认做法）：利润表没有单一营业成本行，营业成本取油气开采作业费、运输集输费、外购商品及中游销售成本三项之和；折旧摊销、勘探费、税金、管理费等另列，不计入。成本合计 19,023 还含本摘录未抄的利息等项，不作合计核对",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "176",
+     "value": "176000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "midstream",
+     "excerpt_indices": [
+      0,
+      4
+     ]
+    },
+    {
+     "component": "total_revenue",
+     "role": "revenue_check",
+     "name_zh": "营业总收入",
+     "limitation_zh": "2026-12-14 起按“前三项合计、不含折旧”录入（用户定的九项之一，取当时建议的默认做法）：利润表没有单一营业成本行，营业成本取油气开采作业费、运输集输费、外购商品及中游销售成本三项之和；折旧摊销、勘探费、税金、管理费等另列，不计入。成本合计 19,023 还含本摘录未抄的利息等项，不作合计核对",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "22,019",
+     "value": "22019000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "consolidated_total_revenue",
+     "excerpt_indices": [
+      0,
+      1
+     ]
+    },
+    {
+     "component": "lease_operating_expense",
+     "role": "cost_of_revenue_part",
+     "name_zh": "油气开采作业费",
+     "limitation_zh": "2026-12-14 起按“前三项合计、不含折旧”录入（用户定的九项之一，取当时建议的默认做法）：利润表没有单一营业成本行，营业成本取油气开采作业费、运输集输费、外购商品及中游销售成本三项之和；折旧摊销、勘探费、税金、管理费等另列，不计入。成本合计 19,023 还含本摘录未抄的利息等项，不作合计核对",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "4,738",
+     "value": "4738000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "oil_and_gas",
+     "excerpt_indices": [
+      0,
+      2
+     ]
+    },
+    {
+     "component": "transportation_and_gathering",
+     "role": "cost_of_revenue_part",
+     "name_zh": "运输集输费",
+     "limitation_zh": "2026-12-14 起按“前三项合计、不含折旧”录入（用户定的九项之一，取当时建议的默认做法）：利润表没有单一营业成本行，营业成本取油气开采作业费、运输集输费、外购商品及中游销售成本三项之和；折旧摊销、勘探费、税金、管理费等另列，不计入。成本合计 19,023 还含本摘录未抄的利息等项，不作合计核对",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "1,608",
+     "value": "1608000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "oil_and_gas",
+     "excerpt_indices": [
+      0,
+      3
+     ]
+    },
+    {
+     "component": "purchased_commodities",
+     "role": "cost_of_revenue_part",
+     "name_zh": "外购商品及中游销售成本",
+     "limitation_zh": "2026-12-14 起按“前三项合计、不含折旧”录入（用户定的九项之一，取当时建议的默认做法）：利润表没有单一营业成本行，营业成本取油气开采作业费、运输集输费、外购商品及中游销售成本三项之和；折旧摊销、勘探费、税金、管理费等另列，不计入。成本合计 19,023 还含本摘录未抄的利息等项，不作合计核对",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "431",
+     "value": "431000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "midstream",
+     "excerpt_indices": [
+      0,
+      4
+     ]
+    }
+   ]
   }
  ]
 }
