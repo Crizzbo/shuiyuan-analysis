@@ -32,6 +32,7 @@ from finance_tools.governance_and_pipeline.concurrent_sheets_quote_collector imp
     REPLENISHMENT_UNIVERSE,
     ConcurrentSheetsQuoteCollector,
 )
+from finance_tools.governance_and_pipeline.append_only_store import read_json_or_none  # noqa: E402
 from finance_tools.governance_and_pipeline.market_close_store import close_root  # noqa: E402
 from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine  # noqa: E402
 
@@ -67,7 +68,10 @@ def complete_close_file(data_dir: Path, market: str, day: str) -> Optional[Path]
     """该交易日最新一份收盘汇总；采集被中止（限流、额度耗尽）的不算完整。"""
     day_dir = close_root(data_dir) / day
     files = sorted(day_dir.glob(f"{market}__*.json")) if day_dir.is_dir() else []
-    if not files or json.loads(files[-1].read_text(encoding="utf-8")).get("stop_reason"):
+    if not files:
+        return None
+    latest = read_json_or_none(files[-1])  # 读不出的文件（旧版写了一半）不算完整，重新采集
+    if latest is None or latest.get("stop_reason"):
         return None
     return files[-1]
 

@@ -10,12 +10,14 @@
 from __future__ import annotations
 
 from datetime import datetime
-import json
+import logging
 from pathlib import Path
 import re
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
-from finance_tools.governance_and_pipeline.append_only_store import write_append_only
+from finance_tools.governance_and_pipeline.append_only_store import read_json_or_none, write_append_only
+
+logger = logging.getLogger(__name__)
 
 SCHEMA = "market_close.v1"
 CURRENCY = {"US": "USD", "JP": "JPY"}
@@ -73,12 +75,25 @@ def load_latest_market_close(data_dir: Path, market: str, now_utc: datetime) -> 
         match = _FILE.match(path.name)
         if match and match.group(2) <= now_prefix:
             candidates.append((path.parent.name, match.group(2), path))
-    if not candidates:
+    # 从最新一份往前找：读不出或缺关键字段的文件（如旧版写了一半）记日志跳过，用前一份
+    for _, stamp, path in sorted(candidates, reverse=True):
+        payload = read_close_file(path)
+        if payload is None:
+            continue
+        payload["close_file"] = path.relative_to(Path(data_dir).parent).as_posix()
+        payload["file_stamp"] = stamp
+        return payload
+    return None
+
+
+def read_close_file(path: Path) -> Optional[Dict[str, Any]]:
+    """读取一份收盘汇总；读不出或缺少 closes / close_time_utc / generated_at 时记日志并返回 None。"""
+    payload = read_json_or_none(path)
+    if payload is None:
         return None
-    _, stamp, path = max(candidates)
-    payload = json.loads(path.read_text(encoding="utf-8"))
-    payload["close_file"] = path.relative_to(Path(data_dir).parent).as_posix()
-    payload["file_stamp"] = stamp
+    if not isinstance(payload.get("closes"), dict) or not payload.get("close_time_utc") or not payload.get("generated_at"):
+        logger.warning("跳过缺少关键字段的收盘汇总 %s", path)
+        return None
     return payload
 
 
