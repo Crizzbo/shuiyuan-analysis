@@ -690,6 +690,7 @@ class TerminalValuationMixin:
                 is_cyclical=is_cyclical_val,
                 terminal_growth_cap=val_profile["terminal_growth"],
                 current_weight_in_base=val_profile["current_weight_in_base"],
+                book_value_model=bool(val_profile["residual_income"]) and not adjustments.get("force_dcf"),
             )
         except (TypeError, ValueError) as exc:
             return self.error_envelope("INVALID_VALUATION_ADJUSTMENT", f"调整参数 growth_rates 非法: {exc}", 400)

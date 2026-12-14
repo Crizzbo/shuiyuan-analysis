@@ -191,6 +191,7 @@ def build_growth_and_discount_scenarios(
     is_cyclical: Optional[bool] = None,
     terminal_growth_cap: Optional[float] = None,
     current_weight_in_base: Optional[float] = None,
+    book_value_model: bool = False,
 ) -> Dict[str, Any]:
     """构建保守/基准/乐观三态增长曲线与折现参数（全部假设取自 config/valuation_params.json）.
 
@@ -235,6 +236,7 @@ def build_growth_and_discount_scenarios(
     # is_cyclical 由调用方按细分业务给出（valuation_profile）；未给时按行业周期名单
     if is_cyclical is None:
         is_cyclical = industry_id in cyc["industries"]
+    reported_rev_cagr = raw_rev_cagr  # 高杠杆判定用公司实际增速，不用周期行业改写后的假定增速
     if is_cyclical and raw_rev_cagr is not None:
         diagnostics.append(
             f"周期行业不外推价格周期：近 3 年营收增速 {raw_rev_cagr * 100:.1f}% 主要随行业周期（商品价格或下游投资）起落，"
@@ -306,13 +308,15 @@ def build_growth_and_discount_scenarios(
             base_term_g,
         )
 
-    lev_exempt = industry_id in lev["exempt_industries"]
+    # 按账面净资产估值的银行、托管银行与券商：负债是经营原料，不按净负债判高杠杆（leverage.exempt_book_value_models）
+    lev_exempt = industry_id in lev["exempt_industries"] or (book_value_model and bool(lev.get("exempt_book_value_models", True)))
+    lev_growth = reported_rev_cagr if lev.get("moderate_uses_reported_growth", True) else raw_rev_cagr
     is_extreme_lev = not lev_exempt and net_debt is not None and (
         net_debt > market_equity * lev["extreme_net_debt_to_market_cap"]
         or (op_inc and op_inc > 0 and net_debt / op_inc > lev["extreme_net_debt_to_operating_income"])
     )
     is_mod_lev = not lev_exempt and net_debt is not None and net_debt > market_equity * lev["moderate_net_debt_to_market_cap"] and (
-        raw_rev_cagr is None or raw_rev_cagr < lev["moderate_max_revenue_cagr"]
+        lev_growth is None or lev_growth < lev["moderate_max_revenue_cagr"]
     )
     if adj_discount_rate is None and (is_extreme_lev or is_mod_lev):
         lev_ratio_pct = (float(net_debt or 0.0) / max(market_equity, 1.0)) * 100
@@ -325,10 +329,17 @@ def build_growth_and_discount_scenarios(
             lev_spread = lev["extreme_spread"] if is_extreme_lev else lev["moderate_spread"]
             base_r = round(max(base_r, risk_free_rate + lev_spread), 4)
             base_terminal_r = round(max(base_terminal_r, risk_free_rate + lev_spread), 4)
-        base_term_g = min(base_term_g, lev["terminal_growth_cap"])
+        if adj_terminal_growth is None:
+            # 用户手填的永续增速不再被杠杆上限改回（与细分业务上限一致）
+            base_term_g = min(base_term_g, lev["terminal_growth_cap"])
         if lev["discount_floor_enabled"]:
             diagnostics.append(
                 f"高杠杆保守校准：{lev_reason}，下调永续增速并设定风险折现率 {base_r * 100:.1f}%"
+            )
+        elif adj_terminal_growth is not None:
+            diagnostics.append(
+                f"高杠杆提示：{lev_reason}，永续增速按你填的 {base_term_g * 100:.1f}% 计算（默认会压到 "
+                f"{lev['terminal_growth_cap'] * 100:.1f}%）；杠杆风险已按偿债能力计入债务成本"
             )
         else:
             diagnostics.append(

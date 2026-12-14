@@ -366,9 +366,16 @@
     "benchmark_inventory_note_zh": "矿山库存含矿石堆场、浸出堆与在制金属，天数由开采与冶炼工艺决定，不按积压判断"
   },
   "leverage": {
-    "说明": "高杠杆判定：极高杠杆或中度杠杆且增长偏弱时，压低永续增速。2026-12-14.4 起不再把折现率抬到“无风险利率+extreme_spread/moderate_spread”的硬下限（discount_floor_enabled=false；两项利差保留备查）：硬下限直接替掉算出的资本成本，风险溢价与贝塔的变化都传不到估值里。杠杆风险改由债务成本承担（cost_of_capital.cost_of_debt.coverage_spreads）。受监管公用事业的债务成本另用公用事业利差表；永续增速下调照常适用。exempt_industries 列出的行业不按本节判高杠杆（目前为空）。",
+    "说明": "高杠杆判定：极高杠杆或中度杠杆且增长偏弱时，压低永续增速。2026-12-14.4 起不再把折现率抬到“无风险利率+extreme_spread/moderate_spread”的硬下限（discount_floor_enabled=false；两项利差保留备查）：硬下限直接替掉算出的资本成本，风险溢价与贝塔的变化都传不到估值里。杠杆风险改由债务成本承担（cost_of_capital.cost_of_debt.coverage_spreads）。受监管公用事业的债务成本另用公用事业利差表。exempt_industries 列出的行业、以及按账面净资产估值的金融公司不按本节判高杠杆（2026-12-14.37 起）。",
     "discount_floor_enabled": false,
-    "exempt_industries": [],
+    "exempt_industries": [
+      "regulated_utilities"
+    ],
+    "exempt_industries_说明": "2026-12-14.37 起：受监管公用事业不按本节判高杠杆。电价按批准的资产回报定，负债高是行业常态，此前杜克、南方电力、NextEra 被压到 1.5% 永续增速。清空列表恢复旧做法",
+    "exempt_book_value_models": true,
+    "exempt_book_value_models_说明": "2026-12-14.37 起：按账面净资产估值的银行、托管银行与券商不按净负债判高杠杆。负债是它们的经营原料，此前高盛、大摩被压到 1.5%，摩根大通却不受影响。设为 false 恢复旧做法",
+    "moderate_uses_reported_growth": true,
+    "moderate_uses_reported_growth_说明": "2026-12-14.37 起：中度杠杆是否“增长偏弱”按公司实际近 3 年营收增速判断。此前周期行业的增速先被改写成假定的 2.5%，凡中度杠杆的周期公司都算增长偏弱。设为 false 恢复旧做法",
     "extreme_net_debt_to_market_cap": 1.0,
     "extreme_net_debt_to_operating_income": 4.5,
     "moderate_net_debt_to_market_cap": 0.65,
