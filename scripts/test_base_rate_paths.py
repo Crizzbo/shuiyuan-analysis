@@ -174,9 +174,12 @@ class TestRevenueGrowthByMargin(unittest.TestCase):
         import copy
 
         params = copy.deepcopy(vcb.load_valuation_params())
+        params["growth"]["revenue_growth_by_margin"] = True
         diags_on = []
-        _scenarios(rev_cagr=0.12, diagnostics=diags_on)
+        with patch.object(vcb, "load_valuation_params", return_value=params):
+            _scenarios(rev_cagr=0.12, diagnostics=diags_on)
         self.assertTrue(any("营业利润率 20.0%（高档）" in d for d in diags_on))
+        params = copy.deepcopy(params)
         params["growth"]["revenue_growth_by_margin"] = False
         diags_off = []
         with patch.object(vcb, "load_valuation_params", return_value=params):
