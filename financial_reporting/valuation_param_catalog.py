@@ -1,0 +1,304 @@
+# -*- coding: utf-8 -*-
+"""估值参数页：把 config/valuation_params.json 里与行业有关的参数按行业摊开，写明每项的取值、出处与检验依据，
+并处理页面上的修改（存为本机修改，见 financial_core.engines.valuation_params）。
+
+每个行业列出同一组参数（INDUSTRY_PARAMS），取值为“参数文件 + 本机修改”后的生效值；
+行业检验依据来自 config/industry_param_evidence.json（scripts/calibrate_industry_params.py 生成）。
+通用参数（COMMON_PARAMS）对所有行业相同，也可在页面修改。
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+from financial_core.engines.industry_taxonomy_bridge import IndustryTaxonomyBridge
+from financial_core.engines.valuation_params import (
+    base_value,
+    get_path,
+    load_base_valuation_params,
+    load_param_overrides,
+    load_valuation_params,
+    pick_by_membership,
+    save_param_override,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+EVIDENCE_PATH = ROOT / "config" / "industry_param_evidence.json"
+
+# kind：membership = 行业是否在名单里（开关）；industry_number = 按行业查表的数值；readonly = 只展示
+# unit：pct = 小数按百分数显示；pp = 小数按百分点显示；x = 倍数；空 = 原样
+INDUSTRY_PARAMS: List[Dict[str, Any]] = [
+    {"key": "growth_correction", "group": "增长", "label": "前 5 年营收增速行业修正", "kind": "industry_number",
+     "path": "growth.industry_bias_correction.by_industry", "unit": "pp", "min": -0.05, "max": 0.05, "missing": 0.0,
+     "missing_text": "不修正（按全市场历史规律）", "doc": "growth.industry_bias_correction.说明",
+     "source": "SEC 官方年报逐行业留出检验（scripts/calibrate_industry_params.py）", "evidence": "growth",
+     "hint": "负数上调、正数下调，三个情景同幅"},
+    {"key": "own_trailing_growth", "group": "增长", "label": "按公司自身近 3 年增速出发", "kind": "membership",
+     "path": "growth.own_trailing_growth.industries", "doc": "growth.own_trailing_growth.说明",
+     "source": "用户定（2026-12-14.27）；行业检验结果见增速修正一项"},
+    {"key": "low_margin_cap_exempt", "group": "增长", "label": "不受低利润率首年增速上限约束", "kind": "membership",
+     "path": "growth.low_margin_cap.exempt_industries", "doc": None,
+     "source": "经验规则，未经统计校准（营业利润率低于 8% 时首年增速不高于 15%，名单内行业不受此限）"},
+    {"key": "fallback_path", "group": "增长", "label": "缺营收历史时的兜底增速路径", "kind": "readonly",
+     "path": "growth.fallback_paths", "doc": "growth.说明", "source": "经验值，只用于日股与缺营收增速的公司"},
+    {"key": "cyclical", "group": "周期", "label": "按周期行业估值（周期中位现金流）", "kind": "membership",
+     "path": "cyclical.industries", "doc": "cyclical.说明", "evidence": "volatility",
+     "source": "主观规则；SEC 年报营收与利润率波动的检验结果供对照"},
+    {"key": "cyclical_add_back", "group": "周期", "label": "周期行业照常加回扩张期资本开支", "kind": "membership",
+     "path": "maintenance_capex.cyclical_add_back_industries", "doc": "maintenance_capex.cyclical_add_back_说明",
+     "source": "用户定（2026-12-14.19）"},
+    {"key": "process_inventory", "group": "周期", "label": "库存按工艺决定、不判断积压", "kind": "membership",
+     "path": "cyclical.process_inventory_industries", "doc": "cyclical.benchmark_说明", "source": "主观规则，非统计结果"},
+    {"key": "asset_beta", "group": "资本成本", "label": "行业去杠杆贝塔", "kind": "industry_number",
+     "path": "cost_of_capital.beta_shrinkage.industry_asset_beta.by_industry", "unit": "", "min": 0.1, "max": 3.0,
+     "missing": None, "missing_text": "表里没有，沿用全市场平均", "doc": "cost_of_capital.beta_shrinkage.industry_asset_beta.说明",
+     "source": "Damodaran 美国行业去杠杆贝塔（2026 年 1 月数据）", "source_detail_path": "cost_of_capital.beta_shrinkage.industry_asset_beta.sources"},
+    {"key": "beta_relever_exempt", "group": "资本成本", "label": "贝塔不按负债换算", "kind": "membership",
+     "path": "cost_of_capital.beta_shrinkage.relever.exempt_industries", "doc": "cost_of_capital.beta_shrinkage.relever.说明",
+     "source": "方法规则（银行、保险的负债是经营资产）"},
+    {"key": "low_risk", "group": "资本成本", "label": "低风险资产溢价档", "kind": "membership",
+     "path": "discount.low_risk_industries", "doc": "discount.low_risk_industries_说明",
+     "source": "经验值，未经统计校准（低风险档资产风险溢价见通用参数）"},
+    {"key": "coverage_spreads", "group": "资本成本", "label": "债务信用利差表", "kind": "readonly",
+     "path": "cost_of_capital.cost_of_debt.coverage_spreads.by_industry", "doc": "cost_of_capital.cost_of_debt.coverage_spreads.说明",
+     "source": "Damodaran 大型公司合成评级表；受监管公用事业为经验值"},
+    {"key": "leverage_exempt", "group": "资本成本", "label": "不按高杠杆下调永续增速", "kind": "membership",
+     "path": "leverage.exempt_industries", "doc": "leverage.说明", "source": "主观规则"},
+    {"key": "goodwill_kept", "group": "永续期", "label": "新增投资回报率含商誉计", "kind": "membership",
+     "path": "terminal_reinvestment.goodwill_kept_industries", "doc": "terminal_reinvestment.goodwill_kept_说明",
+     "source": "用户定（2026-12-14.27）"},
+    {"key": "relative_multiple", "group": "相对估值", "label": "行业 EV/EBITDA 锚", "kind": "industry_number",
+     "path": "relative_multiple.by_industry", "unit": "x", "min": 1.0, "max": 60.0, "missing": None,
+     "missing_text": "表里没有，按所属板块或缺省值", "doc": "relative_multiple.说明", "source": "经验值，未经统计校准"},
+    {"key": "model_routing", "group": "估值模型", "label": "专用估值模型", "kind": "readonly",
+     "path": "model_routing.profiles", "doc": None, "source": "用户定的模型分流规则（逐条见说明）"},
+]
+
+COMMON_PARAMS: List[Dict[str, Any]] = [
+    {"key": "forecast_years", "group": "预测期", "label": "预测年数", "path": "forecast_years", "unit": "", "min": 5, "max": 20,
+     "doc": None, "source": "方法设定"},
+    {"key": "terminal_growth_us", "group": "折现与永续", "label": "永续增速（美股）", "path": "discount.terminal_growth.US", "unit": "pct",
+     "min": 0.0, "max": 0.04, "doc": "discount.说明", "source": "长期名义经济增速的经验值"},
+    {"key": "terminal_growth_jp", "group": "折现与永续", "label": "永续增速（日股）", "path": "discount.terminal_growth.JP", "unit": "pct",
+     "min": 0.0, "max": 0.04, "doc": "discount.说明", "source": "长期名义经济增速的经验值"},
+    {"key": "min_gap", "group": "折现与永续", "label": "折现率高出永续增速的最小间隔", "path": "discount.min_gap_over_terminal_growth",
+     "unit": "pct", "min": 0.005, "max": 0.05, "doc": "discount.说明", "source": "方法设定"},
+    {"key": "asset_spread_us", "group": "折现与永续", "label": "资产风险溢价下限（美股）", "path": "discount.asset_risk_spread.US",
+     "unit": "pct", "min": 0.0, "max": 0.1, "doc": "discount.说明", "source": "经验值，未经统计校准"},
+    {"key": "low_risk_spread", "group": "折现与永续", "label": "低风险行业资产风险溢价", "path": "discount.low_risk_asset_spread",
+     "unit": "pct", "min": 0.0, "max": 0.1, "doc": "discount.low_risk_industries_说明", "source": "经验值，未经统计校准"},
+    {"key": "erp_normal", "group": "资本成本", "label": "长期常规股权风险溢价", "path": "cost_of_capital.equity_risk_premium.normal",
+     "unit": "pct", "min": 0.02, "max": 0.1, "doc": "cost_of_capital.equity_risk_premium.说明",
+     "source": "长期经验值；中性公允价用的风险溢价每日由全市场价格反推（市场校准）"},
+    {"key": "beta_reversion", "group": "资本成本", "label": "贝塔向 1 回归的权重", "path": "cost_of_capital.beta_shrinkage.mean_reversion_weight",
+     "unit": "", "min": 0.0, "max": 1.0, "doc": "cost_of_capital.beta_shrinkage.说明", "source": "Blume 调整的经验权重"},
+    {"key": "tax_us", "group": "资本成本", "label": "法定税率（美股）", "path": "cost_of_capital.statutory_tax_rate.US", "unit": "pct",
+     "min": 0.0, "max": 0.5, "doc": None, "source": "美国联邦法定税率"},
+    {"key": "fade_end", "group": "增长", "label": "第 6–10 年过渡终点高出永续增速", "path": "growth.fade_end_over_terminal",
+     "unit": "pct", "min": 0.0, "max": 0.03, "doc": "growth.fade_end_over_terminal_说明", "source": "SEC 年报 2010–2016 基准年第 6–10 年实际增速"},
+    {"key": "industry_correction_on", "group": "增长", "label": "按行业修正营收增速", "path": "growth.industry_bias_correction.enabled",
+     "unit": "", "doc": "growth.industry_bias_correction.说明", "source": "SEC 年报逐行业留出检验"},
+    {"key": "by_margin", "group": "增长", "label": "营收增速按营业利润率分档", "path": "growth.revenue_growth_by_margin",
+     "unit": "", "doc": "growth.revenue_growth_by_margin_说明", "source": "SEC 年报留出检验；用户定关闭"},
+    {"key": "cyc_weight", "group": "周期", "label": "周期行业中性情景当前现金流权重", "path": "cyclical.current_weight_in_base",
+     "unit": "", "min": 0.0, "max": 1.0, "doc": "cyclical.说明", "source": "主观规则"},
+    {"key": "cyc_years", "group": "周期", "label": "周期中位取近几年", "path": "cyclical.mid_cycle_years", "unit": "", "min": 3, "max": 10,
+     "doc": "cyclical.说明", "source": "主观规则"},
+    {"key": "reinvest_on", "group": "永续期", "label": "永续期再投资上限", "path": "terminal_reinvestment.enabled", "unit": "",
+     "doc": "terminal_reinvestment.说明", "source": "价值驱动公式（McKinsey《Valuation》）"},
+    {"key": "goodwill_excluded", "group": "永续期", "label": "新增投资回报率扣除商誉", "path": "terminal_reinvestment.return_on_new_capital_excludes_goodwill",
+     "unit": "", "doc": "terminal_reinvestment.return_on_new_capital_excludes_goodwill_说明", "source": "用户定（2026-12-14.25）"},
+    {"key": "capex_trigger", "group": "现金流", "label": "资本开支超过折旧几倍视为扩张", "path": "maintenance_capex.capex_to_depreciation_trigger",
+     "unit": "x", "min": 1.0, "max": 5.0, "doc": "maintenance_capex.说明", "source": "主观规则，非统计结果"},
+    {"key": "valuation_cap", "group": "折现与永续", "label": "市场估值回落参考价的折现率上限", "path": "market_normalized.discount_cap",
+     "unit": "pct", "min": 0.05, "max": 0.3, "doc": "market_normalized.说明", "source": "方法设定"},
+]
+
+
+def _doc(params: Dict[str, Any], path: Optional[str]) -> str:
+    if not path:
+        return ""
+    try:
+        value = get_path(params, path)
+    except KeyError:
+        return ""
+    return value if isinstance(value, str) else ""
+
+
+def _load_evidence() -> Dict[str, Any]:
+    if not EVIDENCE_PATH.is_file():
+        return {}
+    try:
+        return json.loads(EVIDENCE_PATH.read_text(encoding="utf-8"))
+    except ValueError:
+        return {}
+
+
+def _safe_get(params: Dict[str, Any], path: str) -> Any:
+    try:
+        return get_path(params, path)
+    except KeyError:
+        return None
+
+
+def _industry_value(spec: Dict[str, Any], params: Dict[str, Any], base: Dict[str, Any], industry: str,
+                    overrides: Dict[str, Any]) -> Dict[str, Any]:
+    kind, path = spec["kind"], spec["path"]
+    if kind == "membership":
+        current = _safe_get(params, path) or []
+        original = _safe_get(base, path) or []
+        return {"value": industry in current, "base_value": industry in original, "edit_path": path,
+                "overridden": path in overrides}
+    if kind == "industry_number":
+        table = _safe_get(params, path) or {}
+        original = _safe_get(base, path) or {}
+        item_path = f"{path}.{industry}"
+        value = table.get(industry, spec.get("missing"))
+        return {"value": value, "base_value": original.get(industry, spec.get("missing")), "edit_path": item_path,
+                "overridden": item_path in overrides, "in_table": industry in table,
+                "missing_text": spec.get("missing_text") if industry not in table else ""}
+    # 只展示的几项
+    if spec["key"] == "fallback_path":
+        rule = pick_by_membership(params["growth"]["fallback_paths"], industry=industry)
+        scope = "本行业专用" if industry in (rule.get("industries") or []) else "缺省路径"
+        return {"value": " / ".join(f"{r * 100:.1f}%" for r in rule["rates"]) + f"（{scope}，第 1–5 年）"}
+    if spec["key"] == "coverage_spreads":
+        own = (_safe_get(params, path) or {}).get(industry)
+        return {"value": "本行业专用利差表" if own else "通用利差表（按利息覆盖倍数）"}
+    if spec["key"] == "model_routing":
+        hits = [p for p in params["model_routing"]["profiles"] if industry in (p.get("match") or {}).get("industries", [])]
+        names = [p.get("name_zh") or p["id"] for p in hits]
+        return {"value": "、".join(names) if names else "按行业通用模型（企业自由现金流折现；银行保险按剩余收益）",
+                "notes": [f"{p.get('name_zh') or p['id']}：{p.get('说明', '')}" for p in hits]}
+    return {"value": None}
+
+
+def _source_detail(spec: Dict[str, Any], params: Dict[str, Any], industry: str) -> str:
+    detail_path = spec.get("source_detail_path")
+    if not detail_path:
+        return ""
+    table = _safe_get(params, detail_path) or {}
+    return str(table.get(industry) or "")
+
+
+def build_valuation_param_catalog() -> Dict[str, Any]:
+    params = load_valuation_params()
+    base = load_base_valuation_params()
+    overrides = load_param_overrides()
+    values = overrides["values"]
+    evidence = _load_evidence()
+    ev_industries = evidence.get("industries") or {}
+    bridge = IndustryTaxonomyBridge()
+
+    industries = []
+    for record in bridge.get_all_records():
+        ind = record.industry_id
+        ev = ev_industries.get(ind) or {}
+        items = []
+        for spec in INDUSTRY_PARAMS:
+            item = {"key": spec["key"], "source_detail": _source_detail(spec, params, ind)}
+            item.update(_industry_value(spec, params, base, ind, values))
+            if spec.get("evidence") == "growth":
+                item["evidence"] = ev.get("growth") or {}
+            elif spec.get("evidence") == "volatility":
+                item["evidence"] = ev.get("volatility") or {}
+            items.append(item)
+        industries.append({
+            "industry_id": ind,
+            "name_zh": record.industry_name_zh,
+            "sector": getattr(record, "macro_sector_id", ""),
+            "sec_companies": ev.get("sec_companies", 0),
+            "sample_tickers": ev.get("sample_tickers", []),
+            "params": items,
+            "overridden_count": sum(1 for it in items if it.get("overridden")),
+        })
+
+    common = []
+    for spec in COMMON_PARAMS:
+        path = spec["path"]
+        common.append({
+            "key": spec["key"], "group": spec["group"], "label": spec["label"], "kind": "common", "unit": spec.get("unit", ""),
+            "min": spec.get("min"), "max": spec.get("max"), "value": _safe_get(params, path), "base_value": base_value(path),
+            "edit_path": path, "overridden": path in values, "explanation": _doc(params, spec.get("doc")),
+            "source": spec["source"],
+        })
+
+    return {
+        "version": params["version"],
+        "base_version": base["version"],
+        "overrides": [{"path": p, "value": v, "base_value": base_value(p)} for p, v in sorted(values.items())],
+        "history": list(reversed(overrides["history"][-30:])),
+        "evidence": {k: evidence.get(k) for k in ("version", "generated_on", "source", "method", "survivorship_note")},
+        "calibration_status": params.get("calibration_status", ""),
+        "industry_param_specs": [
+            {"key": s["key"], "group": s["group"], "label": s["label"], "kind": s["kind"], "unit": s.get("unit", ""),
+             "min": s.get("min"), "max": s.get("max"), "hint": s.get("hint", ""), "explanation": _doc(params, s.get("doc")),
+             "source": s["source"], "evidence": s.get("evidence", "")}
+            for s in INDUSTRY_PARAMS
+        ],
+        "industries": industries,
+        "common": common,
+    }
+
+
+def _allowed_paths() -> Tuple[set, set, Dict[str, Dict[str, Any]]]:
+    membership = {s["path"] for s in INDUSTRY_PARAMS if s["kind"] == "membership"}
+    tables = {s["path"]: s for s in INDUSTRY_PARAMS if s["kind"] == "industry_number"}
+    common = {s["path"]: s for s in COMMON_PARAMS}
+    return membership, set(tables), {**tables, **common}
+
+
+def apply_param_change(body: Dict[str, Any]) -> Dict[str, Any]:
+    """页面修改。body：
+    - {"action": "membership", "path": 名单路径, "industry": 行业, "member": true/false}
+    - {"action": "set", "path": 数值或开关路径（行业表为 表路径.行业）, "value": 值}
+    - {"action": "reset", "path": 路径}（撤销本机修改）；{"action": "reset_all"}
+    只接受本页列出的参数；越界、类型不符时报错（ValueError）。"""
+    action = str(body.get("action") or "")
+    path = str(body.get("path") or "")
+    note = str(body.get("note") or "")
+    membership, tables, specs = _allowed_paths()
+    industries = {r.industry_id for r in IndustryTaxonomyBridge().get_all_records()}
+
+    if action == "reset_all":
+        out = None
+        for p in list(load_param_overrides()["values"]):
+            out = save_param_override(p, None, reset=True, note=note or "全部撤销")
+        return out or {"version": load_valuation_params()["version"], "path": "", "value": None}
+
+    if action == "membership":
+        industry = str(body.get("industry") or "")
+        if path not in membership:
+            raise ValueError(f"{path} 不是本页可改的行业名单")
+        if industry not in industries:
+            raise ValueError(f"未知行业 {industry}")
+        current = list(get_path(load_valuation_params(), path))
+        if bool(body.get("member")):
+            if industry not in current:
+                current.append(industry)
+        else:
+            current = [x for x in current if x != industry]
+        return save_param_override(path, current, note=note)
+
+    table_path, _, industry = path.rpartition(".")
+    spec = specs.get(path) or (specs.get(table_path) if table_path in tables else None)
+    if spec is None:
+        raise ValueError(f"{path} 不是本页可改的参数")
+    if table_path in tables and industry not in industries:
+        raise ValueError(f"未知行业 {industry}")
+    if action == "reset":
+        return save_param_override(path, None, reset=True, note=note)
+    if action != "set":
+        raise ValueError(f"未知操作 {action}")
+    value = body.get("value")
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        lo, hi = spec.get("min"), spec.get("max")
+        if (lo is not None and value < lo) or (hi is not None and value > hi):
+            raise ValueError(f"{spec['label']} 须在 {lo} 到 {hi} 之间")
+        if isinstance(base_value(path), int) and not isinstance(base_value(path), bool):
+            if float(value) != int(value):
+                raise ValueError(f"{spec['label']} 须为整数")
+            value = int(value)
+    return save_param_override(path, value, note=note)

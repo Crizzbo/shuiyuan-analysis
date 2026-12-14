@@ -113,6 +113,8 @@ class _PipelineAuditMixin:
             {"method": "GET", "path": "/api/pipeline/runs", "purpose": "调度运行历史与雷达采集周期"},
             {"method": "GET", "path": "/api/logs", "purpose": "系统实时分级日志流检索"},
             {"method": "GET", "path": "/api/settings", "purpose": "只读系统配置、阈值与账本验签状态"},
+            {"method": "GET", "path": "/api/valuation-params", "purpose": "估值参数页：各行业参数取值、出处与检验依据"},
+            {"method": "POST", "path": "/api/valuation-params", "purpose": "估值参数页：修改或撤销参数（存为本机修改，版本号随之改变）"},
             {"method": "GET", "path": "/api/stream", "purpose": "SSE 实时状态与日志推流通道"},
         ]
 

@@ -139,6 +139,26 @@ class WatersourceTerminalService(
             "error": None,
         }
 
+    # =========================================================================
+    # 估值参数页：按行业查看参数与依据，页面修改存为本机修改
+    # =========================================================================
+
+    def get_valuation_params_catalog(self) -> Dict[str, Any]:
+        from financial_reporting.valuation_param_catalog import build_valuation_param_catalog
+
+        return self._envelope(build_valuation_param_catalog(), as_of=_utc_now_iso(),
+                              source="config/valuation_params.json + config/valuation_params.local.json", status="OK")
+
+    def update_valuation_param(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        from financial_reporting.valuation_param_catalog import apply_param_change, build_valuation_param_catalog
+
+        try:
+            change = apply_param_change(body or {})
+        except (ValueError, KeyError, TypeError) as exc:
+            return self.error_envelope("INVALID_VALUATION_PARAM", str(exc), status_code=400)
+        return 200, self._envelope({"change": change, "catalog": build_valuation_param_catalog()}, as_of=_utc_now_iso(),
+                                   source="config/valuation_params.local.json", status="OK")
+
     def error_envelope(self, code: str, message: str, status_code: int = 400) -> Tuple[int, Dict[str, Any]]:
         with self._lock:
             eff_run_id = self._active_run_id or self._last_run_id

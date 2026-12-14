@@ -419,6 +419,7 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
                 "/api/pipeline/status": svc.get_pipeline_status,
                 "/api/pipeline/runs": svc.get_pipeline_runs,
                 "/api/settings": svc.get_settings,
+                "/api/valuation-params": svc.get_valuation_params_catalog,
                 "/api/audit/overview": svc.get_settings,
                 "/api/terminal/ledger/verify": svc.get_settings,
                 "/api/trader/workspace": svc.get_trader_workspace,
@@ -673,6 +674,7 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
                 "/api/collection/items/status": lambda: svc.update_collection_item_status(body),
                 "/api/collection/import-source": lambda: svc.import_collection_filing_source(body),
                 "/api/events/distill": svc.distill_events,
+                "/api/valuation-params": lambda: svc.update_valuation_param(body),
                 "/api/terminal/events/distill": svc.distill_events,
             }
             if path in direct_post:

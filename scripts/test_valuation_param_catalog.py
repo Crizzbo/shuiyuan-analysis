@@ -1,0 +1,142 @@
+# -*- coding: utf-8 -*-
+"""估值参数页：按行业列出参数与依据，页面修改存为本机修改（config/valuation_params.local.json）。
+
+1. 每个行业列出同一组参数，取值等于参数文件里的生效值，增速修正附 SEC 年报检验依据；
+2. 页面修改只改本机修改文件：版本号带“本机修改”，估值读到的就是新值；撤销后回到参数文件原值；
+3. 只接受本页列出的参数，越界、类型不符、未知行业一律拒绝；
+4. HTTP 接口 GET/POST /api/valuation-params。
+"""
+
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from financial_core.engines import valuation_params as vp  # noqa: E402
+from financial_reporting import valuation_param_catalog as cat  # noqa: E402
+
+
+class _TempOverrides(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self._patch = patch.object(vp, "OVERRIDES_PATH", Path(self._tmp.name) / "valuation_params.local.json")
+        self._patch.start()
+        vp.reload_valuation_params()
+
+    def tearDown(self):
+        self._patch.stop()
+        self._tmp.cleanup()
+        vp.reload_valuation_params()
+
+
+class CatalogContents(_TempOverrides):
+    def test_every_industry_lists_same_params_with_effective_values(self):
+        c = cat.build_valuation_param_catalog()
+        keys = [s["key"] for s in c["industry_param_specs"]]
+        self.assertEqual(len(c["industries"]), 41)
+        params = vp.load_valuation_params()
+        for ind in c["industries"]:
+            self.assertEqual([p["key"] for p in ind["params"]], keys)
+            by_key = {p["key"]: p for p in ind["params"]}
+            self.assertEqual(by_key["cyclical"]["value"], ind["industry_id"] in params["cyclical"]["industries"])
+        sw = {p["key"]: p for p in next(i for i in c["industries"] if i["industry_id"] == "software")["params"]}
+        self.assertAlmostEqual(sw["growth_correction"]["value"],
+                               params["growth"]["industry_bias_correction"]["by_industry"]["software"])
+        self.assertEqual(sw["growth_correction"]["evidence"]["verdict"], "采用修正")
+        self.assertIn("Damodaran", next(s for s in c["industry_param_specs"] if s["key"] == "asset_beta")["source"])
+        self.assertTrue(sw["asset_beta"]["source_detail"])
+        self.assertTrue(all(s["explanation"] or s["source"] for s in c["industry_param_specs"]))
+        self.assertEqual(c["version"], c["base_version"])
+        self.assertEqual(c["overrides"], [])
+
+
+class LocalOverrides(_TempOverrides):
+    def test_set_number_changes_version_and_effective_value_then_reset(self):
+        base_version = vp.load_valuation_params()["version"]
+        out = cat.apply_param_change({"action": "set", "path": "relative_multiple.by_industry.software", "value": 20.0})
+        self.assertIn("本机修改", out["version"])
+        self.assertEqual(vp.load_valuation_params()["relative_multiple"]["by_industry"]["software"], 20.0)
+        self.assertEqual(vp.load_base_valuation_params()["relative_multiple"]["by_industry"]["software"], 24.0)
+        saved = json.loads(vp.OVERRIDES_PATH.read_text(encoding="utf-8"))
+        self.assertEqual(saved["values"], {"relative_multiple.by_industry.software": 20.0})
+        self.assertEqual(saved["history"][-1]["before"], 24.0)
+        c = cat.build_valuation_param_catalog()
+        self.assertTrue(next(p for p in next(i for i in c["industries"] if i["industry_id"] == "software")["params"]
+                             if p["key"] == "relative_multiple")["overridden"])
+        cat.apply_param_change({"action": "reset", "path": "relative_multiple.by_industry.software"})
+        self.assertEqual(vp.load_valuation_params()["version"], base_version)
+
+    def test_membership_toggle_and_new_industry_number(self):
+        cat.apply_param_change({"action": "membership", "path": "cyclical.industries", "industry": "semi_equipment", "member": True})
+        self.assertIn("semi_equipment", vp.load_valuation_params()["cyclical"]["industries"])
+        cat.apply_param_change({"action": "membership", "path": "cyclical.industries", "industry": "chemicals", "member": False})
+        self.assertNotIn("chemicals", vp.load_valuation_params()["cyclical"]["industries"])
+        cat.apply_param_change({"action": "set", "path": "growth.industry_bias_correction.by_industry.pharma", "value": 0.01})
+        self.assertEqual(vp.load_valuation_params()["growth"]["industry_bias_correction"]["by_industry"]["pharma"], 0.01)
+        cat.apply_param_change({"action": "reset_all"})
+        self.assertEqual(vp.load_valuation_params()["cyclical"]["industries"], vp.load_base_valuation_params()["cyclical"]["industries"])
+        self.assertNotIn("local_overrides", vp.load_valuation_params())
+
+    def test_setting_back_to_base_value_removes_override(self):
+        cat.apply_param_change({"action": "set", "path": "discount.terminal_growth.US", "value": 0.02})
+        cat.apply_param_change({"action": "set", "path": "discount.terminal_growth.US", "value": 0.025})
+        self.assertEqual(vp.load_param_overrides()["values"], {})
+
+    def test_rejects_unknown_out_of_range_and_wrong_type(self):
+        bad = [
+            {"action": "set", "path": "version", "value": "x"},
+            {"action": "set", "path": "discount.terminal_growth.US", "value": 0.2},
+            {"action": "set", "path": "growth.industry_bias_correction.enabled", "value": 1},
+            {"action": "set", "path": "relative_multiple.by_industry.not_an_industry", "value": 10.0},
+            {"action": "membership", "path": "cyclical.industries", "industry": "nope", "member": True},
+            {"action": "membership", "path": "model_routing.profiles", "industry": "banks", "member": True},
+            {"action": "set", "path": "forecast_years", "value": 7.5},
+        ]
+        for body in bad:
+            with self.subTest(body=body):
+                with self.assertRaises((ValueError, KeyError)):
+                    cat.apply_param_change(body)
+        self.assertEqual(vp.load_param_overrides()["values"], {})
+
+    def test_corrupt_override_value_is_refused_at_load(self):
+        vp.OVERRIDES_PATH.write_text(json.dumps({"values": {"forecast_years": "ten"}}), encoding="utf-8")
+        vp.reload_valuation_params()
+        with self.assertRaises(ValueError):
+            vp.load_valuation_params()
+        vp.OVERRIDES_PATH.unlink()
+        vp.reload_valuation_params()
+
+
+class HttpEndpoints(_TempOverrides):
+    def test_get_and_post(self):
+        sys.path.insert(0, str(PROJECT_ROOT / "scripts"))
+        from test_watersource_terminal_api import _InProcessDispatcher  # noqa: E402
+        from financial_reporting.watersource_terminal_service import WatersourceTerminalService
+
+        svc = WatersourceTerminalService(project_root=PROJECT_ROOT)
+
+        class _Server:
+            service = svc
+            frontend_html_path = PROJECT_ROOT / "financial_reporting" / "watersource_terminal_prototype.html"
+
+        d = _InProcessDispatcher(_Server())
+        code, _, raw = d.request("/api/valuation-params")
+        self.assertEqual(code, 200)
+        self.assertEqual(len(json.loads(raw)["data"]["industries"]), 41)
+        code, _, raw = d.request("/api/valuation-params", method="POST",
+                                 body={"action": "set", "path": "cyclical.current_weight_in_base", "value": 0.4})
+        self.assertEqual(code, 200)
+        self.assertIn("本机修改", json.loads(raw)["data"]["change"]["version"])
+        code, _, raw = d.request("/api/valuation-params", method="POST",
+                                 body={"action": "set", "path": "cyclical.current_weight_in_base", "value": 4})
+        self.assertEqual((code, json.loads(raw)["error"]["code"]), (400, "INVALID_VALUATION_PARAM"))
+
+
+if __name__ == "__main__":
+    unittest.main()

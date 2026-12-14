@@ -285,7 +285,7 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
 
         code_set, settings = self._http_json("/api/settings")
         self.assertEqual(code_set, 200)
-        self.assertEqual(len(settings["data"]["api_contract_endpoints"]), 18)
+        self.assertEqual(len(settings["data"]["api_contract_endpoints"]), 20)
         self.assertTrue(settings["data"]["prediction_ledger"]["integrity_valid"])
 
     def test_06_pipeline_start_409_guard_stop_and_sse_stream(self):
