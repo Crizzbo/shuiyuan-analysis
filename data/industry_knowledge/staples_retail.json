@@ -14,7 +14,7 @@
     "typical_markup_ratio": 1.06,
     "capex_intensity": "中等偏高",
     "operating_leverage_exposure": "中等经营杠杆",
-    "typical_gross_margin_range": [0.24, 0.32]
+    "typical_gross_margin_range": [0.23, 0.33]
   },
   "financial_guardrails": {
     "dio_healthy_days": 30.0,
@@ -71,7 +71,8 @@
       "sample_n": 8,
       "tickers": ["WMT", "COST", "TGT", "KR", "DG", "CASY", "DLTR", "CART"],
       "median_pct": 26.4,
-      "basis_zh": "同行 8 家 2025~2026 财年年报，毛利率中间一半"
+      "basis_zh": "同行 8 家 2025~2026 财年年报，毛利率中间一半只有 8 个百分点，两端各放宽，补足到 10 个百分点",
+      "widened_to_min_width": true
     },
     "inventory": {
       "verified": false,

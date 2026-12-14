@@ -14,7 +14,7 @@
     "typical_markup_ratio": 1.16,
     "capex_intensity": "中等偏高",
     "operating_leverage_exposure": "高经营杠杆",
-    "typical_gross_margin_range": [0.32, 0.40]
+    "typical_gross_margin_range": [0.31, 0.41]
   },
   "financial_guardrails": {
     "dio_healthy_days": 95.0,
@@ -71,7 +71,8 @@
       "sample_n": 23,
       "tickers": ["CAT", "GEV", "ETN", "PH", "VRT", "EMR", "MMM", "BE", "ITW", "CMI", "HON", "URI", "GWW", "FAST", "PCAR", "AME", "ROK", "WAB", "FERG", "IR", "DOV", "SYM", "HUBB"],
       "median_pct": 36.9,
-      "basis_zh": "同行 23 家 2025~2026 财年年报，毛利率中间一半"
+      "basis_zh": "同行 23 家 2025~2026 财年年报，毛利率中间一半只有 8 个百分点，两端各放宽，补足到 10 个百分点",
+      "widened_to_min_width": true
     },
     "inventory": {
       "verified": true,

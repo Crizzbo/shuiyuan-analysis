@@ -14,7 +14,7 @@
     "typical_markup_ratio": 1.45,
     "capex_intensity": "纯轻资产研发",
     "operating_leverage_exposure": "弱经营杠杆",
-    "typical_gross_margin_range": [0.72, 0.80]
+    "typical_gross_margin_range": [0.71, 0.81]
   },
   "financial_guardrails": {
     "dio_healthy_days": 0.0,
@@ -71,7 +71,8 @@
       "sample_n": 21,
       "tickers": ["MSFT", "PLTR", "PANW", "CRWD", "SAP", "SHOP", "CRM", "NOW", "FTNT", "NET", "SNOW", "DDOG", "SNPS", "ADBE", "TEAM", "ADSK", "VEEV", "TWLO", "OKTA", "ZS", "MDB"],
       "median_pct": 76.8,
-      "basis_zh": "同行 21 家 2025~2026 财年年报，毛利率中间一半"
+      "basis_zh": "同行 21 家 2025~2026 财年年报，毛利率中间一半只有 8 个百分点，两端各放宽，补足到 10 个百分点",
+      "widened_to_min_width": true
     },
     "inventory": {
       "verified": false,

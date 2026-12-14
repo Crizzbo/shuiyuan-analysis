@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-14.4",
+  "version": "2026-12-14.5",
   "description": "同行对比的排除规则：SEC 行业代码过粗时，把业务不可比的公司从同行列表里剔除。按行业编号配置，新增只追加，不改代码。",
   "knowledge_benchmarks": {
     "说明": "2026-12-14.3 起：知识库里的行业毛利率参考区间与存货健康线、警戒线由同行官方年报生成（scripts/refresh_industry_benchmarks.py 重算）。每个行业取规模最大、有官方年报的前 max_members 家，各取最近一个完整财年；毛利率区间取第 gross_margin_low_pct 到 gross_margin_high_pct 百分位，存货健康线取第 dio_healthy_pct 百分位，警戒线取第 dio_warning_pct 百分位。样本少于 min_samples 家的项保留原来的手写数，标明未经财报核对。样本按 industries 节排除不可比的公司（与公司页同行名单同一份）；gross_margin_not_applicable 节的行业不重算毛利率区间。知识库里原本不设存货基准（健康线与警戒线为 0）的行业不新增。",
@@ -9,7 +9,7 @@
     "gross_margin_high_pct": 75,
     "dio_healthy_pct": 50,
     "dio_warning_pct": 90,
-    "gross_margin_valid_range_pct": [-100, 100], "gross_margin_min_width_pct": 10, "gross_margin_min_width_industries": ["pharma", "mining"], "gross_margin_min_width_说明": "2026-12-14.4 起（用户定）：gross_margin_min_width_industries 里的行业，中间一半不足 10 个百分点时两端各放宽一半，补足到 10 个百分点；其他行业仍取中间一半。此前药品只有 71%~76%，礼来、阿斯利康、诺和诺德（81%~83%）都显示高于区间。设为 0 恢复旧做法",
+    "gross_margin_valid_range_pct": [-100, 100], "gross_margin_min_width_pct": 10, "gross_margin_min_width_industries": ["pharma", "mining", "capital_goods", "software", "staples_retail"], "gross_margin_min_width_说明": "2026-12-14.4 起（用户定）：gross_margin_min_width_industries 里的行业，中间一半不足 10 个百分点时两端各放宽一半，补足到 10 个百分点；其他行业仍取中间一半。此前药品只有 71%~76%，礼来、阿斯利康、诺和诺德（81%~83%）都显示高于区间。设为 0 恢复旧做法。2026-12-14.5 起（用户定）加上工业设备 capital_goods、软件 software、必需品零售 staples_retail",
     "cogs_ratio_说明": "2026-12-14.6 起：典型营业成本率（供应链涨价传导测算用）跟着毛利率走：毛利率区间经财报核对的行业，取同行毛利率中位数换算（1 − 中位数）；未经核对的行业，原值落在区间换算出的营业成本率范围外（容差 cogs_ratio_band_tolerance）时改按区间中点换算，范围内的保留原值。行业目录 industry_catalog_data.py 同步改写",
     "cogs_ratio_band_tolerance": 0.02
   },
