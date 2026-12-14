@@ -100,7 +100,7 @@ INDUSTRY_RECORDS: Dict[str, IndustryMappingRecord] = {
         sector_name_zh="工业",
         macro_sector_id="CAP_GOODS",
         macro_sector_name_zh="工业母机、智能制造装备与汽车交通设备",
-        typical_cogs_ratio=0.83,
+        typical_cogs_ratio=0.80,
         typical_markup_ratio=1.12,
     ),
     "transport_logistics": IndustryMappingRecord(
