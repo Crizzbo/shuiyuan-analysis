@@ -19,6 +19,7 @@ import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 import xml.etree.ElementTree as ET
 
+from financial_core.engines.data_hygiene import data_hygiene_flag
 from financial_core.engines.event_radar_engine import (
     EventRadarEngine,
     EventSeverity,
@@ -485,6 +486,7 @@ class EventRadarCollector:
         triggered_events: List[Dict[str, Any]] = []
 
         # 3. 逐条流式穿透四级漏斗
+        dedupe_by_title_time = data_hygiene_flag("dedupe_events_by_title_time")
         for raw_dict in items_to_scan:
             item = RawNewsItem(
                 id=str(raw_dict.get("id", "")),
@@ -497,6 +499,11 @@ class EventRadarCollector:
 
             # 漏斗第 1 级：SHA-256 唯一指纹幂等排重 (0 Token)
             if self.progress_mgr.is_hash_processed(item.raw_hash):
+                continue
+            # 同一篇文章经不同采集路径进来时正文摘要不同、指纹不同；同来源同发布时间同标题的已入库就跳过
+            if (dedupe_by_title_time
+                    and self.db_mgr.find_title_time_duplicate(item.title, item.published_at, item.source)):
+                self.progress_mgr.record_processed_hash(item.raw_hash)
                 continue
 
             # 漏斗第 2 级：物理去噪与实体词典命中初筛 (0 Token)

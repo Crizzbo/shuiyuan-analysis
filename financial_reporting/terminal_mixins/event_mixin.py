@@ -8,7 +8,9 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 from datetime import datetime, timezone
 
+from financial_core.engines.data_hygiene import data_hygiene_flag
 from financial_core.engines.data_lifecycle_engine import LifecyclePolicyConfig
+from financial_core.engines.event_radar.event_dedupe import split_duplicate_rows
 from finance_tools.events_and_verification.event_distillation_engine import severity_for_audience
 from financial_core.engines.event_radar_engine import EVENT_CATEGORY_ZH
 from financial_core.engines.event_radar.source_registry import load_registry
@@ -90,6 +92,9 @@ class TerminalEventMixin:
                 row for row in all_rows
                 if self.exclusions["radar_events"].get(row["event_id"]) != row["raw_hash"]
             ]
+            if data_hygiene_flag("dedupe_events_by_title_time"):
+                # 同一来源、同一发布时间、标题相同的重复入库只显示一条（优先有核验凭据、有文章链接的）
+                all_rows, _ = split_duplicate_rows([dict(row) for row in all_rows])
             sev_counts = {"P0": 0, "P1": 0, "P2": 0, "P3": 0}
             ver_counts: Dict[str, int] = {}
             date_counts: Dict[str, int] = {}
