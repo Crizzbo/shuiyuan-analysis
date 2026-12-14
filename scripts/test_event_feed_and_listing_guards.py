@@ -55,6 +55,12 @@ class TestStaleEventFeed(unittest.TestCase):
         self.assertFalse(pillar["available"])
         self.assertIsNone(pillar["score"])
 
+    def test_stale_feed_note_says_how_to_refresh(self) -> None:
+        summary = {"total_events": 40, "recent_7d_p0_count": 0, "recent_7d_p1_count": 0, "feed_age_days": 23}
+        text = str(_event_pillar(summary))
+        self.assertIn("23 天没有更新", text)
+        self.assertIn("采集最新消息", text)
+
     def test_fresh_feed_still_scored(self) -> None:
         summary = {"total_events": 40, "recent_7d_p0_count": 0, "recent_7d_p1_count": 0, "feed_age_days": 1}
         pillar = _event_pillar(summary)
