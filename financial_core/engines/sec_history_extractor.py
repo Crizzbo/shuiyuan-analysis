@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from . import sec_filing_cost_excerpts as _filing_excerpts
 from . import sec_filing_capex_excerpts as _capex_excerpts
 from . import sec_xbrl_tags as _tags
-from .sec_edgar_collector import effective_tax_rate
+from .sec_edgar_collector import data_hygiene_flag, effective_tax_rate, fiscal_year_from_period_end
 from .valuation_params import load_valuation_params
 
 
@@ -42,8 +42,26 @@ SAME_PERIOD_TOLERANCE_DAYS = 25  # 结账日相差在此以内视为同一财年
 SPLIT_SIZED_JUMP = (2.0 / 3.0, 1.5)  # 股数一年内变动超出此范围，按可能的拆股/合股处理
 
 
+MIN_FULL_YEAR_DAYS = 300  # 期间短于此不算完整财年
+YOY_GAP_DAYS = (300, 400)  # 相邻两期结账日相隔在此范围内才算同比
+
+
 def _days_apart(a: str, b: str) -> int:
     return abs((datetime.fromisoformat(a[:10]) - datetime.fromisoformat(b[:10])).days)
+
+
+def _duration_days(start: Any, end: Any) -> Optional[int]:
+    if not start or not end:
+        return None
+    try:
+        return _days_apart(str(start), str(end))
+    except ValueError:
+        return None
+
+
+def _is_consecutive_year(prev_end: str, cur_end: str) -> bool:
+    gap = _duration_days(prev_end, cur_end)
+    return gap is not None and YOY_GAP_DAYS[0] <= gap <= YOY_GAP_DAYS[1]
 
 
 def _share_counts_by_filing(namespaces: List[Dict[str, Any]], tags: Tuple[str, ...]) -> List[Tuple[str, Dict[str, float]]]:
@@ -127,11 +145,20 @@ def extract_multi_year_history(
     pre_s = _ann(collector_cls.PRETAX_INCOME_TAGS)
     sh_s = {**_ann(collector_cls.SHARES_TAGS, [dei], False), **_ann(collector_cls.SHARES_TAGS, namespaces, False)}
 
+    fiscal_keys = data_hygiene_flag("history_fiscal_period_keys")
     by_year: Dict[int, str] = {}
     for end_dt, (_, meta) in rev_s.items():
         if not meta.get("_is_full_year", True):
             continue
-        yr = int(str(end_dt)[:4]) if str(end_dt)[:4].isdigit() else int(meta.get("fy") or 0)
+        if fiscal_keys:
+            # 按财年编号归行：1 月头两周结账的 52/53 周财年算前一年（强生 2022-01-02 是 2021 财年），
+            # 不足 300 天的过渡期不当完整财年；同一财年有两段（改结账日后重述的 12 个月）取结账日晚的
+            dur = _duration_days(meta.get("start"), end_dt)
+            if dur is not None and dur < MIN_FULL_YEAR_DAYS:
+                continue
+            yr = fiscal_year_from_period_end(end_dt) or int(meta.get("fy") or 0)
+        else:
+            yr = int(str(end_dt)[:4]) if str(end_dt)[:4].isdigit() else int(meta.get("fy") or 0)
         if yr > 1990 and (yr not in by_year or end_dt > by_year[yr]):
             by_year[yr] = end_dt
 
@@ -209,6 +236,9 @@ def extract_multi_year_history(
     share_ratios: Dict[int, float] = {}
     for idx in range(1, len(rows)):
         prev, cur = rows[idx - 1], rows[idx]
+        if fiscal_keys and not _is_consecutive_year(prev["period_end"], cur["period_end"]):
+            # 相邻两行结账日不是相隔约一年（中间缺年、改结账日的过渡期），不算同比
+            continue
         if prev["revenue"] and prev["revenue"] > 0 and cur["revenue"] is not None:
             cur["revenue_yoy_pct"] = round(((cur["revenue"] - prev["revenue"]) / prev["revenue"]) * 100.0, 2)
         if prev["free_cash_flow"] and prev["free_cash_flow"] > 0 and cur["free_cash_flow"] is not None:

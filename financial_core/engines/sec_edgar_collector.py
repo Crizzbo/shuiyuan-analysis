@@ -35,6 +35,28 @@ OFFICIAL_SEC_PROVENANCE = "SEC_EDGAR_COMPANYFACTS"
 # deprecated（2026-12-03）：原值为虚构联系邮箱，不符合 SEC 访问规范；在线拉取已停用，仅保留参数签名兼容。
 DEFAULT_USER_AGENT = ""
 
+# 52/53 周财年的公司结账日会落在次年 1 月头两周（如强生 2022-01-02 结束的是 2021 财年），按前一年算
+EARLY_JANUARY_FISCAL_CUTOFF_DAY = 14
+
+
+def fiscal_year_from_period_end(period_end: str) -> Optional[int]:
+    """按结账日给财年编号：结账日所在年份，1 月头两周结账的算前一年。日期无法解析时返回 None。"""
+    try:
+        end = datetime.fromisoformat(str(period_end)[:10])
+    except ValueError:
+        return None
+    if end.month == 1 and end.day <= EARLY_JANUARY_FISCAL_CUTOFF_DAY:
+        return end.year - 1
+    return end.year
+
+
+def data_hygiene_flag(key: str, default: bool = True) -> bool:
+    """config/valuation_params.json data_hygiene 下的开关；没写时按 default（新做法）。"""
+    try:
+        return bool((load_valuation_params().get("data_hygiene") or {}).get(key, default))
+    except Exception:
+        return default
+
 
 class SecOnlineAccessDisabledError(RuntimeError):
     """零配置政策（2026-12-03 用户确认）：不在线访问 SEC EDGAR。
@@ -493,7 +515,10 @@ class OfficialSecEdgarCollector:
         if not best_end:
             raise BalanceSheetIdentityError(f"标的 [{ticker or entity_name}] 无法找到平衡匹配的资产负债表年度截面 (Assets != Liabilities + Equity)")
 
-        fy = int(best_meta.get("fy", best_end[:4]))
+        # 财年按资产负债表结账日推算：companyfacts 的 fy 是报送这条数据的年报所属财年，
+        # 往年对比数会带上后一份年报的 fy（如 Federal Realty 2025-12-31 的数标成 2024）
+        fy_from_end = fiscal_year_from_period_end(best_end) if data_hygiene_flag("fiscal_year_from_period_end") else None
+        fy = fy_from_end if fy_from_end is not None else int(best_meta.get("fy", best_end[:4]))
         form_name = best_meta.get("form", "10-K")
         accn = best_meta.get("accn", "")
         raw_unit = str(best_meta.get("_unit", "USD")).upper()
