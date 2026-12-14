@@ -10,7 +10,7 @@ import { MacroMultiAssetMatrixCard } from './dashboard/MacroMultiAssetMatrixCard
 import { MarketBreadthAndSectorsCard } from './dashboard/MarketBreadthAndSectorsCard'
 import { SepaFunnelAndSentimentCard } from './dashboard/SepaFunnelAndSentimentCard'
 import { SepaValueBreakoutBoard } from './dashboard/SepaValueBreakoutBoard'
-import { LoadErrorNotice } from './common'
+import { CompassIcon, LoadErrorNotice, PageHeader } from './common'
 
 interface DashboardTabProps {
   onNavigateTab: (tabId: string) => void
@@ -222,6 +222,11 @@ export function DashboardTab({
 
   return (
     <div className="p-4 md:p-6 space-y-6 max-w-[1600px] mx-auto">
+      <PageHeader
+        icon={<CompassIcon />}
+        title="总览"
+        description="美日两市的交易时段、自选股、宏观指标、市场宽度与选股候选，一页看全。"
+      />
       <LoadErrorNotice message={error} subject="总览数据" hasStaleData={Boolean(data)} onRetry={() => void loadData()} />
       <TradingSessionBar
         benchmarkDate={data?.trading_sessions?.benchmark_date || readiness?.latest_date_str}

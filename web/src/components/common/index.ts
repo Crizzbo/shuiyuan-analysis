@@ -20,3 +20,4 @@ export * from './FreshnessBadge';
 
 
 export * from './LoadErrorNotice';
+export * from './PageHeader';

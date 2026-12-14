@@ -19,7 +19,7 @@ import { TaskChainCard } from './collection/TaskChainCard'
 import { BatchQuotesWorkbench, type BatchQuotesResultState } from './collection/BatchQuotesWorkbench'
 import { KlineCalibrationPanel } from './collection/KlineCalibrationPanel'
 import { FilingsReplenishmentPanel } from './collection/FilingsReplenishmentPanel'
-import { ConfirmDialog, DatabaseIcon, LayersIcon, LoadErrorNotice, ZapIcon } from './common'
+import { ConfirmDialog, DatabaseIcon, LayersIcon, LoadErrorNotice, PageHeader, ZapIcon } from './common'
 import { formatNumber } from '../utils/format'
 
 const REPLENISHMENT_STATUS_ZH: Record<string, string> = {
@@ -181,13 +181,13 @@ export function CollectionTab({
     const totUni = formatNumber(usUniverseCount + jpUniverseCount)
     const mktName =
       market === 'ALL'
-        ? `美日全量 (${totUni} 家)`
+        ? `美日全部 ${totUni} 只`
         : market === 'US'
-        ? `美股全量 (${formatNumber(usUniverseCount)} 家)`
-        : `日股全量 (${formatNumber(jpUniverseCount)} 家)`
+        ? `美股全部 ${formatNumber(usUniverseCount)} 只`
+        : `日股全部 ${formatNumber(jpUniverseCount)} 只`
     showToast({
       type: 'info',
-      title: `默认一键跑完全盘: ${mktName}`,
+      title: `开始更新整个市场的报价：${mktName}`,
       message: '正在按每批 50 只分批更新报价，每批完成就保存…',
     })
     // 后台整批跑完才返回，没有逐批进度可读，页面只显示“进行中”，不按时间编造百分比
@@ -248,7 +248,7 @@ export function CollectionTab({
         setBatchResult(res.data)
         showToast({
           type: 'success',
-          title: `批量行情同步完成 (成功 ${res.data.success_count}/${res.data.total_requested})`,
+          title: `报价更新完成（成功 ${res.data.success_count} / ${res.data.total_requested} 只）`,
           message: `时效状态: ${res.data.market_session_note || '已保存'}`,
         })
         void loadData()
@@ -444,35 +444,26 @@ export function CollectionTab({
         hasStaleData={overview !== null}
         onRetry={() => void loadData()}
       />
-      <div className="ice-panel rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-xl font-black text-[var(--text-primary)] tracking-tight flex items-center gap-2">
-              <span className="p-1.5 rounded-lg bg-sky-100/80 dark:bg-sky-900/50 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-sky-500/30">
-                <DatabaseIcon className="w-5 h-5" />
-              </span>
-              采集中心
-            </h1>
-          </div>
-          <p className="text-xs text-[var(--text-secondary)]">
-            行情、日线、官方财报、利率与消息的采集现状，以及各项后台任务的排程与执行记录。
-          </p>
-        </div>
-
-        {/* 调度现状取自调度接口的真实状态，与首页任务条用同一句话 */}
-        <div className="flex flex-wrap items-center gap-2.5 text-[13px]">
-          <span className="text-[var(--text-secondary)]">{schedulerSummary(schedulerInfo)}</span>
-          <button
-            type="button"
-            disabled={togglingAutomatic || !schedulerInfo?.automatic_available}
-            title={schedulerInfo && !schedulerInfo.automatic_available ? '本服务以只手动执行的方式启动，不能打开自动调度' : undefined}
-            onClick={() => void handleToggleAutomatic()}
-            className="px-3 py-1.5 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] hover:border-sky-400 text-[var(--text-secondary)] text-[13px] font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-          >
-            {schedulerInfo?.automatic_enabled ? '关闭自动调度' : '打开自动调度'}
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        icon={<DatabaseIcon />}
+        title="采集中心"
+        description="行情、日线、官方财报、利率与消息的采集现状，以及各项后台任务的排程与执行记录。"
+        actions={
+          /* 调度现状取自调度接口的真实状态，与首页任务条用同一句话 */
+          <>
+            <span className="text-xs text-[var(--text-secondary)]">{schedulerSummary(schedulerInfo)}</span>
+            <button
+              type="button"
+              disabled={togglingAutomatic || !schedulerInfo?.automatic_available}
+              title={schedulerInfo && !schedulerInfo.automatic_available ? '本服务以只手动执行的方式启动，不能打开自动调度' : undefined}
+              onClick={() => void handleToggleAutomatic()}
+              className="px-3 py-1.5 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] hover:border-sky-400 text-[var(--text-secondary)] text-xs font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            >
+              {schedulerInfo?.automatic_enabled ? '关闭自动调度' : '打开自动调度'}
+            </button>
+          </>
+        }
+      />
 
       <TaskChainCard info={schedulerInfo} onChanged={() => void loadData()} onNavigateToLogsRun={onNavigateToLogsRun} />
 
@@ -496,7 +487,7 @@ export function CollectionTab({
               }`}
             >
               <ZapIcon className="w-3.5 h-3.5" />
-              <span>批量行情同步工作台</span>
+              <span>批量更新报价</span>
             </button>
 
             <button
@@ -509,7 +500,7 @@ export function CollectionTab({
               }`}
             >
               <LayersIcon className="w-3.5 h-3.5" />
-              <span>日线时序自动保鲜</span>
+              <span>日线补齐</span>
               {reconciliation?.us && (
                 <span className={`text-xs px-1.5 py-0.2 rounded-full font-mono ${
                   operationTab === 'reconciliation'
@@ -531,7 +522,7 @@ export function CollectionTab({
               }`}
             >
               <DatabaseIcon className="w-3.5 h-3.5" />
-              <span>待补充权威财报清单</span>
+              <span>待补官方财报</span>
               <span className={`text-xs px-1.5 py-0.2 rounded-full font-mono ${
                 operationTab === 'filings_queue'
                   ? 'bg-white/20 text-white'

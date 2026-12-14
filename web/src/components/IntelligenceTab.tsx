@@ -3,7 +3,7 @@ import { EVENT_LEVELS, toChinese } from '../utils/format'
 import type { EventsData, EventItem, TerminalNewsItem } from '../types/api'
 import { api, loadErrorOf } from '../services/api'
 import { getErrorMessage, showToast } from '../utils/toast'
-import { ZapIcon, BrainIcon, TargetIcon, NewspaperIcon, ShieldCheckIcon } from './common'
+import { ZapIcon, BrainIcon, TargetIcon, NewspaperIcon, ShieldCheckIcon, PageHeader } from './common'
 import { EventRadarView } from './intelligence/EventRadarView'
 import { OfficialNewsStream } from './intelligence/OfficialNewsStream'
 
@@ -47,7 +47,8 @@ export function IntelligenceTab({
   // 实际用来查询的关键词：输入停顿后才跟上输入框
   const [appliedQuery, setAppliedQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
-  const pageSize = 10
+  // 消息列表改成一行一条后，每页放 20 条，一屏能看的条数约为原来的两倍
+  const pageSize = 20
   const [activeEvent, setActiveEvent] = useState<EventItem | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
 
@@ -422,66 +423,60 @@ export function IntelligenceTab({
 
   return (
     <div className="p-4 md:p-6 max-w-[1600px] mx-auto space-y-6">
-      {/* 顶部「冰与火」主题事件情报指挥横幅 */}
-      <div className="ice-panel rounded-2xl p-5 shadow-xs flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#0284c7] via-[#0369a1] to-[#082f49] border border-[#38bdf8]/40 flex items-center justify-center text-white shadow-xs shrink-0">
-            <TargetIcon className="w-5 h-5 text-sky-200" />
-          </div>
-          <div className="space-y-1 min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-black text-[var(--text-primary)] tracking-tight">
-                事件情报
-              </h1>
-              {rumorCount > 0 && (
-                <span className="text-xs px-2 py-0.5 rounded-full font-bold flame-badge flex items-center gap-1">
-                  <ShieldCheckIcon className="w-3 h-3" />
-                  <span>{rumorCount} 条待核实传闻</span>
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-[var(--text-muted)]">
-              消息库共 {totalEventsCount} 条
-              {Object.keys(verCounts).length > 0
-                ? `：${Object.entries(verCounts).map(([status, count]) => `${toChinese(status)} ${count} 条`).join('、')}`
-                : ''}
-              。只有官方原文可以当作事实使用。
-            </p>
-          </div>
-        </div>
+      <PageHeader
+        icon={<TargetIcon />}
+        title="事件情报"
+        badges={
+          rumorCount > 0 ? (
+            <span className="text-xs px-2 py-0.5 rounded-full font-bold flame-badge flex items-center gap-1">
+              <ShieldCheckIcon className="w-3 h-3" />
+              <span>{rumorCount} 条待核实传闻</span>
+            </span>
+          ) : undefined
+        }
+        description={
+          <>
+            消息库共 {totalEventsCount} 条
+            {Object.keys(verCounts).length > 0
+              ? `：${Object.entries(verCounts).map(([status, count]) => `${toChinese(status)} ${count} 条`).join('、')}`
+              : ''}
+            。只有官方原文可以当作事实使用。
+          </>
+        }
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={handleExtractNews}
+              disabled={isExtracting}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all shadow-2xs ${
+                isExtracting
+                  ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800'
+                  : 'bg-white/90 dark:bg-slate-800/90 hover:bg-sky-50 dark:hover:bg-slate-700 text-sky-900 dark:text-sky-200 border border-sky-200 dark:border-sky-800 hover:border-sky-300'
+              }`}
+              title="联网读取已登记来源的最新消息（提交为后台任务）"
+            >
+              <ZapIcon className={`w-3.5 h-3.5 text-amber-500 ${isExtracting ? 'animate-spin' : ''}`} />
+              <span>{isExtracting ? '提交中…' : '采集最新消息'}</span>
+            </button>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={handleExtractNews}
-            disabled={isExtracting}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all shadow-2xs ${
-              isExtracting
-                ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800'
-                : 'bg-white/90 dark:bg-slate-800/90 hover:bg-sky-50 dark:hover:bg-slate-700 text-sky-900 dark:text-sky-200 border border-sky-200 dark:border-sky-800 hover:border-sky-300'
-            }`}
-            title="联网读取已登记来源的最新消息（提交为后台任务）"
-          >
-            <ZapIcon className={`w-3.5 h-3.5 text-amber-500 ${isExtracting ? 'animate-spin' : ''}`} />
-            <span>{isExtracting ? '提交中…' : '采集最新消息'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleDistillNews}
-            disabled={isDistilling}
-            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all shadow-md hover:shadow-lg ${
-              isDistilling
-                ? 'bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-300'
-                : 'bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white'
-            }`}
-            title="对消息库里尚未整理的消息识别涉及的公司、评定重要级别（只用本地数据）"
-          >
-            <BrainIcon className={`w-3.5 h-3.5 ${isDistilling ? 'animate-spin text-sky-600' : 'text-white'}`} />
-            <span>{isDistilling ? '整理中…' : '整理并评级新消息'}</span>
-          </button>
-        </div>
-      </div>
+            <button
+              type="button"
+              onClick={handleDistillNews}
+              disabled={isDistilling}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all shadow-xs ${
+                isDistilling
+                  ? 'bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-300'
+                  : 'bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white'
+              }`}
+              title="对消息库里尚未整理的消息识别涉及的公司、评定重要级别（只用本地数据）"
+            >
+              <BrainIcon className={`w-3.5 h-3.5 ${isDistilling ? 'animate-spin text-sky-600' : 'text-white'}`} />
+              <span>{isDistilling ? '整理中…' : '整理并评级新消息'}</span>
+            </button>
+          </>
+        }
+      />
 
       {/* 全市场情报态势 KPI 矩阵 (支持一键联动筛选) */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
@@ -566,7 +561,7 @@ export function IntelligenceTab({
         <div className="flex items-center gap-2 text-xs font-mono text-[var(--text-muted)] px-1">
           <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse" />
           <span>
-            消息分布在 {data?.available_dates?.length ?? 0} 个日期 · 点击消息卡片查看详情
+            共 {data?.events?.length ?? 0} 条消息，分布在 {data?.available_dates?.length ?? 0} 个日期（按世界标准时间 UTC 归日）· 点击一条查看详情
           </span>
         </div>
       </div>

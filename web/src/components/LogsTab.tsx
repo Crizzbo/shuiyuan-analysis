@@ -4,7 +4,7 @@ import { api, loadErrorOf } from '../services/api'
 import { Pagination } from './Pagination'
 import { formatDeviceTime, formatNumber, toChinese } from '../utils/format'
 import { getErrorMessage, showToast } from '../utils/toast'
-import { LoadErrorNotice, RefreshIcon, TerminalIcon, XIcon } from './common'
+import { LoadErrorNotice, PageHeader, RefreshIcon, TerminalIcon, XIcon } from './common'
 
 interface LogsTabProps {
   realtimeLogs?: LogItem[]
@@ -215,61 +215,49 @@ export function LogsTab({ realtimeLogs = [], refreshKey, presetRunId, onClearPre
 
   return (
     <div className="p-4 md:p-6 max-w-[1600px] mx-auto space-y-5">
-      {/* 顶部主题指挥横幅 */}
-      <div className="ice-panel rounded-2xl p-5 shadow-xs flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#0284c7] via-[#0369a1] to-[#082f49] border border-[#38bdf8]/40 flex items-center justify-center text-white shadow-xs shrink-0">
-            <TerminalIcon className="w-5 h-5 text-sky-200" />
-          </div>
-          <div className="space-y-1 min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-black text-[var(--text-primary)] tracking-tight">
-                系统日志
-              </h1>
-            </div>
-            <p className="text-xs text-[var(--text-muted)]">
-              服务运行中产生的日志：上面是日志文件，下面是最近的日志（出错的请求、任务执行、消息采集等）。
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 font-mono text-xs shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              if (!pauseLive) {
-                setFrozenRealtimeLogs(realtimeLogs)
-                setPauseLive(true)
-              } else {
-                setPauseLive(false)
-              }
-            }}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${
-              pauseLive
-                ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-700/60'
-                : 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800'
-            }`}
-          >
-            <span className={`w-2 h-2 rounded-full ${pauseLive ? 'bg-amber-500' : 'bg-sky-500 animate-pulse'}`} />
-            {pauseLive ? '已暂停显示新日志（点击恢复）' : '新日志自动显示（点击暂停）'}
-          </button>
-          <button
-            type="button"
-            onClick={() => void loadLogs()}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)] hover:border-sky-400 text-xs font-semibold text-[var(--text-primary)] cursor-pointer"
-          >
-            <RefreshIcon className="w-3.5 h-3.5 text-sky-500" />
-            <span>刷新</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleExportCurrentLogs}
-            className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)] hover:border-sky-400 text-xs font-semibold text-[var(--text-primary)] cursor-pointer"
-          >
-            导出为文本
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        icon={<TerminalIcon />}
+        title="系统日志"
+        description="服务运行中产生的日志：上面是日志文件，下面是最近的日志（出错的请求、任务执行、消息采集等）。"
+        actions={
+          <>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!pauseLive) {
+                    setFrozenRealtimeLogs(realtimeLogs)
+                    setPauseLive(true)
+                  } else {
+                    setPauseLive(false)
+                  }
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
+                  pauseLive
+                    ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-700/60'
+                    : 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800'
+                }`}
+              >
+                <span className={`w-2 h-2 rounded-full ${pauseLive ? 'bg-amber-500' : 'bg-sky-500 animate-pulse'}`} />
+                {pauseLive ? '已暂停显示新日志（点击恢复）' : '新日志自动显示（点击暂停）'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void loadLogs()}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)] hover:border-sky-400 text-xs font-semibold text-[var(--text-primary)] cursor-pointer"
+              >
+                <RefreshIcon className="w-3.5 h-3.5 text-sky-500" />
+                <span>刷新</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleExportCurrentLogs}
+                className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)] hover:border-sky-400 text-xs font-semibold text-[var(--text-primary)] cursor-pointer"
+              >
+                导出为文本
+              </button>
+          </>
+        }
+      />
 
       {/* 1. 物理专属落盘日志文件状态总览 (可点击预览与下载) */}
       {logFiles.length > 0 && (

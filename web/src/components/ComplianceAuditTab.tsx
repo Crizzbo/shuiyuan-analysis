@@ -14,6 +14,7 @@ import { getErrorMessage, showToast } from '../utils/toast'
 import {
   InfoCircleIcon,
   LoadErrorNotice,
+  PageHeader,
   RefreshIcon,
   ShieldCheckIcon,
   ZapIcon,
@@ -382,64 +383,59 @@ export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: Compli
     <div className="p-4 md:p-6 max-w-[1600px] mx-auto space-y-6">
       <LoadErrorNotice message={auditError} subject="审计结果" hasStaleData={Boolean(auditReport)} onRetry={() => setReloadTick((n) => n + 1)} />
       <LoadErrorNotice message={overviewError} subject="账本与运行概况" hasStaleData={Boolean(settings)} onRetry={() => setReloadTick((n) => n + 1)} />
-      <div className="ice-panel rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4" data-testid="audit-header">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-xl font-black text-[var(--text-primary)] tracking-tight flex items-center gap-2">
-              <span className="p-1.5 rounded-lg bg-sky-100/80 dark:bg-sky-900/50 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-sky-500/30">
-                <ShieldCheckIcon className="w-5 h-5" />
+      <PageHeader
+        testId="audit-header"
+        icon={<ShieldCheckIcon />}
+        title="数据质量审计"
+        badges={
+          auditReport ? (
+            <span className={`text-xs px-2 py-0.5 rounded-full font-bold border ${overall.cls}`} data-testid="audit-overall-status">
+              {overall.label}
+            </span>
+          ) : undefined
+        }
+        description="检查各页面实际使用的数据：数值是否有效、是否过期、是否齐全、三表是否配平、决策账本是否被改动。"
+        actions={
+          <>
+            {lastAuditTime && <span className="text-xs text-[var(--text-muted)]">上次审计：{lastAuditTime}</span>}
+            <button
+              type="button"
+              disabled={runningAudit}
+              onClick={() => void handleRunFullAudit()}
+              className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white text-xs font-bold shadow-xs transition-all cursor-pointer disabled:opacity-60 flex items-center gap-1.5"
+            >
+              {runningAudit ? <RefreshIcon className="w-3.5 h-3.5 animate-spin" /> : <ZapIcon className="w-3.5 h-3.5" />}
+              <span>{runningAudit ? '审计中…' : '重新审计'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={verifyingLedger}
+              onClick={() => void handleVerifyLedger()}
+              className="px-3 py-1.5 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] hover:bg-sky-50 dark:hover:bg-sky-900/30 text-[var(--text-primary)] text-xs font-semibold shadow-2xs cursor-pointer disabled:opacity-60 flex items-center gap-1.5"
+            >
+              <ShieldCheckIcon className={`w-3.5 h-3.5 ${verifyingLedger ? 'animate-spin text-sky-500' : 'text-sky-600 dark:text-sky-400'}`} />
+              <span>{verifyingLedger ? '验签中…' : '账本验签'}</span>
+            </button>
+          </>
+        }
+      >
+        {serviceFacts.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="audit-service-facts">
+            {serviceFacts.map((fact) => (
+              <span
+                key={fact.text}
+                className={`px-2 py-0.5 rounded border ${
+                  fact.alert
+                    ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-semibold'
+                    : 'bg-[var(--bg-card)] border-[var(--border-color)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {fact.text}
               </span>
-              数据质量审计
-            </h1>
-            {auditReport && (
-              <span className={`text-xs px-2.5 py-0.5 rounded-full font-bold border ${overall.cls}`} data-testid="audit-overall-status">
-                {overall.label}
-              </span>
-            )}
+            ))}
           </div>
-          <p className="text-xs text-[var(--text-secondary)]">
-            检查各页面实际使用的数据：数值是否有效、是否过期、是否齐全、三表是否配平、决策账本是否被改动。
-          </p>
-          {serviceFacts.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 pt-1 text-xs" data-testid="audit-service-facts">
-              {serviceFacts.map((fact) => (
-                <span
-                  key={fact.text}
-                  className={`px-2 py-0.5 rounded border ${
-                    fact.alert
-                      ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-semibold'
-                      : 'bg-[var(--bg-card)] border-[var(--border-color)] text-[var(--text-secondary)]'
-                  }`}
-                >
-                  {fact.text}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          {lastAuditTime && <span className="text-xs text-[var(--text-muted)]">上次审计：{lastAuditTime}</span>}
-          <button
-            type="button"
-            disabled={runningAudit}
-            onClick={() => void handleRunFullAudit()}
-            className="px-4 py-2 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white text-xs font-bold shadow-md hover:shadow-lg transition-all cursor-pointer disabled:opacity-60 flex items-center gap-1.5"
-          >
-            {runningAudit ? <RefreshIcon className="w-3.5 h-3.5 animate-spin" /> : <ZapIcon className="w-3.5 h-3.5" />}
-            <span>{runningAudit ? '审计中…' : '重新审计'}</span>
-          </button>
-          <button
-            type="button"
-            disabled={verifyingLedger}
-            onClick={() => void handleVerifyLedger()}
-            className="px-3.5 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] hover:bg-sky-50 dark:hover:bg-sky-900/30 text-[var(--text-primary)] text-xs font-semibold shadow-2xs cursor-pointer disabled:opacity-60 flex items-center gap-1.5"
-          >
-            <ShieldCheckIcon className={`w-3.5 h-3.5 ${verifyingLedger ? 'animate-spin text-sky-500' : 'text-sky-600 dark:text-sky-400'}`} />
-            <span>{verifyingLedger ? '验签中…' : '账本验签'}</span>
-          </button>
-        </div>
-      </div>
+        )}
+      </PageHeader>
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3.5" data-testid="audit-summary">
         {summaryTiles.map((tile) => (
