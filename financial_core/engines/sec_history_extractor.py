@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
+from . import sec_filing_cost_excerpts as _filing_excerpts
 from . import sec_xbrl_tags as _tags
 from .sec_edgar_collector import effective_tax_rate
 from .valuation_params import load_valuation_params
@@ -129,12 +130,26 @@ def extract_multi_year_history(
         if yr > 1990 and (yr not in by_year or end_dt > by_year[yr]):
             by_year[yr] = end_dt
 
+    # 营业成本与估值同一规则（config/valuation_params.json financial_basis）：只认与营业收入同一期间的数，
+    # 不拿年报里附带的单季数当全年；汇总数据只有分段成本时用年报利润表页面摘录的合计
+    fin_basis = load_valuation_params()["financial_basis"]
+    same_period_cost = bool(fin_basis["cost_of_revenue_same_period_only"])
+    excerpt_files = fin_basis["cost_of_revenue_filing_excerpt_files"] if fin_basis["cost_of_revenue_from_filing_excerpts"] else ()
+    cik = str(companyfacts.get("cik", "")).zfill(10)
+
     selected_years = sorted(by_year.keys())[-(max_years + 1):]
     rows: List[Dict[str, Any]] = []
     for yr in selected_years:
         end_dt = by_year[yr]
         rev, meta = rev_s[end_dt]
-        cogs = collector_cls._match_series_val(cogs_s, end_dt, strict=True)
+        row_cogs_s = cogs_s
+        if same_period_cost:
+            row_cogs_s = {d: vm for d, vm in cogs_s.items()
+                          if vm[1].get("_is_full_year", True) or vm[1].get("start") == meta.get("start")}
+        cogs = collector_cls._match_series_val(row_cogs_s, end_dt, strict=True)
+        if (cogs is None or cogs <= 0) and excerpt_files:
+            cogs = _filing_excerpts.cost_of_revenue(
+                cik, end_dt, rev, excerpt_files, float(fin_basis["cost_of_revenue_filing_excerpt_revenue_tolerance"]))
         gp = (rev - cogs) if (cogs is not None and cogs > 0) else None
         ebit = collector_cls._match_series_val(op_s, end_dt, strict=True)
         ni = collector_cls._match_series_val(ni_s, end_dt, strict=True)
