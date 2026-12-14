@@ -14,7 +14,7 @@
     "typical_markup_ratio": 1.15,
     "capex_intensity": "中等偏高",
     "operating_leverage_exposure": "中等经营杠杆",
-    "typical_gross_margin_range": [0.43, 0.58]
+    "typical_gross_margin_range": [0.42, 0.60]
   },
   "financial_guardrails": {
     "dio_healthy_days": 0.0,
@@ -68,10 +68,10 @@
     "fiscal_years": [2025, 2026],
     "gross_margin": {
       "verified": true,
-      "sample_n": 11,
-      "tickers": ["ADP", "WM", "CTAS", "RSG", "PAYX", "VLTO", "VRSK", "BR", "EFX", "ROL", "LDOS"],
+      "sample_n": 13,
+      "tickers": ["ADP", "WM", "CTAS", "RSG", "RELX", "WCN", "PAYX", "VLTO", "VRSK", "BR", "EFX", "ROL", "LDOS"],
       "median_pct": 50.7,
-      "basis_zh": "同行 11 家 2025~2026 财年年报，毛利率中间一半"
+      "basis_zh": "同行 13 家 2025~2026 财年年报，毛利率中间一半"
     },
     "inventory": {
       "verified": false,
@@ -80,7 +80,7 @@
     },
     "cogs_ratio": {
       "verified": true,
-      "basis_zh": "同行 11 家 2025~2026 财年年报毛利率中位数换算"
+      "basis_zh": "同行 13 家 2025~2026 财年年报毛利率中位数换算"
     },
     "hand_set_zh": "加价率、研发资本化上限、大客户集中度红线、债务契约缓冲为经验值，未经财报核对"
   }

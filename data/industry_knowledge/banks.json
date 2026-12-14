@@ -65,11 +65,12 @@
   "benchmark_source": {
     "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
     "generated_on": "2026-12-14",
-    "fiscal_years": [2025],
+    "fiscal_years": [2024, 2025, 2026],
     "gross_margin": {
       "verified": false,
-      "sample_n": 0,
-      "basis_zh": "未经财报核对（样本不足）"
+      "not_applicable": true,
+      "sample_n": 1,
+      "basis_zh": "本行业不比毛利率：银行的主要成本是利息支出与信贷损失，不记在营业成本里，毛利率不适用"
     },
     "inventory": {
       "verified": false,

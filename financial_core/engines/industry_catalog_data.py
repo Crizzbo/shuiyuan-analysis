@@ -60,7 +60,7 @@ INDUSTRY_RECORDS: Dict[str, IndustryMappingRecord] = {
         sector_name_zh="原材料",
         macro_sector_id="ENERGY_MIN",
         macro_sector_name_zh="能源采掘、矿产开采与大宗原材料",
-        typical_cogs_ratio=0.60,
+        typical_cogs_ratio=0.71,
         typical_markup_ratio=1.20,
     ),
     "chemicals": IndustryMappingRecord(
@@ -90,7 +90,7 @@ INDUSTRY_RECORDS: Dict[str, IndustryMappingRecord] = {
         sector_name_zh="工业",
         macro_sector_id="CAP_GOODS",
         macro_sector_name_zh="工业母机、智能制造装备与汽车交通设备",
-        typical_cogs_ratio=0.62,
+        typical_cogs_ratio=0.63,
         typical_markup_ratio=1.16,
     ),
     "aerospace_defense": IndustryMappingRecord(
@@ -150,7 +150,7 @@ INDUSTRY_RECORDS: Dict[str, IndustryMappingRecord] = {
         sector_name_zh="可选消费",
         macro_sector_id="TRADE_LOG",
         macro_sector_name_zh="全球物流航运、仓储分拨与批发零售贸易",
-        typical_cogs_ratio=0.55,
+        typical_cogs_ratio=0.57,
         typical_markup_ratio=1.12,
     ),
     "restaurants": IndustryMappingRecord(
@@ -190,7 +190,7 @@ INDUSTRY_RECORDS: Dict[str, IndustryMappingRecord] = {
         sector_name_zh="必需消费",
         macro_sector_id="AGR",
         macro_sector_name_zh="农业、食品加工与林业资源",
-        typical_cogs_ratio=0.67,
+        typical_cogs_ratio=0.66,
         typical_markup_ratio=1.35,
     ),
     "household_personal": IndustryMappingRecord(
@@ -210,7 +210,7 @@ INDUSTRY_RECORDS: Dict[str, IndustryMappingRecord] = {
         sector_name_zh="必需消费",
         macro_sector_id="TRADE_LOG",
         macro_sector_name_zh="全球物流航运、仓储分拨与批发零售贸易",
-        typical_cogs_ratio=0.75,
+        typical_cogs_ratio=0.74,
         typical_markup_ratio=1.06,
     ),
     "tobacco": IndustryMappingRecord(
@@ -230,7 +230,7 @@ INDUSTRY_RECORDS: Dict[str, IndustryMappingRecord] = {
         sector_name_zh="医疗保健",
         macro_sector_id="HEALTH_BIO",
         macro_sector_name_zh="医疗保健、专利创新药与生物技术服务",
-        typical_cogs_ratio=0.32,
+        typical_cogs_ratio=0.27,
         typical_markup_ratio=1.32,
     ),
     "biotech": IndustryMappingRecord(
@@ -240,7 +240,7 @@ INDUSTRY_RECORDS: Dict[str, IndustryMappingRecord] = {
         sector_name_zh="医疗保健",
         macro_sector_id="HEALTH_BIO",
         macro_sector_name_zh="医疗保健、专利创新药与生物技术服务",
-        typical_cogs_ratio=0.15,
+        typical_cogs_ratio=0.21,
         typical_markup_ratio=1.55,
     ),
     "medical_devices": IndustryMappingRecord(
@@ -320,7 +320,7 @@ INDUSTRY_RECORDS: Dict[str, IndustryMappingRecord] = {
         sector_name_zh="信息技术",
         macro_sector_id="INFO_SOFT",
         macro_sector_name_zh="企业级软件、超大规模云服务与数字通信网络",
-        typical_cogs_ratio=0.22,
+        typical_cogs_ratio=0.23,
         typical_markup_ratio=1.45,
     ),
     "semiconductors": IndustryMappingRecord(
@@ -390,7 +390,7 @@ INDUSTRY_RECORDS: Dict[str, IndustryMappingRecord] = {
         sector_name_zh="通信服务",
         macro_sector_id="INFO_SOFT",
         macro_sector_name_zh="企业级软件、超大规模云服务与数字通信网络",
-        typical_cogs_ratio=0.58,
+        typical_cogs_ratio=0.52,
         typical_markup_ratio=1.18,
     ),
     "regulated_utilities": IndustryMappingRecord(

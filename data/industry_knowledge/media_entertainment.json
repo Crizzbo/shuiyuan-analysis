@@ -10,11 +10,11 @@
     "description_zh": "涵盖全球流媒体视频平台、3A 级互动游戏研发发行、主题公园度假区及全球超级影视 IP 授权企业。"
   },
   "economic_structure": {
-    "typical_cogs_ratio": 0.58,
+    "typical_cogs_ratio": 0.52,
     "typical_markup_ratio": 1.18,
     "capex_intensity": "中等",
     "operating_leverage_exposure": "极高经营杠杆",
-    "typical_gross_margin_range": [0.35, 0.55]
+    "typical_gross_margin_range": [0.44, 0.64]
   },
   "financial_guardrails": {
     "dio_healthy_days": 0.0,
@@ -67,18 +67,20 @@
     "generated_on": "2026-12-14",
     "fiscal_years": [2025, 2026],
     "gross_margin": {
-      "verified": false,
-      "sample_n": 5,
-      "basis_zh": "未经财报核对（样本不足）"
+      "verified": true,
+      "sample_n": 9,
+      "tickers": ["NFLX", "SPOT", "APP", "NTES", "TTWO", "RBLX", "ROKU", "OMC", "WBD"],
+      "median_pct": 48.5,
+      "basis_zh": "同行 9 家 2025~2026 财年年报，毛利率中间一半"
     },
     "inventory": {
       "verified": false,
-      "sample_n": 0,
+      "sample_n": 2,
       "basis_zh": "本行业不设存货周转基准"
     },
     "cogs_ratio": {
-      "verified": false,
-      "basis_zh": "未经财报核对，与毛利率参考区间保持一致"
+      "verified": true,
+      "basis_zh": "同行 9 家 2025~2026 财年年报毛利率中位数换算"
     },
     "hand_set_zh": "加价率、研发资本化上限、大客户集中度红线、债务契约缓冲为经验值，未经财报核对"
   }

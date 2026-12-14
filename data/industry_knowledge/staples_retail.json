@@ -10,11 +10,11 @@
     "description_zh": "涵盖大型连锁生鲜超市、社区平价食品折扣商超、药房食品便利综合店及农产品直采零售企业。"
   },
   "economic_structure": {
-    "typical_cogs_ratio": 0.75,
+    "typical_cogs_ratio": 0.74,
     "typical_markup_ratio": 1.06,
     "capex_intensity": "中等偏高",
     "operating_leverage_exposure": "中等经营杠杆",
-    "typical_gross_margin_range": [0.20, 0.28]
+    "typical_gross_margin_range": [0.24, 0.32]
   },
   "financial_guardrails": {
     "dio_healthy_days": 30.0,
@@ -67,9 +67,11 @@
     "generated_on": "2026-12-14",
     "fiscal_years": [2025, 2026],
     "gross_margin": {
-      "verified": false,
-      "sample_n": 7,
-      "basis_zh": "未经财报核对（样本不足）"
+      "verified": true,
+      "sample_n": 8,
+      "tickers": ["WMT", "COST", "TGT", "KR", "DG", "CASY", "DLTR", "CART"],
+      "median_pct": 26.4,
+      "basis_zh": "同行 8 家 2025~2026 财年年报，毛利率中间一半"
     },
     "inventory": {
       "verified": false,
@@ -77,8 +79,8 @@
       "basis_zh": "未经财报核对（样本不足）"
     },
     "cogs_ratio": {
-      "verified": false,
-      "basis_zh": "未经财报核对，与毛利率参考区间保持一致"
+      "verified": true,
+      "basis_zh": "同行 8 家 2025~2026 财年年报毛利率中位数换算"
     },
     "hand_set_zh": "加价率、研发资本化上限、大客户集中度红线、债务契约缓冲为经验值，未经财报核对"
   }

@@ -68,12 +68,12 @@
     "fiscal_years": [2025],
     "gross_margin": {
       "verified": false,
-      "sample_n": 6,
+      "sample_n": 7,
       "basis_zh": "未经财报核对（样本不足）"
     },
     "inventory": {
       "verified": false,
-      "sample_n": 5,
+      "sample_n": 6,
       "basis_zh": "未经财报核对（样本不足）"
     },
     "cogs_ratio": {

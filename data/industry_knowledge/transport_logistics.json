@@ -68,8 +68,9 @@
     "fiscal_years": [2025, 2026],
     "gross_margin": {
       "verified": false,
-      "sample_n": 1,
-      "basis_zh": "未经财报核对（样本不足）"
+      "not_applicable": true,
+      "sample_n": 2,
+      "basis_zh": "本行业不比毛利率：运输公司按人工、燃油、折旧等性质列示费用，多数年报不单列营业成本，毛利率不适用"
     },
     "inventory": {
       "verified": false,

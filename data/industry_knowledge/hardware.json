@@ -17,7 +17,7 @@
     "typical_gross_margin_range": [0.36, 0.63]
   },
   "financial_guardrails": {
-    "dio_healthy_days": 87.0,
+    "dio_healthy_days": 86.0,
     "dio_warning_days": 205.0,
     "rd_capitalization_max_allowed": 0.05,
     "top_customer_concentration_redline": 0.45,
@@ -69,14 +69,14 @@
     "gross_margin": {
       "verified": true,
       "sample_n": 24,
-      "tickers": ["AAPL", "CSCO", "DELL", "ANET", "SNDK", "APH", "STX", "WDC", "GLW", "LITE", "MSI", "KEYS", "TEL", "CIEN", "COHR", "GRMN", "P", "NTAP", "FLEX", "ROP", "JBL", "HPQ", "TDY", "SMCI"],
+      "tickers": ["AAPL", "CSCO", "DELL", "ANET", "SNDK", "APH", "STX", "WDC", "SONY", "GLW", "LITE", "MSI", "KEYS", "TEL", "CIEN", "COHR", "GRMN", "P", "NTAP", "FLEX", "ROP", "JBL", "HPQ", "TDY"],
       "median_pct": 44.9,
       "basis_zh": "同行 24 家 2025~2026 财年年报，毛利率中间一半"
     },
     "inventory": {
       "verified": true,
       "sample_n": 24,
-      "tickers": ["AAPL", "CSCO", "DELL", "ANET", "SNDK", "APH", "STX", "WDC", "GLW", "LITE", "MSI", "KEYS", "TEL", "CIEN", "COHR", "GRMN", "P", "NTAP", "FLEX", "ROP", "JBL", "HPQ", "TDY", "SMCI"],
+      "tickers": ["AAPL", "CSCO", "DELL", "ANET", "SNDK", "APH", "STX", "WDC", "SONY", "GLW", "LITE", "MSI", "KEYS", "TEL", "CIEN", "COHR", "GRMN", "P", "NTAP", "FLEX", "ROP", "JBL", "HPQ", "TDY"],
       "basis_zh": "同行 24 家 2025~2026 财年年报，健康线取中位数，警戒线取最慢的十分之一"
     },
     "cogs_ratio": {

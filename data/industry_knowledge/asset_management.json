@@ -68,12 +68,13 @@
     "fiscal_years": [2025],
     "gross_margin": {
       "verified": false,
-      "sample_n": 5,
-      "basis_zh": "未经财报核对（样本不足）"
+      "not_applicable": true,
+      "sample_n": 6,
+      "basis_zh": "本行业不比毛利率：资管、交易所与评级公司的主要成本是人员薪酬与分销费用，多数年报不单列营业成本，毛利率不适用"
     },
     "inventory": {
       "verified": false,
-      "sample_n": 0,
+      "sample_n": 1,
       "basis_zh": "本行业不设存货周转基准"
     },
     "cogs_ratio": {

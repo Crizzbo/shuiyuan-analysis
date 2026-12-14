@@ -17,8 +17,8 @@
     "typical_gross_margin_range": [0.45, 0.60]
   },
   "financial_guardrails": {
-    "dio_healthy_days": 55.0,
-    "dio_warning_days": 95.0,
+    "dio_healthy_days": 69.0,
+    "dio_warning_days": 174.0,
     "rd_capitalization_max_allowed": 0.05,
     "top_customer_concentration_redline": 0.20,
     "debt_covenant_buffer_minimum_ratio": 0.15
@@ -67,18 +67,21 @@
     "generated_on": "2026-12-14",
     "fiscal_years": [2025, 2026],
     "gross_margin": {
-      "verified": false,
-      "sample_n": 7,
-      "basis_zh": "未经财报核对（样本不足）"
+      "verified": true,
+      "sample_n": 9,
+      "tickers": ["PG", "UL", "CL", "EL", "KVUE", "KMB", "CHD", "CLX", "ELF"],
+      "median_pct": 50.2,
+      "basis_zh": "同行 9 家 2025~2026 财年年报，毛利率中间一半"
     },
     "inventory": {
-      "verified": false,
-      "sample_n": 7,
-      "basis_zh": "未经财报核对（样本不足）"
+      "verified": true,
+      "sample_n": 9,
+      "tickers": ["PG", "UL", "CL", "EL", "KVUE", "KMB", "CHD", "CLX", "ELF"],
+      "basis_zh": "同行 9 家 2025~2026 财年年报，健康线取中位数，警戒线取最慢的十分之一"
     },
     "cogs_ratio": {
-      "verified": false,
-      "basis_zh": "未经财报核对，与毛利率参考区间保持一致"
+      "verified": true,
+      "basis_zh": "同行 9 家 2025~2026 财年年报毛利率中位数换算"
     },
     "hand_set_zh": "加价率、研发资本化上限、大客户集中度红线、债务契约缓冲为经验值，未经财报核对"
   }

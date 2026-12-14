@@ -14,11 +14,11 @@
     "typical_markup_ratio": 1.25,
     "capex_intensity": "中等偏高",
     "operating_leverage_exposure": "中等偏高经营杠杆",
-    "typical_gross_margin_range": [0.47, 0.66]
+    "typical_gross_margin_range": [0.52, 0.65]
   },
   "financial_guardrails": {
     "dio_healthy_days": 123.0,
-    "dio_warning_days": 214.0,
+    "dio_warning_days": 224.0,
     "rd_capitalization_max_allowed": 0.05,
     "top_customer_concentration_redline": 0.25,
     "debt_covenant_buffer_minimum_ratio": 0.20
@@ -68,20 +68,20 @@
     "fiscal_years": [2025, 2026],
     "gross_margin": {
       "verified": true,
-      "sample_n": 22,
-      "tickers": ["ABT", "DHR", "ISRG", "MDT", "SYK", "BSX", "BDX", "EW", "A", "IQV", "WAT", "IDXX", "ILMN", "RMD", "DXCM", "MTD", "GEHC", "WST", "STE", "ZBH", "BAX", "TECH"],
-      "median_pct": 59.7,
-      "basis_zh": "同行 22 家 2025~2026 财年年报，毛利率中间一半"
+      "sample_n": 21,
+      "tickers": ["ABT", "DHR", "ISRG", "MDT", "SYK", "BSX", "BDX", "EW", "A", "IQV", "WAT", "IDXX", "ILMN", "RMD", "DXCM", "MTD", "GEHC", "WST", "GH", "STE", "ZBH"],
+      "median_pct": 60.1,
+      "basis_zh": "同行 21 家 2025~2026 财年年报，毛利率中间一半"
     },
     "inventory": {
       "verified": true,
-      "sample_n": 21,
-      "tickers": ["ABT", "DHR", "ISRG", "MDT", "SYK", "BSX", "BDX", "EW", "A", "WAT", "IDXX", "ILMN", "RMD", "DXCM", "MTD", "GEHC", "WST", "STE", "ZBH", "BAX", "TECH"],
-      "basis_zh": "同行 21 家 2025~2026 财年年报，健康线取中位数，警戒线取最慢的十分之一"
+      "sample_n": 20,
+      "tickers": ["ABT", "DHR", "ISRG", "MDT", "SYK", "BSX", "BDX", "EW", "A", "WAT", "IDXX", "ILMN", "RMD", "DXCM", "MTD", "GEHC", "WST", "GH", "STE", "ZBH"],
+      "basis_zh": "同行 20 家 2025~2026 财年年报，健康线取中位数，警戒线取最慢的十分之一"
     },
     "cogs_ratio": {
       "verified": true,
-      "basis_zh": "同行 22 家 2025~2026 财年年报毛利率中位数换算"
+      "basis_zh": "同行 21 家 2025~2026 财年年报毛利率中位数换算"
     },
     "hand_set_zh": "加价率、研发资本化上限、大客户集中度红线、债务契约缓冲为经验值，未经财报核对"
   }

@@ -68,8 +68,9 @@
     "fiscal_years": [2025],
     "gross_margin": {
       "verified": false,
+      "not_applicable": true,
       "sample_n": 0,
-      "basis_zh": "未经财报核对（样本不足）"
+      "basis_zh": "本行业不比毛利率：油服大公司年报多数不单列营业成本，汇总数据里没有可比的数，毛利率不适用"
     },
     "inventory": {
       "verified": false,

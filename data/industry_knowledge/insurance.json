@@ -68,8 +68,9 @@
     "fiscal_years": [2025],
     "gross_margin": {
       "verified": false,
+      "not_applicable": true,
       "sample_n": 0,
-      "basis_zh": "未经财报核对（样本不足）"
+      "basis_zh": "本行业不比毛利率：保险公司的主要成本是赔付与准备金，不记在营业成本里，毛利率不适用"
     },
     "inventory": {
       "verified": false,

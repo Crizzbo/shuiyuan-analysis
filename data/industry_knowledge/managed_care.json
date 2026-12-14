@@ -68,8 +68,9 @@
     "fiscal_years": [2025],
     "gross_margin": {
       "verified": false,
+      "not_applicable": true,
       "sample_n": 3,
-      "basis_zh": "未经财报核对（样本不足）"
+      "basis_zh": "本行业不比毛利率：管理式医疗的主要成本是医疗赔付，营业成本科目只含药品与产品成本，按它算的毛利率与行业常态不可比"
     },
     "inventory": {
       "verified": false,

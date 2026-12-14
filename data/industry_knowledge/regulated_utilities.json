@@ -68,8 +68,9 @@
     "fiscal_years": [2025],
     "gross_margin": {
       "verified": false,
+      "not_applicable": true,
       "sample_n": 4,
-      "basis_zh": "未经财报核对（样本不足）"
+      "basis_zh": "本行业不比毛利率：公用事业按监管核定的成本定价，燃料与购电成本转嫁给用户，多数年报不单列营业成本，毛利率不适用"
     },
     "inventory": {
       "verified": false,
