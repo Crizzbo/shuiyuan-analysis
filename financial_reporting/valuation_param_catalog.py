@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -33,7 +34,7 @@ INDUSTRY_PARAMS: List[Dict[str, Any]] = [
     {"key": "growth_correction", "group": "增长", "label": "前 5 年营收增速行业修正", "kind": "industry_number",
      "path": "growth.industry_bias_correction.by_industry", "unit": "pp", "min": -0.05, "max": 0.05, "missing": 0.0,
      "missing_text": "不修正（按全市场历史规律）", "doc": "growth.industry_bias_correction.说明",
-     "source": "SEC 官方年报逐行业留出检验（scripts/calibrate_industry_params.py）", "evidence": "growth",
+     "source": "SEC 官方年报逐行业留出检验", "evidence": "growth",
      "hint": "负数上调、正数下调，三个情景同幅"},
     {"key": "own_trailing_growth", "group": "增长", "label": "按公司自身近 3 年增速出发", "kind": "membership",
      "path": "growth.own_trailing_growth.industries", "doc": "growth.own_trailing_growth.说明",
@@ -75,7 +76,7 @@ INDUSTRY_PARAMS: List[Dict[str, Any]] = [
     {"key": "capex_proxy_ratio", "group": "现金流", "label": "资本开支取不到时按折旧估：资本开支/折旧比", "kind": "industry_number",
      "path": "financial_basis.capex_from_depreciation_proxy.by_industry", "unit": "x", "min": 0.2, "max": 5.0, "missing": None,
      "missing_text": "表里没有，按全市场比值（见通用参数）", "doc": "financial_basis.capex_from_depreciation_proxy.说明",
-     "source": "SEC 官方年报现金流量表，最近 5 个财年资本开支合计 ÷ 折旧合计，行业中位与留一检验（scripts/calibrate_industry_params.py）",
+     "source": "SEC 官方年报现金流量表，最近 5 个财年资本开支合计 ÷ 折旧合计，行业中位与留一检验",
      "evidence": "capex_proxy", "hint": "只用于资本开支用公司自定义科目、数据里取不到的公司"},
     {"key": "model_routing", "group": "估值模型", "label": "专用估值模型", "kind": "readonly",
      "path": "model_routing.profiles", "doc": None, "source": "用户定的模型分流规则（逐条见说明）"},
@@ -143,16 +144,16 @@ COMMON_PARAMS: List[Dict[str, Any]] = [
     {"key": "persistent_conv_ratio", "group": "增长", "label": "自由现金流率最低与最高之比下限", "path": "growth.persistent_conversion.min_margin_ratio",
      "unit": "x", "min": 0.3, "max": 1.0, "doc": "growth.persistent_conversion.说明", "source": "方法设定"},
     {"key": "captive_finance_debt", "group": "资本结构", "label": "金融子公司借款不计入净负债", "path": "capital_structure.exclude_captive_finance_debt",
-     "unit": "", "doc": "capital_structure.说明", "source": "GM 2025 年 10-K 合并资产负债表分部列示与现金流量表（config/captive_finance_debt.json）"},
+     "unit": "", "doc": "capital_structure.说明", "source": "通用汽车 2025 年年报合并资产负债表分部列示与现金流量表"},
     {"key": "adr_same_ccy_ratio", "group": "境外公司", "label": "美元财报也按换股比例折算", "path": "adr.apply_same_currency_ratio",
-     "unit": "", "doc": "adr.apply_same_currency_ratio_说明", "source": "config/adr_ratio_registry.json，每家注明 20-F、40-F 封面"},
+     "unit": "", "doc": "adr.apply_same_currency_ratio_说明", "source": "换股比例逐家登记，出处为各公司提交给 SEC 的境外公司年报封面"},
     {"key": "adr_block_unregistered", "group": "境外公司", "label": "换股比例未登记的不估值", "path": "adr.block_unregistered_foreign_filers",
      "unit": "", "doc": "adr.block_unregistered_foreign_filers_说明", "source": "方法设定"},
     {"key": "adr_other_classes", "group": "境外公司", "label": "另有同权股份时按合计股数", "path": "adr.add_registered_other_share_classes",
      "unit": "", "doc": "adr.add_registered_other_share_classes_说明", "source": "Petrobras 2025 年 20-F 封面（普通股与优先股股数）"},
     {"key": "skip_unmarked_screening_chunks", "group": "数据清理", "label": "未标明真实行情的初筛分块不进候选池",
      "path": "data_hygiene.skip_unmarked_screening_chunks", "unit": "", "doc": "data_hygiene.skip_unmarked_screening_chunks_说明",
-     "source": "方法设定；旧分块的来历见 scripts/run_screening_universe_batch.py 与 scripts/generate_10k_universe_dossiers.py"},
+     "source": "方法设定"},
     {"key": "valuation_cap", "group": "折现与永续", "label": "市场估值回落参考价的折现率上限", "path": "market_normalized.discount_cap",
      "unit": "pct", "min": 0.05, "max": 0.3, "doc": "market_normalized.说明", "source": "方法设定"},
 ]
@@ -190,8 +191,9 @@ def _industry_value(spec: Dict[str, Any], params: Dict[str, Any], base: Dict[str
     if kind == "membership":
         current = _safe_get(params, path) or []
         original = _safe_get(base, path) or []
+        # 每个行业只看自己在不在名单里，与参数文件原值不同才算本机已改（别的行业改了不牵连本行业）
         return {"value": industry in current, "base_value": industry in original, "edit_path": path,
-                "overridden": path in overrides}
+                "overridden": (industry in current) != (industry in original)}
     if kind == "industry_number":
         table = _safe_get(params, path) or {}
         original = _safe_get(base, path) or {}
@@ -222,6 +224,47 @@ def _source_detail(spec: Dict[str, Any], params: Dict[str, Any], industry: str) 
         return ""
     table = _safe_get(params, detail_path) or {}
     return str(table.get(industry) or "")
+
+
+def _is_integer(value: Any) -> bool:
+    """参数文件原值是整数（不含开关）时，页面只接受整数。"""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+_PATH_LIKE = re.compile(r"[（(][^（）()]*(?:/|\.py|\.json)[^（）()]*[）)]")
+
+
+def _plain_source(text: str) -> str:
+    """页面上的出处说明去掉括号里的文件路径，数据库名称换成中文说法。"""
+    text = _PATH_LIKE.sub("", str(text or ""))
+    return text.replace("SEC EDGAR companyfacts", "SEC 官方年报财务数据")
+
+
+def _label_of(path: str, names: Dict[str, str]) -> Tuple[str, Optional[Dict[str, Any]]]:
+    """配置路径对应的中文名（行业表带行业名）；查不到时给通用说法，不显示路径。"""
+    for spec in INDUSTRY_PARAMS + COMMON_PARAMS:
+        if spec["path"] == path:
+            return spec["label"], spec
+    table_path, _, industry = path.rpartition(".")
+    for spec in INDUSTRY_PARAMS:
+        if spec["kind"] == "industry_number" and spec["path"] == table_path:
+            return f"{names.get(industry, '某行业')} · {spec['label']}", spec
+    return "一项估值参数", None
+
+
+def _history_item(entry: Dict[str, Any], names: Dict[str, str]) -> Dict[str, Any]:
+    """修改记录加上中文名、单位与名单变动（加入/移出了哪些行业），撤销记录的“之后”取参数文件原值。"""
+    item = dict(entry)
+    path = str(entry.get("path") or "")
+    label, spec = _label_of(path, names)
+    after = base_value(path) if entry.get("action") == "reset" else entry.get("after")
+    item.update({"label": label, "unit": (spec or {}).get("unit", ""), "after": after, "membership_changes": []})
+    before = entry.get("before")
+    if spec and spec.get("kind") == "membership" and isinstance(before, list) and isinstance(after, list):
+        item["membership_changes"] = (
+            [{"industry": names.get(i, "某行业"), "member": True} for i in after if i not in before]
+            + [{"industry": names.get(i, "某行业"), "member": False} for i in before if i not in after])
+    return item
 
 
 def build_valuation_param_catalog() -> Dict[str, Any]:
@@ -271,20 +314,24 @@ def build_valuation_param_catalog() -> Dict[str, Any]:
             "key": spec["key"], "group": spec["group"], "label": spec["label"], "kind": "common", "unit": spec.get("unit", ""),
             "min": spec.get("min"), "max": spec.get("max"), "value": _safe_get(params, path), "base_value": base_value(path),
             "edit_path": path, "overridden": path in values, "explanation": _doc(params, spec.get("doc")),
-            "source": spec["source"],
+            "source": spec["source"], "integer": _is_integer(base_value(path)),
         })
+    names = {r["industry_id"]: r["name_zh"] for r in industries}
 
     return {
         "version": params["version"],
         "base_version": base["version"],
         "overrides": [{"path": p, "value": v, "base_value": base_value(p)} for p, v in sorted(values.items())],
-        "history": list(reversed(overrides["history"][-30:])),
-        "evidence": {k: evidence.get(k) for k in ("version", "generated_on", "source", "method", "survivorship_note")},
+        "history": [_history_item(h, names) for h in reversed(overrides["history"][-30:])],
+        "evidence": {**{k: evidence.get(k) for k in ("version", "generated_on", "method", "survivorship_note")},
+                     "source": _plain_source(evidence.get("source") or "")},
         "calibration_status": params.get("calibration_status", ""),
         "industry_param_specs": [
             {"key": s["key"], "group": s["group"], "label": s["label"], "kind": s["kind"], "unit": s.get("unit", ""),
              "min": s.get("min"), "max": s.get("max"), "hint": s.get("hint", ""), "explanation": _doc(params, s.get("doc")),
-             "source": s["source"], "evidence": s.get("evidence", "")}
+             "source": s["source"], "evidence": s.get("evidence", ""),
+             "integer": s["kind"] == "industry_number" and all(_is_integer(v) for v in (_safe_get(base, s["path"]) or {}).values())
+             and bool(_safe_get(base, s["path"]))}
             for s in INDUSTRY_PARAMS
         ],
         "industries": industries,
@@ -299,17 +346,35 @@ def _allowed_paths() -> Tuple[set, set, Dict[str, Dict[str, Any]]]:
     return membership, set(tables), {**tables, **common}
 
 
+def _plain_number(value: Any, unit: str) -> str:
+    """报错里的数按页面上的单位写（百分数、百分点、倍）。"""
+    if value is None:
+        return "不限"
+    if unit in ("pct", "pp"):
+        return f"{round(value * 100, 4):g}" + ("%" if unit == "pct" else " 个百分点")
+    return f"{value:g}" + (" 倍" if unit == "x" else "")
+
+
 def apply_param_change(body: Dict[str, Any]) -> Dict[str, Any]:
     """页面修改。body：
     - {"action": "membership", "path": 名单路径, "industry": 行业, "member": true/false}
     - {"action": "set", "path": 数值或开关路径（行业表为 表路径.行业）, "value": 值}
-    - {"action": "reset", "path": 路径}（撤销本机修改）；{"action": "reset_all"}
-    只接受本页列出的参数；越界、类型不符时报错（ValueError）。"""
+    - {"action": "reset", "path": 路径}（撤销本机修改）；名单路径带 "industry" 时只把该行业恢复为参数文件原值；
+      {"action": "reset_all"}
+    只接受本页列出的参数；越界、类型不符时报错（ValueError，文字用参数的中文名，不含配置路径）。"""
     action = str(body.get("action") or "")
     path = str(body.get("path") or "")
     note = str(body.get("note") or "")
     membership, tables, specs = _allowed_paths()
-    industries = {r.industry_id for r in IndustryTaxonomyBridge().get_all_records()}
+    records = IndustryTaxonomyBridge().get_all_records()
+    names = {r.industry_id: r.industry_name_zh for r in records}
+    label, _ = _label_of(path, names)
+
+    def save(value: Any, *, reset: bool = False) -> Dict[str, Any]:
+        try:
+            return save_param_override(path, value, reset=reset, note=note)
+        except (ValueError, KeyError) as exc:
+            raise ValueError(str(exc).replace(path, label).strip("'\"")) from exc
 
     if action == "reset_all":
         out = None
@@ -317,37 +382,39 @@ def apply_param_change(body: Dict[str, Any]) -> Dict[str, Any]:
             out = save_param_override(p, None, reset=True, note=note or "全部撤销")
         return out or {"version": load_valuation_params()["version"], "path": "", "value": None}
 
-    if action == "membership":
+    if path in membership and action in ("membership", "reset") and (action == "membership" or body.get("industry")):
         industry = str(body.get("industry") or "")
-        if path not in membership:
-            raise ValueError(f"{path} 不是本页可改的行业名单")
-        if industry not in industries:
-            raise ValueError(f"未知行业 {industry}")
+        if industry not in names:
+            raise ValueError("没有这个行业")
+        member = bool(body.get("member")) if action == "membership" else industry in (base_value(path) or [])
         current = list(get_path(load_valuation_params(), path))
-        if bool(body.get("member")):
+        if member:
             if industry not in current:
-                current.append(industry)
+                current.append(industry)  # 成员与参数文件相同时（不论先后）视为没有修改
         else:
             current = [x for x in current if x != industry]
-        return save_param_override(path, current, note=note)
+        return save(current)
+    if action == "membership":
+        raise ValueError(f"「{label}」不是本页可改的行业名单")
 
     table_path, _, industry = path.rpartition(".")
     spec = specs.get(path) or (specs.get(table_path) if table_path in tables else None)
-    if spec is None:
-        raise ValueError(f"{path} 不是本页可改的参数")
-    if table_path in tables and industry not in industries:
-        raise ValueError(f"未知行业 {industry}")
+    if spec is None and path not in membership:
+        raise ValueError(f"「{label}」不是本页可改的参数")
+    if table_path in tables and industry not in names:
+        raise ValueError("没有这个行业")
     if action == "reset":
-        return save_param_override(path, None, reset=True, note=note)
-    if action != "set":
-        raise ValueError(f"未知操作 {action}")
+        return save(None, reset=True)
+    if action != "set" or spec is None:
+        raise ValueError("页面发来的操作无法识别")
     value = body.get("value")
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         lo, hi = spec.get("min"), spec.get("max")
         if (lo is not None and value < lo) or (hi is not None and value > hi):
-            raise ValueError(f"{spec['label']} 须在 {lo} 到 {hi} 之间")
-        if isinstance(base_value(path), int) and not isinstance(base_value(path), bool):
+            unit = spec.get("unit", "")
+            raise ValueError(f"{label} 须在 {_plain_number(lo, unit)} 到 {_plain_number(hi, unit)} 之间")
+        if _is_integer(base_value(path)):
             if float(value) != int(value):
-                raise ValueError(f"{spec['label']} 须为整数")
+                raise ValueError(f"{label} 须为整数")
             value = int(value)
-    return save_param_override(path, value, note=note)
+    return save(value)

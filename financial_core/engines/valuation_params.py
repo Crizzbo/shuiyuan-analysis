@@ -78,7 +78,7 @@ def _check_override(base: Dict[str, Any], path: str, value: Any) -> None:
         raise ValueError(f"参数文件里没有 {path}")
     if isinstance(old, bool):
         if not isinstance(value, bool):
-            raise ValueError(f"{path} 须为开关（true/false）")
+            raise ValueError(f"{path} 须为开关（是或否）")
     elif isinstance(old, (int, float)):
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
             raise ValueError(f"{path} 须为有限数值")
@@ -125,7 +125,7 @@ def save_param_override(path: str, value: Any, *, note: str = "", reset: bool = 
         values.pop(path, None)
     else:
         _check_override(base, path, value)
-        if _path_exists(base, path) and get_path(base, path) == value:
+        if _path_exists(base, path) and _same_value(get_path(base, path), value):
             values.pop(path, None)  # 改回原值等于撤销
         else:
             values[path] = value
@@ -145,6 +145,13 @@ def save_param_override(path: str, value: Any, *, note: str = "", reset: bool = 
     params = load_valuation_params()
     return {"version": params["version"], "path": path,
             "value": get_path(params, path) if _path_exists(params, path) else None}
+
+
+def _same_value(old: Any, new: Any) -> bool:
+    """是否与原值相同；行业名单只看成员，不看先后（先移出再加回的行业排在末尾，仍算原值）。"""
+    if isinstance(old, list) and isinstance(new, list) and all(isinstance(x, str) for x in old + new):
+        return sorted(old) == sorted(new)
+    return old == new
 
 
 def _path_exists(params: Dict[str, Any], path: str) -> bool:

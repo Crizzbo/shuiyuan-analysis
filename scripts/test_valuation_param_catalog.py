@@ -127,6 +127,94 @@ class LocalOverrides(_TempOverrides):
         vp.reload_valuation_params()
 
 
+class IndustryMembershipEdits(_TempOverrides):
+    """开关类行业名单：逐行业撤销、逐行业标记已改、关了再开不留修改。"""
+
+    PATH = "cyclical.industries"
+
+    @staticmethod
+    def _item(catalog, industry, key="cyclical"):
+        ind = next(i for i in catalog["industries"] if i["industry_id"] == industry)
+        return ind, next(p for p in ind["params"] if p["key"] == key)
+
+    def test_undo_one_industry_restores_only_that_industry(self):
+        self.assertNotIn("software", vp.load_base_valuation_params()["cyclical"]["industries"])
+        cat.apply_param_change({"action": "membership", "path": self.PATH, "industry": "software", "member": True})
+        cat.apply_param_change({"action": "membership", "path": self.PATH, "industry": "chemicals", "member": False})
+        # 页面上的“撤销”：名单路径加行业，只恢复该行业
+        cat.apply_param_change({"action": "reset", "path": self.PATH, "industry": "software"})
+        cyc = vp.load_valuation_params()["cyclical"]["industries"]
+        self.assertNotIn("software", cyc)
+        self.assertNotIn("chemicals", cyc)
+        # 页面也可直接按原值发开关
+        _, item = self._item(cat.build_valuation_param_catalog(), "chemicals")
+        cat.apply_param_change({"action": "membership", "path": self.PATH, "industry": "chemicals", "member": item["base_value"]})
+        self.assertEqual(vp.load_param_overrides()["values"], {})
+        self.assertEqual(vp.load_valuation_params()["version"], vp.load_base_valuation_params()["version"])
+
+    def test_overridden_flag_and_count_are_per_industry(self):
+        cat.apply_param_change({"action": "membership", "path": self.PATH, "industry": "software", "member": True})
+        c = cat.build_valuation_param_catalog()
+        changed = [i["industry_id"] for i in c["industries"]
+                   if next(p for p in i["params"] if p["key"] == "cyclical")["overridden"]]
+        self.assertEqual(changed, ["software"])
+        self.assertEqual([i["industry_id"] for i in c["industries"] if i["overridden_count"]], ["software"])
+        ind, item = self._item(c, "software")
+        self.assertEqual((item["value"], item["base_value"], ind["overridden_count"]), (True, False, 1))
+
+    def test_switch_off_then_on_leaves_no_override(self):
+        base = list(vp.load_base_valuation_params()["cyclical"]["industries"])
+        first = base[0]
+        cat.apply_param_change({"action": "membership", "path": self.PATH, "industry": first, "member": False})
+        self.assertIn(self.PATH, vp.load_param_overrides()["values"])
+        cat.apply_param_change({"action": "membership", "path": self.PATH, "industry": first, "member": True})
+        self.assertEqual(vp.load_param_overrides()["values"], {})
+        self.assertEqual(vp.load_valuation_params()["cyclical"]["industries"], base)
+        self.assertFalse(any(i["overridden_count"] for i in cat.build_valuation_param_catalog()["industries"]))
+
+    def test_history_shows_chinese_label_and_membership_change(self):
+        cat.apply_param_change({"action": "membership", "path": self.PATH, "industry": "software", "member": True})
+        cat.apply_param_change({"action": "set", "path": "relative_multiple.by_industry.software", "value": 20.0})
+        c = cat.build_valuation_param_catalog()
+        latest, first = c["history"][0], c["history"][1]
+        name = self._item(c, "software")[0]["name_zh"]
+        self.assertEqual(latest["label"], f"{name} · 行业 EV/EBITDA 锚")
+        self.assertEqual((latest["before"], latest["after"]), (24.0, 20.0))
+        self.assertEqual(latest["unit"], "x")
+        self.assertEqual(first["label"], next(s["label"] for s in c["industry_param_specs"] if s["key"] == "cyclical"))
+        self.assertEqual(first["membership_changes"], [{"industry": name, "member": True}])
+        for h in c["history"]:
+            self.assertNotIn(".", h["label"].replace("EV/EBITDA", ""))
+
+    def test_errors_use_chinese_label_not_config_path(self):
+        cases = [
+            {"action": "set", "path": "discount.terminal_growth.US", "value": 0.2},
+            {"action": "set", "path": "forecast_years", "value": 7.5},
+            {"action": "set", "path": "growth.industry_bias_correction.enabled", "value": 1},
+        ]
+        for body in cases:
+            with self.subTest(body=body):
+                with self.assertRaises(ValueError) as ctx:
+                    cat.apply_param_change(body)
+                self.assertNotIn(body["path"], str(ctx.exception))
+                self.assertRegex(str(ctx.exception), r"[\u4e00-\u9fff]")
+
+    def test_integer_flag_from_base_value_type(self):
+        c = cat.build_valuation_param_catalog()
+        flags = {p["key"]: p["integer"] for p in c["common"]}
+        self.assertTrue(flags["forecast_years"])
+        self.assertTrue(flags["cyc_years"])
+        self.assertFalse(flags["terminal_growth_us"])
+        self.assertFalse(flags["industry_correction_on"])
+        self.assertFalse(next(s for s in c["industry_param_specs"] if s["key"] == "relative_multiple")["integer"])
+
+    def test_user_facing_sources_have_no_file_paths(self):
+        c = cat.build_valuation_param_catalog()
+        texts = [s["source"] for s in c["industry_param_specs"] + c["common"]] + [c["evidence"]["source"] or ""]
+        for t in texts:
+            self.assertNotRegex(t, r"scripts/|config/|data/|\.py|\.json|companyfacts", t)
+
+
 class HttpEndpoints(_TempOverrides):
     def test_get_and_post(self):
         sys.path.insert(0, str(PROJECT_ROOT / "scripts"))
