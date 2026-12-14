@@ -431,6 +431,22 @@ class TerminalValuationMixin:
                 "cash_and_equivalents", "total_debt", "free_cash_flow"))
             if fcf is None and filing["operating_cash_flow"] is not None and filing["capex"] is not None:
                 fcf = filing["operating_cash_flow"] - abs(filing["capex"])
+            # 最近四季营业利润被一次性费用（收购在研项目、无形资产减值）压到年报一半以下时，盈利锚改用年报全年数
+            ttm_anchor_diag = None
+            ttm_fb = load_valuation_params()["financial_basis"].get("ttm_earnings_anchor_fallback") or {}
+            annual_tbl = (dossier or {}).get("raw_financials_table") or {}
+            annual_op = annual_tbl.get("operating_income")
+            if (ttm_table and ttm_fb.get("enabled", True) and op_inc is not None and annual_op
+                    and annual_op > 0 and op_inc < float(ttm_fb.get("max_ratio", 0.7)) * annual_op):
+                fx_mult = float(nf.fx_multiplier or 1.0)
+                ttm_op_shown = op_inc
+                op_inc = float(annual_op) * fx_mult
+                if annual_tbl.get("net_income") is not None:
+                    net_inc = float(annual_tbl["net_income"]) * fx_mult
+                ttm_anchor_diag = (
+                    f"最近四个季度营业利润 {ttm_op_shown / 1e8:,.1f} 亿只有上一财年（{annual_tbl.get('period')}）"
+                    f"{op_inc / 1e8:,.1f} 亿的 {ttm_op_shown / op_inc:.0%}，多半是收购在研项目或减值等一次性费用；"
+                    "利润率、税后经营利润与再投资按上一财年全年数计，现金流仍按最近四个季度")
             # 银行、保险按剩余收益估值，不用自由现金流；年报多不单列资本开支，按经营现金流列示，仅作参考
             financial_cash_flow_note = None
             if fcf is None and is_financial_ind and filing["operating_cash_flow"] is not None:
@@ -541,6 +557,8 @@ class TerminalValuationMixin:
             valuation_diagnostics.append(jp_enrich_diag)
         if jp_split_diag:
             valuation_diagnostics.append(jp_split_diag)
+        if ttm_anchor_diag:
+            valuation_diagnostics.append(ttm_anchor_diag)
         pre_mcap_usd, fx_notice = usd_market_cap_for_size_tier(cur_price * shares, market, quotes_map)
         if pre_mcap_usd > 0 and adj_discount_rate is None:
             if fx_notice:
