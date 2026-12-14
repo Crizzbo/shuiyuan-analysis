@@ -329,6 +329,9 @@ class TerminalValuationMixin:
             adj_terminal_growth = _parse_adj_float("terminal_growth")
             adj_cash_flow = _parse_adj_float("cash_flow")
             adj_rf = _parse_adj_float("risk_free_rate")
+            # 手填贝塔须为正数（负贝塔会让股权成本低于无风险利率）
+            if adj_beta is not None and not 0.0 < adj_beta <= 5.0:
+                raise ValueError(f"贝塔须在 0 到 5 之间（填的是 {adj_beta:g}）")
         except ValueError as exc:
             return self.error_envelope("INVALID_VALUATION_ADJUSTMENT", str(exc), 400)
 
