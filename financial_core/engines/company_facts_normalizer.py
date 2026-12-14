@@ -27,6 +27,31 @@ VERIFIED_CORPORATE_SPLITS: Dict[str, Tuple[float, float, str]] = {
     "6762": (5.0, 800_000_000.0, "2024-10-01 东证 5:1 官方拆股"),
 }
 
+def registered_us_split(ticker: str, period_end: str, shares: float) -> Optional[Tuple[float, str]]:
+    """登记过的美股拆股（config/valuation_params.json corporate_actions.us_splits）：
+    最新财报期在生效日之前、股数仍是拆股前口径时返回 (比例, 说明)；否则 None。开关 corporate_actions.registered_splits。"""
+    cfg = load_valuation_params().get("corporate_actions") or {}
+    if not bool(cfg.get("registered_splits", False)):
+        return None
+    entry = (cfg.get("us_splits") or {}).get(ticker)
+    if not isinstance(entry, dict):
+        return None
+    try:
+        ratio = float(entry["ratio"])
+        effective = str(entry["effective"])
+        max_pre = float(entry["max_pre_split_shares"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if ratio <= 0 or shares > max_pre:
+        return None
+    period_day = str(period_end or "")[:10]
+    if len(period_day) == 10 and period_day[4] == "-" and period_day >= effective:
+        return None  # 财报期已在拆股之后，股数本来就是拆股后口径
+    after = shares * ratio
+    return ratio, (f"{effective} 起 {ratio:g} 拆 1：最新财报股数 {shares / 1e6:,.1f} 百万股是拆股前口径，"
+                   f"按拆股后 {after / 1e6:,.1f} 百万股计，与现价一致")
+
+
 _PRIOR_MONETARY_KEYS = (
     "revenue_prior",
     "gross_profit_prior",
@@ -373,6 +398,15 @@ def build_normalized_company_facts(
             if tbl.get("diluted_shares") is not None:
                 tbl["diluted_shares"] = shares
             jp_split_diag = f"已按 {sp_label} 比例校准稀释股本至拆股后口径 ({shares / 1e9:.2f}B 股)"
+    elif shares is not None and shares > 0 and mkt == "US":
+        us_split = registered_us_split(clean_tk, period_end, shares)
+        if us_split is not None:
+            ratio, note = us_split
+            shares = round(shares * ratio, 0)
+            for key in ("shares", "shares_outstanding", "diluted_shares"):
+                if tbl.get(key) is not None:
+                    tbl[key] = shares
+            jp_split_diag = note
 
     if (
         adr_cfg

@@ -188,6 +188,8 @@ COMMON_PARAMS: List[Dict[str, Any]] = [
      "unit": "", "doc": "leverage.moderate_uses_reported_growth_说明", "source": "方法设定"},
     {"key": "valuation_cap", "group": "折现与永续", "label": "市场估值回落参考价的折现率上限", "path": "market_normalized.discount_cap",
      "unit": "pct", "min": 0.05, "max": 0.3, "doc": "market_normalized.说明", "source": "方法设定"},
+    {"key": "registered_us_splits", "group": "数据清理", "label": "登记过的美股拆股按拆股后股数计", "path": "corporate_actions.registered_splits",
+     "unit": "", "doc": "corporate_actions.说明", "source": "公司拆股公告（闪迪 8 拆 1，2026-11-19 生效）"},
 ]
 
 
@@ -308,6 +310,7 @@ _PLAIN_PHRASES: Tuple[Tuple[str, str], ...] = (
      "可在本机运行重复新闻清理脚本清理（默认只列出，确认后才删除）"),
     ("一律过渡到永续增速加 fade_end_over_terminal", "一律过渡到永续增速加“第 6–10 年过渡终点高出永续增速”一项"),
     ("见 cyclical 节", "见周期行业一节"),
+    ("（不超过 max_pre_split_shares）", ""),
     ("补上板块查找与 mining", "补上板块查找与采矿"),
     ("设 enabled 为 false ", "关掉即"),
     ("enabled 设为 false ", "关掉即"),
