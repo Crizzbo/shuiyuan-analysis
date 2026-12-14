@@ -150,6 +150,9 @@ COMMON_PARAMS: List[Dict[str, Any]] = [
      "unit": "", "doc": "adr.block_unregistered_foreign_filers_说明", "source": "方法设定"},
     {"key": "adr_other_classes", "group": "境外公司", "label": "另有同权股份时按合计股数", "path": "adr.add_registered_other_share_classes",
      "unit": "", "doc": "adr.add_registered_other_share_classes_说明", "source": "Petrobras 2025 年 20-F 封面（普通股与优先股股数）"},
+    {"key": "skip_unmarked_screening_chunks", "group": "数据清理", "label": "未标明真实行情的初筛分块不进候选池",
+     "path": "data_hygiene.skip_unmarked_screening_chunks", "unit": "", "doc": "data_hygiene.skip_unmarked_screening_chunks_说明",
+     "source": "方法设定；旧分块的来历见 scripts/run_screening_universe_batch.py 与 scripts/generate_10k_universe_dossiers.py"},
     {"key": "valuation_cap", "group": "折现与永续", "label": "市场估值回落参考价的折现率上限", "path": "market_normalized.discount_cap",
      "unit": "pct", "min": 0.05, "max": 0.3, "doc": "market_normalized.说明", "source": "方法设定"},
 ]

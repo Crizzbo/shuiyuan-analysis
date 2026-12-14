@@ -127,6 +127,7 @@ class TestScreeningUniverseBatchPipeline(unittest.TestCase):
                     },
                 ],
             }
+            mock_results["input_mode"] = "REAL_OHLCV"
             res_file = results_dir / "screened_mock_chunk_001.json"
             res_file.write_text(json.dumps(mock_results), encoding="utf-8")
 
@@ -158,6 +159,49 @@ class TestScreeningUniverseBatchPipeline(unittest.TestCase):
             data = ScreeningCandidateRanker(data_root=tmp_root).aggregate_and_rank_candidates()
             self.assertEqual(data["source_result_chunks_count"], 0)
             self.assertEqual(data["tier0_pivot_ready_count"], 0)
+
+    def _write_unmarked_chunk(self, results_dir):
+        fake = {"chunk_name": "us_old.json", "market": "US", "records": [{
+            "ticker": "OLD", "market": "US", "company_name": "Old", "cik_or_code": "1",
+            "price_and_moving_averages": {"latest_price": 10.0},
+            "cycle_and_high_low_positions": {"gain_from_52w_low_pct": 50.0, "pullback_from_52w_high_pct": 5.0},
+            "volume_and_supply_dryup": {"dryup_ratio": 0.3},
+            "vcp_pattern_footprints": {"pivot_price": 10.5, "vcp_code": "x", "contraction_sequence": [24.0, 2.0]},
+            "sepa_qualification": {"decision_action": "Stage_2_Pivot_Ready", "business_rationale_zh": "旧模拟"},
+        }]}
+        (results_dir / "screened_us_old.json").write_text(json.dumps(fake), encoding="utf-8")
+
+    def test_ranker_skips_unmarked_legacy_chunks(self):
+        """没写明真实行情的旧分块（2026-11 以前的模拟批处理）不进候选池."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            results_dir = Path(tmpdir) / "screening" / "results"
+            results_dir.mkdir(parents=True, exist_ok=True)
+            self._write_unmarked_chunk(results_dir)
+            data = ScreeningCandidateRanker(data_root=Path(tmpdir)).aggregate_and_rank_candidates()
+            self.assertEqual(data["source_result_chunks_count"], 0)
+            self.assertEqual(data["tier0_pivot_ready_count"], 0)
+            self.assertEqual(data["skipped_unmarked_legacy_chunks_count"], 1)
+
+    def test_switch_off_restores_legacy_aggregation(self):
+        """data_hygiene.skip_unmarked_screening_chunks = false 时恢复旧做法."""
+        from unittest import mock
+
+        ranker_globals = ScreeningCandidateRanker.aggregate_and_rank_candidates.__globals__
+        with tempfile.TemporaryDirectory() as tmpdir, mock.patch.dict(
+            ranker_globals, {"_unmarked_chunk_policy": lambda: (False, {"REAL_OHLCV"})}
+        ):
+            results_dir = Path(tmpdir) / "screening" / "results"
+            results_dir.mkdir(parents=True, exist_ok=True)
+            self._write_unmarked_chunk(results_dir)
+            data = ScreeningCandidateRanker(data_root=Path(tmpdir)).aggregate_and_rank_candidates()
+            self.assertEqual(data["tier0_pivot_ready_count"], 1)
+
+    def test_default_policy_reads_config(self):
+        from finance_tools.screening.screening_candidate_ranker import _unmarked_chunk_policy
+
+        skip, modes = _unmarked_chunk_policy()
+        self.assertTrue(skip)
+        self.assertIn("REAL_OHLCV", modes)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-14.35",
+  "version": "2026-12-14.36",
   "说明": "个股现金流折现估值的全部假设参数（单一来源）。由 financial_core/engines/valuation_params.py 读取；估值结果与每日分析快照都记录本版本号。修改任何数值都必须同时升版本号。",
   "calibration_status": "部分校准（2026-12-04.5）：美股增长路径与三种情景改按 SEC 官方年报历史规律表（config/valuation_base_rates.json，含留出检验与幸存者偏差说明）；三种情景只改变经营结果，折现率与永续增速统一（2026-12-04.5 起，此前四项假设同向叠加使区间过宽）；中性公允价的风险溢价每日由全市场价格反推（只计官方财报的公司）；贝塔收缩、成熟期折现为方法修正；日股增长路径、杠杆与折现率加减项仍为旧经验值，未经回测拟合。2026-12-05.1 起周期行业不外推商品价格带来的营收增长、保守情景按周期中位现金流（见 cyclical 节，主观规则，非统计结果）。",
   "forecast_years": 10,
@@ -235,6 +235,13 @@
   "listing": {
     "block_non_common_securities": true,
     "block_non_common_securities_说明": "2026-12-14.16 起：美股代码按 SEC 代码规则识别为优先股、权证、单位、认购权的（如 BAC-PB、DUK-PA、T-PA）不估值，提示去看普通股（此前 BAC-PB 按美国银行普通股算出 27.7~58.8 的区间，25 美元的优先股显示为深度低估）。设为 false 恢复旧做法"
+  },
+  "data_hygiene": {
+    "说明": "旧的模拟数据怎么处理。初筛结果分块由 finance_tools/screening/screening_candidate_ranker.py 汇总成候选池。",
+    "skip_unmarked_screening_chunks": true,
+    "skip_unmarked_screening_chunks_说明": "2026-12-14.36 起：data/screening/results 下的初筛分块只有写明行情输入是真实日线（input_mode 在 verified_screening_input_modes 里）才进候选池。此前只跳过标了 SIMULATED_HASH 的分块，2026-11 以前没写标记的旧模拟分块仍会被汇总。设为 false 恢复旧做法",
+    "verified_screening_input_modes": ["REAL_OHLCV"],
+    "verified_screening_input_modes_说明": "算作真实行情输入的标记；初筛批处理以后写真实日线分块时写 input_mode = REAL_OHLCV"
   },
   "capital_structure": {
     "exclude_captive_finance_debt": true,
