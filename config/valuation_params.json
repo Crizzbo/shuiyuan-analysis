@@ -261,6 +261,8 @@
   },
   "capital_structure": {
     "exclude_captive_finance_debt": true,
+    "interest_addback_cap_at_debt_rate": true,
+    "interest_addback_cap_at_debt_rate_说明": "2026-12-14.37 起：现金流加回的税后利息，按不超过“有息负债 × 税前债务成本”的利息计。报表利息含金融子公司借款（迪尔金融）或其他不计入有息负债的利息时，全额加回会把没扣的债务的利息也算成股东现金。设为 false 恢复旧做法：全额加回",
     "说明": "2026-12-14.35 起：汽车公司旗下金融子公司（GM Financial）的借款用于发放车贷和经营租赁，由对应应收款偿还，算净负债时从合并有息负债里扣除（登记与年报出处见 config/captive_finance_debt.json）。此前把 1,140 亿美元金融借款当成制造业务负债，净负债/市值 140%，触发高杠杆下调永续增速、抬高债务成本。设为 false 恢复旧做法"
   },
   "adr": {

@@ -953,7 +953,18 @@ class TerminalValuationMixin:
         after_tax_interest = 0.0
         if (not use_residual_income and adj_cash_flow is None and raw_int_exp is not None and raw_int_exp > 0
                 and debt is not None and debt > 0):
-            after_tax_interest = round(raw_int_exp * (1.0 - tax_rate), 2)
+            addback_int = raw_int_exp
+            # 利息费用里含金融子公司、客户存款等不在有息负债里的利息时，加回不超过“有息负债 × 税前债务成本”
+            # （capital_structure.interest_addback_cap_at_debt_rate）
+            int_cap = debt * cost_of_debt
+            if (load_valuation_params().get("capital_structure") or {}).get("interest_addback_cap_at_debt_rate", True) \
+                    and raw_int_exp > int_cap > 0:
+                addback_int = int_cap
+                valuation_diagnostics.append(
+                    f"报表利息 {currency_symbol}{raw_int_exp / 1e9:.2f}B 高于有息负债 {currency_symbol}{debt / 1e9:.2f}B × "
+                    f"债务成本 {cost_of_debt * 100:.2f}%，多出的部分多半是金融子公司或其他负债的利息；只加回后者"
+                )
+            after_tax_interest = round(addback_int * (1.0 - tax_rate), 2)
             valuation_diagnostics.append(
                 f"现金流加回税后利息 {currency_symbol}{after_tax_interest / 1e9:.2f}B（利息费用按税率 {tax_rate * 100:.0f}% 扣税后），"
                 "因为后面会整体扣掉净负债，避免利息和债务各扣一次"
