@@ -148,9 +148,14 @@ class TestFadeEnd(unittest.TestCase):
         self.assertAlmostEqual(old[-1], 0.025)
         self.assertAlmostEqual(new[-1], 0.035)
 
-    def test_default_config_keeps_old_path(self):
-        self.assertEqual(float(vcb.load_valuation_params()["growth"]["fade_end_over_terminal"]), 0.0)
-        out = _scenarios(rev_cagr=0.08)
+    def test_zero_keeps_old_path(self):
+        from unittest.mock import patch
+        import copy
+
+        params = copy.deepcopy(vcb.load_valuation_params())
+        params["growth"]["fade_end_over_terminal"] = 0.0
+        with patch.object(vcb, "load_valuation_params", return_value=params):
+            out = _scenarios(rev_cagr=0.08)
         self.assertAlmostEqual(out["growth_drivers"]["base"]["revenue_growth"][-1], out["base_terminal_growth"], places=4)
 
     def test_switch_moves_year_10_only(self):
@@ -160,7 +165,10 @@ class TestFadeEnd(unittest.TestCase):
         params = copy.deepcopy(vcb.load_valuation_params())
         params["growth"]["fade_end_over_terminal"] = 0.01
         diags = []
-        old = _scenarios(rev_cagr=0.08)
+        off = copy.deepcopy(params)
+        off["growth"]["fade_end_over_terminal"] = 0.0
+        with patch.object(vcb, "load_valuation_params", return_value=off):
+            old = _scenarios(rev_cagr=0.08)
         with patch.object(vcb, "load_valuation_params", return_value=params):
             new = _scenarios(rev_cagr=0.08, diagnostics=diags)
         o, n = old["growth_drivers"]["base"]["revenue_growth"], new["growth_drivers"]["base"]["revenue_growth"]
@@ -168,6 +176,11 @@ class TestFadeEnd(unittest.TestCase):
         self.assertAlmostEqual(n[-1], new["base_terminal_growth"] + 0.01, places=4)
         self.assertEqual(new["base_terminal_growth"], old["base_terminal_growth"])
         self.assertTrue(any("第 11 年起按永续增速" in d for d in diags))
+        # 市场隐含增速反推用同形路径：过渡终点跟着开关走
+        self.assertEqual(new["fade_end_over_terminal"], 0.01)
+        self.assertEqual(old["fade_end_over_terminal"], 0.0)
+        self.assertAlmostEqual(vcb._implied_path(0.08, 0.025, 10, 0.035)[-1], 0.035)
+        self.assertAlmostEqual(vcb._implied_path(0.08, 0.025, 10)[-1], 0.025)
 
 
 class TestRevenueGrowthByMargin(unittest.TestCase):

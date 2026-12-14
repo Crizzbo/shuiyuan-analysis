@@ -357,6 +357,7 @@ def build_growth_and_discount_scenarios(
         normalized_r = round(max(base_r, min(cap, max(long_run_wacc, asset_floor))), 4)
         normalized_terminal_r = round(max(base_terminal_r, min(cap, max(base_term_g + gap, long_run_terminal_wacc, asset_floor))), 4)
     drivers: Dict[str, Any] = {}
+    fade_spread = 0.0
     if use_base_rates:
         terminal = {"conservative": cons_term_g, "base": base_term_g, "optimistic": opt_term_g}
         revenue_quantile: Dict[str, Any] = dict(SCENARIO_QUANTILE)
@@ -423,6 +424,7 @@ def build_growth_and_discount_scenarios(
         "normalized_discount_rate": normalized_r,
         "normalized_terminal_discount_rate": normalized_terminal_r,
         "growth_drivers": drivers,
+        "fade_end_over_terminal": fade_spread,
         "is_cyclical": is_cyclical,
         "cons_cash_flow": mid_cycle_cash_flow if (is_cyclical and mid_cycle_cash_flow) else None,
         "cyclical_current_weight_in_base": (
@@ -492,11 +494,12 @@ def _dcf_value(calc_fn: Callable[[str, Dict[str, Any]], Dict[str, Any]], growth:
     return float(calc_fn("multistage_dcf", {"growth_rates": growth, "scope": "FCFF", **kw})["result"]["value_per_share"])
 
 
-def _implied_path(g: float, terminal_growth: float, horizon: int) -> List[float]:
-    """前 5 年每年增长 g，第 6 年起直线过渡到永续增速（与历史规律路径同形）。"""
+def _implied_path(g: float, terminal_growth: float, horizon: int, fade_end: Optional[float] = None) -> List[float]:
+    """前 5 年每年增长 g，第 6 年起直线过渡到永续增速或 fade_end（与历史规律路径同形）。"""
     head = min(5, horizon)
     tail = horizon - head
-    return [g] * head + [g + (terminal_growth - g) * k / tail for k in range(1, tail + 1)]
+    target = terminal_growth if fade_end is None else fade_end
+    return [g] * head + [g + (target - g) * k / tail for k in range(1, tail + 1)]
 
 
 def solve_implied_growth(
@@ -505,6 +508,7 @@ def solve_implied_growth(
     cur_price: float,
     horizon: int,
     terminal_growth: float,
+    fade_end: Optional[float] = None,
     **dcf_kw: Any,
 ) -> Tuple[Optional[float], str]:
     """反推现价要求的未来 5 年现金流年均增速（折现率、永续增速与中性情景相同）。
@@ -514,7 +518,7 @@ def solve_implied_growth(
     lo, hi = IMPLIED_GROWTH_BOUNDS
 
     def value(g: float) -> float:
-        return _dcf_value(calc_fn, _implied_path(g, terminal_growth, horizon), terminal_growth=terminal_growth, **dcf_kw)
+        return _dcf_value(calc_fn, _implied_path(g, terminal_growth, horizon, fade_end), terminal_growth=terminal_growth, **dcf_kw)
 
     if cur_price >= value(hi):
         return None, "ABOVE_RANGE"
@@ -748,6 +752,7 @@ def execute_corridor_valuation(
         # 以中性情景的现金流为起点、同一折现口径反推：现价与三个情景价格都换算成“等效 5 年增速”
         solve_kw = dict(
             horizon=len(base_g), terminal_growth=base_tg, cash_flow=base_cash_flow, discount_rate=base_r,
+            fade_end=(round(base_tg + scenarios["fade_end_over_terminal"], 4) if scenarios.get("fade_end_over_terminal") else None),
             terminal_discount_rate=scenarios["base_terminal_discount_rate"], shares=shares,
             net_debt=float(net_debt or 0.0) + float(other_claims or 0.0),
             **reinvest_kw(None, len(base_g)),
