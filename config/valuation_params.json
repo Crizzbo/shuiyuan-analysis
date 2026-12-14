@@ -12,6 +12,7 @@
     "cap_conversion_at_start_after_add_back": true
   },
   "owner_fcf": {
+    "deduct_recurring_intangible_capex": {"enabled": true, "years": 3, "max_to_min": 2.0, "说明": "2026-12-14.37 起：近 3 年年报每年都有无形资产投入、最大不超过最小的 2 倍时（康卡斯特软件开发每年约 26 亿到 33 亿美元），当作维持业务的支出从现金流里扣，不再要求折旧超过资本开支 3.5 倍。频谱、牌照这类一次性收购金额忽大忽小，不算。enabled 设为 false 恢复旧做法"},
     "说明": "股东自由现金流校准的阈值（2026-12-14.10 起从代码移入参数文件，数值未变，主观规则，非统计结果）。依次：折旧摊销超过资本开支 intangible_trigger_depreciation_to_capex 倍时扣经常性无形资产投入；股权激励超过自由现金流 sbc_deduct_above_fcf_share 时全额扣减（2026-12-14.11 起为 0，即一律全额扣减：股权激励是给员工的真实成本，原 18% 门槛使相近公司估值跨门槛相差近两成；市场校准用同一现金流，同样扣减）；扣完仍超过净利润 maintenance_capex.skip_when_fcf_over_net_income 倍、且折旧摊销低于自由现金流 converge_depreciation_below_fcf_share 时，按 max(净利润 × converge_net_income_multiple + 折旧超出资本开支部分, 净利润 × converge_net_income_floor_multiple) 收敛。",
     "intangible_trigger_depreciation_to_capex": 3.5,
     "sbc_deduct_above_fcf_share": 0.0,

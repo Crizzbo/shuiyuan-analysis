@@ -73,12 +73,15 @@ def calibrate_owner_fcf(
     sbc: Optional[float],
     currency_symbol: str,
     diagnostics: List[str],
+    intangible_recurring: bool = False,
 ) -> Tuple[float, bool, bool]:
     """股东自由现金流校准，依次：扣无形资产投入 → 扣股权激励 → 单期营运资金扰动向净利润收敛.
 
     先扣股权激励再判断是否收敛（2026-12-06 起）：股权激励是已知的非现金成本，扣掉后仍远超净利润的部分才算营运资金扰动；
     收敛锚用的净利润里已含股权激励费用，所以收敛后不会再扣一次。
     阈值见参数 owner_fcf；收敛倍数与扩张期资本开支规则共用 maintenance_capex.skip_when_fcf_over_net_income。
+    intangible_recurring：近几年每年都有、金额稳定的无形资产投入（如康卡斯特的软件开发），不看折旧与资本开支之比也扣
+    （owner_fcf.deduct_recurring_intangible_capex，由调用方按年报历史判断）。
     """
     params = load_valuation_params()
     rules = params["owner_fcf"]
@@ -92,8 +95,9 @@ def calibrate_owner_fcf(
     if (
         intangible_capex is not None
         and intangible_capex > 0
-        and depreciation is not None
-        and depreciation > abs(capex or 0.0) * rules["intangible_trigger_depreciation_to_capex"]
+        and (intangible_recurring
+             or (depreciation is not None
+                 and depreciation > abs(capex or 0.0) * rules["intangible_trigger_depreciation_to_capex"]))
         and out_fcf > intangible_capex
     ):
         out_fcf = round(out_fcf - intangible_capex, 2)

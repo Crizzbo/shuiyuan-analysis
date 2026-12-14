@@ -245,6 +245,20 @@ class TerminalValuationMixin:
         )
         return True
 
+    def _recurring_intangible_capex(self, ticker: str, market: str) -> bool:
+        """近几年年报每年都有无形资产投入、最大不超过最小的若干倍（owner_fcf.deduct_recurring_intangible_capex）。
+
+        经常性的软件开发、平台投入是维持业务的支出；一次性的频谱、牌照收购金额忽大忽小，不算。"""
+        cfg = load_valuation_params()["owner_fcf"].get("deduct_recurring_intangible_capex") or {}
+        if market != "US" or not cfg.get("enabled"):
+            return False
+        years = int(cfg.get("years", 3))
+        history, _ = load_sec_history_and_quarter(self.data_dir, ticker, max_years=years)
+        values = [r.get("intangible_capex") for r in history][-years:]
+        if len(values) < years or any(not isinstance(v, (int, float)) or v <= 0 for v in values):
+            return False
+        return max(values) <= min(values) * float(cfg.get("max_to_min", 2.0))
+
     def _mid_cycle_cash_flow(
         self, ticker: str, market: str, industry_id: str, current_fcf: float, currency_symbol: str, diagnostics: list,
         *, is_cyclical: Optional[bool] = None, owner_adjustment: float = 0.0, current_weight: Optional[float] = None,
@@ -639,6 +653,7 @@ class TerminalValuationMixin:
             capex=raw_capex_val,
             intangible_capex=nf.intangible_capex,
             sbc=nf.stock_based_compensation,
+            intangible_recurring=self._recurring_intangible_capex(clean_ticker, market),
             currency_symbol=currency_symbol,
             diagnostics=valuation_diagnostics,
         )

@@ -166,6 +166,8 @@ COMMON_PARAMS: List[Dict[str, Any]] = [
      "unit": "", "doc": "financial_basis.suite_financials_use_operating_cash_flow_说明", "source": "方法设定（与个股估值页同一做法）"},
     {"key": "quarter_sti", "group": "数据清理", "label": "年报缺短期投资时用季报数", "path": "data_hygiene.quarter_short_term_investments_when_annual_missing",
      "unit": "", "doc": "data_hygiene.quarter_short_term_investments_when_annual_missing_说明", "source": "英伟达 2026 年季报（SEC 官方季报财务数据）"},
+    {"key": "recurring_intangible_capex", "group": "现金流", "label": "每年都有的无形资产投入从现金流里扣", "path": "owner_fcf.deduct_recurring_intangible_capex.enabled",
+     "unit": "", "doc": "owner_fcf.deduct_recurring_intangible_capex.说明", "source": "康卡斯特年报（SEC 官方年报无形资产投入）"},
     {"key": "core_lines_same_period_only", "group": "现金流", "label": "利润、现金流、存货、股数只认当期", "path": "financial_basis.core_lines_same_period_only",
      "unit": "", "doc": "financial_basis.core_lines_same_period_only_说明", "source": "迪尔 2025 财年年报（SEC 官方年报财务数据未单列营业利润）"},
     {"key": "ttm_anchor_fallback", "group": "现金流", "label": "近四季利润被一次性费用压低时改用年报", "path": "financial_basis.ttm_earnings_anchor_fallback.enabled",
