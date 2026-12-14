@@ -15,6 +15,7 @@ from .base_rate_paths import (
     borrowed_dispersion_paths,
     cash_flow_growth_rates,
     conversion_path,
+    margin_tier_label,
     revenue_growth_path,
 )
 from .valuation_params import load_valuation_params, pick_by_membership
@@ -357,14 +358,18 @@ def build_growth_and_discount_scenarios(
         decline = grow["declining_survivorship_discount"]
         if raw_rev_cagr < decline["trailing_cagr_below"]:
             revenue_quantile["base"] = decline["base_revenue_quantile_weights"]
+        # 营收增速按营业利润率分档查表（growth.revenue_growth_by_margin，2026-12-14.21 起用户定）
+        margin = (op_inc / rev) if (grow.get("revenue_growth_by_margin") and rev and rev > 0 and op_inc is not None) else None
         paths = {s: _base_rate_scenario(raw_rev_cagr, start_conversion, revenue_quantile[s], SCENARIO_QUANTILE[s],
-                                        terminal[s], params["forecast_years"], cap_conversion_at_start)
+                                        terminal[s], params["forecast_years"], cap_conversion_at_start, margin)
                  for s in SCENARIO_QUANTILE}
         cons_rates, base_rates, opt_rates = (paths[s]["cash_flow_growth"] for s in ("conservative", "base", "optimistic"))
         drivers = {s: {k: v for k, v in p.items() if k != "cash_flow_growth"} for s, p in paths.items()}
         base_path = drivers["base"]
         diagnostics.append(
-            f"增长路径按官方年报历史规律：近 3 年营收增速 {raw_rev_cagr * 100:.1f}% 的同类公司，之后 5 年营收增速中位 "
+            f"增长路径按官方年报历史规律：近 3 年营收增速 {raw_rev_cagr * 100:.1f}% "
+            + (f"、营业利润率 {margin * 100:.1f}%（{margin_tier_label(margin)}档）" if margin is not None else "")
+            + f"的同类公司，之后 5 年营收增速中位 "
             f"{base_path['revenue_growth'][0] * 100:.1f}%（保守 {drivers['conservative']['revenue_growth'][0] * 100:.1f}% / "
             f"乐观 {drivers['optimistic']['revenue_growth'][0] * 100:.1f}%）"
             + (
@@ -423,13 +428,14 @@ def _base_rate_scenario(
     terminal_growth: float,
     horizon: int,
     cap_conversion_at_start: bool = False,
+    operating_margin: Optional[float] = None,
 ) -> Dict[str, Any]:
     """一个情景的营收增速、现金转化率与合成后的现金流增速。
 
     转化率路径使某年现金流增速超出计算器允许范围（±95%）时，该情景不做转化率回归。
     cap_conversion_at_start：已按折旧加回扩张期资本开支时，转化率路径不高于当年值（历史规律里的回升含资本开支回落，不重复计入）。
     """
-    revenue = revenue_growth_path(trailing_cagr, revenue_quantile, terminal_growth, horizon)
+    revenue = revenue_growth_path(trailing_cagr, revenue_quantile, terminal_growth, horizon, operating_margin)
     conversions = conversion_path(start_conversion, conversion_quantile, horizon) if start_conversion is not None else None
     if conversions is not None and cap_conversion_at_start:
         conversions = [min(c, start_conversion) for c in conversions]

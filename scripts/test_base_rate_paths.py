@@ -138,6 +138,68 @@ class TestScenarioBuilder(unittest.TestCase):
         self.assertEqual(vcb._driver_fields(None), {})
 
 
+class TestRevenueGrowthByMargin(unittest.TestCase):
+    """营收增速按营业利润率分档（valuation_params.growth.revenue_growth_by_margin，2026-12-14.21 起）。"""
+
+    def test_section_structure(self):
+        section = brp.load_base_rates()["revenue_growth_by_margin"]
+        tiers = section["tiers"]
+        self.assertEqual(len(tiers), len(section["margin_edges"]) + 1)
+        self.assertEqual([t["margin"] for t in tiers], sorted(t["margin"] for t in tiers))
+        for tier in tiers:
+            self.assertEqual(len(tier["next_5y_cagr"]), len(brp.load_base_rates()["revenue_growth"]["trailing_cagr_edges"]) + 1)
+            for row in tier["next_5y_cagr"]:
+                self.assertLessEqual(row["p25"], row["p50"])
+                self.assertLessEqual(row["p50"], row["p75"])
+        self.assertIn("by_margin", section["holdout_check"])
+
+    def test_no_cliff_across_margin_edges(self):
+        for edge in brp.load_base_rates()["revenue_growth_by_margin"]["margin_edges"]:
+            below = brp.revenue_growth_path(0.08, "p50", 0.025, 10, edge - 0.001)[0]
+            above = brp.revenue_growth_path(0.08, "p50", 0.025, 10, edge + 0.001)[0]
+            self.assertLess(abs(above - below), 0.002, msg=f"利润率边界 {edge} 处跳变")
+
+    def test_without_margin_uses_pooled_table(self):
+        rows = brp.load_base_rates()["revenue_growth"]["next_5y_cagr"]
+        self.assertAlmostEqual(brp.revenue_growth_path(rows[3]["trailing"], "p50", 0.025, 10)[0], rows[3]["p50"])
+
+    def test_valuation_and_calibration_share_algorithm(self):
+        section = brp.load_base_rates()["revenue_growth_by_margin"]
+        for trailing, margin in ((0.03, 0.05), (0.12, 0.15), (0.35, 0.30)):
+            self.assertAlmostEqual(brp.revenue_growth_path(trailing, "p50", 0.025, 10, margin)[0],
+                                   cal.predict_by_margin(section, trailing, margin))
+
+    def test_switch_controls_builder(self):
+        from unittest.mock import patch
+        import copy
+
+        params = copy.deepcopy(vcb.load_valuation_params())
+        diags_on = []
+        _scenarios(rev_cagr=0.12, diagnostics=diags_on)
+        self.assertTrue(any("营业利润率 20.0%（高档）" in d for d in diags_on))
+        params["growth"]["revenue_growth_by_margin"] = False
+        diags_off = []
+        with patch.object(vcb, "load_valuation_params", return_value=params):
+            off = _scenarios(rev_cagr=0.12, diagnostics=diags_off)
+        self.assertFalse(any("档）" in d for d in diags_off))
+        rows = brp.load_base_rates()["revenue_growth"]["next_5y_cagr"]
+        pooled = brp._interp(0.12, [r["trailing"] for r in rows], [r["p50"] for r in rows])
+        self.assertAlmostEqual(off["growth_drivers"]["base"]["revenue_growth"][0], round(pooled, 4))
+
+    def test_calibration_tiers_and_fallback(self):
+        growths = [-0.08, -0.02, 0.03, 0.07, 0.15, 0.30, 0.50]
+        high = [_history(g, margin_pct=25.0) for g in growths]
+        pairs = cal.margin_pairs(high + [_history(0.04, margin_pct=5.0), _history(0.04, margin_pct=15.0)])
+        self.assertEqual({round(p[3], 2) for p in pairs}, {0.05, 0.15, 0.25})
+        table = cal.margin_table(pairs + cal.margin_pairs(high) * 9)
+        self.assertEqual(len(table["tiers"]), len(cal.MARGIN_EDGES) + 1)
+        low_rows = table["tiers"][0]["next_5y_cagr"]
+        high_rows = table["tiers"][-1]["next_5y_cagr"]
+        # 低档、中档各只有一家公司：样本不足的格子退回合并表；高档每格样本够，不退回
+        self.assertTrue(all(r.get("pooled_fallback") for r in low_rows))
+        self.assertFalse(any(r.get("pooled_fallback") for r in high_rows))
+
+
 def _history(growth, years=12, margin_pct=20.0, fcf_margin_pct=12.0):
     revenue, rows = 1000.0, []
     for i in range(years):

@@ -42,15 +42,37 @@ def _interp(x: float, xs: Sequence[float], ys: Sequence[float]) -> float:
     return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
 
 
+def _growth_at(trailing_cagr: float, quantile: str, operating_margin: Optional[float]) -> float:
+    """之后 5 年营收增速的分位。给出营业利润率且表里有分档一节时，档内按近 3 年增速插值、档间按利润率插值
+    （与 scripts/calibrate_growth_base_rates.py 的 predict_by_margin 同一算法）；否则用不分档的表。"""
+    table = load_base_rates()
+    section = table.get("revenue_growth_by_margin") if operating_margin is not None else None
+    if not section:
+        rows = table["revenue_growth"]["next_5y_cagr"]
+        return _interp(trailing_cagr, [r["trailing"] for r in rows], [r[quantile] for r in rows])
+    tiers = section["tiers"]
+    values = [
+        _interp(trailing_cagr, [r["trailing"] for r in t["next_5y_cagr"]], [r[quantile] for r in t["next_5y_cagr"]])
+        for t in tiers
+    ]
+    return _interp(operating_margin, [t["margin"] for t in tiers], values)
+
+
+def margin_tier_label(operating_margin: float) -> str:
+    """营业利润率所在的档（低/中/高），边界见历史规律表 revenue_growth_by_margin.margin_edges。"""
+    edges = (load_base_rates().get("revenue_growth_by_margin") or {}).get("margin_edges") or [0.10, 0.20]
+    return ("低", "中", "高")[min(2, bisect_right(edges, operating_margin))]
+
+
 def revenue_growth_path(
-    trailing_cagr: float, quantile: Union[str, Mapping[str, float]], terminal_growth: float, horizon: int
+    trailing_cagr: float, quantile: Union[str, Mapping[str, float]], terminal_growth: float, horizon: int,
+    operating_margin: Optional[float] = None,
 ) -> List[float]:
     """第 1–5 年：同类公司之后 5 年实际营收增速的分位（在相邻分组间按近 3 年增速插值）；
-    第 6 年起直线过渡，最后一年等于永续增速。quantile 可为单个分位，或 {分位: 权重} 的加权组合。"""
-    rows = load_base_rates()["revenue_growth"]["next_5y_cagr"]
+    第 6 年起直线过渡，最后一年等于永续增速。quantile 可为单个分位，或 {分位: 权重} 的加权组合。
+    operating_margin 给出时按营业利润率分档的表查（valuation_params.growth.revenue_growth_by_margin）。"""
     weights = {quantile: 1.0} if isinstance(quantile, str) else dict(quantile)
-    xs = [r["trailing"] for r in rows]
-    g = sum(w * _interp(trailing_cagr, xs, [r[q] for r in rows]) for q, w in weights.items()) / sum(weights.values())
+    g = sum(w * _growth_at(trailing_cagr, q, operating_margin) for q, w in weights.items()) / sum(weights.values())
     explicit = min(EXPLICIT_YEARS, horizon)
     remaining = horizon - explicit
     return [g] * explicit + [g + (terminal_growth - g) * k / remaining for k in range(1, remaining + 1)]
