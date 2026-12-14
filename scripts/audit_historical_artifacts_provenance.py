@@ -64,7 +64,7 @@ def audit_historical_artifacts():
             "total_files": len(chunk_files),
             "provenance": "scripts/generate_10k_universe_dossiers.py",
             "classification": "SYNTHETIC_MOCK_QUARANTINED",
-            "action": "标记为合成演示分块，严禁作为正式投研底账"
+            "action": "标记为合成演示分块，严禁作为正式投研底账；示例金额与猜测行业已于 2026-12-14 清空，只留代码、名称、市场与登记号（scripts/clear_synthetic_universe_chunk_amounts.py）"
         })
 
     # 2. 检查经核实官方底账
