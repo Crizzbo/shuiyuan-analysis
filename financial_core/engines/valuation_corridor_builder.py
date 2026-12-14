@@ -360,8 +360,12 @@ def build_growth_and_discount_scenarios(
             revenue_quantile["base"] = decline["base_revenue_quantile_weights"]
         # 营收增速按营业利润率分档查表（growth.revenue_growth_by_margin，2026-12-14.21 起用户定）
         margin = (op_inc / rev) if (grow.get("revenue_growth_by_margin") and rev and rev > 0 and op_inc is not None) else None
+        # 第 6–10 年过渡终点 = 永续增速 + fade_end_over_terminal（growth 一节；0 为旧做法：直接过渡到永续增速）
+        fade_spread = float(grow.get("fade_end_over_terminal") or 0.0)
+        fade_end = {s: round(terminal[s] + fade_spread, 4) if fade_spread > 0 else None for s in SCENARIO_QUANTILE}
         paths = {s: _base_rate_scenario(raw_rev_cagr, start_conversion, revenue_quantile[s], SCENARIO_QUANTILE[s],
-                                        terminal[s], params["forecast_years"], cap_conversion_at_start, margin)
+                                        terminal[s], params["forecast_years"], cap_conversion_at_start, margin,
+                                        fade_end[s])
                  for s in SCENARIO_QUANTILE}
         cons_rates, base_rates, opt_rates = (paths[s]["cash_flow_growth"] for s in ("conservative", "base", "optimistic"))
         drivers = {s: {k: v for k, v in p.items() if k != "cash_flow_growth"} for s, p in paths.items()}
@@ -376,6 +380,10 @@ def build_growth_and_discount_scenarios(
                 f"；现金转化率由当年 {start_conversion:.2f} 逐年过渡到第 10 年 {base_path['fcf_conversion'][-1]:.2f}"
                 + ("（已按折旧加回扩张期资本开支，转化率只回落不回升，避免重复计入资本开支回落）" if cap_conversion_at_start else "")
                 if base_path["fcf_conversion"] else "；当年现金转化率不适用回归（自由现金流基数过低或营业利润率过低），现金流随营收增长"
+            )
+            + (
+                f"；第 6–10 年营收增速过渡到 {fade_end['base'] * 100:.1f}%（永续增速加 {fade_spread * 100:.1f} 个百分点），第 11 年起按永续增速"
+                if fade_end["base"] is not None else ""
             )
         )
         if revenue_quantile["base"] is not SCENARIO_QUANTILE["base"]:
@@ -429,13 +437,14 @@ def _base_rate_scenario(
     horizon: int,
     cap_conversion_at_start: bool = False,
     operating_margin: Optional[float] = None,
+    fade_end: Optional[float] = None,
 ) -> Dict[str, Any]:
     """一个情景的营收增速、现金转化率与合成后的现金流增速。
 
     转化率路径使某年现金流增速超出计算器允许范围（±95%）时，该情景不做转化率回归。
     cap_conversion_at_start：已按折旧加回扩张期资本开支时，转化率路径不高于当年值（历史规律里的回升含资本开支回落，不重复计入）。
     """
-    revenue = revenue_growth_path(trailing_cagr, revenue_quantile, terminal_growth, horizon, operating_margin)
+    revenue = revenue_growth_path(trailing_cagr, revenue_quantile, terminal_growth, horizon, operating_margin, fade_end)
     conversions = conversion_path(start_conversion, conversion_quantile, horizon) if start_conversion is not None else None
     if conversions is not None and cap_conversion_at_start:
         conversions = [min(c, start_conversion) for c in conversions]

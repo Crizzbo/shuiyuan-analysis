@@ -138,6 +138,38 @@ class TestScenarioBuilder(unittest.TestCase):
         self.assertEqual(vcb._driver_fields(None), {})
 
 
+class TestFadeEnd(unittest.TestCase):
+    """第 6–10 年过渡终点（valuation_params.growth.fade_end_over_terminal，2026-12-14.23 起，默认 0 为旧做法）。"""
+
+    def test_path_ends_at_fade_end(self):
+        old = brp.revenue_growth_path(0.08, "p50", 0.025, 10)
+        new = brp.revenue_growth_path(0.08, "p50", 0.025, 10, fade_end=0.035)
+        self.assertEqual(old[:5], new[:5])
+        self.assertAlmostEqual(old[-1], 0.025)
+        self.assertAlmostEqual(new[-1], 0.035)
+
+    def test_default_config_keeps_old_path(self):
+        self.assertEqual(float(vcb.load_valuation_params()["growth"]["fade_end_over_terminal"]), 0.0)
+        out = _scenarios(rev_cagr=0.08)
+        self.assertAlmostEqual(out["growth_drivers"]["base"]["revenue_growth"][-1], out["base_terminal_growth"], places=4)
+
+    def test_switch_moves_year_10_only(self):
+        from unittest.mock import patch
+        import copy
+
+        params = copy.deepcopy(vcb.load_valuation_params())
+        params["growth"]["fade_end_over_terminal"] = 0.01
+        diags = []
+        old = _scenarios(rev_cagr=0.08)
+        with patch.object(vcb, "load_valuation_params", return_value=params):
+            new = _scenarios(rev_cagr=0.08, diagnostics=diags)
+        o, n = old["growth_drivers"]["base"]["revenue_growth"], new["growth_drivers"]["base"]["revenue_growth"]
+        self.assertEqual(o[:5], n[:5])
+        self.assertAlmostEqual(n[-1], new["base_terminal_growth"] + 0.01, places=4)
+        self.assertEqual(new["base_terminal_growth"], old["base_terminal_growth"])
+        self.assertTrue(any("第 11 年起按永续增速" in d for d in diags))
+
+
 class TestRevenueGrowthByMargin(unittest.TestCase):
     """营收增速按营业利润率分档（valuation_params.growth.revenue_growth_by_margin，2026-12-14.21 起）。"""
 

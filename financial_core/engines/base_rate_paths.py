@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Union
 
 BASE_RATES_PATH = Path(__file__).resolve().parents[2] / "config" / "valuation_base_rates.json"
 SCENARIO_QUANTILE = {"conservative": "p25", "base": "p50", "optimistic": "p75"}
-EXPLICIT_YEARS = 5  # 前 5 年用统计增速，之后直线过渡到永续增速
+EXPLICIT_YEARS = 5  # 前 5 年用统计增速，之后直线过渡到永续增速（或 fade_end）
 
 
 @lru_cache(maxsize=1)
@@ -66,16 +66,18 @@ def margin_tier_label(operating_margin: float) -> str:
 
 def revenue_growth_path(
     trailing_cagr: float, quantile: Union[str, Mapping[str, float]], terminal_growth: float, horizon: int,
-    operating_margin: Optional[float] = None,
+    operating_margin: Optional[float] = None, fade_end: Optional[float] = None,
 ) -> List[float]:
     """第 1–5 年：同类公司之后 5 年实际营收增速的分位（在相邻分组间按近 3 年增速插值）；
     第 6 年起直线过渡，最后一年等于永续增速。quantile 可为单个分位，或 {分位: 权重} 的加权组合。
-    operating_margin 给出时按营业利润率分档的表查（valuation_params.growth.revenue_growth_by_margin）。"""
+    operating_margin 给出时按营业利润率分档的表查（valuation_params.growth.revenue_growth_by_margin）。
+    fade_end 给出时第 6–10 年改为直线过渡到 fade_end（valuation_params.growth.fade_end_over_terminal），永续期仍按永续增速。"""
     weights = {quantile: 1.0} if isinstance(quantile, str) else dict(quantile)
     g = sum(w * _growth_at(trailing_cagr, q, operating_margin) for q, w in weights.items()) / sum(weights.values())
     explicit = min(EXPLICIT_YEARS, horizon)
     remaining = horizon - explicit
-    return [g] * explicit + [g + (terminal_growth - g) * k / remaining for k in range(1, remaining + 1)]
+    target = terminal_growth if fade_end is None else fade_end
+    return [g] * explicit + [g + (target - g) * k / remaining for k in range(1, remaining + 1)]
 
 
 def conversion_path(start_conversion: float, quantile: str, horizon: int) -> List[float]:
