@@ -475,13 +475,18 @@ def _driver_fields(driver: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
-def _reinvestment_fields(info: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """中性情景终值现金流的再投资上限（金额同估值口径）；未启用时为 None。"""
+def _reinvestment_fields(info: Optional[Dict[str, Any]], return_on_capital: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    """中性情景终值现金流的再投资上限（金额同估值口径）；未启用时为 None。
+
+    existing_return_on_capital_pct 是公司现有投入资本回报率（没有时为 None），供市场反推按
+    各自的试算折现率重算上限。
+    """
     if not info:
         return None
     return {
         "final_year_nopat": round(float(info["final_year_nopat"]), 2),
         "return_on_new_capital_pct": round(float(info["return_on_new_capital"]) * 100, 2),
+        "existing_return_on_capital_pct": round(float(return_on_capital) * 100, 2) if return_on_capital is not None else None,
         "cash_flow_ceiling": round(float(info["cash_flow_ceiling"]), 2),
         "terminal_cash_flow_ratio": round(float(info["terminal_cash_flow_ratio"]), 4),
     }
@@ -818,7 +823,10 @@ def execute_corridor_valuation(
             "growth_rates_pct": [round(r * 100, 1) for r in sc_base_g],
             **_driver_fields(drivers.get("base")),
             "forecast": dcf_base["result"].get("forecast", []),
-            "terminal_reinvestment": _reinvestment_fields(dcf_base["result"].get("terminal_reinvestment")),
+            "terminal_reinvestment": _reinvestment_fields(
+                dcf_base["result"].get("terminal_reinvestment"),
+                (terminal_reinvestment or {}).get("return_on_capital"),
+            ),
             "label": "中性公允价",
             "scenario_status": "FAIR_VALUE_ANCHOR",
             "scenario_tag": "公允基准",

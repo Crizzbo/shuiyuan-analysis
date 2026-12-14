@@ -128,17 +128,33 @@ def build_beta_priors(
 
 @dataclass(frozen=True)
 class CashFlowStream:
-    """一家公司的预测期现金流、永续增速与当前企业价值（市值 + 净负债）。"""
+    """一家公司的预测期现金流、永续增速与当前企业价值（市值 + 净负债）。
+
+    final_year_nopat 不为 None 时按个股估值同一规则设永续期再投资上限：终值现金流不高于
+    末年税后营业利润 ×（1 − 永续增速 ÷ 新增投资回报率），新增投资回报率取当前试算折现率与
+    return_on_capital（公司现有投入资本回报率，可为 None）中较高者。
+    """
 
     cash_flows: Tuple[float, ...]
     terminal_growth: float
     enterprise_value: float
+    final_year_nopat: Optional[float] = None
+    return_on_capital: Optional[float] = None
+
+
+def terminal_cash_flow(stream: CashFlowStream, rate: float) -> float:
+    """终值所用现金流：末年现金流，设了再投资上限时取两者较低者（上限随折现率变化）。"""
+    last = stream.cash_flows[-1]
+    if stream.final_year_nopat is None or stream.final_year_nopat <= 0:
+        return last
+    ronic = rate if stream.return_on_capital is None else max(rate, stream.return_on_capital)
+    return min(last, stream.final_year_nopat * (1.0 - stream.terminal_growth / ronic))
 
 
 def present_value(stream: CashFlowStream, rate: float) -> float:
     """按统一折现率计算一家公司预测期现金流与终值的现值。"""
     pv = sum(cf / (1.0 + rate) ** (t + 1) for t, cf in enumerate(stream.cash_flows))
-    last = stream.cash_flows[-1]
+    last = terminal_cash_flow(stream, rate)
     terminal = last * (1.0 + stream.terminal_growth) / (rate - stream.terminal_growth)
     return pv + terminal / (1.0 + rate) ** len(stream.cash_flows)
 

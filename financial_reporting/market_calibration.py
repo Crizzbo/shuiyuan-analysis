@@ -63,6 +63,7 @@ def build_market_calibration(svc: Any, market: str) -> Dict[str, Any]:
     rates: List[float] = []
     trading_date = calibration_trading_date(members.values(), market)
     admitted = frozenset(mi["admitted_filing_provenances"])
+    apply_cap = bool(mi.get("apply_terminal_reinvestment_cap"))
     unofficial = 0
     for ticker in sorted(members):
         code, env = svc.auto_calculate_company_valuation(ticker, quotes_map=quotes_map, as_of_iso=as_of_iso, skip_ledger_verify=True)
@@ -79,7 +80,7 @@ def build_market_calibration(svc: Any, market: str) -> Dict[str, Any]:
                 debt_to_equity[str(data.get("industry_id") or "")].append(
                     max(0.0, float(facts["market_debt"])) / float(facts["market_equity"])
                 )
-        stream, reason = constituent_stream(data, admitted)
+        stream, reason = constituent_stream(data, admitted, apply_reinvestment_cap=apply_cap)
         if stream is None:
             if reason == "UNOFFICIAL_FILING":
                 unofficial += 1
@@ -135,6 +136,9 @@ def build_market_calibration(svc: Any, market: str) -> Dict[str, Any]:
         "excluded_unofficial_filings": unofficial,
         # 同一家公司的非主交易代码（优先股、票据、其他股份类别、场外重复挂牌），未计入反推
         "excluded_secondary_listings": len(secondary),
+        # 是否按个股估值同一规则给终值现金流设永续期再投资上限（参数 market_implied.apply_terminal_reinvestment_cap）
+        "terminal_reinvestment_cap_applied": apply_cap,
+        "constituents_with_reinvestment_cap": sum(1 for s in streams if s.final_year_nopat is not None),
         "risk_free_rate": risk_free,
         # implied_return：整家公司回报；implied_equity_return：换算后的股东回报；implied_erp 由后者减无风险利率
         "implied_return": implied,
@@ -163,9 +167,13 @@ def calibration_trading_date(quotes: Iterable[Dict[str, Any]], market: str) -> O
     return max(counts, key=lambda day: (counts[day], day)) if counts else None
 
 
-def constituent_stream(data: Dict[str, Any], admitted: frozenset) -> Tuple[Optional[CashFlowStream], Optional[str]]:
+def constituent_stream(
+    data: Dict[str, Any], admitted: frozenset, *, apply_reinvestment_cap: bool = False,
+) -> Tuple[Optional[CashFlowStream], Optional[str]]:
     """一家公司能否计入市场反推：须为现金流折现估值、有净负债、末年现金流为正，且三表来自官方底账。
 
+    apply_reinvestment_cap 为 True 且该公司中性情景用了永续期再投资上限时，带上末年税后营业利润
+    与现有投入资本回报率，反推时按每个试算折现率重算上限，与个股估值同一口径。
     返回 (现金流, None)，或 (None, 不计入原因)。
     """
     facts = data.get("underlying_facts") or {}
@@ -178,10 +186,18 @@ def constituent_stream(data: Dict[str, Any], admitted: frozenset) -> Tuple[Optio
         return None, "NEGATIVE_TERMINAL_CASH_FLOW"
     if facts.get("filing_provenance") not in admitted:
         return None, "UNOFFICIAL_FILING"
+    nopat = roc = None
+    reinvest = base.get("terminal_reinvestment") if apply_reinvestment_cap else None
+    if reinvest and reinvest.get("final_year_nopat") is not None:
+        nopat = float(reinvest["final_year_nopat"])
+        if reinvest.get("existing_return_on_capital_pct") is not None:
+            roc = float(reinvest["existing_return_on_capital_pct"]) / 100.0
     return CashFlowStream(
         cash_flows=cash_flows,
         terminal_growth=float(base["terminal_growth_pct"]) / 100.0,
         enterprise_value=float(facts["market_equity"]) + float(facts["net_debt"]),
+        final_year_nopat=nopat,
+        return_on_capital=roc,
     ), None
 
 
