@@ -112,7 +112,7 @@ export function KlineCalibrationPanel({
               <div className="flex justify-between items-center pb-2 border-b border-[var(--border-color)]">
                 <div className="flex items-center gap-2">
                   <span className="font-bold text-sm text-[var(--text-primary)]">
-                    {market === 'us' ? '美股日线时序自动保鲜' : '日股日线时序自动保鲜'}
+                    {market === 'us' ? '美股日线补齐' : '日股日线补齐'}
                   </span>
                   <span className={`text-xs px-2 py-0.5 rounded border font-bold ${
                     corePct != null && corePct >= 80

@@ -51,10 +51,10 @@ export function DataInventoryOverview({
       <div className="flex items-center justify-between px-1">
         <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
           <span className="w-1.5 h-1.5 rounded-full bg-sky-500 animate-pulse" />
-          <span>全市场投研核心数据资产盘点</span>
+          <span>全市场数据盘点</span>
         </h2>
         <span className="text-xs text-[var(--text-muted)] font-mono flex items-center gap-1">
-          <span>最后同步:</span>
+          <span>最后更新：</span>
           <span className="text-[var(--text-secondary)] font-semibold">{overview?.readiness?.latest_timestamp_utc || '实时更新'}</span>
         </span>
       </div>
@@ -71,7 +71,7 @@ export function DataInventoryOverview({
         >
           <div className="text-xs text-[var(--text-muted)] font-medium flex items-center gap-1">
             <CompassIcon className="w-3.5 h-3.5 text-blue-500 shrink-0" />
-            <span className="truncate">全市场覆盖标的池</span>
+            <span className="truncate">覆盖的上市股票</span>
           </div>
           <div className="text-xl font-black font-mono text-[var(--text-primary)] leading-tight">
             {hasInv ? formatNumber(universeTotal) : '--'}
@@ -107,7 +107,7 @@ export function DataInventoryOverview({
         >
           <div className="text-xs text-[var(--text-muted)] font-medium flex items-center gap-1">
             <DatabaseIcon className="w-3.5 h-3.5 text-sky-500 shrink-0" />
-            <span className="truncate">官方权威财报库</span>
+            <span className="truncate">官方财报库</span>
           </div>
           <div className="text-xl font-black font-mono text-sky-700 dark:text-sky-300 leading-tight">
             {hasInv ? formatNumber(inventory?.filings?.total ?? 0) : '--'}
@@ -131,14 +131,14 @@ export function DataInventoryOverview({
         {/* 3. 行情数据资产 */}
         <div
           onClick={() => onSelectOperationTab('quotes')}
-          title="点击进入批量行情同步工作台"
+          title="点击打开批量更新报价"
           className={`ice-block rounded-xl p-3 shadow-2xs space-y-1.5 border-t-2 border-t-emerald-500 cursor-pointer hover:border-emerald-400 transition-all ${
             operationTab === 'quotes' ? 'ring-2 ring-emerald-400/80 bg-emerald-50/30 dark:bg-emerald-950/30' : ''
           }`}
         >
           <div className="text-xs text-[var(--text-muted)] font-medium flex items-center gap-1">
             <TrendUpIcon className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-            <span className="truncate">市场实时与收盘行情</span>
+            <span className="truncate">报价</span>
           </div>
           <div className="text-xl font-black font-mono text-emerald-700 dark:text-emerald-300 leading-tight">
             {hasInv ? formatNumber(inventory?.quotes?.total ?? 0) : '--'}
@@ -163,7 +163,7 @@ export function DataInventoryOverview({
         <div className="ice-block rounded-xl p-3 shadow-2xs space-y-1.5 border-t-2 border-t-indigo-500">
           <div className="text-xs text-[var(--text-muted)] font-medium flex items-center gap-1">
             <ZapIcon className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-            <span className="truncate">250日量化选股池</span>
+            <span className="truncate">趋势与形态初筛结果</span>
           </div>
           <div className="text-xl font-black font-mono text-indigo-700 dark:text-indigo-300 leading-tight">
             {hasInv ? screeningTotal : '--'}
@@ -218,10 +218,10 @@ export function DataInventoryOverview({
         <div className="ice-block rounded-xl p-3 shadow-2xs space-y-1.5 border-t-2 border-t-rose-500">
           <div className="text-xs text-[var(--text-muted)] font-medium flex items-center gap-1">
             <ZapIcon className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-            <span className="truncate">突发事件雷达</span>
+            <span className="truncate">消息来源</span>
           </div>
           <div className="text-xl font-black font-mono text-rose-600 dark:text-rose-400 leading-tight">
-            {hasInv ? (inventory?.events?.channels ?? 0) : '--'} <span className="text-xs font-normal">通道</span>
+            {hasInv ? (inventory?.events?.channels ?? 0) : '--'} <span className="text-xs font-normal">个</span>
           </div>
           {/* 进度条与通道活跃度 */}
           <div className="space-y-1">
@@ -229,7 +229,7 @@ export function DataInventoryOverview({
               <div className="bg-rose-500 h-full rounded-full transition-all" style={{ width: `${hasInv && (inventory?.events?.channels ?? 0) > 0 ? 100 : 0}%` }} />
             </div>
             <div className="flex flex-wrap justify-between items-center gap-x-2 text-xs font-mono text-[var(--text-muted)] [&>span]:whitespace-nowrap">
-              <span className="text-rose-700 dark:text-rose-300 font-bold">{hasInv ? (inventory?.events?.channels ?? 0) : '--'} 通道活跃</span>
+              <span className="text-rose-700 dark:text-rose-300 font-bold">{hasInv ? (inventory?.events?.channels ?? 0) : '--'} 个来源</span>
               <span>{hasInv ? formatNumber(inventory?.events?.processed_hashes ?? 0) : '--'} 篇已核实资讯</span>
             </div>
           </div>
@@ -238,12 +238,12 @@ export function DataInventoryOverview({
         {/* 7. 历史投研决策存证 */}
         <div
           onClick={onAudit}
-          title="点击前往合规审计查看历史研判复盘与存证核验"
+          title="点击前往合规审计，查看决策账本的复盘与验签"
           className="ice-block rounded-xl p-3 shadow-2xs space-y-1.5 border-t-2 border-t-cyan-500 cursor-pointer hover:border-cyan-400 transition-all"
         >
           <div className="text-xs text-[var(--text-muted)] font-medium flex items-center gap-1">
             <TargetIcon className="w-3.5 h-3.5 text-cyan-500 shrink-0" />
-            <span className="truncate">历史投研决策存证</span>
+            <span className="truncate">决策账本</span>
           </div>
           <div className="text-xl font-black font-mono text-cyan-700 dark:text-cyan-300 leading-tight">
             {hasInv ? formatNumber(ledgerTotal) : '--'}
@@ -273,7 +273,7 @@ export function DataInventoryOverview({
         <div className="ice-block rounded-xl p-3 shadow-2xs space-y-1.5 border-t-2 border-t-violet-500">
           <div className="text-xs text-[var(--text-muted)] font-medium flex items-center gap-1">
             <CpuIcon className="w-3.5 h-3.5 text-violet-500 shrink-0" />
-            <span className="truncate">行业知识模型</span>
+            <span className="truncate">行业知识库</span>
           </div>
           <div className="text-xl font-black font-mono text-violet-700 dark:text-violet-300 leading-tight">
             {hasInv ? (inventory?.knowledge?.models ?? 0) : '--'} <span className="text-xs font-normal">模型</span>

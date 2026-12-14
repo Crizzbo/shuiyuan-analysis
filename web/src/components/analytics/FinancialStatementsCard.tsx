@@ -52,7 +52,7 @@ export function FinancialStatementsSection({
 
       {!hasAny ? (
         <div className="p-4 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)] text-xs text-[var(--text-muted)]">
-          当前标的尚未在本地归档官方三表（10-K/Q 或 EDINET 决算短信），可在【采集中心 → 待补充权威财报清单】中搜索并导入本地官方原档。
+          当前标的尚未在本地归档官方三表（10-K/Q 或 EDINET 决算短信），可在【采集中心 → 待补官方财报】中搜索并导入本地官方原档。
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">

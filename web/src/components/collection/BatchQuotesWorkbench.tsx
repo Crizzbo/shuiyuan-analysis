@@ -94,16 +94,16 @@ export function BatchQuotesWorkbench({
   const totalUniverse = usUniverseCount + jpUniverseCount
   const marketLabel =
     selectedMarket === 'ALL'
-      ? `美日全量 (${formatNumber(totalUniverse)}家)`
+      ? `美日全部 ${formatNumber(totalUniverse)} 只`
       : selectedMarket === 'US'
-      ? `美股全量 (${formatNumber(usUniverseCount)}家)`
-      : `日股全量 (${formatNumber(jpUniverseCount)}家)`
+      ? `美股全部 ${formatNumber(usUniverseCount)} 只`
+      : `日股全部 ${formatNumber(jpUniverseCount)} 只`
 
   return (
     <div className="space-y-4">
       {/* 预设资产池快速填充胶囊 */}
       <div className="space-y-1.5">
-        <div className="text-xs text-[var(--text-muted)] font-medium">快速注入核心资产池:</div>
+        <div className="text-xs text-[var(--text-muted)] font-medium">常用股票组合（点一下填入代码）：</div>
         <div className="flex flex-wrap items-center gap-2">
           {PRESET_POOLS.map((pool) => (
             <button
@@ -132,7 +132,7 @@ export function BatchQuotesWorkbench({
           <div className="flex flex-wrap justify-between items-center gap-2 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <label htmlFor="batch-tickers-input" className="text-[var(--text-primary)] font-bold">
-                标的筛选范围 (留空默认一键跑完全盘):
+                要更新的股票（留空就更新整个市场）：
               </label>
               <div className="flex items-center gap-1">
                 {(['ALL', 'US', 'JP'] as const).map((m) => (
@@ -152,11 +152,11 @@ export function BatchQuotesWorkbench({
                     {m === 'ALL' && (
                       <>
                         <GlobeIcon className="w-3 h-3" />
-                        <span>美日全量 {formatNumber(totalUniverse)}家</span>
+                        <span>美日全部 {formatNumber(totalUniverse)} 只</span>
                       </>
                     )}
-                    {m === 'US' && <span>US 美股 {formatNumber(usUniverseCount)}家</span>}
-                    {m === 'JP' && <span>JP 日股 {formatNumber(jpUniverseCount)}家</span>}
+                    {m === 'US' && <span>美股 {formatNumber(usUniverseCount)} 只</span>}
+                    {m === 'JP' && <span>日股 {formatNumber(jpUniverseCount)} 只</span>}
                   </button>
                 ))}
               </div>
@@ -168,7 +168,7 @@ export function BatchQuotesWorkbench({
               </span>
             ) : (
               <span className="text-xs font-mono text-sky-700 dark:text-sky-300 font-bold bg-sky-50 dark:bg-sky-950/50 px-2.5 py-0.5 rounded-full border border-sky-200 dark:border-sky-500/35">
-                已输入 {parsedTickerCount} 只指定标的
+                已输入 {parsedTickerCount} 只股票
               </span>
             )}
           </div>
@@ -178,7 +178,7 @@ export function BatchQuotesWorkbench({
             rows={2}
             value={batchTickersInput}
             onChange={(e) => onChangeInput(e.target.value)}
-            placeholder={`留空直接点击右侧按钮一键跑完全盘（${formatNumber(totalUniverse)} 家上市公司）；也可以输入指定代码单独补数，如 NVDA, AAPL, 7203, TSLA`}
+            placeholder={`留空再点右侧按钮，会更新整个市场（${formatNumber(totalUniverse)} 只上市股票）的报价；也可以只输入几只代码，如 NVDA, AAPL, 7203, TSLA`}
             className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] px-3 py-2 text-xs font-mono text-[var(--text-primary)] placeholder-[var(--text-muted)] shadow-2xs focus:border-sky-500 focus:outline-hidden"
           />
         </div>
@@ -202,16 +202,16 @@ export function BatchQuotesWorkbench({
               )}
               <span className="text-sm font-black">
                 {runningBatchCollect || runningFullUniverse
-                  ? parsedTickerCount === 0 ? '正在分批更新全市场报价…' : `正在同步 ${parsedTickerCount} 只标的…`
+                  ? parsedTickerCount === 0 ? '正在分批更新全市场报价…' : `正在更新 ${parsedTickerCount} 只股票的报价…`
                   : parsedTickerCount === 0
-                  ? `默认一键跑完全盘 (${marketLabel})`
-                  : `一键同步指定行情 (${parsedTickerCount} 只)`}
+                  ? `更新整个市场的报价（${marketLabel}）`
+                  : `更新这 ${parsedTickerCount} 只股票的报价`}
               </span>
             </div>
             <span className="text-xs text-white/90 font-normal">
               {parsedTickerCount === 0
-                ? '全盘分批抽取 · 失败重试 · 增量断点续传'
-                : '指定标的精准同步 · 市场交易时段自适应 · 官方精度核验'}
+                ? '每批 50 只分批更新，每批完成就保存'
+                : '只更新你输入的这些代码'}
             </span>
           </button>
         </div>
