@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-14.28",
+  "version": "2026-12-14.29",
   "说明": "个股现金流折现估值的全部假设参数（单一来源）。由 financial_core/engines/valuation_params.py 读取；估值结果与每日分析快照都记录本版本号。修改任何数值都必须同时升版本号。",
   "calibration_status": "部分校准（2026-12-04.5）：美股增长路径与三种情景改按 SEC 官方年报历史规律表（config/valuation_base_rates.json，含留出检验与幸存者偏差说明）；三种情景只改变经营结果，折现率与永续增速统一（2026-12-04.5 起，此前四项假设同向叠加使区间过宽）；中性公允价的风险溢价每日由全市场价格反推（只计官方财报的公司）；贝塔收缩、成熟期折现为方法修正；日股增长路径、杠杆与折现率加减项仍为旧经验值，未经回测拟合。2026-12-05.1 起周期行业不外推商品价格带来的营收增长、保守情景按周期中位现金流（见 cyclical 节，主观规则，非统计结果）。",
   "forecast_years": 10,
@@ -305,7 +305,8 @@
   },
   "cyclical": {
     "说明": "周期行业（营收主要随商品价格涨跌）：近 3 年营收增速反映的是价格周期而非公司扩张，历史规律表查表时改用 assumed_trailing_cagr（营收大致持平那一档）；保守情景的现金流基数改用近 mid_cycle_years 年报表自由现金流的平均（周期中位），中性情景用当前与周期中位的加权（current_weight_in_base 为当前现金流的权重，0.5 即中间值，不押注商品价格一直停在高位），乐观情景用当前现金流；仅当周期中位低于当前现金流时采用，且至少要有 min_years 年历史。主观规则，未经统计校准。",
-    "industries": ["mining", "metals_mining", "oil_gas", "chemicals"],
+    "industries": ["mining", "metals_mining", "oil_gas", "chemicals", "semi_equipment", "energy_services"],
+    "industries_说明": "2026-12-14.29 起（用户定）：半导体设备、油服列入。依据：SEC 年报逐行业检验中两者营收单年降超 10% 的年份占比与利润率波动都达到周期行业标准（见 config/industry_param_evidence.json 与估值参数页）。化工数据上不像周期行业，此前用户决定保留。",
     "assumed_trailing_cagr": 0.025,
     "mid_cycle_years": 5,
     "min_years": 3,

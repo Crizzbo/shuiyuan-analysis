@@ -45,7 +45,7 @@ INDUSTRY_PARAMS: List[Dict[str, Any]] = [
      "path": "growth.fallback_paths", "doc": "growth.说明", "source": "经验值，只用于日股与缺营收增速的公司"},
     {"key": "cyclical", "group": "周期", "label": "按周期行业估值（周期中位现金流）", "kind": "membership",
      "path": "cyclical.industries", "doc": "cyclical.说明", "evidence": "volatility",
-     "source": "主观规则；SEC 年报营收与利润率波动的检验结果供对照"},
+     "source": "名单由用户定；半导体设备、油服按 SEC 年报营收与利润率波动检验列入（2026-12-14.29）"},
     {"key": "cyclical_add_back", "group": "周期", "label": "周期行业照常加回扩张期资本开支", "kind": "membership",
      "path": "maintenance_capex.cyclical_add_back_industries", "doc": "maintenance_capex.cyclical_add_back_说明",
      "source": "用户定（2026-12-14.19）"},

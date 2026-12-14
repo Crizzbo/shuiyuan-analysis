@@ -36,6 +36,12 @@ class _TempOverrides(unittest.TestCase):
 
 
 class CatalogContents(_TempOverrides):
+    def test_data_flagged_cyclical_industries_are_in_group(self):
+        # 2026-12-14.29（用户定）：数据显示周期的半导体设备、油服列入周期组；化工按此前决定保留
+        cyc = vp.load_base_valuation_params()["cyclical"]["industries"]
+        for ind in ("semi_equipment", "energy_services", "chemicals", "oil_gas", "mining"):
+            self.assertIn(ind, cyc)
+
     def test_cyclical_mismatch_with_data_is_explained(self):
         c = cat.build_valuation_param_catalog()
         for ind in c["industries"]:
