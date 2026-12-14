@@ -51,6 +51,9 @@ from ._common import (
 
 
 
+# classify_us_ticker 的非普通股类别
+_NON_COMMON_KIND_ZH = {"preferred": "优先股", "warrant": "权证", "unit": "单位（股票加权证）", "right": "认购权"}
+
 class TerminalValuationMixin:
     """公司估值计算与模型参数推演领域 Mixin."""
     def get_finance_companies(self) -> Dict[str, Any]:
@@ -305,6 +308,21 @@ class TerminalValuationMixin:
                 f"标的 [{clean_ticker}] 为指数/ETF/贵金属信托等非企业经营实体，不适用单体公司现金流折现 (DCF) 模型。",
                 422,
             )
+
+        # 优先股、权证、单位、认购权与普通股共用一家公司的财报，按普通股算出来的每股价值对它们没有意义
+        if market == "US" and (load_valuation_params().get("listing") or {}).get("block_non_common_securities"):
+            from financial_core.engines.universe_filter_engine import classify_us_ticker
+            from ._common import sec_primary_listing
+
+            sec_kind = classify_us_ticker(clean_ticker, identity["official_name"] or "")
+            if sec_kind in _NON_COMMON_KIND_ZH:
+                primary = sec_primary_listing(self.data_dir).get(clean_ticker)
+                pointer = f"，公司估值请看普通股 {primary}" if primary and primary != clean_ticker else ""
+                return self.error_envelope(
+                    "VALUATION_NOT_APPLICABLE_NON_COMMON",
+                    f"{clean_ticker} 是{_NON_COMMON_KIND_ZH[sec_kind]}，不是普通股，不按公司现金流估每股价值{pointer}。",
+                    422,
+                )
 
         if cur_price is None or cur_price <= 0:
             return self.error_envelope("VALUATION_INPUT_BLOCKED", "等待通过时效核验的行情，暂缓自动估值", 422)
