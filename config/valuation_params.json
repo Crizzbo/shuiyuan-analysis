@@ -261,7 +261,9 @@
     "dedupe_events_by_title_time": true,
     "dedupe_events_by_title_time_说明": "2026-12-14.37 起：同一来源、同一发布时间、标题相同的新闻当作同一条：采集时跳过，读取时只显示一条（优先有核验凭据、有文章链接的）。已入库的重复可在本机运行 scripts/dedupe_event_radar.py 清理（默认只列出，加 --apply 删除）。设为 false 恢复旧做法",
     "history_cash_flow_fx": true,
-    "history_cash_flow_fx_说明": "2026-12-14.37 起：周期行业按近几年年报自由现金流平均作周期中位时，境外公司（如帝国石油按加元申报）的历史数先按与当年数同一汇率换成显示币种，再与当年数比较。此前历史数按申报币种直接比，加元当美元算。设为 false 恢复旧做法"
+    "history_cash_flow_fx_说明": "2026-12-14.37 起：周期行业按近几年年报自由现金流平均作周期中位时，境外公司（如帝国石油按加元申报）的历史数先按与当年数同一汇率换成显示币种，再与当年数比较。此前历史数按申报币种直接比，加元当美元算。设为 false 恢复旧做法",
+    "quarter_short_term_investments_when_annual_missing": true,
+    "quarter_short_term_investments_when_annual_missing_说明": "2026-12-14.37 起：年报没取到短期投资、最近季报用标准科目列示时，按季末数与现金一起抵减有息负债（英伟达 2026 财年年报有价证券用公司自定义科目，季报改用标准科目，季末 341 亿美元此前没算进净现金）；短期投资科目增加“流动债务证券”。设为 false 恢复旧做法"
   },
   "capital_structure": {
     "exclude_captive_finance_debt": true,

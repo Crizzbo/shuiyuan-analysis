@@ -172,6 +172,8 @@ SHORT_TERM_INVESTMENT_TAGS: Tuple[str, ...] = (
     "ShortTermInvestments",
     "MarketableSecuritiesCurrent",
     "AvailableForSaleSecuritiesDebtSecuritiesCurrent",
+    # 英伟达 2026 财年年报起改用此科目（此前为 MarketableSecuritiesCurrent），漏读时净现金少算 300 多亿
+    "DebtSecuritiesCurrent",
 )
 # 现金科目本身已含短期投资时（取到的就是这个科目的数），不再另加短期投资
 CASH_INCLUDING_SHORT_TERM_TAGS: Tuple[str, ...] = ("CashAndShortTermInvestments",)

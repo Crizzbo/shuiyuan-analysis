@@ -24,6 +24,12 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 from . import sec_xbrl_tags as _tags
 from .sec_edgar_collector import effective_tax_rate
 
+
+def _hygiene_flag(key: str) -> bool:
+    from .data_hygiene import data_hygiene_flag
+
+    return data_hygiene_flag(key)
+
 QUARTERLY_FORMS = ("10-Q", "10-Q/A")
 ANNUAL_FORMS = ("10-K", "10-K/A")
 BASIS_TTM = "TTM"
@@ -325,6 +331,15 @@ def build_trailing_twelve_months(companyfacts: Dict[str, Any], annual_table: Dic
             at_quarter_end.append("short_term_investments")
         else:
             notes.append("季报短期投资无同口径科目，沿用年报")
+    elif _hygiene_flag("quarter_short_term_investments_when_annual_missing"):
+        # 年报没取到短期投资（如英伟达 2026 财年年报的有价证券用公司自定义科目），季报用标准科目列示时按季末数计；
+        # 现金科目本身就是“现金及短期投资”合计时不另加
+        sti, _ = _instant(namespaces, _tags.SHORT_TERM_INVESTMENT_TAGS, unit, q_end, QUARTERLY_FORMS)
+        cash_incl, _ = _instant(namespaces, _tags.CASH_INCLUDING_SHORT_TERM_TAGS, unit, q_end, QUARTERLY_FORMS)
+        same_as_cash = cash_incl is not None and table.get("cash") is not None and abs(cash_incl - float(table["cash"])) < 1.0
+        if sti is not None and 0.0 < sti <= sheet["total_assets"] and not same_as_cash:
+            table["short_term_investments"] = sti
+            at_quarter_end.append("short_term_investments")
     # 有息负债：季末各组科目按与年报相同的方式得出合计。季末合计完整、或得出方式与年报相同时采用；
     # 季报列示得比年报少（合计可能偏低）时沿用年报，不混口径
     debt = _tags.compose_debt(lambda tag_group: _instant(namespaces, tag_group, unit, q_end, QUARTERLY_FORMS)[0])
