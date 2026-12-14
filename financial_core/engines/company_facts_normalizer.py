@@ -53,6 +53,8 @@ _PRIOR_MONETARY_KEYS = (
     "minority_interest",
     "preferred_equity",
     "preferred_dividends",
+    "acquired_intangible_amortization",
+    "goodwill",
 )
 
 

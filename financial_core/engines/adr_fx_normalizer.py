@@ -37,6 +37,8 @@ _MONETARY_KEYS = (
     "long_term_debt",
     "depreciation",
     "intangible_capex",
+    "acquired_intangible_amortization",
+    "goodwill",
     "stock_based_compensation",
     "income_tax_expense",
     "pretax_income",

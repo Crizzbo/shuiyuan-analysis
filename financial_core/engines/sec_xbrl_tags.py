@@ -393,6 +393,15 @@ REAL_ESTATE_IMPAIRMENT_TAGS: Tuple[str, ...] = (
     "ImpairmentOfRealEstate",
 )
 
+# 有限寿命无形资产摊销（主要是收购带来的客户关系、技术等）：永续期再投资上限可选加回（valuation_params.terminal_reinvestment）
+ACQUIRED_INTANGIBLE_AMORTIZATION_TAGS: Tuple[str, ...] = (
+    "AmortizationOfIntangibleAssets",
+    "FiniteLivedIntangibleAssetsAmortizationExpense",
+)
+GOODWILL_TAGS: Tuple[str, ...] = (
+    "Goodwill",
+)
+
 AR_TAGS: Tuple[str, ...] = (
     "AccountsReceivableNetCurrent",
     "ReceivablesNetCurrent",

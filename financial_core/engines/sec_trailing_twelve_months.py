@@ -46,9 +46,11 @@ _FLOWS: Tuple[Tuple[str, Tuple[str, ...], bool], ...] = (
     ("pretax_income", _tags.PRETAX_INCOME_TAGS, False),
     ("real_estate_sale_gain", _tags.REAL_ESTATE_SALE_GAIN_TAGS, False),
     ("real_estate_impairment", _tags.REAL_ESTATE_IMPAIRMENT_TAGS, True),
+    ("acquired_intangible_amortization", _tags.ACQUIRED_INTANGIBLE_AMORTIZATION_TAGS, True),
 )
 # 季报缺数时按营收比例折算年报数的费用细项
-_SCALE_WITH_REVENUE = ("cost_of_revenue", "depreciation", "stock_based_compensation", "intangible_capex", "sga_expense")
+_SCALE_WITH_REVENUE = ("cost_of_revenue", "depreciation", "stock_based_compensation", "intangible_capex", "sga_expense",
+                       "acquired_intangible_amortization")
 
 Item = Dict[str, Any]
 
@@ -349,6 +351,11 @@ def build_trailing_twelve_months(companyfacts: Dict[str, Any], annual_table: Dic
             claims_annual_only.append(key)
     if claims_annual_only:
         notes.append("季报少数股东权益或优先股无同口径科目，沿用年报")
+    # 商誉：与年报同一科目取季末数，取不到沿用年报（只用于永续期新增投资回报率，不另加说明）
+    if annual_table.get("goodwill") is not None:
+        goodwill = _same_tag_instant(namespaces, _tags.GOODWILL_TAGS, unit, annual_end, annual_table.get("goodwill"), q_end)
+        if goodwill is not None and 0.0 <= goodwill <= sheet["total_assets"]:
+            table["goodwill"] = goodwill
     shares = _quarter_shares(namespaces, annual_end, annual_table.get("shares"), q_end)
     cover = _latest([facts.get("dei") or {}], "EntityCommonStockSharesOutstanding", "shares",
                     lambda i: i.get("accn") == accn and float(i.get("val") or 0) > 0)

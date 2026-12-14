@@ -341,6 +341,46 @@ class ConversionStartSameBasis(unittest.TestCase):
         self.assertGreater(old, 2.0)
 
 
+class TerminalReinvestmentBasis(unittest.TestCase):
+    """永续期再投资上限：加回无形资产摊销、新增投资回报率不计商誉（terminal_reinvestment 两个开关，2026-12-14.25 起）。"""
+
+    def _run(self, add_back, ex_goodwill):
+        import financial_reporting.terminal_mixins.valuation_mixin as vm
+        from financial_reporting.watersource_terminal_service import WatersourceTerminalService
+
+        if not (ROOT / "data" / "official_filings" / "sec" / "CIK0000001800.json").exists():
+            self.skipTest("本地没有雅培的 SEC 底账")
+        params = copy.deepcopy(load_valuation_params())
+        params["terminal_reinvestment"]["add_back_acquired_amortization"] = add_back
+        params["terminal_reinvestment"]["return_on_new_capital_excludes_goodwill"] = ex_goodwill
+        as_of = "2026-12-11T21:00:00Z"
+        quote = {"price": 104.1, "raw_price": 104.1, "is_valid": True, "market": "US", "currency": "USD",
+                 "timestamp_iso": as_of, "staleness_status": "fresh", "data_status": "VERIFIED"}
+        qm = {"^TNX": {"ticker": "^TNX", "price": 4.88, "is_valid": True, "market": "US", "timestamp_iso": as_of},
+              "ABT": {"ticker": "ABT", **quote}}
+        with patch("financial_reporting.market_calibration.load_latest_calibration", return_value=None), \
+                patch.object(vm, "load_valuation_params", return_value=params):
+            code, env = WatersourceTerminalService().auto_calculate_company_valuation(
+                "ABT", quotes_map=qm, as_of_iso=as_of, skip_ledger_verify=True)
+        if code != 200:
+            self.skipTest(f"雅培估值不可用：{code}")
+        data = env["data"]
+        base = data["valuation_corridor"]["base_fair_value"]
+        return base["value_per_share"], base.get("terminal_reinvestment") or {}, data["valuation_diagnostics"]
+
+    def test_each_switch_raises_terminal_cash_flow(self):
+        old_v, old_r, old_d = self._run(False, False)
+        a_v, a_r, a_d = self._run(True, False)
+        ab_v, ab_r, ab_d = self._run(True, True)
+        self.assertFalse(any("永续期再投资上限口径" in d for d in old_d))
+        self.assertTrue(any("加回无形资产摊销" in d for d in a_d))
+        self.assertTrue(any("扣除商誉" in d for d in ab_d))
+        self.assertGreater(a_r["final_year_nopat"], old_r["final_year_nopat"])
+        self.assertGreater(ab_r["return_on_new_capital_pct"], a_r["return_on_new_capital_pct"])
+        self.assertLess(old_v, a_v)
+        self.assertLess(a_v, ab_v)
+
+
 class EventDirectionAndP1(unittest.TestCase):
     def setUp(self):
         from finance_tools.events_and_verification import event_distillation_engine as ede

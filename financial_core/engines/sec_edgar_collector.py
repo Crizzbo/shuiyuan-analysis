@@ -113,6 +113,8 @@ class SecExtractedFinancialFacts:
     short_term_investments: Optional[float] = None  # 可随时变现的短期投资（现金科目已含时为 None）
     real_estate_sale_gain: Optional[float] = None  # 出售房产收益（亏损为负），房地产信托算运营现金流时扣除
     real_estate_impairment: Optional[float] = None  # 房产减值，房地产信托算运营现金流时加回
+    acquired_intangible_amortization: Optional[float] = None  # 无形资产摊销（主要是收购所得），永续期再投资上限可选加回
+    goodwill: Optional[float] = None  # 商誉，新增投资回报率可选不计入投入资本
     parent_equity: Optional[float] = None  # 归属母公司股东权益（含优先股、不含少数股东）
     minority_interest: Optional[float] = None  # 少数股东权益
     preferred_equity: Optional[float] = None  # 优先股账面值
@@ -683,6 +685,9 @@ class OfficialSecEdgarCollector:
         re_gain_val = get_optional_for_date(_tags.REAL_ESTATE_SALE_GAIN_TAGS, best_end)
         re_impair_raw = get_optional_for_date(_tags.REAL_ESTATE_IMPAIRMENT_TAGS, best_end)
         re_impair_val = abs(re_impair_raw) if re_impair_raw is not None else None
+        amort_raw = get_optional_for_date(_tags.ACQUIRED_INTANGIBLE_AMORTIZATION_TAGS, best_end)
+        amort_val = abs(amort_raw) if amort_raw is not None else None
+        goodwill_val = get_optional_for_date(_tags.GOODWILL_TAGS, best_end)
         ar_val = get_optional_for_date(cls.AR_TAGS, best_end)
         ca_val = get_optional_for_date(cls.CURRENT_ASSETS_TAGS, best_end)
         cl_val = get_optional_for_date(cls.CURRENT_LIAB_TAGS, best_end)
@@ -801,6 +806,8 @@ class OfficialSecEdgarCollector:
             depreciation=dep_val,
             real_estate_sale_gain=re_gain_val,
             real_estate_impairment=re_impair_val,
+            acquired_intangible_amortization=amort_val,
+            goodwill=goodwill_val,
             parent_equity=parent_eq_val,
             minority_interest=nci_val,
             preferred_equity=pref_val,
@@ -918,6 +925,8 @@ class OfficialSecEdgarCollector:
             ("short_term_investments", facts.short_term_investments),
             ("real_estate_sale_gain", facts.real_estate_sale_gain),
             ("real_estate_impairment", facts.real_estate_impairment),
+            ("acquired_intangible_amortization", facts.acquired_intangible_amortization),
+            ("goodwill", facts.goodwill),
             ("parent_equity", facts.parent_equity),
             ("minority_interest", facts.minority_interest),
             ("preferred_equity", facts.preferred_equity),

@@ -880,15 +880,39 @@ class TerminalValuationMixin:
         # 永续期再投资上限（参数 terminal_reinvestment）：永续增长要持续投入，终值现金流不高于
         # 末年税后营业利润 ×（1 − 永续增速 ÷ 新增投资回报率）；新增投资回报率取永续期折现率与现有投入资本回报率中较高者
         terminal_reinvestment = None
-        if (load_valuation_params()["terminal_reinvestment"]["enabled"] and not use_residual_income
+        reinvest_cfg = load_valuation_params()["terminal_reinvestment"]
+        if (reinvest_cfg["enabled"] and not use_residual_income
                 and adj_cash_flow is None and growth_basis != "USER_CUSTOM" and op_inc is not None and op_inc > 0):
             roc_pct = multiples_dict.get("roic_pct")
             if roc_pct is None:
                 roc_pct = multiples_dict.get("nopat_to_assets_pct")
+            roc = float(roc_pct) / 100.0 if roc_pct is not None else None
+            # 加回无形资产摊销（参数 add_back_acquired_amortization）：收购所得无形资产的摊销是会计费用，维持现有业务不用再花钱
+            amort = nf.extra_fields.get("acquired_intangible_amortization") if reinvest_cfg.get("add_back_acquired_amortization") else None
+            amort = float(amort) if (amort is not None and 0.0 < float(amort) < float(rev or 0.0)) else 0.0
+            nopat_base = (op_inc + amort) * (1.0 - tax_rate)
+            invested = (float(equity) + float(net_debt)) if (debt is not None and net_debt is not None) else None
+            if amort > 0 and roc_pct == multiples_dict.get("roic_pct") and invested and invested > 1e6 and roc is not None:
+                roc = nopat_base / invested  # 回报率与利润同一口径
+            # 新增投资回报率不计商誉（参数 return_on_new_capital_excludes_goodwill）：商誉是过去收购的溢价，内生增长不需要再付
+            goodwill = nf.extra_fields.get("goodwill") if reinvest_cfg.get("return_on_new_capital_excludes_goodwill") else None
+            roc_ex_goodwill = None
+            if (goodwill is not None and float(goodwill) > 0 and invested is not None
+                    and not multiples_dict.get("roic_distorted_by_buyback") and invested - float(goodwill) > 1e6):
+                roc_ex_goodwill = nopat_base / (invested - float(goodwill))
+                roc = roc_ex_goodwill
             terminal_reinvestment = {
-                "nopat": round(op_inc * (1.0 - tax_rate), 2),
-                "return_on_capital": round(float(roc_pct) / 100.0, 6) if roc_pct is not None else None,
+                "nopat": round(nopat_base, 2),
+                "return_on_capital": round(roc, 6) if roc is not None else None,
             }
+            if amort > 0 or roc_ex_goodwill is not None:
+                valuation_diagnostics.append(
+                    "永续期再投资上限口径："
+                    + (f"税后营业利润加回无形资产摊销 {currency_symbol}{amort / 1e9:.2f}B（收购所得无形资产的摊销是会计费用，不需要再花钱）" if amort > 0 else "")
+                    + ("；" if amort > 0 and roc_ex_goodwill is not None else "")
+                    + (f"现有投入资本回报率按扣除商誉 {currency_symbol}{float(goodwill) / 1e9:.2f}B 后的投入资本计 {roc_ex_goodwill * 100:.1f}%"
+                       "（商誉是过去收购的溢价，内生增长的新增投资不需要再付）" if roc_ex_goodwill is not None else "")
+                )
 
         if val_profile["profile_id"]:
             valuation_diagnostics.append(
