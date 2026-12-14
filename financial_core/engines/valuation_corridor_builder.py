@@ -237,7 +237,7 @@ def build_growth_and_discount_scenarios(
         is_cyclical = industry_id in cyc["industries"]
     if is_cyclical and raw_rev_cagr is not None:
         diagnostics.append(
-            f"周期行业不外推价格周期：近 3 年营收增速 {raw_rev_cagr * 100:.1f}% 主要随商品价格变动，"
+            f"周期行业不外推价格周期：近 3 年营收增速 {raw_rev_cagr * 100:.1f}% 主要随行业周期（商品价格或下游投资）起落，"
             f"增长路径改按营收大致持平（{cyc['assumed_trailing_cagr'] * 100:.1f}%）的同类公司查表"
         )
         raw_rev_cagr, raw_fcf_cagr = cyc["assumed_trailing_cagr"], None

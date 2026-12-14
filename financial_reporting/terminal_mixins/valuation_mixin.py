@@ -248,7 +248,7 @@ class TerminalValuationMixin:
         diagnostics.append(
             f"周期中位现金流：近 {len(flows)} 年年报自由现金流平均 {currency_symbol}{mid / 1e9:.2f}B"
             f"（当前 {currency_symbol}{current_fcf / 1e9:.2f}B），作为保守情景的现金流基数；"
-            f"中性情景按两者加权（当前占 {w * 100:.0f}%），不押注商品价格一直停在高位"
+            f"中性情景按两者加权（当前占 {w * 100:.0f}%），不押注行业景气一直停在高位"
         )
         return round(mid, 2)
 
@@ -928,7 +928,7 @@ class TerminalValuationMixin:
             valuation_diagnostics.append(
                 f"估值按细分业务：{val_profile['profile_name_zh']}，"
                 + ("按净资产与回报（剩余收益）估值" if use_residual_income else "按自由现金流折现估值")
-                + ("，按周期行业处理现金流与增速" if is_cyclical_val else "，不按商品价格周期处理")
+                + ("，按周期行业处理现金流与增速" if is_cyclical_val else "，不按行业周期处理")
             )
 
         # 普通股股东之外的索取权（valuation_params.equity_claims）：少数股东权益、优先股
