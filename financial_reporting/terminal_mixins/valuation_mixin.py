@@ -210,6 +210,40 @@ class TerminalValuationMixin:
             status=suite_data.get("suite_status", "CALCULATED_VERIFIED"),
         )
 
+    def _persistent_cash_conversion(
+        self, ticker: str, market: str, start_conversion: Optional[float], revenue: Optional[float],
+        reported_fcf: Optional[float], diagnostics: list,
+    ) -> bool:
+        """自由现金流长期稳定高于利润的公司（如订阅收入预收、收购摊销压低利润），转化率不按全市场规律回落。
+
+        条件见参数 growth.persistent_conversion：当年转化率不低于 min_start_conversion，
+        近 years 年年报自由现金流都为正，自由现金流率最低与最高之比不低于 min_margin_ratio，且当年落在这一区间附近。
+        满足时返回 True，现金流随营收增长（同营业利润率过低时的做法）。
+        """
+        cfg = (load_valuation_params().get("growth") or {}).get("persistent_conversion") or {}
+        if not cfg.get("enabled") or market != "US" or start_conversion is None:
+            return False
+        if start_conversion < float(cfg["min_start_conversion"]) or not revenue or revenue <= 0 or not reported_fcf or reported_fcf <= 0:
+            return False
+        years = int(cfg["years"])
+        history, _ = load_sec_history_and_quarter(self.data_dir, ticker, max_years=years)
+        rows = [r for r in history if isinstance(r.get("free_cash_flow"), (int, float)) and isinstance(r.get("revenue"), (int, float))]
+        rows = rows[-years:]
+        if len(rows) < years or any(float(r["free_cash_flow"]) <= 0 or float(r["revenue"]) <= 0 for r in rows):
+            return False
+        margins = [float(r["free_cash_flow"]) / float(r["revenue"]) for r in rows]
+        lo, hi = min(margins), max(margins)
+        if lo / hi < float(cfg["min_margin_ratio"]):
+            return False
+        cur = reported_fcf / revenue
+        if not lo * 0.8 <= cur <= hi * 1.25:
+            return False
+        diagnostics.append(
+            f"现金流长期高于利润：当年现金转化率 {start_conversion:.2f}，但近 {len(rows)} 年年报自由现金流率一直在 "
+            f"{lo * 100:.0f}% 到 {hi * 100:.0f}% 之间，不是一次性的；转化率不按全市场规律回落，现金流随营收增长"
+        )
+        return True
+
     def _mid_cycle_cash_flow(
         self, ticker: str, market: str, industry_id: str, current_fcf: float, currency_symbol: str, diagnostics: list,
         *, is_cyclical: Optional[bool] = None, owner_adjustment: float = 0.0, current_weight: Optional[float] = None,
@@ -582,6 +616,11 @@ class TerminalValuationMixin:
         # 报表现金流远超利润时，校准里已压过一次，起点仍按调整前计会让转化率路径再压一次
         if adj_cash_flow is None and load_valuation_params()["growth"].get("conversion_start_after_owner_adjustments"):
             start_conversion = nopat_conversion(fcf, op_inc, rev)
+        if adj_cash_flow is None and self._persistent_cash_conversion(
+            clean_ticker, market, start_conversion, rev, reported_fcf, valuation_diagnostics,
+        ):
+            start_conversion = None
+            cap_conversion_at_start = False
 
 
         raw_int_exp = nf.interest_expense
