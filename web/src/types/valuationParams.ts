@@ -49,6 +49,8 @@ export interface IndustryParamSpec {
   explanation: string
   source: string
   evidence: '' | 'growth' | 'volatility' | 'capex_proxy'
+  /** 参数文件原值是整数：页面只接受整数 */
+  integer: boolean
 }
 
 export interface IndustryParamValue {
@@ -88,6 +90,8 @@ export interface CommonParam {
   overridden: boolean
   explanation: string
   source: string
+  /** 参数文件原值是整数：页面只接受整数 */
+  integer: boolean
 }
 
 export interface ParamOverride {
@@ -103,6 +107,11 @@ export interface ParamHistoryItem {
   after: unknown
   action: 'set' | 'reset'
   note: string
+  /** 参数的中文名（行业表带行业名） */
+  label: string
+  unit: ValuationParamUnit
+  /** 行业名单的变动：哪个行业加入或移出 */
+  membership_changes: { industry: string; member: boolean }[]
 }
 
 export interface ValuationParamsCatalog {
@@ -126,7 +135,7 @@ export interface ValuationParamsCatalog {
 export type ValuationParamChange =
   | { action: 'set'; path: string; value: number | boolean; note?: string }
   | { action: 'membership'; path: string; industry: string; member: boolean; note?: string }
-  | { action: 'reset'; path: string; note?: string }
+  | { action: 'reset'; path: string; industry?: string; note?: string }
   | { action: 'reset_all'; note?: string }
 
 export interface ValuationParamChangeResult {

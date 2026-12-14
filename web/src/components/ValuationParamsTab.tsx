@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type {
   CommonParam,
+  ParamHistoryItem,
   GrowthEvidence,
   IndustryParamSpec,
   IndustryParamValue,
@@ -12,7 +13,7 @@ import type {
   CapexProxyEvidence,
 } from '../types/api'
 import { api, loadErrorOf } from '../services/api'
-import { formatNumber, formatPct } from '../utils/format'
+import { formatDeviceTime, formatNumber, formatPct } from '../utils/format'
 import { getErrorMessage, showToast } from '../utils/toast'
 import { ConfirmButton, LoadErrorNotice, PageHeader, RefreshIcon, SearchIcon, SettingsIcon } from './common'
 
@@ -34,16 +35,16 @@ function formatValue(value: unknown, unit: ValuationParamUnit): string {
   return String(value)
 }
 
-/** 输入框里的数：pp/pct 用百分数输入，保存时换回小数 */
+/** 输入框里的数：pp/pct 用百分数输入（最多 4 位小数），保存时换回小数 */
 function toInput(value: unknown, unit: ValuationParamUnit): string {
   if (typeof value !== 'number') return ''
-  return unit === 'pp' || unit === 'pct' ? String(Math.round(value * 10000) / 100) : String(value)
+  return unit === 'pp' || unit === 'pct' ? String(Math.round(value * 1000000) / 10000) : String(value)
 }
 
 function fromInput(text: string, unit: ValuationParamUnit): number | null {
   const n = Number(text)
   if (text.trim() === '' || !Number.isFinite(n)) return null
-  return unit === 'pp' || unit === 'pct' ? Math.round(n * 100) / 10000 : n
+  return unit === 'pp' || unit === 'pct' ? Math.round(n * 10000) / 1000000 : n
 }
 
 function inputSuffix(unit: ValuationParamUnit): string {
@@ -56,12 +57,13 @@ function rangeText(min: number | null, max: number | null, unit: ValuationParamU
 }
 
 function NumberEditor({
-  value, unit, min, max, busy, onSave,
+  value, unit, min, max, integer, busy, onSave,
 }: {
   value: unknown
   unit: ValuationParamUnit
   min: number | null
   max: number | null
+  integer: boolean
   busy: boolean
   onSave: (v: number) => void
 }) {
@@ -69,22 +71,24 @@ function NumberEditor({
   useEffect(() => setText(toInput(value, unit)), [value, unit])
   const parsed = fromInput(text, unit)
   const outOfRange = parsed !== null && ((min !== null && parsed < min) || (max !== null && parsed > max))
+  const notInteger = integer && parsed !== null && !Number.isInteger(parsed)
   const changed = parsed !== null && parsed !== value
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex flex-wrap items-center gap-1.5">
       <input
         type="number"
-        step="any"
+        step={integer ? 1 : 'any'}
         value={text}
         onChange={(e) => setText(e.target.value)}
-        className={`w-24 rounded-md border px-2 py-1 text-xs font-mono bg-[var(--surface-color)] text-[var(--text-primary)] ${outOfRange ? 'border-rose-400' : 'border-[var(--border-color)]'}`}
+        className={`w-24 rounded-md border px-2 py-1 text-xs font-mono bg-[var(--surface-color)] text-[var(--text-primary)] ${outOfRange || notInteger ? 'border-rose-400' : 'border-[var(--border-color)]'}`}
         aria-label="参数值"
         title={rangeText(min, max, unit)}
       />
       <span className="text-xs text-[var(--text-muted)]">{inputSuffix(unit)}</span>
+      {notInteger && <span className="text-xs text-rose-600 dark:text-rose-400">须为整数</span>}
       <button
         type="button"
-        disabled={!changed || outOfRange || parsed === null || busy}
+        disabled={!changed || outOfRange || notInteger || parsed === null || busy}
         onClick={() => parsed !== null && onSave(parsed)}
         className="rounded-md border border-sky-400/70 px-2 py-1 text-xs font-semibold text-sky-700 dark:text-sky-300 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
       >
@@ -189,6 +193,7 @@ function ParamRow({
                 unit={spec.unit}
                 min={spec.min}
                 max={spec.max}
+                integer={spec.integer}
                 busy={busy}
                 onSave={(v) => item.edit_path && onChange({ action: 'set', path: item.edit_path, value: v })}
               />
@@ -199,7 +204,9 @@ function ParamRow({
             <button
               type="button"
               disabled={busy}
-              onClick={() => onChange({ action: 'reset', path: item.edit_path as string })}
+              onClick={() => onChange(spec.kind === 'membership'
+                ? { action: 'reset', path: item.edit_path as string, industry: industry.industry_id }
+                : { action: 'reset', path: item.edit_path as string })}
               className="text-xs underline text-[var(--text-muted)] cursor-pointer"
               title="撤销本机修改，回到参数文件原值"
             >
@@ -249,7 +256,7 @@ function CommonRow({ p, busy, onChange }: { p: CommonParam; busy: boolean; onCha
           {typeof p.value === 'boolean' ? (
             <Toggle checked={p.value} busy={busy} label={p.label} onChange={(v) => onChange({ action: 'set', path: p.edit_path, value: v })} />
           ) : (
-            <NumberEditor value={p.value} unit={p.unit} min={p.min} max={p.max} busy={busy}
+            <NumberEditor value={p.value} unit={p.unit} min={p.min} max={p.max} integer={p.integer} busy={busy}
               onSave={(v) => onChange({ action: 'set', path: p.edit_path, value: v })} />
           )}
           {p.overridden && (
@@ -270,11 +277,23 @@ function CommonRow({ p, busy, onChange }: { p: CommonParam; busy: boolean; onCha
   )
 }
 
+/** 修改记录：中文名 + 按页面单位写的前后值；行业名单写“某行业加入/移出某组” */
+function historyText(h: ParamHistoryItem): string {
+  const verb = h.action === 'reset' ? '撤销' : '修改'
+  const label = h.label || '一项估值参数'
+  const changes = h.membership_changes ?? []
+  if (changes.length > 0) {
+    return `${verb}：${changes.map((c) => `${c.industry}${c.member ? '加入' : '移出'}「${label}」名单`).join('；')}`
+  }
+  if (Array.isArray(h.before) || Array.isArray(h.after)) return `${verb}「${label}」名单`
+  return `${verb}「${label}」：${formatValue(h.before, h.unit)} → ${formatValue(h.after, h.unit)}`
+}
+
 function industryBadges(ind: IndustryParams): string[] {
   const by = Object.fromEntries(ind.params.map((p) => [p.key, p]))
   const out: string[] = []
   const g = by.growth_correction?.value
-  if (typeof g === 'number' && g !== 0) out.push(`增速${g < 0 ? '上调' : '下调'} ${formatNumber(Math.abs(g * 100), { digits: 1 })}`)
+  if (typeof g === 'number' && g !== 0) out.push(`增速${g < 0 ? '上调' : '下调'} ${formatNumber(Math.abs(g * 100), { digits: 1 })} 个百分点`)
   if (by.own_trailing_growth?.value === true) out.push('按自身增速')
   if (by.cyclical?.value === true) out.push('周期')
   if (by.low_risk?.value === true) out.push('低风险')
@@ -403,10 +422,10 @@ export function ValuationParamsTab({ refreshKey }: ValuationParamsTabProps = {})
 
           {view === 'industry' && current && (
             <div className="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-4">
-              <aside className={`${CARD} p-2 space-y-2 lg:max-h-[75vh] lg:overflow-y-auto`}>
+              <aside className={`${CARD} p-2 space-y-2 max-h-[40vh] overflow-y-auto lg:max-h-[75vh]`}>
                 <label className="flex items-center gap-1.5 rounded-md border border-[var(--border-color)] px-2 py-1">
                   <SearchIcon />
-                  <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="行业名、代号或股票代码"
+                  <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="行业名或股票代码"
                     className="w-full bg-transparent text-xs outline-none text-[var(--text-primary)]" aria-label="查找行业" />
                 </label>
                 <ul className="space-y-0.5">
@@ -429,7 +448,7 @@ export function ValuationParamsTab({ refreshKey }: ValuationParamsTabProps = {})
 
               <section className={`${CARD} p-3`}>
                 <div className="pb-2 mb-1 border-b border-[var(--border-color)]">
-                  <h2 className="text-sm font-bold text-[var(--text-primary)]">{current.name_zh} <span className="font-mono text-xs text-[var(--text-muted)]">{current.industry_id}</span></h2>
+                  <h2 className="text-sm font-bold text-[var(--text-primary)]">{current.name_zh}</h2>
                   <p className="text-xs text-[var(--text-muted)]">
                     SEC 年报检验样本 {current.sec_companies} 家{current.sample_tickers.length ? `：${current.sample_tickers.join('、')}${current.sec_companies > current.sample_tickers.length ? ' 等' : ''}` : ''}
                   </p>
@@ -438,7 +457,7 @@ export function ValuationParamsTab({ refreshKey }: ValuationParamsTabProps = {})
                   <div key={group} className="mt-2">
                     <h3 className="text-xs font-bold uppercase tracking-wide text-[var(--text-muted)]">{group}</h3>
                     {items.map((item) => specs[item.key] && (
-                      <ParamRow key={item.key} spec={specs[item.key]} item={item} industry={current} busy={busy} onChange={apply} />
+                      <ParamRow key={`${current.industry_id}:${item.key}`} spec={specs[item.key]} item={item} industry={current} busy={busy} onChange={apply} />
                     ))}
                   </div>
                 ))}
@@ -460,11 +479,10 @@ export function ValuationParamsTab({ refreshKey }: ValuationParamsTabProps = {})
           {catalog.history.length > 0 && (
             <section className={`${CARD} p-3`}>
               <h3 className="text-xs font-bold text-[var(--text-primary)] mb-1.5">最近的修改</h3>
-              <ul className="space-y-0.5 text-xs text-[var(--text-secondary)] font-mono">
+              <ul className="space-y-0.5 text-xs text-[var(--text-secondary)]">
                 {catalog.history.slice(0, 12).map((h, i) => (
                   <li key={`${h.at}-${i}`}>
-                    {h.at.replace('T', ' ').slice(0, 16)} {h.action === 'reset' ? '撤销' : '修改'} {h.path}
-                    {h.action === 'set' ? `：${JSON.stringify(h.before)} → ${JSON.stringify(h.after)}` : ''}
+                    <span className="text-[var(--text-muted)]">{formatDeviceTime(h.at)}</span> {historyText(h)}
                   </li>
                 ))}
               </ul>
