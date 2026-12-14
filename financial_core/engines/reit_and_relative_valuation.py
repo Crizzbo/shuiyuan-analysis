@@ -115,11 +115,13 @@ def compute_reit_ffo_valuation(
     impairment: Optional[float] = None,
     cost_of_equity: Optional[float] = None,
     growth_cap: Optional[float] = None,
+    multiple_caps: Optional[Dict[str, Any]] = None,
 ) -> Optional[Dict[str, Any]]:
     """计算权益型 REIT (equity_reit) P/FFO 与隐含资本化率 (Cap Rate) 三态估值走廊.
 
     sale_gain / impairment：出售房产收益与房产减值（调用方按开关传入；None 表示不调整）。
     cost_of_equity：给出时基准倍数 = 1 ÷（股权成本 − 增速），增速不超过 growth_cap；不给沿用经验资本化率。
+    multiple_caps：{"conservative","base","optimistic","source_zh"}，三档倍数各不超过上市同类的市价倍数（调用方按开关传入）。
     """
     if shares <= 0 or cur_price <= 0:
         return None
@@ -176,6 +178,20 @@ def compute_reit_ffo_valuation(
     cons_mult = round(min(22.0, max(6.5, 1.0 / cons_cap)), 2)
     base_mult = round(min(28.0, max(8.0, 1.0 / base_cap)), 2)
     opt_mult = round(min(32.0, max(10.0, 1.0 / opt_cap)), 2)
+
+    caps_note = ""
+    if multiple_caps:
+        capped = []
+        lim_c, lim_b, lim_o = (multiple_caps.get(k) for k in ("conservative", "base", "optimistic"))
+        if lim_c and cons_mult > float(lim_c):
+            cons_mult = round(float(lim_c), 2); cons_cap = 1.0 / cons_mult; capped.append(f"保守 {cons_mult:.1f}x")
+        if lim_b and base_mult > float(lim_b):
+            base_mult = round(float(lim_b), 2); base_cap = 1.0 / base_mult; capped.append(f"基准 {base_mult:.1f}x")
+        if lim_o and opt_mult > float(lim_o):
+            opt_mult = round(float(lim_o), 2); opt_cap = 1.0 / opt_mult; capped.append(f"乐观 {opt_mult:.1f}x")
+        if capped:
+            caps_note = (f"倍数按上市同类市价封顶（{multiple_caps.get('source_zh') or '上市房地产信托市价/FFO'}）："
+                         + "、".join(capped) + "。")
 
     lev_ratio = net_debt / max(assets, 1.0) if assets > 0 else 0.0
     lev_factor = max(0.75, 1.0 - (lev_ratio - 0.55) * 0.8) if lev_ratio > 0.55 else 1.0
@@ -280,7 +296,9 @@ def compute_reit_ffo_valuation(
         "diagnostic": (
             f"REIT 专属 P/FFO 定价切换：已按{ffo_basis_zh}实算 FFO "
             f"({currency_symbol}{ffo / 1e6:.1f}M, {currency_symbol}{ffo_per_share:.2f}/股)，避开重资产折旧对传统 FCFF 现金流的系统性低估。"
+            + caps_note
         ),
+        "multiple_caps_applied": bool(caps_note),
     }
 
 

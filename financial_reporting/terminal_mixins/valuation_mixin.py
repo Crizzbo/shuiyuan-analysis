@@ -795,6 +795,9 @@ class TerminalValuationMixin:
                 cost_of_equity=ke_val_dec if reit_params.get("multiple_from_cost_of_equity") else None,
                 growth_cap=(float(load_valuation_params()["discount"]["terminal_growth"].get(market, 0.025))
                             if reit_params.get("multiple_from_cost_of_equity") else None),
+                multiple_caps=((reit_params.get("market_multiple_caps") or {})
+                               if (reit_params.get("market_multiple_caps") or {}).get("enabled") and market == "US"
+                               and adj_discount_rate is None else None),
             )
             if use_reit_ffo
             else None

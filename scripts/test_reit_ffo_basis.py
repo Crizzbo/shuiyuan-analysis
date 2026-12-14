@@ -64,12 +64,51 @@ class MultipleFromCostOfEquity(unittest.TestCase):
         capped = compute_reit_ffo_valuation(**dict(BASE, raw_rev_cagr=0.10), cost_of_equity=0.085, growth_cap=0.025)
         self.assertAlmostEqual(capped["base_discount_rate"], 0.06, places=4)
 
-    def test_default_off_in_params(self):
+    def test_defaults_in_params(self):
         params = json.loads((ROOT / "config" / "valuation_params.json").read_text(encoding="utf-8"))
         reit = params["reit"]
         self.assertTrue(reit["ffo_excludes_property_gains"])
         self.assertTrue(reit["allow_missing_capex"])
-        self.assertFalse(reit["multiple_from_cost_of_equity"])
+        # 2026-12-14.32 起打开，并按上市同类市价封顶
+        self.assertTrue(reit["multiple_from_cost_of_equity"])
+        self.assertTrue(reit["market_multiple_caps"]["enabled"])
+
+
+class TestMarketMultipleCaps(unittest.TestCase):
+    """三档倍数不超过 Nareit 公布的上市同类市价/FFO（下四分位、中位数、最高）."""
+
+    def setUp(self):
+        self.caps = json.loads((ROOT / "config" / "valuation_params.json").read_text(encoding="utf-8"))["reit"]["market_multiple_caps"]
+        self.ev = json.loads((ROOT / self.caps["evidence_file"]).read_text(encoding="utf-8"))
+
+    def test_caps_match_evidence_quantiles(self):
+        import statistics
+        v = sorted(c["price_to_ffo_2026e"] for c in self.ev["companies"])
+        q = statistics.quantiles(v, n=4, method="inclusive")
+        self.assertAlmostEqual(self.caps["conservative"], round(q[0], 2), places=2)
+        self.assertAlmostEqual(self.caps["base"], round(q[1], 2), places=2)
+        self.assertAlmostEqual(self.caps["optimistic"], round(max(v), 2), places=2)
+        for c in self.ev["companies"]:
+            self.assertLess(abs(c["price_usd"] / c["ffo_per_share_2026e"] / c["price_to_ffo_2026e"] - 1), 0.005, c["ticker"])
+        self.assertIn("reit.com", self.ev["source"]["source_url"])
+
+    def test_caps_bind_and_are_noted(self):
+        res = compute_reit_ffo_valuation(**BASE, cost_of_equity=0.06, growth_cap=0.025, multiple_caps=self.caps)
+        fps = res["ffo_per_share"]
+        self.assertLessEqual(res["fair_val"], round(fps * self.caps["base"], 2) + 0.01)
+        self.assertLessEqual(res["target_val"], round(fps * self.caps["optimistic"], 2) + 0.01)
+        self.assertAlmostEqual(res["base_discount_rate"], 1.0 / self.caps["base"], places=4)
+        self.assertTrue(res["multiple_caps_applied"])
+        self.assertIn("封顶", res["diagnostic"])
+
+    def test_no_caps_leaves_multiples(self):
+        res = compute_reit_ffo_valuation(**BASE, cost_of_equity=0.06, growth_cap=0.025)
+        self.assertFalse(res["multiple_caps_applied"])
+        self.assertNotIn("封顶", res["diagnostic"])
+
+    def test_low_multiples_are_not_raised(self):
+        res = compute_reit_ffo_valuation(**BASE, cost_of_equity=0.20, growth_cap=0.025, multiple_caps=self.caps)
+        self.assertFalse(res["multiple_caps_applied"])
 
 
 if __name__ == "__main__":
