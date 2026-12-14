@@ -269,7 +269,72 @@ _PATH_LIKE = re.compile(r"[（(][^（）()]*(?:/|\.py|\.json)[^（）()]*[）)]"
 def _plain_source(text: str) -> str:
     """页面上的出处说明去掉括号里的文件路径，数据库名称换成中文说法。"""
     text = _PATH_LIKE.sub("", str(text or ""))
-    return text.replace("SEC EDGAR companyfacts", "SEC 官方年报财务数据")
+    return _plain_text(text.replace("SEC EDGAR companyfacts", "SEC 官方年报财务数据"))
+
+
+# 参数文件里的说明写给改参数文件的人看，带文件路径、参数键名和带序号的版本号；
+# 页面上换成中文说法。先按整句替换（键名在句子里的说法各不相同），再换文件名和版本号。
+_PLAIN_PHRASES: Tuple[Tuple[str, str], ...] = (
+    ("历史规律表（config/valuation_base_rates.json，", "历史规律表（"),
+    ("（config/valuation_base_rates.json 的 revenue_growth_by_margin 一节，", "（历史规律表里按利润率分档的一节，"),
+    ("历史规律表查表时改用 assumed_trailing_cagr（营收大致持平那一档）", "历史规律表查表时改用营收大致持平那一档"),
+    ("近 mid_cycle_years 年报表自由现金流", "近几年（年数见通用参数“周期中位取近几年”）报表自由现金流"),
+    ("（current_weight_in_base 为当前现金流的权重，", "（当前现金流的权重见通用参数，"),
+    ("且至少要有 min_years 年历史", "且要有足够年数的历史"),
+    ("process_inventory_industries 的库存", "名单内行业的库存"),
+    ("向 1 回归 mean_reversion_weight（", "向 1 回归（权重见通用参数，"),
+    ("，见 sources。", "，见各行业出处。"),
+    ("起（apply_to_measured）有实测贝塔时", "起有实测贝塔时"),
+    ("用 market_debt_to_equity（经验值", "用固定的全市场负债/市值（经验值"),
+    ("（见 relever_reversion_target）", ""),
+    ("补上 regulated_utilities：此前只写了板块名 utilities", "补上受监管公用事业：此前只写了板块名“公用事业”"),
+    ("再限定在 min/max_spread_over_risk_free 之间", "再限定在利差上下限之间"),
+    ("default 参照", "缺省档参照"),
+    ("by_industry 的受监管公用事业", "受监管公用事业"),
+    ("先按估值用的行业代号查 by_industry，查不到再按该行业所属板块查 by_sector，都没有用 default",
+     "先按行业查，查不到再按该行业所属板块查，都没有用缺省值"),
+    ("此前表里写的是板块名（utilities、consumer_staples）和 gold_mining", "此前表里写的是板块名（公用事业、必需消费）和金矿"),
+    ("由 scripts/calibrate_industry_params.py --write 从", "由行业检验脚本从"),
+    ("按 mean_reversion_weight 向 1 回归", "按回归权重向 1 回归"),
+    ("最后限定在 final_bounds。default_prior_variance 仅在当日尚无市场校准时使用。",
+     "最后限定在上下限之内。当日尚无市场校准时用缺省的先验方差。"),
+    ("（cap_conversion_at_start_after_add_back，", "（"),
+    ("折旧摊销的 capex_to_depreciation_trigger 倍", "折旧摊销的设定倍数"),
+    ("已超过净利润 skip_when_fcf_over_net_income 倍", "已超过净利润一定倍数"),
+    ("data/screening/results 下的初筛分块", "初筛分块"),
+    ("（input_mode 在 verified_screening_input_modes 里）", ""),
+    ("标了 SIMULATED_HASH 的分块", "标了模拟行情的分块"),
+    ("可在本机运行 scripts/dedupe_event_radar.py 清理（默认只列出，加 --apply 删除）",
+     "可在本机运行重复新闻清理脚本清理（默认只列出，确认后才删除）"),
+    ("一律过渡到永续增速加 fade_end_over_terminal", "一律过渡到永续增速加“第 6–10 年过渡终点高出永续增速”一项"),
+    ("见 cyclical 节", "见周期行业一节"),
+    ("补上板块查找与 mining", "补上板块查找与采矿"),
+    ("设 enabled 为 false ", "关掉即"),
+    ("enabled 设为 false ", "关掉即"),
+    ("设为 false ", "关掉即"),
+    ("设为 false", "关掉即"),
+    ("为 true 时", "打开时"),
+    ("为 false 沿用", "关掉时沿用"),
+)
+_PLAIN_FILES: Tuple[Tuple[str, str], ...] = (
+    ("scripts/calibrate_industry_params.py", "行业检验脚本"),
+    ("config/industry_param_evidence.json", "行业检验结果"),
+    ("config/valuation_base_rates.json", "历史规律表"),
+    ("config/captive_finance_debt.json", "金融子公司借款登记表"),
+)
+_ANY_FILE = re.compile(r"(?:[\w.-]+/)+[\w.-]+\.(?:py|json|csv|md)(?:\s+--[\w-]+)?|\b[\w-]+\.(?:py|json)\b")
+_VERSION_STAMP = re.compile(r"(\d{4}-\d{2}-\d{2})\.\d+")
+
+
+def _plain_text(text: Any) -> str:
+    """页面上的说明与出处：去掉文件路径和参数键名，版本号只留日期（2026-12-14.28 → 2026-12-14）。"""
+    out = str(text or "")
+    for old, new in _PLAIN_PHRASES:
+        out = out.replace(old, new)
+    for old, new in _PLAIN_FILES:
+        out = out.replace(old, new)
+    out = _ANY_FILE.sub("参数文件", out)
+    return _VERSION_STAMP.sub(r"\1", out)
 
 
 def _label_of(path: str, names: Dict[str, str]) -> Tuple[str, Optional[Dict[str, Any]]]:
@@ -314,7 +379,7 @@ def build_valuation_param_catalog() -> Dict[str, Any]:
         ev = ev_industries.get(ind) or {}
         items = []
         for spec in INDUSTRY_PARAMS:
-            item = {"key": spec["key"], "source_detail": _source_detail(spec, params, ind)}
+            item = {"key": spec["key"], "source_detail": _plain_text(_source_detail(spec, params, ind))}
             item.update(_industry_value(spec, params, base, ind, values))
             if spec.get("evidence") == "growth":
                 item["evidence"] = ev.get("growth") or {}
@@ -345,23 +410,27 @@ def build_valuation_param_catalog() -> Dict[str, Any]:
         common.append({
             "key": spec["key"], "group": spec["group"], "label": spec["label"], "kind": "common", "unit": spec.get("unit", ""),
             "min": spec.get("min"), "max": spec.get("max"), "value": _safe_get(params, path), "base_value": base_value(path),
-            "edit_path": path, "overridden": path in values, "explanation": _doc(params, spec.get("doc")),
-            "source": spec["source"], "integer": _is_integer(base_value(path)),
+            "edit_path": path, "overridden": path in values, "explanation": _plain_text(_doc(params, spec.get("doc"))),
+            "source": _plain_text(spec["source"]), "integer": _is_integer(base_value(path)),
         })
     names = {r["industry_id"]: r["name_zh"] for r in industries}
 
     return {
         "version": params["version"],
+        # 页面只显示日期：版本号里的序号是参数文件内部的修改次数，对看页面的人没有意义
+        "version_label": _VERSION_STAMP.sub(r"\1", str(params.get("version") or "")),
         "base_version": base["version"],
         "overrides": [{"path": p, "value": v, "base_value": base_value(p)} for p, v in sorted(values.items())],
         "history": [_history_item(h, names) for h in reversed(overrides["history"][-30:])],
-        "evidence": {**{k: evidence.get(k) for k in ("version", "generated_on", "method", "survivorship_note")},
+        "evidence": {**{k: evidence.get(k) for k in ("version", "generated_on")},
+                     "method": {k: _plain_text(v) for k, v in (evidence.get("method") or {}).items()},
+                     "survivorship_note": _plain_text(evidence.get("survivorship_note")),
                      "source": _plain_source(evidence.get("source") or "")},
         "calibration_status": params.get("calibration_status", ""),
         "industry_param_specs": [
             {"key": s["key"], "group": s["group"], "label": s["label"], "kind": s["kind"], "unit": s.get("unit", ""),
-             "min": s.get("min"), "max": s.get("max"), "hint": s.get("hint", ""), "explanation": _doc(params, s.get("doc")),
-             "source": s["source"], "evidence": s.get("evidence", ""),
+             "min": s.get("min"), "max": s.get("max"), "hint": s.get("hint", ""), "explanation": _plain_text(_doc(params, s.get("doc"))),
+             "source": _plain_text(s["source"]), "evidence": s.get("evidence", ""),
              "integer": s["kind"] == "industry_number" and all(_is_integer(v) for v in (_safe_get(base, s["path"]) or {}).values())
              and bool(_safe_get(base, s["path"]))}
             for s in INDUSTRY_PARAMS

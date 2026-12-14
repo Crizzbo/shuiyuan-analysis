@@ -116,6 +116,8 @@ export interface ParamHistoryItem {
 
 export interface ValuationParamsCatalog {
   version: string
+  /** 页面显示用：只留日期 */
+  version_label?: string
   base_version: string
   overrides: ParamOverride[]
   history: ParamHistoryItem[]

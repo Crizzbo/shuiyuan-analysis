@@ -375,7 +375,7 @@ export function ValuationParamsTab({ refreshKey }: ValuationParamsTabProps = {})
         title="估值参数"
         badges={catalog && (
           <>
-            <span className={`${CHIP} border-[var(--border-color)] text-[var(--text-secondary)] font-mono`}>{catalog.version}</span>
+            <span className={`${CHIP} border-[var(--border-color)] text-[var(--text-secondary)]`}>参数更新于 {catalog.version_label || catalog.version.split('.')[0]}</span>
             {overrideCount > 0 && <span className={`${CHIP} border-amber-300 text-amber-700 dark:text-amber-300`}>本机修改 {overrideCount} 项</span>}
           </>
         )}
