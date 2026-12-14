@@ -177,6 +177,49 @@ def _parse_field(mapping: Dict[str, Any], target_key: str, *aliases: str) -> Opt
     return OfficialFilingMapper.parse_optional_financial_number(raw, target_key)
 
 
+_CAPTIVE_FINANCE_FILE = Path(__file__).resolve().parents[2] / "config" / "captive_finance_debt.json"
+
+
+def _captive_finance_debt(ticker: str, debt: float) -> Optional[Tuple[float, float, str]]:
+    """旗下金融子公司（如 GM Financial）的借款是放贷、租车的经营负债，从合并有息负债里扣除。
+
+    借款既按经营负债处理，金融资产的净投入（新放贷款、新购租赁车减回收）超过借款增加的部分
+    也是经营投入，按登记的 finance_cash_flow_adjustment 从自由现金流里扣（返回值第二项，未登记为 0）。
+
+    开关 valuation_params.capital_structure.exclude_captive_finance_debt；登记见 config/captive_finance_debt.json。
+    合并有息负债须不低于登记的金融子公司借款与制造业务借款之和的 90%，否则视为口径不同，不扣。
+    """
+    cfg = load_valuation_params().get("capital_structure") or {}
+    if not cfg.get("exclude_captive_finance_debt"):
+        return None
+    try:
+        reg = json.loads(_CAPTIVE_FINANCE_FILE.read_text(encoding="utf-8")).get("companies") or {}
+    except (OSError, ValueError):
+        return None
+    meta = reg.get(str(ticker or "").strip().upper())
+    if not isinstance(meta, dict) or not str(meta.get("source") or "").strip():
+        return None
+    try:
+        fin = float(meta.get("finance_debt") or 0)
+        ind = float(meta.get("industrial_debt") or 0)
+    except (TypeError, ValueError):
+        return None
+    if not (fin > 0 and debt >= (fin + ind) * 0.9):
+        return None
+    left = round(debt - fin, 0)
+    try:
+        cf_adj = float(meta.get("finance_cash_flow_adjustment") or 0.0)
+    except (TypeError, ValueError):
+        cf_adj = 0.0
+    if not str(meta.get("cash_flow_source") or "").strip():
+        cf_adj = 0.0
+    return left, cf_adj, (
+        f"金融子公司借款不计入净负债：{meta.get('segment')} 借款 ${fin / 1e9:,.1f}B（{meta.get('as_of')} 年报分部列示）用于车贷和租赁，"
+        f"由对应应收款偿还；有息负债按扣除后的 ${left / 1e9:,.1f}B 计"
+        + (f"；同一口径下，金融资产净投入超出借款增加的 ${-cf_adj / 1e9:,.2f}B 从自由现金流里扣除" if cf_adj < 0 else "")
+    )
+
+
 def _add_registered_other_share_classes(
     ticker: str, shares: float, data_dir: Path
 ) -> Optional[Tuple[float, str]]:
@@ -384,6 +427,14 @@ def build_normalized_company_facts(
     liab = _parse_field(tbl, "total_liabilities")
     eq = _parse_field(tbl, "stockholders_equity", "equity", "total_equity")
     debt = _parse_field(tbl, "total_debt")
+    if debt is not None and debt > 0:
+        captive = _captive_finance_debt(clean_tk, debt)
+        if captive is not None:
+            debt, cf_adj, captive_msg = captive
+            tbl["total_debt"] = debt
+            if fcf is not None and cf_adj:
+                fcf = round(fcf + cf_adj, 2)
+            diagnostics.append(captive_msg)
     # 可随时变现的短期投资与现金一起抵减有息负债；银行、保险的投资是经营资产，不抵减
     sti = None if is_financial_industry else _parse_field(tbl, "short_term_investments")
     liquid = (cash + (sti or 0.0)) if cash is not None else None

@@ -142,6 +142,8 @@ COMMON_PARAMS: List[Dict[str, Any]] = [
      "unit": "x", "min": 1.0, "max": 5.0, "doc": "growth.persistent_conversion.说明", "source": "方法设定"},
     {"key": "persistent_conv_ratio", "group": "增长", "label": "自由现金流率最低与最高之比下限", "path": "growth.persistent_conversion.min_margin_ratio",
      "unit": "x", "min": 0.3, "max": 1.0, "doc": "growth.persistent_conversion.说明", "source": "方法设定"},
+    {"key": "captive_finance_debt", "group": "资本结构", "label": "金融子公司借款不计入净负债", "path": "capital_structure.exclude_captive_finance_debt",
+     "unit": "", "doc": "capital_structure.说明", "source": "GM 2025 年 10-K 合并资产负债表分部列示与现金流量表（config/captive_finance_debt.json）"},
     {"key": "adr_same_ccy_ratio", "group": "境外公司", "label": "美元财报也按换股比例折算", "path": "adr.apply_same_currency_ratio",
      "unit": "", "doc": "adr.apply_same_currency_ratio_说明", "source": "config/adr_ratio_registry.json，每家注明 20-F、40-F 封面"},
     {"key": "adr_block_unregistered", "group": "境外公司", "label": "换股比例未登记的不估值", "path": "adr.block_unregistered_foreign_filers",
