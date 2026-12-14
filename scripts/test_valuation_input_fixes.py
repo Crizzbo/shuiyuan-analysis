@@ -81,6 +81,28 @@ class MissingIsNotZero(unittest.TestCase):
             PaymentsToAcquireOtherPropertyPlantAndEquipment=_flow(70.0), LongTermDebt=_instant(500.0)))
         self.assertEqual(history[-1]["free_cash_flow"], 190.0)
 
+    def test_segment_additions_used_only_as_last_resort(self):
+        # 现金流量表资本开支用自定义科目的公司（如 VLO、ED）：用分部披露的长期资产增加额，并注明科目
+        facts, table = _extract(SegmentExpenditureAdditionToLongLivedAssets=_flow(80.0), LongTermDebt=_instant(500.0))
+        self.assertEqual((facts.capex, facts.free_cash_flow), (80.0, 180.0))
+        self.assertEqual(table["capex_basis"], tags.CAPEX_SEGMENT_ADDITIONS_TAG)
+        history = extract_multi_year_history(OfficialSecEdgarCollector, _companyfacts(
+            SegmentExpenditureAdditionToLongLivedAssets=_flow(80.0), LongTermDebt=_instant(500.0)))
+        self.assertEqual(history[-1]["free_cash_flow"], 180.0)
+        # 现金流量表有主科目时不用分部数
+        facts, _ = _extract(PaymentsToAcquirePropertyPlantAndEquipment=_flow(60.0),
+                            SegmentExpenditureAdditionToLongLivedAssets=_flow(80.0), LongTermDebt=_instant(500.0))
+        self.assertEqual((facts.capex, facts.capex_basis), (60.0, None))
+        # 机器设备购置是现金流量表上的单项科目，排在分部数前面
+        facts, _ = _extract(PaymentsToAcquireMachineryAndEquipment=_flow(40.0),
+                            SegmentExpenditureAdditionToLongLivedAssets=_flow(80.0), LongTermDebt=_instant(500.0))
+        self.assertEqual((facts.capex, facts.capex_basis), (40.0, "PaymentsToAcquireMachineryAndEquipment"))
+
+    def test_segment_additions_switch_off_keeps_old_behaviour(self):
+        value_of = lambda group: 80.0 if group == (tags.CAPEX_SEGMENT_ADDITIONS_TAG,) else None
+        self.assertEqual(tags.fallback_capex(value_of), (None, None))
+        self.assertEqual(tags.fallback_capex(value_of, use_segment_additions=True), (80.0, tags.CAPEX_SEGMENT_ADDITIONS_TAG))
+
     def test_debt_with_interest_but_no_debt_tag_is_unknown(self):
         # 利息 400，远超总资产的 0.2%（40）：有债务只是没列出来
         facts, table = _extract(PaymentsToAcquirePropertyPlantAndEquipment=_flow(60.0), InterestExpense=_flow(400.0))

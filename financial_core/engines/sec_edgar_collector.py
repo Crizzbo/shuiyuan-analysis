@@ -573,7 +573,8 @@ class OfficialSecEdgarCollector:
         capex_basis: Optional[str] = None
         if raw_capex is None:
             raw_capex, capex_basis = _tags.fallback_capex(
-                lambda group: _series_val_for_date(get_all_series(group, prefer_ccy=primary_ccy), best_end, strict=True))
+                lambda group: _series_val_for_date(get_all_series(group, prefer_ccy=primary_ccy), best_end, strict=True),
+                use_segment_additions=bool(fin_basis.get("capex_from_segment_additions", False)))
         if raw_capex is None:
             raw_capex = _series_val_for_date(capex_series, best_end, strict=False)
         capex_val = abs(raw_capex) if raw_capex is not None else None

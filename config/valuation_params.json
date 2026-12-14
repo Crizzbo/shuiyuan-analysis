@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-14.12",
+  "version": "2026-12-14.13",
   "说明": "个股现金流折现估值的全部假设参数（单一来源）。由 financial_core/engines/valuation_params.py 读取；估值结果与每日分析快照都记录本版本号。修改任何数值都必须同时升版本号。",
   "calibration_status": "部分校准（2026-12-04.5）：美股增长路径与三种情景改按 SEC 官方年报历史规律表（config/valuation_base_rates.json，含留出检验与幸存者偏差说明）；三种情景只改变经营结果，折现率与永续增速统一（2026-12-04.5 起，此前四项假设同向叠加使区间过宽）；中性公允价的风险溢价每日由全市场价格反推（只计官方财报的公司）；贝塔收缩、成熟期折现为方法修正；日股增长路径、杠杆与折现率加减项仍为旧经验值，未经回测拟合。2026-12-05.1 起周期行业不外推商品价格带来的营收增长、保守情景按周期中位现金流（见 cyclical 节，主观规则，非统计结果）。",
   "forecast_years": 10,
@@ -42,6 +42,8 @@
     "cost_of_revenue_filing_excerpt_files": ["data/browser-search/sec-cost-of-revenue-reviewed-20261214.json"],
     "cost_of_revenue_filing_excerpt_revenue_tolerance": 0.001,
     "cost_of_revenue_filing_excerpt_说明": "2026-12-14.6 起：SEC 汇总数据里本年只有分段营业成本（如产品、服务各一行）、没有合计数时，营业成本取上列文件里从官方年报利润表页面抄录的分段成本合计。摘录里的同期总营收须与 SEC 汇总数据的营业收入相差不超过上述比例才用，上一年的成本也按同一份摘录。目前收录通用电气、开利、雷神、通用动力、诺斯罗普、亨廷顿英格尔斯、德事隆 2024、2025 财年；西方石油利润表没有单一营业成本行，未收录。设为 false 恢复旧做法（记为营业成本未披露）",
+    "capex_from_segment_additions": true,
+    "capex_from_segment_additions_说明": "2026-12-14.13 起：现金流量表的资本开支主科目、分项科目都没有数时（公司用自定义科目，SEC 汇总数据里没有），用分部披露的“长期资产增加额”合计（SegmentExpenditureAdditionToLongLivedAssets）当资本开支，输出注明所用科目。2021 年以来两者都有的 639 组年报里 87% 相差不到 5%，中位数相同；它按权责发生制统计，个别公司偏高。补上 CMS、VLO、ED、URI、RL、TPL。另把“机器设备购置”（PaymentsToAcquireMachineryAndEquipment，7 组全部与主科目相同）加入单项科目。设为 false 恢复旧做法（记为未披露，估值等待补全）",
     "lessor_revenue_adds_lease_income": true,
     "lessor_revenue_说明": "2026-12-14.4 起：年报没有总营收科目、只列客户合同收入，而同期租赁收入比它还大时（出租型公司），营业收入按两者相加（CPT 2025 年报只列 1,297 万美元合同收入和 15.7 亿美元租金收入，曾按 1,297 万美元算营收）。设为 false 恢复旧做法"
   },

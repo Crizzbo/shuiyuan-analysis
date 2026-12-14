@@ -104,6 +104,7 @@ CAPEX_COMPONENT_TAGS: Tuple[str, ...] = (
 )
 # 分项都没有时，按顺序取第一个有数的单项科目（油气开发投入、国际准则下含无形资产的购建），最后才用净额科目
 CAPEX_SINGLE_TAGS: Tuple[str, ...] = (
+    "PaymentsToAcquireMachineryAndEquipment",
     "PaymentsToAcquireOilAndGasProperty",
     "PaymentsToExploreAndDevelopOilAndGasProperties",
     "PurchaseOfPropertyPlantAndEquipmentIntangibleAssetsOtherThanGoodwillInvestmentPropertyAndOtherNoncurrentAssets",
@@ -111,7 +112,14 @@ CAPEX_SINGLE_TAGS: Tuple[str, ...] = (
 )
 
 
-def fallback_capex(value_of: Callable[[Tuple[str, ...]], Optional[float]]) -> Tuple[Optional[float], Optional[str]]:
+# 现金流量表的资本开支用公司自定义科目（SEC 汇总数据里没有）时，最后才用分部披露的“长期资产增加额”合计。
+# 2021 年以来 639 组两者都有的年报里，87% 与现金流量表资本开支相差不到 5%，中位数相同；
+# 它按权责发生制统计（含已购未付），个别公司偏高。开关见 config/valuation_params.json financial_basis.capex_from_segment_additions
+CAPEX_SEGMENT_ADDITIONS_TAG = "SegmentExpenditureAdditionToLongLivedAssets"
+
+
+def fallback_capex(value_of: Callable[[Tuple[str, ...]], Optional[float]],
+                   use_segment_additions: bool = False) -> Tuple[Optional[float], Optional[str]]:
     """主科目没有数时的资本开支：value_of(科目组) 返回同一报表日的数或 None。返回（金额，所用科目）。"""
     parts = [(tag, value_of((tag,))) for tag in CAPEX_COMPONENT_TAGS]
     parts = [(tag, abs(v)) for tag, v in parts if v is not None]
@@ -121,6 +129,10 @@ def fallback_capex(value_of: Callable[[Tuple[str, ...]], Optional[float]]) -> Tu
         v = value_of((tag,))
         if v is not None:
             return abs(v), tag
+    if use_segment_additions:
+        v = value_of((CAPEX_SEGMENT_ADDITIONS_TAG,))
+        if v is not None and v > 0:
+            return abs(v), CAPEX_SEGMENT_ADDITIONS_TAG
     return None, None
 
 INTANGIBLE_CAPEX_TAGS: Tuple[str, ...] = (
