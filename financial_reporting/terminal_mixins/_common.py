@@ -518,10 +518,17 @@ def build_peer_metric_comparison(
     omit = set((config.get("omit_by_industry") or {}).get(industry_id) or [])
     metrics = [m for m in config["metrics"] if m["key"] not in omit]
     peers: Dict[str, Dict[str, Any]] = {}
+    # 同行最近年报比本公司早太多年的不比（如已退市、多年没交年报的公司），见 peer_metrics.max_fiscal_year_lag
+    max_lag = config.get("max_fiscal_year_lag")
+    own_year = own.get("fiscal_year")
     for tk in candidates:
         if len(peers) >= int(config["max_peers"]):
             break
         row = latest_annual_metrics(data_dir, tk)
+        if row and isinstance(max_lag, (int, float)) and max_lag >= 0 and isinstance(own_year, int):
+            peer_year = row.get("fiscal_year")
+            if not isinstance(peer_year, int) or own_year - peer_year > max_lag:
+                continue
         if row:
             peers[tk] = row
     if len(peers) < int(config["min_peers"]):

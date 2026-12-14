@@ -95,6 +95,32 @@ class TestPeerMetricComparison(unittest.TestCase):
         self.assertIn("roic_pct", care_keys)
 
 
+class TestStalePeersSkipped(unittest.TestCase):
+    """同行最近年报比本公司早超过 max_fiscal_year_lag 年的不比（2026-12-14.6 起）。"""
+
+    def test_config_lag(self) -> None:
+        self.assertEqual(CONFIG["max_fiscal_year_lag"], 1)
+
+    def test_old_peer_skipped_recent_kept(self) -> None:
+        data = {"OWN": _row(70.0, 30.0, year=2025), "A": _row(60.0, 20.0, year=2024), "B": _row(80.0, 40.0),
+                "OLD": _row(10.0, 1.0, year=2017), "C": _row(50.0, 35.0)}
+        out = _compare(data)
+        self.assertEqual(out["peer_tickers"], ["A", "B", "C"])
+
+    def test_too_few_after_skip_gives_no_comparison(self) -> None:
+        data = {"OWN": _row(70.0, 30.0, year=2025), "A": _row(60.0, 20.0), "B": _row(80.0, 40.0),
+                "OLD": _row(10.0, 1.0, year=2019)}
+        out = _compare(data)
+        self.assertIsNone(out)
+
+    def test_no_lag_setting_keeps_old_behaviour(self) -> None:
+        cfg = {k: v for k, v in CONFIG.items() if k != "max_fiscal_year_lag"}
+        data = {"OWN": _row(70.0, 30.0, year=2025), "A": _row(60.0, 20.0), "B": _row(80.0, 40.0),
+                "OLD": _row(10.0, 1.0, year=2017)}
+        out = _compare(data, config=cfg)
+        self.assertEqual(out["peer_tickers"], ["A", "B", "OLD"])
+
+
 class TestHoldingCompanyOverride(unittest.TestCase):
     def test_new_holding_company_points_to_annual_report_filer(self) -> None:
         import tempfile
