@@ -80,6 +80,23 @@ class TestNoHardLeverageFloor(unittest.TestCase):
         self.assertAlmostEqual(sc["base_terminal_discount_rate"], 0.072, places=4)
         self.assertLessEqual(sc["base_terminal_growth"], load_valuation_params()["leverage"]["terminal_growth_cap"])
         self.assertTrue(any("杠杆风险已按偿债能力计入债务成本" in d for d in diag))
+        self.assertTrue(any("净负债是营业利润的 5.7 倍" in d for d in diag))
+
+    def test_message_names_operating_income_trigger(self) -> None:
+        # 净负债只占市值 15%，但是营业利润的 4.75 倍：按营业利润一项触发，说明里不能写“市值比偏高”
+        diag = []
+        build_growth_and_discount_scenarios(
+            clean_ticker="LEVCO", market="US", industry_id="medical_devices",
+            rev=46e9, op_inc=8.1e9, net_debt=38.5e9, market_equity=249e9,
+            risk_free_rate=RF, base_wacc=0.075, long_run_wacc=0.08,
+            base_terminal_wacc=0.076, long_run_terminal_wacc=0.08,
+            raw_growth=None, raw_rev_cagr=0.0, raw_fcf_cagr=0.0,
+            adj_discount_rate=None, adj_terminal_growth=None, diagnostics=diag,
+        )
+        lev = [d for d in diag if "高杠杆保守校准" in d]
+        self.assertEqual(len(lev), 1)
+        self.assertIn("净负债是营业利润的 4.8 倍（上限 4.5 倍）", lev[0])
+        self.assertNotIn("市值比", lev[0])
 
 
 if __name__ == "__main__":

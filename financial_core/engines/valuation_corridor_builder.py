@@ -316,6 +316,11 @@ def build_growth_and_discount_scenarios(
     )
     if adj_discount_rate is None and (is_extreme_lev or is_mod_lev):
         lev_ratio_pct = (float(net_debt or 0.0) / max(market_equity, 1.0)) * 100
+        # 说明实际触发的那一项：只按净负债/营业利润触发时，市值比可能很低，不能写成“市值比偏高”
+        if is_extreme_lev and net_debt <= market_equity * lev["extreme_net_debt_to_market_cap"]:
+            lev_reason = f"净负债是营业利润的 {net_debt / op_inc:.1f} 倍（上限 {lev['extreme_net_debt_to_operating_income']:g} 倍）"
+        else:
+            lev_reason = f"净负债/市值比 {lev_ratio_pct:.0f}% 偏高"
         if lev["discount_floor_enabled"]:
             lev_spread = lev["extreme_spread"] if is_extreme_lev else lev["moderate_spread"]
             base_r = round(max(base_r, risk_free_rate + lev_spread), 4)
@@ -323,11 +328,11 @@ def build_growth_and_discount_scenarios(
         base_term_g = min(base_term_g, lev["terminal_growth_cap"])
         if lev["discount_floor_enabled"]:
             diagnostics.append(
-                f"高杠杆保守校准：净负债/市值比 {lev_ratio_pct:.0f}% 偏高，下调永续增速并设定风险折现率 {base_r * 100:.1f}%"
+                f"高杠杆保守校准：{lev_reason}，下调永续增速并设定风险折现率 {base_r * 100:.1f}%"
             )
         else:
             diagnostics.append(
-                f"高杠杆保守校准：净负债/市值比 {lev_ratio_pct:.0f}% 偏高，永续增速下调到 {base_term_g * 100:.1f}%；"
+                f"高杠杆保守校准：{lev_reason}，永续增速下调到 {base_term_g * 100:.1f}%；"
                 "杠杆风险已按偿债能力计入债务成本"
             )
 
