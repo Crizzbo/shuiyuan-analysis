@@ -407,7 +407,6 @@ def build_normalized_company_facts(
             shares_ratio = same_ratio
             adr_diag = f"在美上市证券 1 份 = {same_ratio:g} 股普通股，股数已折成约 {shares / 1e6:.1f}M 份"
             diagnostics.append(adr_diag)
-            diagnostics.append(jp_split_diag)
 
     rev = _parse_field(tbl, "revenue", "operating_revenue")
     cogs = _parse_field(tbl, "cost_of_revenue")

@@ -564,6 +564,10 @@ class TerminalValuationMixin:
             valuation_diagnostics.append(jp_split_diag)
         if ttm_anchor_diag:
             valuation_diagnostics.append(ttm_anchor_diag)
+        # 口径整理的其余说明（金融子公司借款、其他股份类别等）此前没有显示
+        for note in nf.diagnostics:
+            if note and note not in valuation_diagnostics and note not in (adr_fx_diag, jp_enrich_diag, jp_split_diag):
+                valuation_diagnostics.append(note)
         pre_mcap_usd, fx_notice = usd_market_cap_for_size_tier(cur_price * shares, market, quotes_map)
         if pre_mcap_usd > 0 and adj_discount_rate is None:
             if fx_notice:
