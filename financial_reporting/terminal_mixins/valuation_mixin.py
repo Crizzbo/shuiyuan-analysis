@@ -22,6 +22,7 @@ from financial_core.engines.reit_and_relative_valuation import (
 from financial_core.engines.base_rate_paths import nopat_conversion
 from financial_core.engines.cost_of_debt import resolve_cost_of_debt
 from financial_core.engines.valuation_params import is_official_filing, load_valuation_params
+from financial_core.engines.valuation_profile import resolve_valuation_profile
 from financial_core.engines.valuation_corridor_builder import (
     add_back_growth_capex,
     build_growth_and_discount_scenarios,
@@ -211,10 +212,18 @@ class TerminalValuationMixin:
 
     def _mid_cycle_cash_flow(
         self, ticker: str, market: str, industry_id: str, current_fcf: float, currency_symbol: str, diagnostics: list,
+        *, is_cyclical: Optional[bool] = None, owner_adjustment: float = 0.0,
     ) -> Optional[float]:
-        """周期行业的周期中位现金流：近几年 SEC 年报自由现金流的平均；低于当前现金流才返回（作保守情景基数）。"""
+        """周期行业的周期中位现金流：近几年 SEC 年报自由现金流的平均。
+
+        高于中位时作保守情景基数（只往下压）；cyclical.two_sided 开启时低谷也返回，作乐观情景基数。
+        cyclical.same_basis_mid_cycle 开启时，历史平均加上本年对报表现金流所做的同一调整（owner_adjustment），
+        与调整后的当前值同一口径。
+        """
         cyc = load_valuation_params()["cyclical"]
-        if market != "US" or industry_id not in cyc["industries"] or current_fcf <= 0:
+        if is_cyclical is None:
+            is_cyclical = industry_id in cyc["industries"]
+        if market != "US" or not is_cyclical or current_fcf <= 0:
             return None
         history, _ = load_sec_history_and_quarter(self.data_dir, ticker, max_years=cyc["mid_cycle_years"])
         flows = [float(r["free_cash_flow"]) for r in history if isinstance(r.get("free_cash_flow"), (int, float))]
@@ -222,6 +231,16 @@ class TerminalValuationMixin:
         if len(flows) < cyc["min_years"]:
             return None
         mid = sum(flows) / len(flows)
+        if cyc.get("same_basis_mid_cycle"):
+            mid += float(owner_adjustment or 0.0)
+        if cyc.get("two_sided") and mid > current_fcf > 0:
+            diagnostics.append(
+                f"周期低谷：近 {len(flows)} 年年报自由现金流平均 {currency_symbol}{mid / 1e9:.2f}B"
+                f"（与本年同一口径），高于当前 {currency_symbol}{current_fcf / 1e9:.2f}B；"
+                f"保守情景按当前现金流，乐观情景按周期中位，中性按两者加权（当前占 {cyc['current_weight_in_base'] * 100:.0f}%），"
+                "不把低谷当成常态"
+            )
+            return round(mid, 2)
         if not 0 < mid < current_fcf:
             return None
         diagnostics.append(
@@ -328,7 +347,10 @@ class TerminalValuationMixin:
             return self.error_envelope("VALUATION_INPUT_BLOCKED", "等待通过时效核验的行情，暂缓自动估值", 422)
 
         resolved_ind = IndustryTaxonomyBridge().resolve_industry_from_ticker_or_sector(clean_ticker, "")
-        is_financial_ind = resolved_ind.industry_id in ("banks", "insurance")
+        # 估值处理按细分业务（valuation_params.model_routing）：炼油按周期、保险经纪按现金流、托管银行与券商按净资产回报等
+        val_profile = resolve_valuation_profile(clean_ticker, resolved_ind.industry_id)
+        is_financial_ind = val_profile["financial_balance_sheet"]
+        is_cyclical_val = val_profile["cyclical"]
 
         nf = build_normalized_company_facts(
             ticker=clean_ticker,
@@ -519,6 +541,7 @@ class TerminalValuationMixin:
             fcf, growth_capex = add_back_growth_capex(
                 fcf=fcf, capex=raw_capex_val, depreciation=raw_depreciation, operating_income=op_inc, net_income=net_inc,
                 industry_id=resolved_ind.industry_id, currency_symbol=currency_symbol, diagnostics=valuation_diagnostics,
+                is_cyclical=is_cyclical_val,
             )
         # 当年现金转化率按自由现金流计算，再作用于下方校准后的股东自由现金流。
         # 历史规律表按未调整的报表现金流统计，转化率回升里本来就含资本开支回落；已按折旧加回扩张开支时再回升一次会重复计入
@@ -577,6 +600,7 @@ class TerminalValuationMixin:
         raw_rev_cagr = nf.revenue_cagr_3y
         mid_cycle_cash_flow = self._mid_cycle_cash_flow(
             clean_ticker, market, resolved_ind.industry_id, fcf, currency_symbol, valuation_diagnostics,
+            is_cyclical=is_cyclical_val, owner_adjustment=fcf - reported_fcf,
         ) if adj_cash_flow is None else None
         try:
             scenario_params = build_growth_and_discount_scenarios(
@@ -601,6 +625,7 @@ class TerminalValuationMixin:
                 start_conversion=start_conversion,
                 mid_cycle_cash_flow=mid_cycle_cash_flow,
                 cap_conversion_at_start=cap_conversion_at_start,
+                is_cyclical=is_cyclical_val,
             )
         except (TypeError, ValueError) as exc:
             return self.error_envelope("INVALID_VALUATION_ADJUSTMENT", f"调整参数 growth_rates 非法: {exc}", 400)
@@ -752,7 +777,7 @@ class TerminalValuationMixin:
 
         use_residual_income = (
             not reit_res
-            and resolved_ind.industry_id in ("banks", "insurance")
+            and val_profile["residual_income"]
             and not adjustments.get("force_dcf")
             and equity > 0
             and shares > 0
@@ -827,7 +852,7 @@ class TerminalValuationMixin:
         valuation_mode = "RESIDUAL_INCOME" if use_residual_income else "DCF"
         valuation_model = "RESIDUAL_INCOME_PB_ROE" if use_residual_income else "MULTISTAGE_FCFF_DCF"
         valuation_model_zh = (
-            "剩余收益超额回报模型 (Residual Income / P/B-ROE · 适用银行与保险)"
+            "剩余收益超额回报模型 (Residual Income / P/B-ROE · 适用银行、保险、托管与券商、受监管公用事业)"
             if use_residual_income
             else "多阶段企业自由现金流折现模型 (Multistage FCFF DCF)"
         )
@@ -856,6 +881,57 @@ class TerminalValuationMixin:
                 "return_on_capital": round(float(roc_pct) / 100.0, 6) if roc_pct is not None else None,
             }
 
+        if val_profile["profile_id"]:
+            valuation_diagnostics.append(
+                f"估值按细分业务：{val_profile['profile_name_zh']}，"
+                + ("按净资产与回报（剩余收益）估值" if use_residual_income else "按自由现金流折现估值")
+                + ("，按周期行业处理现金流与增速" if is_cyclical_val else "，不按商品价格周期处理")
+            )
+
+        # 普通股股东之外的索取权（valuation_params.equity_claims）：少数股东权益、优先股
+        claims_cfg = load_valuation_params()["equity_claims"]
+        nci_amt = nf.extra_fields.get("minority_interest") if claims_cfg.get("deduct_minority_interest") else None
+        pref_amt = nf.extra_fields.get("preferred_equity") if claims_cfg.get("deduct_preferred_equity") else None
+        nci_amt = float(nci_amt) if isinstance(nci_amt, (int, float)) and nci_amt > 0 else 0.0
+        pref_amt = float(pref_amt) if isinstance(pref_amt, (int, float)) and pref_amt > 0 else 0.0
+        if claims_cfg.get("deduct_minority_interest"):
+            # 报表股东权益（含少数股东与夹层权益）与母公司股东权益的差额，即不属于母公司股东的部分；
+            # 少数股东权益没有单列科目时用这个差额
+            parent_eq = nf.extra_fields.get("parent_equity")
+            if isinstance(parent_eq, (int, float)) and 0 < parent_eq < equity:
+                nci_amt = max(nci_amt, round(equity - float(parent_eq), 2))
+        pref_div = nf.extra_fields.get("preferred_dividends") if pref_amt else None
+        pref_div = float(pref_div) if isinstance(pref_div, (int, float)) and pref_div > 0 else 0.0
+        other_claims = 0.0
+        ri_equity = equity
+        ri_net_inc = net_inc
+        ri_params = val_profile["residual_income_params"]
+        if use_residual_income:
+            common_eq = round(equity - nci_amt - pref_amt, 2)
+            if ri_params.get("use_common_equity") and (nci_amt or pref_amt) and 0 < common_eq < equity:
+                ri_equity = common_eq
+                # 净利润已是归属母公司的数；扣掉优先股股息才是普通股股东的回报
+                ri_net_inc = round(net_inc - pref_div, 2) if pref_div else net_inc
+                valuation_diagnostics.append(
+                    f"净资产按普通股口径：报表股东权益 {currency_symbol}{equity / 1e9:.2f}B 扣除"
+                    + (f"少数股东权益 {currency_symbol}{nci_amt / 1e9:.2f}B、" if nci_amt else "")
+                    + (f"优先股 {currency_symbol}{pref_amt / 1e9:.2f}B、" if pref_amt else "")
+                    + f"按 {currency_symbol}{common_eq / 1e9:.2f}B 计每股净资产和回报"
+                    + (f"；净利润同样扣除优先股股息 {currency_symbol}{pref_div / 1e9:.2f}B" if pref_div else "")
+                )
+        elif nci_amt or pref_amt:
+            other_claims = round(nci_amt + pref_amt, 2)
+            valuation_diagnostics.append(
+                "企业价值里先扣除不属于普通股股东的部分："
+                + "、".join(
+                    p for p in (
+                        f"少数股东权益 {currency_symbol}{nci_amt / 1e9:.2f}B" if nci_amt else "",
+                        f"优先股 {currency_symbol}{pref_amt / 1e9:.2f}B" if pref_amt else "",
+                    ) if p
+                )
+                + "（按账面值），再除以普通股股数"
+            )
+
         try:
             corridor_res = execute_corridor_valuation(
                 calculate,
@@ -863,11 +939,13 @@ class TerminalValuationMixin:
                 cur_price=cur_price,
                 currency_symbol=currency_symbol,
                 shares=shares,
-                equity=equity,
-                net_inc=net_inc,
+                equity=ri_equity,
+                net_inc=ri_net_inc,
                 fcf=fcf,
                 net_debt=net_debt,
                 after_tax_interest=after_tax_interest,
+                other_claims=other_claims,
+                residual_income_params=ri_params,
                 ke_val_dec=ke_val_dec,
                 long_run_ke_dec=float(long_run_calc["result"]["cost_of_equity"]),
                 adj_discount_rate=adj_discount_rate,

@@ -30,6 +30,7 @@ def add_back_growth_capex(
     industry_id: str,
     currency_symbol: str,
     diagnostics: List[str],
+    is_cyclical: Optional[bool] = None,
 ) -> Tuple[float, Optional[float]]:
     """扩张期资本开支：资本开支远超折旧时，超出折旧的部分视为扩张投入，估值只按折旧扣维持性开支.
 
@@ -41,7 +42,7 @@ def add_back_growth_capex(
     """
     rules = load_valuation_params()["maintenance_capex"]
     if (capex is None or depreciation is None or depreciation <= 0 or (operating_income or 0.0) <= 0
-            or industry_id in load_valuation_params()["cyclical"]["industries"]
+            or (is_cyclical if is_cyclical is not None else industry_id in load_valuation_params()["cyclical"]["industries"])
             or (net_income or 0.0) > 0 and fcf > net_income * rules["skip_when_fcf_over_net_income"]):
         return fcf, None
     spend = abs(capex)
@@ -182,6 +183,7 @@ def build_growth_and_discount_scenarios(
     start_conversion: Optional[float] = None,
     mid_cycle_cash_flow: Optional[float] = None,
     cap_conversion_at_start: bool = False,
+    is_cyclical: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """构建保守/基准/乐观三态增长曲线与折现参数（全部假设取自 config/valuation_params.json）.
 
@@ -216,7 +218,9 @@ def build_growth_and_discount_scenarios(
     growth_basis = "CURATED_TIER_FALLBACK"
     use_base_rates = False
     cyc = params["cyclical"]
-    is_cyclical = industry_id in cyc["industries"]
+    # is_cyclical 由调用方按细分业务给出（valuation_profile）；未给时按行业周期名单
+    if is_cyclical is None:
+        is_cyclical = industry_id in cyc["industries"]
     if is_cyclical and raw_rev_cagr is not None:
         diagnostics.append(
             f"周期行业不外推价格周期：近 3 年营收增速 {raw_rev_cagr * 100:.1f}% 主要随商品价格变动，"
@@ -547,6 +551,8 @@ def execute_corridor_valuation(
     scenarios: Dict[str, Any],
     after_tax_interest: float = 0.0,
     terminal_reinvestment: Optional[Dict[str, Optional[float]]] = None,
+    other_claims: float = 0.0,
+    residual_income_params: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """执行三态剩余收益 (银行/保险) 或多阶段 FCFF DCF 测算，组装估值走廊与安全边际评级.
 
@@ -572,17 +578,23 @@ def execute_corridor_valuation(
     growth_basis = scenarios["growth_basis"]
 
     if use_residual_income:
+        # 参数见 valuation_params.residual_income（model_routing 的规则可覆盖），数值与此前写死的相同
+        rip = residual_income_params or load_valuation_params()["residual_income"]
+        roe_lo, roe_hi = rip["trailing_roe_bounds"]
+        term_lo, term_hi = rip["terminal_roe_bounds"]
+        fade = rip["fade_per_year"]
         ke = max(base_tg + 0.015, adj_discount_rate if adj_discount_rate is not None else ke_val_dec)
         bvps = equity / shares
-        trailing_roe = max(-0.15, min(0.28, net_inc / equity)) if equity > 0 else 0.10
+        trailing_roe = max(roe_lo, min(roe_hi, net_inc / equity)) if equity > 0 else 0.10
         if growth_basis == "USER_CUSTOM" and base_g:
             padded = (base_g + [base_g[-1]] * 5)[:5]
             base_roes = [round(max(-0.15, min(0.45, r)), 4) for r in padded]
             base_term_roe = base_roes[-1]
         else:
-            base_term_roe = round(max(0.02, min(0.18, trailing_roe * 0.45 + ke * 0.50)), 4)
-            base_roes = [round(trailing_roe * (1.0 - 0.18 * s) + base_term_roe * (0.18 * s), 4) for s in range(5)]
-        retention = [0.65] * 5
+            base_term_roe = round(max(term_lo, min(term_hi, trailing_roe * rip["terminal_roe_trailing_weight"]
+                                                   + ke * rip["terminal_roe_ke_weight"])), 4)
+            base_roes = [round(trailing_roe * (1.0 - fade * s) + base_term_roe * (fade * s), 4) for s in range(5)]
+        retention = [rip["retention"]] * 5
 
         cons_r = ke  # 三态折现率统一，只变 ROE 路径
         cons_term_roe = round(max(0.01, base_term_roe * 0.72), 4)
@@ -621,13 +633,21 @@ def execute_corridor_valuation(
         })
         sc_cons_g, sc_base_g, sc_opt_g = cons_roes, base_roes, opt_roes
     else:
-        fcff_net_debt = float(net_debt or 0.0)
-        # 周期行业：保守用周期中位现金流，中性用当前与周期中位的加权，乐观用当前；非周期三者都是当前现金流
+        # 少数股东权益、优先股与净负债一起从企业价值里扣除（valuation_params.equity_claims）
+        fcff_net_debt = float(net_debt or 0.0) + float(other_claims or 0.0)
+        # 周期行业：保守用周期中位现金流，中性用当前与周期中位的加权，乐观用当前；非周期三者都是当前现金流。
+        # 低谷年份（周期中位高于当前，cyclical.two_sided 开启时才会传入）反过来：保守用当前，乐观用周期中位
         ati = float(after_tax_interest or 0.0)
-        cons_cash_flow = round((scenarios.get("cons_cash_flow") or fcf) + ati, 2)
-        opt_cash_flow = round(fcf + ati, 2)
+        mid_cycle = scenarios.get("cons_cash_flow")
+        current_flow = round(fcf + ati, 2)
+        mid_flow = round((mid_cycle or fcf) + ati, 2)
+        if mid_cycle and mid_cycle > fcf:
+            cons_cash_flow, opt_cash_flow = current_flow, mid_flow
+        else:
+            cons_cash_flow, opt_cash_flow = mid_flow, current_flow
+        # 中性情景始终按“当前占 w、周期中位占 1 − w”加权
         w = scenarios.get("cyclical_current_weight_in_base", 1.0)
-        base_cash_flow = round(w * opt_cash_flow + (1.0 - w) * cons_cash_flow, 2)
+        base_cash_flow = round(w * current_flow + (1.0 - w) * mid_flow, 2)
         drivers_by_scenario = scenarios.get("growth_drivers") or {}
 
         def reinvest_kw(scenario: Optional[str], horizon: int) -> Dict[str, Any]:
@@ -690,7 +710,8 @@ def execute_corridor_valuation(
         # 以中性情景的现金流为起点、同一折现口径反推：现价与三个情景价格都换算成“等效 5 年增速”
         solve_kw = dict(
             horizon=len(base_g), terminal_growth=base_tg, cash_flow=base_cash_flow, discount_rate=base_r,
-            terminal_discount_rate=scenarios["base_terminal_discount_rate"], shares=shares, net_debt=float(net_debt or 0.0),
+            terminal_discount_rate=scenarios["base_terminal_discount_rate"], shares=shares,
+            net_debt=float(net_debt or 0.0) + float(other_claims or 0.0),
             **reinvest_kw(None, len(base_g)),
         )
         implied, status = solve_implied_growth(calc_fn, cur_price=cur_price, **solve_kw)

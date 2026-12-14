@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-14.16",
+  "version": "2026-12-14.17",
   "说明": "个股现金流折现估值的全部假设参数（单一来源）。由 financial_core/engines/valuation_params.py 读取；估值结果与每日分析快照都记录本版本号。修改任何数值都必须同时升版本号。",
   "calibration_status": "部分校准（2026-12-04.5）：美股增长路径与三种情景改按 SEC 官方年报历史规律表（config/valuation_base_rates.json，含留出检验与幸存者偏差说明）；三种情景只改变经营结果，折现率与永续增速统一（2026-12-04.5 起，此前四项假设同向叠加使区间过宽）；中性公允价的风险溢价每日由全市场价格反推（只计官方财报的公司）；贝塔收缩、成熟期折现为方法修正；日股增长路径、杠杆与折现率加减项仍为旧经验值，未经回测拟合。2026-12-05.1 起周期行业不外推商品价格带来的营收增长、保守情景按周期中位现金流（见 cyclical 节，主观规则，非统计结果）。",
   "forecast_years": 10,
@@ -45,6 +45,9 @@
     "capex_from_segment_additions": true,
     "capex_from_segment_additions_说明": "2026-12-14.13 起：现金流量表的资本开支主科目、分项科目都没有数时（公司用自定义科目，SEC 汇总数据里没有），用分部披露的“长期资产增加额”合计（SegmentExpenditureAdditionToLongLivedAssets）当资本开支，输出注明所用科目。2021 年以来两者都有的 639 组年报里 87% 相差不到 5%，中位数相同；它按权责发生制统计，个别公司偏高。补上 CMS、VLO、ED、URI、RL、TPL。另把“机器设备购置”（PaymentsToAcquireMachineryAndEquipment，7 组全部与主科目相同）加入单项科目。设为 false 恢复旧做法（记为未披露，估值等待补全）",
     "lessor_revenue_adds_lease_income": true,
+    "depreciation_tag_sanity_check": true,
+    "depreciation_min_share_of_largest": 0.5,
+    "depreciation_tag_说明": "2026-12-14.17 起：最新年报里排在前面的折旧科目不到同期最大折旧科目的一半时，改用大的那个（折旧合计不会小于其中一项）。瓦莱罗 2025 年报 DepreciationAndAmortization 只有 6,300 万美元，同期 Depreciation 23 亿、DepreciationAmortizationAndAccretionNet 31.6 亿。季报按同一科目。设为 false 恢复按固定顺序取第一个",
     "lessor_revenue_说明": "2026-12-14.4 起：年报没有总营收科目、只列客户合同收入，而同期租赁收入比它还大时（出租型公司），营业收入按两者相加（CPT 2025 年报只列 1,297 万美元合同收入和 15.7 亿美元租金收入，曾按 1,297 万美元算营收）。设为 false 恢复旧做法"
   },
   "reit": {
@@ -55,6 +58,136 @@
     "allow_missing_capex_说明": "2026-12-14.14 起：房地产信托不用自由现金流估值，资本开支用公司自定义科目（SEC 汇总数据里没有）时不再停估（此前 PLD、PSA、DLR、FRT、ESS、REG、ARE 因此显示“等待补全”）。设为 false 恢复旧做法",
     "multiple_from_cost_of_equity": false,
     "multiple_from_cost_of_equity_说明": "待用户定：为 true 时基准市价/运营现金流倍数 = 1 ÷（股权成本 − 增速），股权成本与其他公司同一套贝塔和市场风险溢价，增速不超过永续增速；保守、乐观各加减 1.4、1.0 个百分点。为 false 沿用经验资本化率（无风险利率 + 2.8% − 增速，增速最高 4.5%，基准倍数常到 20 倍以上）"
+  },
+  "equity_claims": {
+    "deduct_minority_interest": true,
+    "deduct_preferred_equity": true,
+    "说明": "2026-12-14.17 起（用户定）：自由现金流折现算的是全公司的价值，合并报表里含少数股东的份额，优先股也排在普通股前面，折算每股价值时与净负债一起扣除（科目 MinorityInterest、PreferredStockValue 等，见 sec_xbrl_tags）。此前未扣，FCX 少数股东权益 118.7 亿美元（约每股 8 美元）、WFC 优先股 166 亿美元都算进了普通股价值。少数股东权益没有单列科目时，用报表股东权益（含少数股东与夹层权益）减母公司股东权益（StockholdersEquity）的差额，母公司股东权益须与总权益同一时点。设为 false 恢复旧做法"
+  },
+  "residual_income": {
+    "说明": "2026-12-14.17 起：银行、保险等按账面净资产与回报（剩余收益）估值的参数，此前写在代码里，数值不变。trailing_roe_bounds 为当前回报率的上下限；长期回报率 = 当前回报率 × terminal_roe_trailing_weight + 股权成本 × terminal_roe_ke_weight，限在 terminal_roe_bounds 内（权重和 0.95，略低于 1，主观规则）；预测期每年向长期回报率靠拢 fade_per_year；retention 为利润留存比例。model_routing 的规则可以覆盖其中几项。use_common_equity 为 true 时账面净资产只算普通股东部分（扣优先股与少数股东），净利润同时扣优先股股息（科目 PreferredStockDividendsAndOtherAdjustments 等，年报数），设为 false 恢复用含少数股东的权益合计",
+    "trailing_roe_bounds": [
+      -0.15,
+      0.28
+    ],
+    "terminal_roe_trailing_weight": 0.45,
+    "terminal_roe_ke_weight": 0.5,
+    "terminal_roe_bounds": [
+      0.02,
+      0.18
+    ],
+    "fade_per_year": 0.18,
+    "retention": 0.65,
+    "use_common_equity": true
+  },
+  "model_routing": {
+    "enabled": true,
+    "说明": "2026-12-14.17 起（用户定）：同一知识库行业里按细分业务选估值处理，见 financial_core/engines/valuation_profile.py。只改估值方法，不改公司页的行业、同行和行业常态。匹配顺序：排除名单、代码名单、标普 500 的 GICS 细分行业；只写行业的规则适用整个行业。cyclical 为是否按周期行业（不外推价格周期、用周期中位现金流）；residual_income 为是否按账面净资产与回报（剩余收益）估值；financial_balance_sheet 为是否按金融公司资产负债表处理（不要求列出有息负债，存托凭证核对只看营收）。设为 false 恢复按行业默认处理",
+    "profiles": [
+      {
+        "id": "refining",
+        "name_zh": "炼油与成品油销售",
+        "match": {
+          "industries": [
+            "midstream"
+          ],
+          "gics_sub_industries": [
+            "Oil & Gas Refining & Marketing"
+          ],
+          "tickers": [
+            "DK",
+            "PBF",
+            "CVI",
+            "DINO",
+            "PARR"
+          ]
+        },
+        "cyclical": true,
+        "说明": "炼油利润随裂解价差大起大落，与收过路费的管道公司不同，按周期行业估值（此前 VLO、MPC 按管道公司估出现价的 3.8 倍、5 倍）"
+      },
+      {
+        "id": "insurance_broker",
+        "name_zh": "保险经纪",
+        "match": {
+          "industries": [
+            "insurance"
+          ],
+          "gics_sub_industries": [
+            "Insurance Brokers"
+          ],
+          "tickers": [
+            "MMC",
+            "RYAN"
+          ]
+        },
+        "residual_income": false,
+        "financial_balance_sheet": false,
+        "说明": "保险经纪收佣金、不承担承保风险，账面净资产大多是收购商誉，按自由现金流估值（此前按剩余收益估，AON 只估出现价的四成）"
+      },
+      {
+        "id": "balance_sheet_financial",
+        "name_zh": "托管银行与券商",
+        "match": {
+          "industries": [
+            "asset_management"
+          ],
+          "gics_sub_industries": [
+            "Investment Banking & Brokerage"
+          ],
+          "tickers": [
+            "STT",
+            "BK",
+            "NTRS"
+          ]
+        },
+        "residual_income": true,
+        "financial_balance_sheet": true,
+        "说明": "托管银行和券商的经营现金流混着客户存款与保证金，自由现金流没有意义，按账面净资产与回报估值，与银行相同。纯资产管理公司（如 BLK）仍按自由现金流"
+      },
+      {
+        "id": "specialty_chemicals",
+        "name_zh": "工业气体与特种化学品",
+        "match": {
+          "industries": [
+            "chemicals"
+          ],
+          "gics_sub_industries": [
+            "Industrial Gases",
+            "Specialty Chemicals"
+          ],
+          "tickers": [
+            "RPM",
+            "AXTA"
+          ],
+          "exclude_tickers": [
+            "LYB",
+            "ALB"
+          ]
+        },
+        "cyclical": false,
+        "说明": "工业气体靠长期供气合同、涂料和清洁化学品靠品牌和服务定价，利润不随商品价格大起大落，不按周期行业压低。LYB（大宗石化）、ALB（锂）虽列特种化学品，仍按周期行业。大宗化学品、化肥仍按周期行业"
+      },
+      {
+        "id": "regulated_utility",
+        "name_zh": "受监管公用事业",
+        "match": {
+          "industries": [
+            "regulated_utilities"
+          ]
+        },
+        "residual_income": true,
+        "financial_balance_sheet": false,
+        "residual_income_params": {
+          "terminal_roe_trailing_weight": 1.0,
+          "terminal_roe_ke_weight": 0.0,
+          "terminal_roe_bounds": [
+            0.06,
+            0.12
+          ]
+        },
+        "说明": "受监管公用事业按监管机构核定的回报率在资产基数上赚钱，资本开支大多是扩大资产基数、之后按核定回报收费，自由现金流常年为负，按自由现金流估会严重偏低（此前 SRE 估出现价的两成）。改按账面净资产与回报估值；核定回报长期稳定，长期回报率按当前回报率，限在 6%~12%（美国核定股本回报率多在 9%~11%），不向股权成本收敛"
+      }
+    ]
   },
   "listing": {
     "block_non_common_securities": true,
@@ -134,6 +267,9 @@
     "mid_cycle_years": 5,
     "min_years": 3,
     "current_weight_in_base": 0.5,
+    "two_sided": true,
+    "same_basis_mid_cycle": true,
+    "two_sided_说明": "2026-12-14.17 起（用户定）：周期中位现金流此前只在当前现金流高于中位时用（只往下压），低谷时照样按低谷现金流估。two_sided 为 true 时低谷也用：保守情景用当前现金流，乐观情景用周期中位，中性按 current_weight_in_base 加权。same_basis_mid_cycle 为 true 时周期中位按报表自由现金流平均后，再加上本年估值对报表自由现金流所做的同一调整（扣股权激励等），两者同一口径（此前拿调整后的当前值与未调整的历史平均比）。设为 false 恢复旧做法",
     "benchmark_说明": "2026-12-06.5 起：公司页与日报的行业对比中，周期行业毛利率主要随商品价格涨跌，偏离行业常态带多反映价格周期，只列数、不判断定价权或成本挤压；process_inventory_industries 的库存含矿石堆场、浸出堆与在制金属，天数由开采与冶炼工艺决定，不按积压判断。主观规则，非统计结果。",
     "benchmark_gross_margin_note_zh": "周期行业毛利主要随商品价格涨跌，偏离常态多反映价格周期，不据此判断定价权或成本挤压",
     "process_inventory_industries": ["mining", "metals_mining"],
