@@ -20,11 +20,51 @@ from financial_core.engines.data_lifecycle_engine import LifecyclePolicyConfig
 from financial_core.engines.prediction_contract import RATING_LABELS_ZH, build_review_scorecard, normalize_rating
 from financial_core.engines.prediction_ledger import PredictionLedger
 
+from financial_core.engines.data_hygiene import data_hygiene_flag
+from financial_core.engines.event_radar.event_dedupe import split_duplicate_rows
 from ._common import ROOT, _safe_read_json, _utc_now_iso, universe_counts
 from financial_reporting.collection_presentation import present_replenishment_item
 from .event_mixin import ledger_inventory
 
 
+def radar_event_stats(event_db: Path, excluded: Dict[str, Any]) -> Dict[str, Any]:
+    """消息库的条数与核实情况，与消息页同一口径：去掉已排除的记录；
+    开关 data_hygiene.dedupe_events_by_title_time 打开时，同一来源、同一时间、同一标题的重复入库只算一条。"""
+    stats: Dict[str, Any] = {
+        "total_events": 0, "confirmed_facts": 0, "corroborated_reports": 0,
+        "quarantined_rumors": 0, "official_certificates": 0, "quarantine_rate_pct": 0.0,
+    }
+    if not event_db.exists():
+        return stats
+    try:
+        with sqlite3.connect(f"file:{event_db.as_posix()}?mode=ro", uri=True) as conn:
+            conn.row_factory = sqlite3.Row
+            rows = [dict(r) for r in conn.execute("SELECT * FROM radar_events").fetchall()]
+    except Exception:
+        return stats
+    rows = [r for r in rows if excluded.get(r.get("event_id")) != r.get("raw_hash")]
+    if data_hygiene_flag("dedupe_events_by_title_time"):
+        rows, _ = split_duplicate_rows(rows)
+    v_map: Dict[str, int] = {}
+    for r in rows:
+        key = r.get("verification_status")
+        v_map[key] = v_map.get(key, 0) + 1
+    total = len(rows)
+    rumors = v_map.get("Unverified_Rumor", 0)
+    stats.update({
+        "total_events": total,
+        "confirmed_facts": v_map.get("Confirmed_Fact", 0),
+        "corroborated_reports": v_map.get("Corroborated_Report", 0),
+        "quarantined_rumors": rumors,
+        "official_certificates": sum(
+            1 for r in rows
+            if "Official" in str(r.get("credibility_tier") or "")
+            or "Regulatory" in str(r.get("credibility_tier") or "")
+            or r.get("evidence_sha256") is not None
+        ),
+        "quarantine_rate_pct": round(rumors / total * 100.0, 1) if total > 0 else 0.0,
+    })
+    return stats
 
 class _PipelineAuditMixin:
     """流水线运行日志、系统配置、合规审计与补数账本接口 Mixin."""
@@ -124,34 +164,10 @@ class _PipelineAuditMixin:
         total_filings = len(filings_list)
         uc = universe_counts(self.data_dir)
 
-        radar_stats = {
-            "total_events": 0, "confirmed_facts": 0, "corroborated_reports": 0,
-            "quarantined_rumors": 0, "official_certificates": 0, "quarantine_rate_pct": 0.0,
-        }
-        event_db = self.data_dir / "ledger" / "event_radar.sqlite3"
-        if event_db.exists():
-            try:
-                with sqlite3.connect(event_db) as conn:
-                    c = conn.cursor()
-                    c.execute("SELECT verification_status, COUNT(*) FROM radar_events GROUP BY verification_status")
-                    v_map = dict(c.fetchall())
-                    t_ev = sum(v_map.values())
-                    conf = v_map.get("Confirmed_Fact", 0)
-                    corrob = v_map.get("Corroborated_Report", 0)
-                    quar = v_map.get("Unverified_Rumor", 0)
-                    c.execute("SELECT COUNT(*) FROM radar_events WHERE credibility_tier LIKE '%Official%' OR credibility_tier LIKE '%Regulatory%' OR evidence_sha256 IS NOT NULL")
-                    off_cert = c.fetchone()[0]
-                    q_rate = round((quar / t_ev * 100.0), 1) if t_ev > 0 else 0.0
-                    radar_stats = {
-                        "total_events": t_ev,
-                        "confirmed_facts": conf,
-                        "corroborated_reports": corrob,
-                        "quarantined_rumors": quar,
-                        "official_certificates": off_cert,
-                        "quarantine_rate_pct": q_rate,
-                    }
-            except Exception:
-                pass
+        radar_stats = radar_event_stats(
+            self.data_dir / "ledger" / "event_radar.sqlite3",
+            (getattr(self, "exclusions", None) or {}).get("radar_events", {}),
+        )
 
         raw_quotes_dir = self.data_dir / "google-finance" / "raw"
         total_snapshots = len(list(raw_quotes_dir.glob("*.json"))) if raw_quotes_dir.is_dir() else 0

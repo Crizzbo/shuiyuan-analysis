@@ -388,6 +388,20 @@ class TerminalEventMixin:
         ]
         return source_catalog, event_sources
 
+    def _quote_valid_rate_pct(self) -> Optional[float]:
+        """最新一批行情里通过交易时钟核验（is_valid）的比例，与设置页的行情新鲜率同一口径；没有行情时为空。"""
+        reader = getattr(self, "_read_latest_raw_quotes", None)
+        if reader is None:
+            return None
+        try:
+            latest_quotes, _ = reader()
+        except Exception:
+            return None
+        if not latest_quotes:
+            return None
+        valid = sum(1 for q in latest_quotes.values() if q.get("is_valid"))
+        return round(valid / len(latest_quotes) * 100.0, 1)
+
     def _inventory_shared_counts(
         self,
         radar: Dict[str, Any],
@@ -521,6 +535,7 @@ class TerminalEventMixin:
         except Exception:
             ledger_stats = None  # 账本读不出时各项显示为未知，不记成 0
         shared = self._inventory_shared_counts(radar, event_sources=event_sources, active_repl_count=active_repl_count)
+        quote_pass_rate = self._quote_valid_rate_pct()
 
         return self._envelope(
             {
@@ -551,7 +566,7 @@ class TerminalEventMixin:
                     "filings": {"total": sec_raw_files, "covered_companies": counts["us_filings_covered"],
                                 "universe_companies": counts["us_companies"], "coverage_pct": counts["us_filings_coverage_pct"],
                                 "pending_replenishment": active_repl_count, "label": "官方财报原档", "unit": "份"},
-                    "quotes": {"total": quote_raw_files, "active_pool": len(readiness.get("equities_completed", [])) + len(readiness.get("macro_indices_completed", [])), "precision_pass_rate_pct": 100.0, "label": "市场行情快照", "unit": "份"},
+                    "quotes": {"total": quote_raw_files, "active_pool": len(readiness.get("equities_completed", [])) + len(readiness.get("macro_indices_completed", [])), "precision_pass_rate_pct": quote_pass_rate, "label": "市场行情快照", "unit": "份"},
                     "screening": {**shared["screening"], "label": "全市场初筛切片", "unit": "组"},
                     "macro": {**shared["macro"], "label": "宏观与基准利率", "unit": "组"},
                     "events": {**shared["events"], "label": "突发事件雷达信源", "unit": "通道"},
