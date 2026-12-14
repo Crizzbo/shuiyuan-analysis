@@ -156,6 +156,11 @@ class TestRepoExcerptFile(unittest.TestCase):
         self.assertEqual(totals[("GE", "2024-12-31")], 24_308_000_000)
         self.assertEqual(totals[("CARR", "2025-12-31")], 16_123_000_000)
         self.assertEqual(totals[("CARR", "2024-12-31")], 16_505_000_000)
+        self.assertEqual(totals[("RTX", "2025-12-31")], 70_814_000_000)
+        self.assertEqual(totals[("GD", "2025-12-31")], 44_599_000_000)
+        self.assertEqual(totals[("NOC", "2025-12-31")], 33_641_000_000)
+        self.assertEqual(totals[("HII", "2025-12-31")], 10_899_000_000)
+        self.assertEqual(totals[("TXT", "2026-01-03")], 12_104_000_000)  # 52/53 周财年，截止 2026 年 1 月 3 日
         self.assertNotIn("OXY", {t for t, _ in totals})  # 没有单一营业成本行，未收录
 
 
