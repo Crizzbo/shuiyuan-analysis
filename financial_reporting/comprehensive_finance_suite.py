@@ -267,7 +267,12 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
     elif raw_fcf_cagr is not None:
         blended_cagr = raw_fcf_cagr
 
-    if blended_cagr is not None:
+    if vp["growth"].get("suite_fallback_from_base_rates") and not is_jp and raw_rev_cagr is not None:
+        # 个股页没有现金流折现估值时：与个股估值同一份历史规律表（中性情景营收路径，不含现金转化率回归），不另用一套分档
+        from financial_core.engines.valuation_corridor_builder import base_revenue_growth_path
+        growth_rates = base_revenue_growth_path(industry_id, raw_rev_cagr, terminal_growth, op_inc, rev, vp)
+        growth_basis = "OFFICIAL_BASE_RATES"
+    elif blended_cagr is not None:
         g1 = round(max(0.02, min(0.28, blended_cagr)), 4)
         g2 = round(max(terminal_growth + 0.005, g1 * 0.78 + terminal_growth * 0.22), 4)
         g3 = round(max(terminal_growth + 0.005, g1 * 0.58 + terminal_growth * 0.42), 4)

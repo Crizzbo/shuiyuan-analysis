@@ -360,30 +360,9 @@ def build_growth_and_discount_scenarios(
     fade_spread = 0.0
     if use_base_rates:
         terminal = {"conservative": cons_term_g, "base": base_term_g, "optimistic": opt_term_g}
-        revenue_quantile: Dict[str, Any] = dict(SCENARIO_QUANTILE)
-        decline = grow["declining_survivorship_discount"]
-        if raw_rev_cagr < decline["trailing_cagr_below"]:
-            revenue_quantile["base"] = decline["base_revenue_quantile_weights"]
-        # 营收增速按营业利润率分档查表（growth.revenue_growth_by_margin，2026-12-14.21 起用户定）
-        margin = (op_inc / rev) if (grow.get("revenue_growth_by_margin") and rev and rev > 0 and op_inc is not None) else None
-        # 第 6–10 年过渡终点 = 永续增速 + fade_end_over_terminal（growth 一节；0 为旧做法：直接过渡到永续增速）
-        fade_spread = float(grow.get("fade_end_over_terminal") or 0.0)
-        fade_end = {s: round(terminal[s] + fade_spread, 4) if fade_spread > 0 else None for s in SCENARIO_QUANTILE}
-        # 按公司自身近 3 年营收增速出发（growth.own_trailing_growth，2026-12-14.27 起用户定）：成熟行业不按全市场规律向均值回升。
-        # 中性情景第 1–5 年增速 = 自身近 3 年增速（不高于同类中位、不低于永续增速），三个情景同幅下调，保留好坏差距
-        own = grow.get("own_trailing_growth") or {}
-        growth_shift = 0.0
-        own_reference = None
-        if industry_id in (own.get("industries") or []):
-            own_reference = revenue_growth_path(raw_rev_cagr, revenue_quantile["base"], terminal["base"],
-                                                params["forecast_years"], margin, fade_end["base"])[0]
-            anchor = max(min(raw_rev_cagr, own_reference), terminal["base"])
-            growth_shift = round(max(0.0, own_reference - anchor), 6)
-        # 按行业修正全市场规律（growth.industry_bias_correction，2026-12-14.28 起）：正数下调、负数上调；已按自身增速出发的行业不叠加
-        bias_cfg = grow.get("industry_bias_correction") or {}
-        industry_shift = 0.0
-        if bias_cfg.get("enabled") and own_reference is None:
-            industry_shift = float((bias_cfg.get("by_industry") or {}).get(industry_id) or 0.0)
+        rs = revenue_path_settings(industry_id, raw_rev_cagr, terminal, op_inc, rev, params)
+        revenue_quantile, margin, fade_spread, fade_end = rs["revenue_quantile"], rs["margin"], rs["fade_spread"], rs["fade_end"]
+        growth_shift, industry_shift, own_reference = rs["growth_shift"], rs["industry_shift"], rs["own_reference"]
         paths = {s: _base_rate_scenario(raw_rev_cagr, start_conversion, revenue_quantile[s], SCENARIO_QUANTILE[s],
                                         terminal[s], params["forecast_years"], cap_conversion_at_start, margin,
                                         fade_end[s], growth_shift + industry_shift)
@@ -460,6 +439,48 @@ def build_growth_and_discount_scenarios(
         "params_version": params["version"],
         "base_rates_version": base_rates_version() if use_base_rates else None,
     }
+
+
+def revenue_path_settings(industry_id: str, raw_rev_cagr: float, terminal: Dict[str, float], op_inc: Optional[float],
+                          rev: Optional[float], params: Dict[str, Any]) -> Dict[str, Any]:
+    """历史规律营收路径的各项设定（个股估值与综合分析页共用一份规则，见 growth 一节）。terminal：各情景永续增速."""
+    grow = params["growth"]
+    revenue_quantile: Dict[str, Any] = dict(SCENARIO_QUANTILE)
+    decline = grow["declining_survivorship_discount"]
+    if raw_rev_cagr < decline["trailing_cagr_below"]:
+        revenue_quantile["base"] = decline["base_revenue_quantile_weights"]
+    # 营收增速按营业利润率分档查表（growth.revenue_growth_by_margin，2026-12-14.21 起用户定）
+    margin = (op_inc / rev) if (grow.get("revenue_growth_by_margin") and rev and rev > 0 and op_inc is not None) else None
+    # 第 6–10 年过渡终点 = 永续增速 + fade_end_over_terminal（growth 一节；0 为旧做法：直接过渡到永续增速）
+    fade_spread = float(grow.get("fade_end_over_terminal") or 0.0)
+    fade_end = {s: (round(terminal[s] + fade_spread, 4) if fade_spread > 0 else None) for s in terminal}
+    # 按公司自身近 3 年营收增速出发（growth.own_trailing_growth，2026-12-14.27 起用户定）：成熟行业不按全市场规律向均值回升。
+    # 中性情景第 1–5 年增速 = 自身近 3 年增速（不高于同类中位、不低于永续增速），三个情景同幅下调，保留好坏差距
+    own = grow.get("own_trailing_growth") or {}
+    growth_shift = 0.0
+    own_reference = None
+    if industry_id in (own.get("industries") or []):
+        own_reference = revenue_growth_path(raw_rev_cagr, revenue_quantile["base"], terminal["base"],
+                                            params["forecast_years"], margin, fade_end["base"])[0]
+        anchor = max(min(raw_rev_cagr, own_reference), terminal["base"])
+        growth_shift = round(max(0.0, own_reference - anchor), 6)
+    # 按行业修正全市场规律（growth.industry_bias_correction，2026-12-14.28 起）：正数下调、负数上调；已按自身增速出发的行业不叠加
+    bias_cfg = grow.get("industry_bias_correction") or {}
+    industry_shift = 0.0
+    if bias_cfg.get("enabled") and own_reference is None:
+        industry_shift = float((bias_cfg.get("by_industry") or {}).get(industry_id) or 0.0)
+    return {"revenue_quantile": revenue_quantile, "margin": margin, "fade_spread": fade_spread, "fade_end": fade_end,
+            "growth_shift": growth_shift, "industry_shift": industry_shift, "own_reference": own_reference}
+
+
+def base_revenue_growth_path(industry_id: str, raw_rev_cagr: float, terminal_growth: float, op_inc: Optional[float],
+                             rev: Optional[float], params: Dict[str, Any]) -> List[float]:
+    """中性情景的营收增速路径（不含现金转化率回归），规则与个股估值相同。综合分析页在个股页没有估值时用它."""
+    terminal = {s: terminal_growth for s in SCENARIO_QUANTILE}
+    rs = revenue_path_settings(industry_id, raw_rev_cagr, terminal, op_inc, rev, params)
+    path = revenue_growth_path(raw_rev_cagr, rs["revenue_quantile"]["base"], terminal_growth, params["forecast_years"],
+                               rs["margin"], rs["fade_end"]["base"], rs["growth_shift"] + rs["industry_shift"])
+    return [round(g, 4) for g in path]
 
 
 def _base_rate_scenario(

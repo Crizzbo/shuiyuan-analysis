@@ -105,6 +105,8 @@ COMMON_PARAMS: List[Dict[str, Any]] = [
      "unit": "pct", "min": 0.0, "max": 0.03, "doc": "growth.fade_end_over_terminal_说明", "source": "SEC 年报 2010–2016 基准年第 6–10 年实际增速"},
     {"key": "industry_correction_on", "group": "增长", "label": "按行业修正营收增速", "path": "growth.industry_bias_correction.enabled",
      "unit": "", "doc": "growth.industry_bias_correction.说明", "source": "SEC 年报逐行业留出检验"},
+    {"key": "suite_same_growth", "group": "增长", "label": "综合分析页按同一份历史规律定增速", "path": "growth.suite_fallback_from_base_rates",
+     "unit": "", "doc": "growth.suite_fallback_说明", "source": "方法统一（个股页没有估值时也不另用一套分档）"},
     {"key": "by_margin", "group": "增长", "label": "营收增速按营业利润率分档", "path": "growth.revenue_growth_by_margin",
      "unit": "", "doc": "growth.revenue_growth_by_margin_说明", "source": "SEC 年报留出检验；用户定关闭"},
     {"key": "cyc_weight", "group": "周期", "label": "周期行业中性情景当前现金流权重", "path": "cyclical.current_weight_in_base",
