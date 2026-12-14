@@ -10,8 +10,10 @@
 from __future__ import annotations
 
 from pathlib import Path
+import copy
 import sys
 import unittest
+from unittest.mock import patch
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
@@ -49,8 +51,12 @@ class TestCyclicalRule(unittest.TestCase):
     def test_commodity_revenue_growth_not_extrapolated(self):
         cyc = load_valuation_params()["cyclical"]
         diag = []
-        mining = _scenarios(diagnostics=diag)
-        same_as_flat = _scenarios(industry_id="general", rev_cagr=cyc["assumed_trailing_cagr"])
+        # 按行业增速修正（2026-12-14.28）另有测试；这里只看周期行业不外推，故关掉修正再比
+        no_bias = copy.deepcopy(load_valuation_params())
+        no_bias["growth"]["industry_bias_correction"]["enabled"] = False
+        with patch.object(vcb, "load_valuation_params", return_value=no_bias):
+            mining = _scenarios(diagnostics=diag)
+            same_as_flat = _scenarios(industry_id="general", rev_cagr=cyc["assumed_trailing_cagr"])
         self.assertTrue(mining["is_cyclical"])
         self.assertEqual(mining["base_growth_rates"], same_as_flat["base_growth_rates"])
         self.assertTrue(any("周期行业不外推价格周期" in d for d in diag))

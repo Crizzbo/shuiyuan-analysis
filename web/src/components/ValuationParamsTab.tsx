@@ -11,6 +11,7 @@ import type {
   VolatilityEvidence,
 } from '../types/api'
 import { api, loadErrorOf } from '../services/api'
+import { formatNumber, formatPct } from '../utils/format'
 import { getErrorMessage, showToast } from '../utils/toast'
 import { ConfirmButton, LoadErrorNotice, PageHeader, RefreshIcon, SearchIcon, SettingsIcon } from './common'
 
@@ -19,15 +20,15 @@ interface ValuationParamsTabProps {
 }
 
 const CARD = 'rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)]'
-const CHIP = 'inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] font-semibold border'
+const CHIP = 'inline-flex items-center rounded-md px-1.5 py-0.5 text-xs font-semibold border'
 
 /** 页面显示值：pp/pct 按百分数，x 加“倍” */
 function formatValue(value: unknown, unit: ValuationParamUnit): string {
   if (value === null || value === undefined) return '—'
   if (typeof value === 'boolean') return value ? '是' : '否'
   if (typeof value !== 'number') return String(value)
-  if (unit === 'pp') return `${value > 0 ? '+' : ''}${(value * 100).toFixed(2)} 个百分点`
-  if (unit === 'pct') return `${(value * 100).toFixed(2)}%`
+  if (unit === 'pp') return `${formatNumber(value * 100, { digits: 2, signed: true })} 个百分点`
+  if (unit === 'pct') return formatPct(value * 100, { digits: 2 })
   if (unit === 'x') return `${value} 倍`
   return String(value)
 }
@@ -79,12 +80,12 @@ function NumberEditor({
         aria-label="参数值"
         title={rangeText(min, max, unit)}
       />
-      <span className="text-[11px] text-[var(--text-muted)]">{inputSuffix(unit)}</span>
+      <span className="text-xs text-[var(--text-muted)]">{inputSuffix(unit)}</span>
       <button
         type="button"
         disabled={!changed || outOfRange || parsed === null || busy}
         onClick={() => parsed !== null && onSave(parsed)}
-        className="rounded-md border border-sky-400/70 px-2 py-1 text-[11px] font-semibold text-sky-700 dark:text-sky-300 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+        className="rounded-md border border-sky-400/70 px-2 py-1 text-xs font-semibold text-sky-700 dark:text-sky-300 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
       >
         保存
       </button>
@@ -102,9 +103,9 @@ function Toggle({ checked, busy, onChange, label }: { checked: boolean; busy: bo
 }
 
 function GrowthEvidenceBlock({ ev }: { ev: GrowthEvidence }) {
-  if (!ev || ev.companies === undefined) return <p className="text-[11px] text-[var(--text-muted)]">本行业在 SEC 年报样本里没有公司，未做检验。</p>
+  if (!ev || ev.companies === undefined) return <p className="text-xs text-[var(--text-muted)]">本行业在 SEC 年报样本里没有公司，未做检验。</p>
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-1 text-[11px]">
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-1 text-xs">
       <span>样本公司 <b>{ev.companies}</b> 家，{ev.sample_pairs ?? '—'} 个公司年</span>
       <span>2016 年前偏差 <b>{ev.train_bias_pp ?? '—'}</b> 个百分点</span>
       <span>2017 年后偏差 <b>{ev.test_bias_pp ?? '—'}</b> 个百分点</span>
@@ -119,9 +120,9 @@ function GrowthEvidenceBlock({ ev }: { ev: GrowthEvidence }) {
 }
 
 function VolatilityEvidenceBlock({ ev }: { ev: VolatilityEvidence }) {
-  if (!ev || ev.companies === undefined) return <p className="text-[11px] text-[var(--text-muted)]">本行业在 SEC 年报样本里年份不足，未做检验。</p>
+  if (!ev || ev.companies === undefined) return <p className="text-xs text-[var(--text-muted)]">本行业在 SEC 年报样本里年份不足，未做检验。</p>
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-1 text-[11px]">
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-1 text-xs">
       <span>样本公司 <b>{ev.companies}</b> 家</span>
       <span>营收逐年变化波动 <b>{ev.revenue_change_volatility_pp}</b> 个百分点</span>
       <span>营业利润率波动 <b>{ev.operating_margin_volatility_pp}</b> 个百分点</span>
@@ -147,10 +148,10 @@ function ParamRow({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs font-semibold text-[var(--text-primary)]">{spec.label}</span>
+            <span className="text-sm font-semibold text-[var(--text-primary)]">{spec.label}</span>
             {item.overridden && <span className={`${CHIP} border-amber-300 text-amber-700 dark:text-amber-300`}>本机已改</span>}
           </div>
-          <div className="text-[11px] text-[var(--text-muted)]">
+          <div className="text-xs text-[var(--text-muted)]">
             出处：{spec.source}
             {item.source_detail ? `；本行业：${item.source_detail}` : ''}
           </div>
@@ -166,7 +167,7 @@ function ParamRow({
           )}
           {spec.kind === 'industry_number' && (
             <>
-              {!item.in_table && <span className="text-[11px] text-[var(--text-muted)]">{item.missing_text}</span>}
+              {!item.in_table && <span className="text-xs text-[var(--text-muted)]">{item.missing_text}</span>}
               <NumberEditor
                 value={item.value}
                 unit={spec.unit}
@@ -183,7 +184,7 @@ function ParamRow({
               type="button"
               disabled={busy}
               onClick={() => onChange({ action: 'reset', path: item.edit_path as string })}
-              className="text-[11px] underline text-[var(--text-muted)] cursor-pointer"
+              className="text-xs underline text-[var(--text-muted)] cursor-pointer"
               title="撤销本机修改，回到参数文件原值"
             >
               撤销（原值 {formatValue(item.base_value, spec.unit)}）
@@ -192,7 +193,7 @@ function ParamRow({
           <button
             type="button"
             onClick={() => setOpen((o) => !o)}
-            className="text-[11px] text-sky-700 dark:text-sky-300 cursor-pointer"
+            className="text-xs text-sky-700 dark:text-sky-300 cursor-pointer"
             aria-expanded={open}
           >
             {open ? '收起依据' : '看依据'}
@@ -201,13 +202,13 @@ function ParamRow({
       </div>
       {open && (
         <div className="mt-2 space-y-2 rounded-lg bg-[var(--surface-color)] p-2.5 text-[var(--text-secondary)]">
-          {spec.hint && <p className="text-[11px]">{spec.hint}</p>}
+          {spec.hint && <p className="text-xs">{spec.hint}</p>}
           {spec.evidence === 'growth' && <GrowthEvidenceBlock ev={(item.evidence || {}) as GrowthEvidence} />}
           {spec.evidence === 'volatility' && <VolatilityEvidenceBlock ev={(item.evidence || {}) as VolatilityEvidence} />}
-          {item.notes?.map((n) => <p key={n} className="text-[11px]">{n}</p>)}
-          {spec.explanation && <p className="text-[11px] leading-relaxed whitespace-pre-wrap">{spec.explanation}</p>}
+          {item.notes?.map((n) => <p key={n} className="text-xs">{n}</p>)}
+          {spec.explanation && <p className="text-xs leading-relaxed whitespace-pre-wrap">{spec.explanation}</p>}
           {editable && spec.unit !== undefined && spec.min !== null && (
-            <p className="text-[11px] text-[var(--text-muted)]">{rangeText(spec.min, spec.max, spec.unit)}</p>
+            <p className="text-xs text-[var(--text-muted)]">{rangeText(spec.min, spec.max, spec.unit)}</p>
           )}
         </div>
       )}
@@ -222,10 +223,10 @@ function CommonRow({ p, busy, onChange }: { p: CommonParam; busy: boolean; onCha
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs font-semibold text-[var(--text-primary)]">{p.label}</span>
+            <span className="text-sm font-semibold text-[var(--text-primary)]">{p.label}</span>
             {p.overridden && <span className={`${CHIP} border-amber-300 text-amber-700 dark:text-amber-300`}>本机已改</span>}
           </div>
-          <div className="text-[11px] text-[var(--text-muted)]">出处：{p.source}</div>
+          <div className="text-xs text-[var(--text-muted)]">出处：{p.source}</div>
         </div>
         <div className="flex items-center gap-2">
           {typeof p.value === 'boolean' ? (
@@ -236,18 +237,18 @@ function CommonRow({ p, busy, onChange }: { p: CommonParam; busy: boolean; onCha
           )}
           {p.overridden && (
             <button type="button" disabled={busy} onClick={() => onChange({ action: 'reset', path: p.edit_path })}
-              className="text-[11px] underline text-[var(--text-muted)] cursor-pointer">
+              className="text-xs underline text-[var(--text-muted)] cursor-pointer">
               撤销（原值 {formatValue(p.base_value, p.unit)}）
             </button>
           )}
           {p.explanation && (
-            <button type="button" onClick={() => setOpen((o) => !o)} className="text-[11px] text-sky-700 dark:text-sky-300 cursor-pointer" aria-expanded={open}>
+            <button type="button" onClick={() => setOpen((o) => !o)} className="text-xs text-sky-700 dark:text-sky-300 cursor-pointer" aria-expanded={open}>
               {open ? '收起说明' : '看说明'}
             </button>
           )}
         </div>
       </div>
-      {open && <p className="mt-2 rounded-lg bg-[var(--surface-color)] p-2.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">{p.explanation}</p>}
+      {open && <p className="mt-2 rounded-lg bg-[var(--surface-color)] p-2.5 text-xs leading-relaxed text-[var(--text-secondary)]">{p.explanation}</p>}
     </div>
   )
 }
@@ -256,7 +257,7 @@ function industryBadges(ind: IndustryParams): string[] {
   const by = Object.fromEntries(ind.params.map((p) => [p.key, p]))
   const out: string[] = []
   const g = by.growth_correction?.value
-  if (typeof g === 'number' && g !== 0) out.push(`增速${g < 0 ? '上调' : '下调'} ${Math.abs(g * 100).toFixed(1)}`)
+  if (typeof g === 'number' && g !== 0) out.push(`增速${g < 0 ? '上调' : '下调'} ${formatNumber(Math.abs(g * 100), { digits: 1 })}`)
   if (by.own_trailing_growth?.value === true) out.push('按自身增速')
   if (by.cyclical?.value === true) out.push('周期')
   if (by.low_risk?.value === true) out.push('低风险')
@@ -366,7 +367,7 @@ export function ValuationParamsTab({ refreshKey }: ValuationParamsTabProps = {})
 
       {catalog && (
         <>
-          <section className={`${CARD} p-3 text-[11px] text-[var(--text-secondary)] space-y-1`}>
+          <section className={`${CARD} p-3 text-xs text-[var(--text-secondary)] space-y-1`}>
             <p><b>行业检验的数据：</b>{catalog.evidence.source || '尚未生成行业检验结果'}{catalog.evidence.generated_on ? `（${catalog.evidence.generated_on} 生成）` : ''}</p>
             {catalog.evidence.method?.growth && <p><b>增速修正怎么定：</b>{catalog.evidence.method.growth}</p>}
             {catalog.evidence.method?.volatility && <p><b>周期性怎么看：</b>{catalog.evidence.method.volatility}</p>}
@@ -396,11 +397,11 @@ export function ValuationParamsTab({ refreshKey }: ValuationParamsTabProps = {})
                       <button type="button" onClick={() => setSelected(ind.industry_id)} aria-current={ind.industry_id === current.industry_id ? 'true' : undefined}
                         className={`w-full text-left rounded-md px-2 py-1.5 cursor-pointer ${ind.industry_id === current.industry_id ? 'bg-sky-50 dark:bg-sky-950/40' : 'hover:bg-[var(--surface-color)]'}`}>
                         <div className="flex items-center justify-between gap-1">
-                          <span className="text-xs font-semibold text-[var(--text-primary)]">{ind.name_zh}</span>
-                          {ind.overridden_count > 0 && <span className="text-[10px] text-amber-600">已改 {ind.overridden_count}</span>}
+                          <span className="text-sm font-semibold text-[var(--text-primary)]">{ind.name_zh}</span>
+                          {ind.overridden_count > 0 && <span className="text-xs text-amber-600">已改 {ind.overridden_count}</span>}
                         </div>
                         <div className="flex flex-wrap gap-1 mt-0.5">
-                          {industryBadges(ind).map((b) => <span key={b} className="text-[10px] text-[var(--text-muted)]">{b}</span>)}
+                          {industryBadges(ind).map((b) => <span key={b} className="text-xs text-[var(--text-muted)]">{b}</span>)}
                         </div>
                       </button>
                     </li>
@@ -410,14 +411,14 @@ export function ValuationParamsTab({ refreshKey }: ValuationParamsTabProps = {})
 
               <section className={`${CARD} p-3`}>
                 <div className="pb-2 mb-1 border-b border-[var(--border-color)]">
-                  <h2 className="text-sm font-bold text-[var(--text-primary)]">{current.name_zh} <span className="font-mono text-[11px] text-[var(--text-muted)]">{current.industry_id}</span></h2>
-                  <p className="text-[11px] text-[var(--text-muted)]">
+                  <h2 className="text-sm font-bold text-[var(--text-primary)]">{current.name_zh} <span className="font-mono text-xs text-[var(--text-muted)]">{current.industry_id}</span></h2>
+                  <p className="text-xs text-[var(--text-muted)]">
                     SEC 年报检验样本 {current.sec_companies} 家{current.sample_tickers.length ? `：${current.sample_tickers.join('、')}${current.sec_companies > current.sample_tickers.length ? ' 等' : ''}` : ''}
                   </p>
                 </div>
                 {Object.entries(groups).map(([group, items]) => (
                   <div key={group} className="mt-2">
-                    <h3 className="text-[11px] font-bold uppercase tracking-wide text-[var(--text-muted)]">{group}</h3>
+                    <h3 className="text-xs font-bold uppercase tracking-wide text-[var(--text-muted)]">{group}</h3>
                     {items.map((item) => specs[item.key] && (
                       <ParamRow key={item.key} spec={specs[item.key]} item={item} industry={current} busy={busy} onChange={apply} />
                     ))}
@@ -431,7 +432,7 @@ export function ValuationParamsTab({ refreshKey }: ValuationParamsTabProps = {})
             <section className={`${CARD} p-3`}>
               {Object.entries(commonGroups).map(([group, items]) => (
                 <div key={group} className="mt-2 first:mt-0">
-                  <h3 className="text-[11px] font-bold uppercase tracking-wide text-[var(--text-muted)]">{group}</h3>
+                  <h3 className="text-xs font-bold uppercase tracking-wide text-[var(--text-muted)]">{group}</h3>
                   {items.map((p) => <CommonRow key={p.key} p={p} busy={busy} onChange={apply} />)}
                 </div>
               ))}
@@ -441,7 +442,7 @@ export function ValuationParamsTab({ refreshKey }: ValuationParamsTabProps = {})
           {catalog.history.length > 0 && (
             <section className={`${CARD} p-3`}>
               <h3 className="text-xs font-bold text-[var(--text-primary)] mb-1.5">最近的修改</h3>
-              <ul className="space-y-0.5 text-[11px] text-[var(--text-secondary)] font-mono">
+              <ul className="space-y-0.5 text-xs text-[var(--text-secondary)] font-mono">
                 {catalog.history.slice(0, 12).map((h, i) => (
                   <li key={`${h.at}-${i}`}>
                     {h.at.replace('T', ' ').slice(0, 16)} {h.action === 'reset' ? '撤销' : '修改'} {h.path}
