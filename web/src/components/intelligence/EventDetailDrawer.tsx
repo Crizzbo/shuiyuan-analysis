@@ -1,6 +1,6 @@
 import React from 'react'
 import type { EventItem } from '../../types/api'
-import { toList, formatSourceName, formatDeviceTime } from '../../utils/format'
+import { toList, formatSourceName, formatDeviceTime, extractCanonicalTicker, isLikelyTradableTicker } from '../../utils/format'
 import {
   SeverityBadge,
   VerificationBadge,
@@ -76,6 +76,12 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
   onSelectTicker,
 }) => {
   if (!activeEvent) return null
+  const tradableTickers = Array.from(new Set(
+    toList(activeEvent.involved_entities)
+      .filter((ent) => isLikelyTradableTicker(ent))
+      .map((ent) => extractCanonicalTicker(ent))
+      .filter(Boolean),
+  ))
   const safeExternalUrl =
     activeEvent.url && /^https?:\/\//i.test(activeEvent.url.trim()) ? activeEvent.url.trim() : null
 
@@ -143,7 +149,8 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
             </h2>
             <div className="text-xs text-[var(--text-muted)] mt-2.5 flex flex-wrap items-center gap-2">
               <span className="px-2 py-0.5 rounded bg-sky-50/80 dark:bg-sky-950/60 border border-sky-200/70 dark:border-sky-800/60 font-mono text-sky-700 dark:text-sky-300 font-bold">
-                发布日期: {activeEvent.published_date || activeEvent.published_at?.slice(0, 10)}
+                {/* 日期按世界标准时间归日，与消息列表的日期分组一致；本机时间见旁边的确切时间 */}
+                发布日期（UTC）: {activeEvent.published_date || activeEvent.published_at?.slice(0, 10)}
               </span>
               {activeEvent.published_time && (
                 <span className="px-2 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)] font-mono text-[var(--text-secondary)] font-medium">
@@ -210,7 +217,8 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
             </div>
           </div>
 
-          {toList(activeEvent.involved_entities).length > 0 && onSelectTicker && (
+          {/* 只给能交易的股票代码放跳转按钮；美联储、证监会这类机构名不跳 */}
+          {tradableTickers.length > 0 && onSelectTicker && (
             <div className="ice-block rounded-xl border-t-2 border-t-sky-500 p-4 space-y-2">
               <div className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
                 <TargetIcon className="w-4 h-4 text-sky-600 dark:text-sky-400" />
@@ -220,7 +228,7 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
                 点击关联标的，一键切换至企业深度档案、财报三表底稿与多情景 DCF 估值测算：
               </p>
               <div className="flex flex-wrap gap-2 pt-1">
-                {toList(activeEvent.involved_entities).map((ticker) => (
+                {tradableTickers.map((ticker) => (
                   <button
                     key={ticker}
                     type="button"

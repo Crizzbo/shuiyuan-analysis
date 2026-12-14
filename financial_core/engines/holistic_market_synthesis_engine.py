@@ -106,7 +106,13 @@ def _collect_readings(
     total_events = int(events.get("total_events") or 0)
     rumors = int((events.get("verification_counts") or {}).get("Unverified_Rumor", 0) or 0)
     levels = rules["event_levels"]
-    if total_events <= 0:
+    feed_age = events.get("feed_age_days")
+    stale_after = levels.get("stale_after_days")
+    feed_stale = (
+        isinstance(feed_age, (int, float)) and isinstance(stale_after, (int, float)) and stale_after > 0
+        and float(feed_age) > float(stale_after)
+    )
+    if total_events <= 0 or feed_stale:
         shock: Optional[float] = None
     elif p0 >= levels["p0_severe"]:
         shock = 2.0
@@ -138,6 +144,8 @@ def _collect_readings(
     notes = {
         "sepa_value_funnel": f"本次筛选覆盖 {scanned:,} 只，另有 {watchlist} 只在观察" if screened else "",
         "event_radar": (
+            f"消息库已有 {float(feed_age):.0f} 天没有更新，超过 {float(stale_after):g} 天，近期消息不计入判断"
+            if feed_stale else
             f"{window}最高级别消息 {p0} 条、次高级别 {p1} 条；消息库共 {total_events} 条，其中待核实传闻 {rumors} 条"
             if total_events > 0 else ""
         ),

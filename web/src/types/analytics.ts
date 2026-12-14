@@ -474,6 +474,8 @@ export interface CompanyAnalysisData {
     recent_events: {
       event_id: string
       title: string
+      /** 后端整理过的可读标题（SEC 申报的原始标题是表单号加公司登记名） */
+      display_title?: string
       category: string
       category_zh?: string
       severity: string

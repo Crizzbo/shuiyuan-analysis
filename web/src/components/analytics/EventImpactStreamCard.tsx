@@ -24,7 +24,7 @@ export function EventImpactStreamCard({
         </div>
         <div className="flex items-center gap-2">
           <span className="text-xs font-mono px-2.5 py-0.5 rounded bg-sky-50/90 dark:bg-slate-800/90 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-slate-700">
-            已匹配 {eventsAnalysis?.matched_count ?? eventsAnalysis?.total_events_count ?? 0} 篇权威事件
+            已匹配 {eventsAnalysis?.matched_count ?? eventsAnalysis?.total_events_count ?? 0} 条相关消息
           </span>
           {eventsAnalysis?.sotp_impact?.estimated_enterprise_value_delta_pct !== undefined && (
             <span className={`text-xs font-mono font-bold px-2.5 py-0.5 rounded border ${
@@ -83,7 +83,7 @@ export function EventImpactStreamCard({
               <EventCard
                 key={evt.event_id}
                 id={evt.event_id}
-                title={evt.title}
+                title={evt.display_title || evt.title}
                 severity={evt.severity}
                 category={evt.category_zh}
                 verification_status={evt.verification_status}
@@ -99,7 +99,7 @@ export function EventImpactStreamCard({
         </div>
       ) : (
         <div className="p-6 text-center text-xs text-[var(--text-muted)] bg-[var(--bg-card)] rounded-xl border border-[var(--border-color)]">
-          未检测到针对当前标的的重大突发舆情或隔离事件，宏观与产业链传导保持平稳。
+          消息库里没有提到这家公司的消息。
         </div>
       )}
     </div>

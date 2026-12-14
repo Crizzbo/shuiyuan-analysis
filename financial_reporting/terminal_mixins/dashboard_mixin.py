@@ -630,11 +630,12 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
         cutoff_7d = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%d")
         recent_7d_p0 = 0
         recent_7d_p1 = 0
-        recent_rows = self._read_radar_events_and_cycles(severity="P0,P1", limit=100000)["events"]
-        for ev in recent_rows:
+        radar_all = self._read_radar_events_and_cycles(limit=100000)
+        for ev in radar_all["events"]:
             ev_dt = str(ev.get("published_at_iso") or ev.get("collected_at") or "")[:10]
             if ev_dt >= cutoff_7d:
-                ev_sev = str(ev.get("severity") or "").upper()
+                # 大盘判断用事件本身的等级；自选股升级后的等级只用于列表标签，不影响大盘结论
+                ev_sev = str(ev.get("market_severity") or ev.get("severity") or "").upper()
                 if ev_sev == "P0":
                     recent_7d_p0 += 1
                 elif ev_sev == "P1":
@@ -644,6 +645,8 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             "severity_counts": sev,
             "recent_7d_p0_count": recent_7d_p0,
             "recent_7d_p1_count": recent_7d_p1,
+            # 消息库距最近一次采集过了几天；超过 event_levels.stale_after_days 时不计入大盘判断
+            "feed_age_days": self._event_feed_age_days(radar_all),
             "verification_counts": ev_data.get("verification_counts", {}),
             "top_events": ev_data.get("events", [])[:5],
         }

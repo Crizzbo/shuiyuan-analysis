@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-14.1",
+  "version": "2026-12-14.2",
   "说明": "大盘综合研判的判定分界，引擎与首页的波动率、国债收益率卡片共用这一份。每个方面由若干读数组成；每个读数按 bands 自上而下取第一个满足的档：min 表示读数不小于该值，gt 表示读数大于该值，两者都没有的档兜住其余读数。signal 为 null 的档只展示、不计分。缺数据的读数与方面不计入，综合分只在有数据的方面之间按权重折算；有数据的方面权重合计低于 min_evidence_weight 时不给结论与仓位。",
   "min_evidence_weight": 0.5,
   "daily_history_max_age_days": 10,
@@ -108,7 +108,7 @@
       "name": "重大消息冲击",
       "question": "近期有没有会冲击市场的重大消息",
       "weight": 0.10,
-      "missing": "消息库里还没有消息",
+      "missing": "消息库里没有可用的近期消息",
       "inputs": [
         {"id": "event_shock", "label": "近期重大消息", "bands": [
           {"min": 2.0, "signal": -0.75, "label": "冲击密集"},
@@ -118,7 +118,7 @@
       ]
     }
   ],
-  "event_levels": {"p0_severe": 3, "p0_alert": 1, "p1_alert": 5},
+  "event_levels": {"p0_severe": 3, "p0_alert": 1, "p1_alert": 5, "stale_after_days": 3, "stale_after_days_说明": "2026-12-14.2 起：消息库超过这么多天没有采集，近期消息冲击按缺数据处理，不再当作“没有重大冲击”加分；消息接口状态标为过期。设为 0 恢复旧做法"},
   "divergences": {
     "breadth_below_pct": 45.0,
     "vix_at_least": 22.0,

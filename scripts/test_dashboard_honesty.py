@@ -97,9 +97,12 @@ class TestScreeningFunnelAndRegimeFacts(unittest.TestCase):
 
         def fake(**kwargs):
             radar = original(**kwargs)
-            if kwargs.get("severity") == "P0,P1":
-                radar = {**radar, "events": [{"severity": "P1", "published_at_iso": today}] * 20}
-            return {**radar, "total_events": max(int(radar.get("total_events") or 0), 20)}
+            # 近七天计数在整个消息库里数（不带等级筛选），按事件本身等级 market_severity 计
+            if kwargs.get("severity") is None and int(kwargs.get("limit") or 0) >= 100000:
+                radar = {**radar, "events": [{"severity": "P0", "market_severity": "P1", "published_at_iso": today}] * 20}
+            # 消息库当天有采集，不算过期
+            return {**radar, "cycles": [{"cycle_timestamp": today}],
+                    "total_events": max(int(radar.get("total_events") or 0), 20)}
 
         self.svc._read_radar_events_and_cycles = fake
         synthesis = self.svc._build_dashboard_summary_uncached(state_key="test")["data"]["holistic_synthesis"]

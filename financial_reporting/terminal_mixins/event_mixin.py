@@ -6,6 +6,7 @@ import os
 import sqlite3
 import time
 from typing import Any, Dict, List, Optional, Tuple
+from datetime import datetime, timezone
 
 from financial_core.engines.data_lifecycle_engine import LifecyclePolicyConfig
 from finance_tools.events_and_verification.event_distillation_engine import severity_for_audience
@@ -166,6 +167,8 @@ class TerminalEventMixin:
                         "category": raw_cat,
                         "category_zh": EVENT_CATEGORY_ZH.get(raw_cat, EVENT_CATEGORY_ZH["Other_Macro_Event"]),
                         "severity": sev,
+                        # 大盘消息冲击只看事件本身的等级，不随个人自选股升级
+                        "market_severity": view["severity_level"],
                         "severity_zh": sev_zh_map.get(sev, "常规资讯"),
                         "severity_tone": sev_tone_map.get(sev, "muted"),
                         "published_at": pub_raw,
@@ -256,6 +259,10 @@ class TerminalEventMixin:
         )
         latest_cycle = (radar.get("cycles") or [{}])[0]
         ckpt = {"last_cycle_at": latest_cycle.get("cycle_timestamp")}
+        age_days = self._event_feed_age_days(radar)
+        stale_after = self._event_stale_after_days()
+        ckpt["age_days"] = None if age_days is None else round(age_days, 1)
+        ckpt["stale_after_days"] = stale_after
         latest_ts = ckpt.get("last_cycle_at") or (
             radar["events"][0]["published_at"] if radar["events"] else _utc_now_iso()
         )
@@ -273,11 +280,40 @@ class TerminalEventMixin:
             },
             as_of=str(latest_ts),
             source="data/ledger/event_radar.sqlite3",
-            status="FRESH" if radar["total_events"] > 0 else "EMPTY",
+            status=(
+                "EMPTY" if radar["total_events"] <= 0
+                else "STALE" if (age_days is None or (stale_after is not None and age_days > stale_after))
+                else "FRESH"
+            ),
         )
 
+    @staticmethod
+    def _event_stale_after_days() -> Optional[float]:
+        """消息库多少天没更新就算过期（config/market_regime_rules.json 的 event_levels.stale_after_days）."""
+        from financial_reporting.market_regime_rules import load_regime_rules
+
+        value = (load_regime_rules().get("event_levels") or {}).get("stale_after_days")
+        return float(value) if isinstance(value, (int, float)) and value > 0 else None
+
+    @staticmethod
+    def _event_feed_age_days(radar: Dict[str, Any]) -> Optional[float]:
+        """距最近一次采集过了几天；没有采集记录时按最新一条消息的发布时间算。"""
+        latest = (radar.get("cycles") or [{}])[0].get("cycle_timestamp")
+        if not latest and radar.get("events"):
+            latest = radar["events"][0].get("published_at_iso")
+        if not latest:
+            return None
+        try:
+            ts = datetime.fromisoformat(str(latest).replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+        return max(0.0, (datetime.now(timezone.utc) - ts).total_seconds() / 86400.0)
+
     def get_event_detail(self, event_id: str) -> Optional[Dict[str, Any]]:
-        radar = self._read_radar_events_and_cycles(limit=500)
+        # 按编号查找，不限条数（此前只在最新 500 条里找，更早的消息打开详情会报找不到）
+        radar = self._read_radar_events_and_cycles(limit=10**9)
         for ev in radar["events"]:
             if ev.get("event_id") == event_id:
                 return self._envelope(
