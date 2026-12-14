@@ -102,5 +102,142 @@ class TestHighLowPlaceholderZeros(unittest.TestCase):
         self.assertNotIn("{available ? `-${hl.new_52w_lows} 家`", src)
 
 
+# ---- 第二十二轮后半：按用户确认的 4 处改版，以及截图时发现的面板定位问题 ----
+
+def _rules_with_layer(css: str):
+    """返回 [(选择器, 声明体, 是否在 @layer 里)]，只看普通样式规则."""
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    out = []
+    stack = []
+    buf = ""
+    for ch in css:
+        if ch == "{":
+            head = buf.strip()
+            buf = ""
+            if head.startswith("@layer"):
+                stack.append(("layer", head))
+            elif head.startswith("@"):
+                stack.append(("at", head))
+            else:
+                stack.append(("rule", head))
+        elif ch == "}":
+            if stack:
+                kind, head = stack.pop()
+                if kind == "rule":
+                    out.append((head, buf, any(k == "layer" for k, _ in stack)))
+            buf = ""
+        elif ch == ";" and stack and stack[-1][0] != "rule":
+            buf = ""
+        else:
+            buf += ch
+    return out
+
+
+def _read(rel: str) -> str:
+    return (WEB_SRC / rel).read_text(encoding="utf-8")
+
+
+def _visible(text: str) -> str:
+    """去掉注释行，只留会显示或执行的代码."""
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    return "\n".join(l for l in text.splitlines() if not l.strip().startswith("//"))
+
+
+class TestPanelPositionYieldsToUtilities(unittest.TestCase):
+    """.ice-panel 的 position / overflow 不进层时，会压过 sticky、overflow-y-auto：
+    事件详情面板与计算分析左栏本该吸顶，实际被 top 值整体往下推，详情面板也不能滚动."""
+
+    def test_parser_sees_layers(self):
+        rules = _rules_with_layer(".a{position:relative}@layer components{.b{overflow:hidden}}")
+        self.assertEqual([(s, l) for s, _, l in rules], [(".a", False), (".b", True)])
+
+    def test_ice_panel_and_block_position_is_layered(self):
+        rules = _rules_with_layer(_read("index.css"))
+        for cls in (".ice-panel", ".ice-block"):
+            for sel, body, layered in rules:
+                parts = [p.strip() for p in sel.split(",")]
+                if cls in parts and not layered:
+                    self.assertNotRegex(body, r"\bposition\s*:", f"{sel} 在层外写了 position")
+                    self.assertNotRegex(body, r"\boverflow\s*:", f"{sel} 在层外写了 overflow")
+            self.assertTrue(
+                any(cls in [p.strip() for p in sel.split(",")] and layered and "position" in body
+                    for sel, body, layered in rules),
+                f"{cls} 的 position 应放在 @layer components 里",
+            )
+
+
+class TestEventListIsCompact(unittest.TestCase):
+    def setUp(self):
+        self.radar = _read("components/intelligence/EventRadarView.tsx")
+        self.tab = _read("components/IntelligenceTab.tsx")
+
+    def test_level_filter_only_on_stat_cards(self):
+        self.assertNotIn("SEVERITY_FILTERS", self.radar)
+        self.assertNotIn("情报分类", self.radar)
+        self.assertIn("kpiCards", self.tab)
+
+    def test_one_line_per_message(self):
+        self.assertIn('data-testid="event-list-compact"', self.radar)
+        # 摘要、原文摘录、涉及公司标签都在右侧详情里看，列表不再重复
+        shown = _visible(self.radar)
+        self.assertNotIn("MicroImpactBox", shown)
+        self.assertNotIn("原文摘录", shown)
+        self.assertNotIn("<EntityPills", shown)
+        self.assertIn("onSelectEvent(ev.event_id)", self.radar)
+        self.assertRegex(self.tab, r"const pageSize = 20\b")
+
+    def test_utc_note_kept_in_view_bar(self):
+        self.assertIn("按世界标准时间 UTC 归日", self.tab)
+
+
+class TestStockBoardControlsGrouped(unittest.TestCase):
+    def setUp(self):
+        self.board = _read("components/dashboard/SepaValueBreakoutBoard.tsx")
+
+    def test_three_labelled_groups(self):
+        for label in ("市场", "预算", "筛选"):
+            self.assertIn(f'<SegmentGroup label="{label}">', self.board)
+
+    def test_one_active_colour(self):
+        controls = self.board.split('data-testid="sepa-board-controls"', 1)[1].split("<LoadErrorNotice", 1)[0]
+        for colour in ("bg-indigo-600", "bg-teal-600", "bg-amber-50", "bg-sky-50"):
+            self.assertNotIn(colour, controls)
+        self.assertIn("active ? 'bg-sky-600 text-white'", self.board)
+
+
+class TestPageHeaderShared(unittest.TestCase):
+    TABS = ("DashboardTab", "IntelligenceTab", "CollectionTab", "AnalyticsTab", "LogsTab", "ComplianceAuditTab")
+
+    def test_every_tab_uses_page_header(self):
+        for name in self.TABS:
+            text = _read(f"components/{name}.tsx")
+            self.assertIn("<PageHeader", text, name)
+            self.assertNotIn("<h1", text, f"{name} 还有自己的大标题")
+
+    def test_header_is_one_slim_line(self):
+        text = _read("components/common/PageHeader.tsx")
+        self.assertIn("text-lg", text)
+        self.assertNotIn("ice-panel", text)
+        # 右侧操作区允许收缩换行，窄屏不撑出横向滚动
+        self.assertNotIn("gap-2 shrink-0\">{actions}", text)
+
+
+class TestLeftoverJargonReplaced(unittest.TestCase):
+    TERMS = ("标的资产池索引", "全态", "SEPA枢轴", "可DCF财报", "价值共振", "观察池", "单季加速",
+             "快速注入核心资产池", "增量断点续传", "日线时序自动保鲜", "批量行情同步工作台",
+             "待补充权威财报清单", "全市场投研核心数据资产盘点", "一键跑完全盘", "二阶形态观察",
+             "标的深度投研与估值模型台", "仅看低估共振", "选股器展开")
+    FILES = ("components/analytics/CandidateListSidebar.tsx", "components/AnalyticsTab.tsx",
+             "components/CollectionTab.tsx", "components/collection/BatchQuotesWorkbench.tsx",
+             "components/collection/DataInventoryOverview.tsx", "components/collection/KlineCalibrationPanel.tsx",
+             "components/analytics/FinancialStatementsCard.tsx", "components/dashboard/SepaValueBreakoutBoard.tsx")
+
+    def test_terms_gone(self):
+        for rel in self.FILES:
+            text = _visible(_read(rel))
+            for term in self.TERMS:
+                self.assertNotIn(term, text, f"{rel} 里还有 {term}")
+
+
 if __name__ == "__main__":
     unittest.main()
