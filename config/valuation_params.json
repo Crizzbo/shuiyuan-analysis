@@ -284,6 +284,8 @@
     "说明": "折现率与永续增速。中性情景折现率 = max(永续增速+最小间隔, 市场隐含回报下的加权资本成本)；市场估值回落参考价另受“无风险利率+资产风险溢价”下限约束。",
     "terminal_growth": {"US": 0.025, "JP": 0.015},
     "min_gap_over_terminal_growth": 0.015,
+    "user_rate_keeps_terminal_spread": true,
+    "user_rate_keeps_terminal_spread_说明": "2026-12-14.37 起：手填折现率替换预测期折现率，成熟期折现率按自动算出的两者差同幅移动（不低于永续增速加最小间隔）。此前手填后成熟期也按同一个数，照填页面显示的苹果 7.7% 得到 189.25，自动估值是 173.62。设为 false 恢复旧做法",
     "asset_risk_spread": {"US": 0.038, "JP": 0.042},
     "low_risk_industries": ["utilities", "regulated_utilities", "equity_reit"],
     "low_risk_industries_说明": "按估值用的行业代号匹配。2026-12-14.3 起补上 regulated_utilities：此前只写了板块名 utilities，受监管公用事业从未命中低风险档。",

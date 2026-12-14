@@ -644,7 +644,7 @@ export function DcfValuationCorridorCard({
                 <span className="font-mono">{wacc.equity_risk_premium_pct}%</span>
               </div>
             )}
-            {wacc?.long_run_wacc_pct != null && (
+            {wacc?.long_run_wacc_pct != null && !isResidualIncome && !isReitFfo && (
               <div className="flex items-center justify-between">
                 <span className="text-[var(--text-secondary)]">长期常规资本成本（保守底价用）</span>
                 <span className="font-mono">{wacc.long_run_wacc_pct}%</span>

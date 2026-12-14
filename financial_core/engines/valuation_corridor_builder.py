@@ -223,7 +223,14 @@ def build_growth_and_discount_scenarios(
             "长期需求不随经济同步增长"
         )
         base_term_g = terminal_growth_cap
-    if adj_discount_rate is not None:
+    if adj_discount_rate is not None and disc.get("user_rate_keeps_terminal_spread", True):
+        # 用户填的是预测期折现率；成熟期折现率按自动算出的两者差同幅移动（discount.user_rate_keeps_terminal_spread），
+        # 照填页面显示的折现率得到同一个估值
+        auto_r = max(base_term_g + gap, base_wacc)
+        auto_terminal_r = max(base_term_g + gap, base_terminal_wacc)
+        base_r = adj_discount_rate
+        base_terminal_r = round(max(base_term_g + gap, adj_discount_rate + (auto_terminal_r - auto_r)), 4)
+    elif adj_discount_rate is not None:
         base_r = adj_discount_rate
         base_terminal_r = adj_discount_rate
     else:
@@ -691,7 +698,8 @@ def execute_corridor_valuation(
         roe_lo, roe_hi = rip["trailing_roe_bounds"]
         term_lo, term_hi = rip["terminal_roe_bounds"]
         fade = rip["fade_per_year"]
-        ke = max(base_tg + 0.015, adj_discount_rate if adj_discount_rate is not None else ke_val_dec)
+        min_gap = float(load_valuation_params()["discount"]["min_gap_over_terminal_growth"])
+        ke = max(base_tg + min_gap, adj_discount_rate if adj_discount_rate is not None else ke_val_dec)
         bvps = equity / shares
         trailing_roe = max(roe_lo, min(roe_hi, net_inc / equity)) if equity > 0 else 0.10
         if growth_basis == "USER_CUSTOM" and base_g:

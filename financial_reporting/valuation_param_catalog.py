@@ -176,6 +176,8 @@ COMMON_PARAMS: List[Dict[str, Any]] = [
      "unit": "", "doc": "capital_structure.interest_addback_cap_at_debt_rate_说明", "source": "迪尔、西部数据年报（SEC 官方年报利息费用与有息负债）"},
     {"key": "reit_ffo_preferred", "group": "房地产信托", "label": "运营现金流扣优先股股息", "path": "reit.ffo_deducts_preferred_dividends",
      "unit": "", "doc": "reit.ffo_deducts_preferred_dividends_说明", "source": "公共存储年报（SEC 官方年报优先股股息）"},
+    {"key": "user_rate_terminal_spread", "group": "折现与永续", "label": "手填折现率时成熟期折现率同幅移动", "path": "discount.user_rate_keeps_terminal_spread",
+     "unit": "", "doc": "discount.user_rate_keeps_terminal_spread_说明", "source": "方法设定（苹果照填页面折现率的对照）"},
     {"key": "leverage_exempt_book_value", "group": "资本成本", "label": "按净资产估值的金融公司不判高杠杆", "path": "leverage.exempt_book_value_models",
      "unit": "", "doc": "leverage.exempt_book_value_models_说明", "source": "方法设定（高盛、大摩与摩根大通的对照）"},
     {"key": "leverage_reported_growth", "group": "资本成本", "label": "中度杠杆按公司实际增速判断", "path": "leverage.moderate_uses_reported_growth",
