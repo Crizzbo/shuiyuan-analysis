@@ -93,6 +93,16 @@ async function request<T>(endpoint: string, options?: RequestInit): Promise<ApiR
   if (!res.ok && json.ok !== false) {
     return failed<T>(`HTTP_${res.status}`, json.error?.message || `请求失败（状态 ${res.status}）`, 'ERROR')
   }
+  // 三个分批更新报价的旧接口直接返回 {status:'success', data}，没有 ok 字段；
+  // 页面按“整包就是 data”来读（res.data.data），这里补成标准格式，否则会被当成读取失败
+  if (res.ok && json.ok === undefined && (json as { status?: unknown }).status === 'success') {
+    return {
+      ok: true,
+      data: json as unknown as T,
+      meta: { as_of: '', updated_at: '', source: '', status: 'OK' },
+      error: null,
+    } as ApiResponse<T>
+  }
   if (json.ok === false && !json.error?.message) {
     return { ...json, error: { code: json.error?.code || 'ERROR', message: '请求没有成功' } }
   }
