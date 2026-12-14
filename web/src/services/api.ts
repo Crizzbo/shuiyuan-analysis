@@ -37,6 +37,9 @@ import type {
   TerminalTasksConfigData,
   TickerSparklineData,
   TraderWorkspaceData,
+  ValuationParamChange,
+  ValuationParamChangeResult,
+  ValuationParamsCatalog,
   ValuationCompanyItem,
   WatchlistMonitorData,
 } from '../types/api'
@@ -362,6 +365,16 @@ export const api = {
 
   // 10. 系统配置与合规
   getSettings: (signal?: AbortSignal) => request<SettingsData>('/api/settings', { signal }),
+
+  // 10b. 估值参数页：各行业参数、出处与检验依据；修改存为本机修改
+  getValuationParams: (signal?: AbortSignal) =>
+    request<ValuationParamsCatalog>('/api/valuation-params', { signal }),
+
+  updateValuationParam: (change: ValuationParamChange) =>
+    request<ValuationParamChangeResult>('/api/valuation-params', {
+      method: 'POST',
+      body: JSON.stringify(change),
+    }),
 
   // 11. 终端后台任务与定时调度
   getTerminalTasks: (signal?: AbortSignal) =>

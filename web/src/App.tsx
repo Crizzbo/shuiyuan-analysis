@@ -30,6 +30,9 @@ const LogsTab = lazy(() =>
 const ComplianceAuditTab = lazy(() =>
   import('./components/ComplianceAuditTab').then((m) => ({ default: m.ComplianceAuditTab }))
 )
+const ValuationParamsTab = lazy(() =>
+  import('./components/ValuationParamsTab').then((m) => ({ default: m.ValuationParamsTab }))
+)
 const CommandPalette = lazy(() =>
   import('./components/common/CommandPalette').then((m) => ({ default: m.CommandPalette }))
 )
@@ -44,6 +47,7 @@ const tabs = [
   { id: 'analytics', label: '计算分析' },
   { id: 'logs', label: '系统日志' },
   { id: 'settings', label: '合规审计' },
+  { id: 'params', label: '估值参数' },
 ] as const
 type Tab = (typeof tabs)[number]['id']
 
@@ -195,7 +199,7 @@ export default function App() {
         return
       }
 
-      if (!isPaletteOpen && !isKnowledgeOpen && ['1', '2', '3', '4', '5', '6'].includes(e.key)) {
+      if (!isPaletteOpen && !isKnowledgeOpen && ['1', '2', '3', '4', '5', '6', '7'].includes(e.key)) {
         const targetTab = tabs[Number(e.key) - 1]?.id
         if (targetTab) {
           e.preventDefault()
@@ -392,6 +396,8 @@ export default function App() {
               onNavigateToAnalytics={handleSelectTicker}
             />
           )}
+
+          {tab === 'params' && <ValuationParamsTab refreshKey={pageRefreshKey('params', refreshCounters)} />}
           </Suspense>
         </ErrorBoundary>
       </main>

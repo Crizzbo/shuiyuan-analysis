@@ -196,6 +196,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         },
       },
       {
+        id: 'action-params',
+        type: 'action',
+        label: '估值参数',
+        subtext: '各行业估值参数的取值、出处与历史年报检验，可在本机修改',
+        shortcut: '7',
+        icon: <SettingsIcon className="w-4 h-4 text-sky-600" />,
+        perform: () => {
+          onNavigateTab('params')
+          onClose()
+        },
+      },
+      {
         id: 'action-trigger-pipeline',
         type: 'action',
         label: '开始全流程更新',

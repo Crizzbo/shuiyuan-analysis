@@ -16,7 +16,7 @@ from pathlib import Path
 import sys
 import time
 
-TABS = ["总览", "事件情报", "采集中心", "计算分析", "系统日志", "合规审计"]
+TABS = ["总览", "事件情报", "采集中心", "计算分析", "系统日志", "合规审计", "估值参数"]
 
 
 def main(argv=None) -> int:

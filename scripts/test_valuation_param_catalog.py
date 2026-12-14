@@ -36,6 +36,14 @@ class _TempOverrides(unittest.TestCase):
 
 
 class CatalogContents(_TempOverrides):
+    def test_cyclical_mismatch_with_data_is_explained(self):
+        c = cat.build_valuation_param_catalog()
+        for ind in c["industries"]:
+            item = next(p for p in ind["params"] if p["key"] == "cyclical")
+            says = (item.get("evidence") or {}).get("data_says_cyclical")
+            mismatch = says is not None and bool(says) != bool(item["value"])
+            self.assertEqual(mismatch, any("周期" in n for n in item.get("notes", [])), ind["industry_id"])
+
     def test_every_industry_lists_same_params_with_effective_values(self):
         c = cat.build_valuation_param_catalog()
         keys = [s["key"] for s in c["industry_param_specs"]]

@@ -203,7 +203,13 @@ def build_valuation_param_catalog() -> Dict[str, Any]:
             if spec.get("evidence") == "growth":
                 item["evidence"] = ev.get("growth") or {}
             elif spec.get("evidence") == "volatility":
-                item["evidence"] = ev.get("volatility") or {}
+                vol = ev.get("volatility") or {}
+                item["evidence"] = vol
+                says = vol.get("data_says_cyclical")
+                if says is not None and bool(says) != bool(item.get("value")):
+                    item.setdefault("notes", []).append(
+                        "历史年报显示本行业波动像周期行业，但目前未列入周期组，可按需打开。" if says
+                        else "历史年报显示本行业波动不大，但目前列在周期组（此前人工决定保留）。")
             items.append(item)
         industries.append({
             "industry_id": ind,
