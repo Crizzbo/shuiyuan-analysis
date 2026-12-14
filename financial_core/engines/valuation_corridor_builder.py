@@ -369,9 +369,19 @@ def build_growth_and_discount_scenarios(
         # 第 6–10 年过渡终点 = 永续增速 + fade_end_over_terminal（growth 一节；0 为旧做法：直接过渡到永续增速）
         fade_spread = float(grow.get("fade_end_over_terminal") or 0.0)
         fade_end = {s: round(terminal[s] + fade_spread, 4) if fade_spread > 0 else None for s in SCENARIO_QUANTILE}
+        # 按公司自身近 3 年营收增速出发（growth.own_trailing_growth，2026-12-14.27 起用户定）：成熟行业不按全市场规律向均值回升。
+        # 中性情景第 1–5 年增速 = 自身近 3 年增速（不高于同类中位、不低于永续增速），三个情景同幅下调，保留好坏差距
+        own = grow.get("own_trailing_growth") or {}
+        growth_shift = 0.0
+        own_reference = None
+        if industry_id in (own.get("industries") or []):
+            own_reference = revenue_growth_path(raw_rev_cagr, revenue_quantile["base"], terminal["base"],
+                                                params["forecast_years"], margin, fade_end["base"])[0]
+            anchor = max(min(raw_rev_cagr, own_reference), terminal["base"])
+            growth_shift = round(max(0.0, own_reference - anchor), 6)
         paths = {s: _base_rate_scenario(raw_rev_cagr, start_conversion, revenue_quantile[s], SCENARIO_QUANTILE[s],
                                         terminal[s], params["forecast_years"], cap_conversion_at_start, margin,
-                                        fade_end[s])
+                                        fade_end[s], growth_shift)
                  for s in SCENARIO_QUANTILE}
         cons_rates, base_rates, opt_rates = (paths[s]["cash_flow_growth"] for s in ("conservative", "base", "optimistic"))
         drivers = {s: {k: v for k, v in p.items() if k != "cash_flow_growth"} for s, p in paths.items()}
@@ -380,8 +390,8 @@ def build_growth_and_discount_scenarios(
             f"增长路径按官方年报历史规律：近 3 年营收增速 {raw_rev_cagr * 100:.1f}% "
             + (f"、营业利润率 {margin * 100:.1f}%（{margin_tier_label(margin)}档）" if margin is not None else "")
             + f"的同类公司，之后 5 年营收增速中位 "
-            f"{base_path['revenue_growth'][0] * 100:.1f}%（保守 {drivers['conservative']['revenue_growth'][0] * 100:.1f}% / "
-            f"乐观 {drivers['optimistic']['revenue_growth'][0] * 100:.1f}%）"
+            f"{(base_path['revenue_growth'][0] + growth_shift) * 100:.1f}%（保守 {(drivers['conservative']['revenue_growth'][0] + growth_shift) * 100:.1f}% / "
+            f"乐观 {(drivers['optimistic']['revenue_growth'][0] + growth_shift) * 100:.1f}%）"
             + (
                 f"；现金转化率由当年 {start_conversion:.2f} 逐年过渡到第 10 年 {base_path['fcf_conversion'][-1]:.2f}"
                 + ("（已按折旧加回扩张期资本开支，转化率只回落不回升，避免重复计入资本开支回落）" if cap_conversion_at_start else "")
@@ -392,6 +402,11 @@ def build_growth_and_discount_scenarios(
                 if fade_end["base"] is not None else ""
             )
         )
+        if growth_shift > 0:
+            diagnostics.append(
+                f"成熟行业按自身增速：前 5 年营收增速从公司近 3 年增速 {raw_rev_cagr * 100:.1f}% 出发"
+                f"（同类公司中位 {own_reference * 100:.1f}%，不低于永续增速），三个情景各下调 {growth_shift * 100:.1f} 个百分点"
+            )
         if revenue_quantile["base"] is not SCENARIO_QUANTILE["base"]:
             diagnostics.append(
                 f"营收下滑公司的幸存者偏差折扣：历史样本不含下滑后退市的公司，“恢复”统计偏乐观；"
@@ -445,13 +460,14 @@ def _base_rate_scenario(
     cap_conversion_at_start: bool = False,
     operating_margin: Optional[float] = None,
     fade_end: Optional[float] = None,
+    growth_shift: float = 0.0,
 ) -> Dict[str, Any]:
     """一个情景的营收增速、现金转化率与合成后的现金流增速。
 
     转化率路径使某年现金流增速超出计算器允许范围（±95%）时，该情景不做转化率回归。
     cap_conversion_at_start：已按折旧加回扩张期资本开支时，转化率路径不高于当年值（历史规律里的回升含资本开支回落，不重复计入）。
     """
-    revenue = revenue_growth_path(trailing_cagr, revenue_quantile, terminal_growth, horizon, operating_margin, fade_end)
+    revenue = revenue_growth_path(trailing_cagr, revenue_quantile, terminal_growth, horizon, operating_margin, fade_end, growth_shift)
     conversions = conversion_path(start_conversion, conversion_quantile, horizon) if start_conversion is not None else None
     if conversions is not None and cap_conversion_at_start:
         conversions = [min(c, start_conversion) for c in conversions]

@@ -381,6 +381,44 @@ class TerminalReinvestmentBasis(unittest.TestCase):
         self.assertLess(a_v, ab_v)
 
 
+class ManagedCareKeepsGoodwill(unittest.TestCase):
+    """管理式医疗新增投资回报率含商誉（terminal_reinvestment.goodwill_kept_*，2026-12-14.27 起）。"""
+
+    def _run(self, kept_tickers):
+        import financial_reporting.terminal_mixins.valuation_mixin as vm
+        from financial_reporting.watersource_terminal_service import WatersourceTerminalService
+
+        if not (ROOT / "data" / "official_filings" / "sec" / "CIK0000064803.json").exists():
+            self.skipTest("本地没有 CVS 的 SEC 底账")
+        params = copy.deepcopy(load_valuation_params())
+        params["terminal_reinvestment"]["return_on_new_capital_excludes_goodwill"] = True
+        params["terminal_reinvestment"]["goodwill_kept_industries"] = []
+        params["terminal_reinvestment"]["goodwill_kept_tickers"] = kept_tickers
+        as_of = "2026-12-11T21:00:00Z"
+        quote = {"price": 80.16, "raw_price": 80.16, "is_valid": True, "market": "US", "currency": "USD",
+                 "timestamp_iso": as_of, "staleness_status": "fresh", "data_status": "VERIFIED"}
+        qm = {"^TNX": {"ticker": "^TNX", "price": 4.88, "is_valid": True, "market": "US", "timestamp_iso": as_of},
+              "CVS": {"ticker": "CVS", **quote}}
+        with patch("financial_reporting.market_calibration.load_latest_calibration", return_value=None), \
+                patch.object(vm, "load_valuation_params", return_value=params):
+            code, env = WatersourceTerminalService().auto_calculate_company_valuation(
+                "CVS", quotes_map=qm, as_of_iso=as_of, skip_ledger_verify=True)
+        if code != 200:
+            self.skipTest(f"CVS 估值不可用：{code}")
+        data = env["data"]
+        base = data["valuation_corridor"]["base_fair_value"]
+        return base["value_per_share"], base.get("terminal_reinvestment") or {}, data["valuation_diagnostics"]
+
+    def test_listed_ticker_keeps_goodwill(self):
+        ex_v, ex_r, ex_d = self._run([])
+        kept_v, kept_r, kept_d = self._run(["CVS"])
+        self.assertTrue(any("扣除商誉" in d for d in ex_d))
+        self.assertFalse(any("扣除商誉" in d for d in kept_d))
+        self.assertTrue(any("含商誉的投入资本" in d for d in kept_d))
+        self.assertLess(kept_r["return_on_new_capital_pct"], ex_r["return_on_new_capital_pct"])
+        self.assertLess(kept_v, ex_v)
+
+
 class EventDirectionAndP1(unittest.TestCase):
     def setUp(self):
         from finance_tools.events_and_verification import event_distillation_engine as ede

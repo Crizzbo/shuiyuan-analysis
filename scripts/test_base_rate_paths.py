@@ -16,9 +16,9 @@ from financial_core.engines import valuation_corridor_builder as vcb  # noqa: E4
 from scripts import calibrate_growth_base_rates as cal  # noqa: E402
 
 
-def _scenarios(market="US", rev_cagr=0.10, start_conversion=None, raw_growth=None, diagnostics=None):
+def _scenarios(market="US", rev_cagr=0.10, start_conversion=None, raw_growth=None, diagnostics=None, industry_id="general"):
     return vcb.build_growth_and_discount_scenarios(
-        clean_ticker="TEST", market=market, industry_id="general", rev=1e9, op_inc=2e8, net_debt=0.0,
+        clean_ticker="TEST", market=market, industry_id=industry_id, rev=1e9, op_inc=2e8, net_debt=0.0,
         market_equity=3e9, risk_free_rate=0.04, base_wacc=0.08, long_run_wacc=0.09, base_terminal_wacc=0.08,
         long_run_terminal_wacc=0.09, raw_growth=raw_growth, raw_rev_cagr=rev_cagr, raw_fcf_cagr=None,
         adj_discount_rate=None, adj_terminal_growth=None, diagnostics=diagnostics if diagnostics is not None else [],
@@ -273,6 +273,48 @@ class TestCalibrationScript(unittest.TestCase):
 
     def test_low_margin_years_excluded_from_conversion(self):
         self.assertEqual(cal.conversion_paths([_history(0.05, margin_pct=4.0)]), [])
+
+
+class TestOwnTrailingGrowth(unittest.TestCase):
+    """成熟行业按自身近 3 年增速出发（valuation_params.growth.own_trailing_growth，2026-12-14.27 起）。"""
+
+    def _run(self, industries, rev_cagr, industry_id="telecom"):
+        from unittest.mock import patch
+        import copy
+
+        params = copy.deepcopy(vcb.load_valuation_params())
+        params["growth"]["own_trailing_growth"] = {"industries": industries}
+        diags = []
+        with patch.object(vcb, "load_valuation_params", return_value=params):
+            out = _scenarios(rev_cagr=rev_cagr, diagnostics=diags, industry_id=industry_id)
+        return out, diags
+
+    def test_listed_industry_starts_from_own_growth_and_keeps_spread(self):
+        old, _ = self._run([], 0.01)
+        new, diags = self._run(["telecom"], 0.01)
+        shift = old["growth_drivers"]["base"]["revenue_growth"][0] - new["growth_drivers"]["base"]["revenue_growth"][0]
+        self.assertAlmostEqual(new["growth_drivers"]["base"]["revenue_growth"][0], max(0.01, new["base_terminal_growth"]), places=4)
+        self.assertGreater(shift, 0.0)
+        for s in ("conservative", "optimistic"):
+            self.assertAlmostEqual(old["growth_drivers"][s]["revenue_growth"][0] - new["growth_drivers"][s]["revenue_growth"][0], shift, places=4)
+        # 第 10 年仍过渡到同一终点
+        self.assertAlmostEqual(old["growth_drivers"]["base"]["revenue_growth"][-1], new["growth_drivers"]["base"]["revenue_growth"][-1], places=4)
+        self.assertTrue(any("成熟行业按自身增速" in d for d in diags))
+
+    def test_never_raises_growth_and_other_industries_unchanged(self):
+        old, _ = self._run([], 0.30)
+        new, diags = self._run(["telecom"], 0.30)  # 自身增速高于同类中位：不上调
+        self.assertEqual(old["growth_drivers"], new["growth_drivers"])
+        self.assertFalse(any("成熟行业按自身增速" in d for d in diags))
+        other_old, _ = self._run([], 0.01, industry_id="general")
+        other_new, _ = self._run(["telecom"], 0.01, industry_id="general")
+        self.assertEqual(other_old["growth_drivers"], other_new["growth_drivers"])
+
+    def test_shift_only_moves_first_five_years_start(self):
+        old = brp.revenue_growth_path(0.01, "p50", 0.015, 10, fade_end=0.025)
+        new = brp.revenue_growth_path(0.01, "p50", 0.015, 10, fade_end=0.025, growth_shift=0.02)
+        self.assertTrue(all(abs((a - b) - 0.02) < 1e-12 for a, b in zip(old[:5], new[:5])))
+        self.assertAlmostEqual(old[-1], new[-1])
 
 
 if __name__ == "__main__":

@@ -896,11 +896,21 @@ class TerminalValuationMixin:
                 roc = nopat_base / invested  # 回报率与利润同一口径
             # 新增投资回报率不计商誉（参数 return_on_new_capital_excludes_goodwill）：商誉是过去收购的溢价，内生增长不需要再付
             goodwill = nf.extra_fields.get("goodwill") if reinvest_cfg.get("return_on_new_capital_excludes_goodwill") else None
+            # 靠预收保费运转的管理式医疗不扣商誉（参数 goodwill_kept_industries / goodwill_kept_tickers，2026-12-14.27 起用户定）：
+            # 扣掉商誉后投入资本很小，回报率会被放大到几十个百分点，上限几乎不起作用
+            goodwill_kept = (resolved_ind.industry_id in (reinvest_cfg.get("goodwill_kept_industries") or [])
+                             or clean_ticker in (reinvest_cfg.get("goodwill_kept_tickers") or []))
+            if goodwill_kept:
+                goodwill = None
             roc_ex_goodwill = None
             if (goodwill is not None and float(goodwill) > 0 and invested is not None
                     and not multiples_dict.get("roic_distorted_by_buyback") and invested - float(goodwill) > 1e6):
                 roc_ex_goodwill = nopat_base / (invested - float(goodwill))
                 roc = roc_ex_goodwill
+            if goodwill_kept and reinvest_cfg.get("return_on_new_capital_excludes_goodwill") and roc is not None:
+                valuation_diagnostics.append(
+                    f"管理式医疗靠预收保费运转，扣掉商誉后投入资本很小，新增投资回报率按含商誉的投入资本计 {roc * 100:.1f}%"
+                )
             terminal_reinvestment = {
                 "nopat": round(nopat_base, 2),
                 "return_on_capital": round(roc, 6) if roc is not None else None,
