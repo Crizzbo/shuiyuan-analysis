@@ -154,6 +154,12 @@ COMMON_PARAMS: List[Dict[str, Any]] = [
     {"key": "skip_unmarked_screening_chunks", "group": "数据清理", "label": "未标明真实行情的初筛分块不进候选池",
      "path": "data_hygiene.skip_unmarked_screening_chunks", "unit": "", "doc": "data_hygiene.skip_unmarked_screening_chunks_说明",
      "source": "方法设定"},
+    {"key": "history_fiscal_period_keys", "group": "数据清理", "label": "多年走势按财年归行", "path": "data_hygiene.history_fiscal_period_keys",
+     "unit": "", "doc": "data_hygiene.history_fiscal_period_keys_说明", "source": "SEC 官方年报财务数据的期间起止日"},
+    {"key": "fiscal_year_from_period_end", "group": "数据清理", "label": "财年按结账日推算", "path": "data_hygiene.fiscal_year_from_period_end",
+     "unit": "", "doc": "data_hygiene.fiscal_year_from_period_end_说明", "source": "SEC 官方年报财务数据的期间起止日"},
+    {"key": "dedupe_events_by_title_time", "group": "数据清理", "label": "同来源同时间同标题的新闻只算一条", "path": "data_hygiene.dedupe_events_by_title_time",
+     "unit": "", "doc": "data_hygiene.dedupe_events_by_title_time_说明", "source": "方法设定"},
     {"key": "valuation_cap", "group": "折现与永续", "label": "市场估值回落参考价的折现率上限", "path": "market_normalized.discount_cap",
      "unit": "pct", "min": 0.05, "max": 0.3, "doc": "market_normalized.说明", "source": "方法设定"},
 ]
