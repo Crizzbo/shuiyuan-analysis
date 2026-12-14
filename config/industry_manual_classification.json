@@ -1,0 +1,150 @@
+{
+  "version": "2026-12-14.1",
+  "说明": "手工行业归类（2026-12-14 起，用户选定）：已下载 SEC 年报、但底账没有官方行业代码（SEC SIC）或 GICS 的公司，按主营业务手工归入知识库行业，参照同类标普 500 公司的 GICS 归法（如生命科学工具归医疗器械、光伏逆变器归资本品）。不是官方行业代码，页面与知识库来源会注明“含手工归类”。归类只决定公司页的行业和同行名单，不改官方登记。enabled 设为 false 恢复只认官方归类。日立（HTHIY）与爱德万测试（ATEYY）在 SEC 的年报停在 2011、2014 年，不归类，以免旧年报混进行业样本（两家按东证代码 6501、6857 对比）。",
+  "enabled": true,
+  "industries": {
+    "midstream": [
+      "LNG",
+      "ENB"
+    ],
+    "banks": [
+      "BNS",
+      "MUFG",
+      "BBVA",
+      "SAN",
+      "BMO",
+      "TD",
+      "RY",
+      "SMFG",
+      "HSBC",
+      "ITUB",
+      "HDB",
+      "MFG",
+      "UBS",
+      "NU"
+    ],
+    "transport_logistics": [
+      "CNI",
+      "CP",
+      "LYFT"
+    ],
+    "aerospace_defense": [
+      "HEI"
+    ],
+    "capital_goods": [
+      "AER",
+      "ENPH",
+      "SEDG",
+      "RUN",
+      "ARRY",
+      "FLNC",
+      "STEM",
+      "SYM"
+    ],
+    "oil_gas": [
+      "IMO",
+      "SU",
+      "BP",
+      "TTE",
+      "CNQ",
+      "PBR",
+      "EQNR",
+      "SHEL"
+    ],
+    "household_personal": [
+      "UL",
+      "ELF"
+    ],
+    "mining": [
+      "BHP",
+      "RIO",
+      "VALE",
+      "SCCO",
+      "CCJ"
+    ],
+    "food_beverage": [
+      "DEO",
+      "CELH"
+    ],
+    "digital_platforms": [
+      "MTCH",
+      "BIDU",
+      "PINS",
+      "SNAP"
+    ],
+    "pharma": [
+      "AZN",
+      "NVS",
+      "SNY",
+      "GSK",
+      "RPRX"
+    ],
+    "it_services": [
+      "INOD"
+    ],
+    "biotech": [
+      "NBIX",
+      "ALNY"
+    ],
+    "business_services": [
+      "RELX",
+      "TRI",
+      "WCN"
+    ],
+    "asset_management": [
+      "BN",
+      "BAM"
+    ],
+    "media_entertainment": [
+      "NTES",
+      "RBLX",
+      "ROKU",
+      "SPOT"
+    ],
+    "tobacco": [
+      "BTI"
+    ],
+    "software": [
+      "DOCU",
+      "HUBS",
+      "MDB",
+      "TWLO",
+      "NET",
+      "S",
+      "SHOP",
+      "IOT",
+      "TEAM",
+      "GTLB",
+      "OKTA",
+      "TTD",
+      "ESTC",
+      "ZS",
+      "PATH",
+      "DT",
+      "BILL",
+      "U",
+      "GLBE",
+      "MNDY",
+      "RBRK"
+    ],
+    "retail": [
+      "JD",
+      "BABA",
+      "SE",
+      "PDD",
+      "CPNG",
+      "ONON"
+    ],
+    "staples_retail": [
+      "CART"
+    ],
+    "medical_devices": [
+      "GH",
+      "NTRA",
+      "NVCR",
+      "TEM",
+      "TXG",
+      "QDEL"
+    ]
+  }
+}

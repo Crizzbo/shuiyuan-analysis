@@ -117,6 +117,8 @@ def industry_gross_margin(pack: FactPack, rule: ReadingRule, rules: RuleBook) ->
     ind = pack.industry
     if not ind.mapped or ind.gross_margin_range is None:
         return not_applicable(rule, "这家公司还没有归入具体行业，没有可对照的行业毛利率区间")
+    if ind.gross_margin_not_applicable_reason:
+        return not_applicable(rule, f"本行业不比毛利率：{ind.gross_margin_not_applicable_reason}")
     low, high = ind.gross_margin_range
     reference = f"{ind.name}典型毛利率 {percent(low, 0)}～{percent(high, 0)}"
     cur, _, lacking, used = _take(pack, rules, ("revenue", "gross_profit"))

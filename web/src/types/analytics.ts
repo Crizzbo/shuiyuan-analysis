@@ -196,6 +196,8 @@ export interface CompanyAnalysisData {
       capex_intensity: string
       operating_leverage_exposure: string
       typical_gross_margin_range_pct: number[]
+      /** 本行业不比毛利率的原因（银行、保险、资管、公用事业等）；有值时不显示毛利率区间与加价率 */
+      gross_margin_not_applicable_zh?: string | null
     } | null
     supply_chain_dynamics?: {
       upstream_bottlenecks: string[]

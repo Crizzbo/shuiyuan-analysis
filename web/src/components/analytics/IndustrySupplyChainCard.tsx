@@ -98,7 +98,7 @@ export function IndustrySupplyChainCard({
         <div className="bg-[var(--bg-card)] rounded-xl p-4 border border-[var(--border-color)]/70 space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-[var(--text-primary)]">🔗 产业链上下游与议价裁决</span>
-            {eco && (
+            {eco && !eco.gross_margin_not_applicable_zh && (
               <span className="text-xs font-mono px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
                 Hall 加价率 {formatMultiple(eco.typical_markup_ratio, { digits: 2 })}（经验值）
               </span>
@@ -143,12 +143,22 @@ export function IndustrySupplyChainCard({
           {eco && (
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div className="p-2 rounded-lg bg-slate-50/70 dark:bg-slate-900/50 border border-[var(--border-color)]/50">
-                <div className="text-xs text-[var(--text-muted)]">行业常态毛利率区间（仅供参考）</div>
-                <div className="font-mono font-bold text-[var(--text-primary)] mt-0.5">
-                  {eco.typical_gross_margin_range_pct[0]}% ~ {eco.typical_gross_margin_range_pct[1]}%
-                </div>
-                {vsInd?.gross_margin_range_basis_zh && (
-                  <div className="text-xs text-[var(--text-muted)] mt-0.5 leading-snug">{vsInd.gross_margin_range_basis_zh}</div>
+                {eco.gross_margin_not_applicable_zh ? (
+                  <>
+                    <div className="text-xs text-[var(--text-muted)]">行业毛利率</div>
+                    <div className="font-semibold text-[var(--text-primary)] mt-0.5">本行业不比毛利率</div>
+                    <div className="text-xs text-[var(--text-muted)] mt-0.5 leading-snug">{eco.gross_margin_not_applicable_zh}</div>
+                  </>
+                ) : (
+                  <>
+                    <div className="text-xs text-[var(--text-muted)]">行业常态毛利率区间（仅供参考）</div>
+                    <div className="font-mono font-bold text-[var(--text-primary)] mt-0.5">
+                      {eco.typical_gross_margin_range_pct[0]}% ~ {eco.typical_gross_margin_range_pct[1]}%
+                    </div>
+                    {vsInd?.gross_margin_range_basis_zh && (
+                      <div className="text-xs text-[var(--text-muted)] mt-0.5 leading-snug">{vsInd.gross_margin_range_basis_zh}</div>
+                    )}
+                  </>
                 )}
               </div>
               <div className="p-2 rounded-lg bg-slate-50/70 dark:bg-slate-900/50 border border-[var(--border-color)]/50">

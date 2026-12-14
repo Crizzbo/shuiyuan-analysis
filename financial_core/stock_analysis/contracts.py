@@ -187,6 +187,8 @@ class IndustryRef:
     name: str = ""
     sector_name: str = ""
     gross_margin_range: Optional[Tuple[float, float]] = None
+    # 本行业不比毛利率的原因（config/industry_peer_exclusions.json 的 gross_margin_not_applicable 节）
+    gross_margin_not_applicable_reason: Optional[str] = None
     inventory_healthy_days: Optional[float] = None
     inventory_warning_days: Optional[float] = None
     customer_concentration_redline: Optional[float] = None

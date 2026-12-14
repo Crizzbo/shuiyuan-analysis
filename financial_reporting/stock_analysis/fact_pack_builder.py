@@ -54,6 +54,7 @@ def _industry(ticker: str) -> IndustryRef:
     return IndustryRef(
         mapped=True, industry_id=record.industry_id, name=record.industry_name_zh, sector_name=record.sector_name_zh,
         gross_margin_range=(float(profile.typical_gross_margin_range[0]), float(profile.typical_gross_margin_range[1])),
+        gross_margin_not_applicable_reason=IndustryTaxonomyBridge.gross_margin_not_applicable_reason(record.industry_id),
         inventory_healthy_days=float(profile.dio_healthy_days), inventory_warning_days=float(profile.dio_warning_days),
         customer_concentration_redline=float(profile.top_customer_concentration_redline),
         rd_capitalization_max=float(profile.rd_capitalization_max_allowed),

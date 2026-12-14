@@ -2,7 +2,7 @@
   "version": "2026-12-14.3",
   "description": "同行对比的排除规则：SEC 行业代码过粗时，把业务不可比的公司从同行列表里剔除。按行业编号配置，新增只追加，不改代码。",
   "knowledge_benchmarks": {
-    "说明": "2026-12-14.3 起：知识库里的行业毛利率参考区间与存货健康线、警戒线由同行官方年报生成（scripts/refresh_industry_benchmarks.py 重算）。每个行业取规模最大、有官方年报的前 max_members 家，各取最近一个完整财年；毛利率区间取第 gross_margin_low_pct 到 gross_margin_high_pct 百分位，存货健康线取第 dio_healthy_pct 百分位，警戒线取第 dio_warning_pct 百分位。样本少于 min_samples 家的项保留原来的手写数，标明未经财报核对。知识库里原本不设存货基准（健康线与警戒线为 0）的行业不新增。",
+    "说明": "2026-12-14.3 起：知识库里的行业毛利率参考区间与存货健康线、警戒线由同行官方年报生成（scripts/refresh_industry_benchmarks.py 重算）。每个行业取规模最大、有官方年报的前 max_members 家，各取最近一个完整财年；毛利率区间取第 gross_margin_low_pct 到 gross_margin_high_pct 百分位，存货健康线取第 dio_healthy_pct 百分位，警戒线取第 dio_warning_pct 百分位。样本少于 min_samples 家的项保留原来的手写数，标明未经财报核对。样本按 industries 节排除不可比的公司（与公司页同行名单同一份）；gross_margin_not_applicable 节的行业不重算毛利率区间。知识库里原本不设存货基准（健康线与警戒线为 0）的行业不新增。",
     "max_members": 25,
     "min_samples": 8,
     "gross_margin_low_pct": 25,
@@ -29,15 +29,25 @@
     "omit_by_industry": {
       "banks": ["gross_margin_pct", "fcf_margin_pct", "roic_pct"],
       "insurance": ["gross_margin_pct", "fcf_margin_pct", "roic_pct"],
-      "managed_care": ["gross_margin_pct"]
+      "managed_care": ["gross_margin_pct"],
+      "asset_management": ["gross_margin_pct"],
+      "regulated_utilities": ["gross_margin_pct"],
+      "transport_logistics": ["gross_margin_pct"],
+      "telecom": ["gross_margin_pct"],
+      "energy_services": ["gross_margin_pct"]
     }
   },
   "gross_margin_not_applicable": {
-    "说明": "2026-12-14.1 起：这些行业的主要成本不记在营业成本科目里，按营业收入减营业成本算出的毛利率与行业常态不可比，公司页只写原因、不判断高低；库存周转与同行列表照常。",
+    "说明": "2026-12-14.1 起：这些行业的主要成本不记在营业成本科目里，按营业收入减营业成本算出的毛利率与行业常态不可比，公司页只写原因、不判断高低；库存周转与同行列表照常。2026-12-14.4 起（用户选定）加入资管、公用事业、运输、电信、油服五个行业；这些行业的行业卡写“本行业不比毛利率”，不显示毛利率参考区间与加价率，知识库不按样本重算毛利率区间。",
     "industries": {
       "banks": "银行的主要成本是利息支出与信贷损失，不记在营业成本里，毛利率不适用",
       "insurance": "保险公司的主要成本是赔付与准备金，不记在营业成本里，毛利率不适用",
-      "managed_care": "管理式医疗的主要成本是医疗赔付，营业成本科目只含药品与产品成本，按它算的毛利率与行业常态不可比"
+      "managed_care": "管理式医疗的主要成本是医疗赔付，营业成本科目只含药品与产品成本，按它算的毛利率与行业常态不可比",
+      "asset_management": "资管、交易所与评级公司的主要成本是人员薪酬与分销费用，多数年报不单列营业成本，毛利率不适用",
+      "regulated_utilities": "公用事业按监管核定的成本定价，燃料与购电成本转嫁给用户，多数年报不单列营业成本，毛利率不适用",
+      "transport_logistics": "运输公司按人工、燃油、折旧等性质列示费用，多数年报不单列营业成本，毛利率不适用",
+      "telecom": "电信公司按网络运营、人工、折旧等性质列示费用，多数年报不单列营业成本，毛利率不适用",
+      "energy_services": "油服大公司年报多数不单列营业成本，汇总数据里没有可比的数，毛利率不适用"
     }
   },
   "benchmark_not_applicable": {

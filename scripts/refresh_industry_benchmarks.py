@@ -25,6 +25,7 @@ if str(ROOT) not in sys.path:
 
 UNVERIFIED_ZH = "未经财报核对（样本不足）"
 # 这几项 SEC 年报汇总数据里没有可比的数，只能按经验设定
+NOT_COMPARED_ZH = "本行业不比毛利率"
 HAND_SET_ZH = "加价率、研发资本化上限、大客户集中度红线、债务契约缓冲为经验值，未经财报核对"
 
 
@@ -37,15 +38,23 @@ def percentile(values: List[float], pct: float) -> float:
     return v[lo] + (v[hi] - v[lo]) * (k - lo)
 
 
-def collect_samples(data_dir: Path, industry_id: str, max_members: int) -> List[Dict[str, Any]]:
-    """该行业规模最大的前 max_members 家（有官方年报的）最近一个完整财年的毛利率与存货周转天数。"""
+def collect_samples(data_dir: Path, industry_id: str, max_members: int,
+                   exclusion: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """该行业规模最大的前 max_members 家（有官方年报的）最近一个完整财年的毛利率与存货周转天数。
+
+    exclusion 为 config/industry_peer_exclusions.json 里该行业的排除项（与公司页同行名单同一份）：
+    列明的代码、以及年报登记名含所列关键词的公司不进样本。
+    """
     from financial_core.engines.industry_taxonomy_bridge import IndustryTaxonomyBridge
     from financial_core.engines.sec_edgar_collector import OfficialSecEdgarCollector
     from financial_reporting.terminal_mixins._common import sec_size_rank, sec_ticker_cik
 
     rank = sec_size_rank(data_dir)
     ciks = sec_ticker_cik(data_dir)
-    members = [t for t in IndustryTaxonomyBridge().get_representative_tickers(industry_id, limit=None) if t in rank]
+    excl_tickers = {str(t).upper() for t in (exclusion or {}).get("tickers") or []}
+    excl_words = [str(w).lower() for w in (exclusion or {}).get("name_keywords") or []]
+    members = [t for t in IndustryTaxonomyBridge().get_representative_tickers(industry_id, limit=None)
+               if t in rank and t.upper() not in excl_tickers]
     members.sort(key=lambda t: rank[t])
     rows: List[Dict[str, Any]] = []
     seen = set()
@@ -60,7 +69,10 @@ def collect_samples(data_dir: Path, industry_id: str, max_members: int) -> List[
             continue
         seen.add(cik)
         try:
-            facts = OfficialSecEdgarCollector.extract_aligned_financial_facts(json.loads(path.read_text(encoding="utf-8")), ticker=tk)
+            filing = json.loads(path.read_text(encoding="utf-8"))
+            if any(w in str(filing.get("entityName") or "").lower() for w in excl_words):
+                continue
+            facts = OfficialSecEdgarCollector.extract_aligned_financial_facts(filing, ticker=tk)
         except Exception:
             continue
         rev, cogs, inv = facts.revenue, facts.cost_of_revenue, facts.inventory
@@ -76,8 +88,13 @@ def collect_samples(data_dir: Path, industry_id: str, max_members: int) -> List[
     return rows
 
 
-def compute_update(profile: Dict[str, Any], rows: List[Dict[str, Any]], rules: Dict[str, Any], today: str) -> Dict[str, Any]:
-    """返回新的知识库内容（不改入参）；benchmark_source 记录每项的来源或未核对。"""
+def compute_update(profile: Dict[str, Any], rows: List[Dict[str, Any]], rules: Dict[str, Any], today: str,
+                   gross_margin_not_applicable: Optional[str] = None) -> Dict[str, Any]:
+    """返回新的知识库内容（不改入参）；benchmark_source 记录每项的来源或未核对。
+
+    gross_margin_not_applicable 为该行业不比毛利率的原因（config/industry_peer_exclusions.json 的
+    gross_margin_not_applicable 节）：毛利率区间不按样本重算，来源写明本行业不比毛利率。
+    """
     out = json.loads(json.dumps(profile))
     lo_ok, hi_ok = rules["gross_margin_valid_range_pct"]
     min_n = int(rules["min_samples"])
@@ -91,7 +108,10 @@ def compute_update(profile: Dict[str, Any], rows: List[Dict[str, Any]], rules: D
         "fiscal_years": years,
     }
 
-    if len(gm_rows) >= min_n:
+    if gross_margin_not_applicable:
+        source["gross_margin"] = {"verified": False, "not_applicable": True, "sample_n": len(gm_rows),
+                                  "basis_zh": f"{NOT_COMPARED_ZH}：{gross_margin_not_applicable}"}
+    elif len(gm_rows) >= min_n:
         gms = [r["gross_margin_pct"] for r in gm_rows]
         low = round(percentile(gms, rules["gross_margin_low_pct"]))
         high = round(percentile(gms, rules["gross_margin_high_pct"]))
@@ -179,14 +199,17 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
-    rules = json.loads((ROOT / "config" / "industry_peer_exclusions.json").read_text(encoding="utf-8"))["knowledge_benchmarks"]
+    exclusions = json.loads((ROOT / "config" / "industry_peer_exclusions.json").read_text(encoding="utf-8"))
+    rules = exclusions["knowledge_benchmarks"]
+    gm_na = (exclusions.get("gross_margin_not_applicable") or {}).get("industries") or {}
     data_dir = ROOT / "data"
     today = date.today().isoformat()
     cogs_by_industry: Dict[str, float] = {}
     for path in sorted((data_dir / "industry_knowledge").glob("*.json")):
         profile = json.loads(path.read_text(encoding="utf-8"))
-        rows = collect_samples(data_dir, path.stem, int(rules["max_members"]))
-        new = compute_update(profile, rows, rules, today)
+        rows = collect_samples(data_dir, path.stem, int(rules["max_members"]),
+                               (exclusions.get("industries") or {}).get(path.stem))
+        new = compute_update(profile, rows, rules, today, gm_na.get(path.stem))
         old_gm = profile["economic_structure"]["typical_gross_margin_range"]
         new_gm = new["economic_structure"]["typical_gross_margin_range"]
         old_r, new_r = profile["financial_guardrails"], new["financial_guardrails"]
