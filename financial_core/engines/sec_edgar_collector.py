@@ -26,6 +26,7 @@ from .filing_mapper import (
 from . import sec_filing_cost_excerpts as _filing_excerpts
 from . import sec_filing_capex_excerpts as _capex_excerpts
 from . import sec_xbrl_tags as _tags
+from .data_hygiene import data_hygiene_flag
 from .valuation_params import load_valuation_params
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -48,14 +49,6 @@ def fiscal_year_from_period_end(period_end: str) -> Optional[int]:
     if end.month == 1 and end.day <= EARLY_JANUARY_FISCAL_CUTOFF_DAY:
         return end.year - 1
     return end.year
-
-
-def data_hygiene_flag(key: str, default: bool = True) -> bool:
-    """config/valuation_params.json data_hygiene 下的开关；没写时按 default（新做法）。"""
-    try:
-        return bool((load_valuation_params().get("data_hygiene") or {}).get(key, default))
-    except Exception:
-        return default
 
 
 class SecOnlineAccessDisabledError(RuntimeError):

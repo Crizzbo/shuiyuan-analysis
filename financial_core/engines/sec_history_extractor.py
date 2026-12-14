@@ -8,7 +8,8 @@ from typing import Any, Dict, List, Optional, Tuple
 from . import sec_filing_cost_excerpts as _filing_excerpts
 from . import sec_filing_capex_excerpts as _capex_excerpts
 from . import sec_xbrl_tags as _tags
-from .sec_edgar_collector import data_hygiene_flag, effective_tax_rate, fiscal_year_from_period_end
+from .data_hygiene import data_hygiene_flag
+from .sec_edgar_collector import effective_tax_rate, fiscal_year_from_period_end
 from .valuation_params import load_valuation_params
 
 
