@@ -568,7 +568,8 @@ def build_industry_peers_and_benchmark(
     """
     from financial_core.engines.industry_taxonomy_bridge import IndustryTaxonomyBridge
     from financial_core.engines.sec_xbrl_tags import (
-        COGS_BASIS_EXCL_DA, COGS_BASIS_SAME_LINE_OPERATING_COSTS, REVENUE_BASIS_CONTRACT_PLUS_LEASE,
+        COGS_BASIS_EXCL_DA, COGS_BASIS_FILING_STATEMENT_EXCERPT, COGS_BASIS_SAME_LINE_OPERATING_COSTS,
+        REVENUE_BASIS_CONTRACT_PLUS_LEASE,
     )
     from financial_core.engines.valuation_params import load_valuation_params
 
@@ -677,6 +678,8 @@ def build_industry_peers_and_benchmark(
             gm_verdict += "（营业成本不含折旧摊销，毛利率比常规口径偏高）"
         if cost_basis == COGS_BASIS_SAME_LINE_OPERATING_COSTS:
             gm_verdict += "（本年年报把营业成本列在“营业成本与费用”名下，往年两者是同一个数）"
+        if cost_basis == COGS_BASIS_FILING_STATEMENT_EXCERPT:
+            gm_verdict += "（SEC 汇总数据只有分段成本，营业成本按官方年报利润表页面摘录的分段成本合计）"
         if revenue_basis == REVENUE_BASIS_CONTRACT_PLUS_LEASE:
             gm_verdict += "（年报没有总营收，营业收入按客户合同收入加租金收入合计）"
 

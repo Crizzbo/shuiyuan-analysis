@@ -23,6 +23,7 @@ from .filing_mapper import (
     BalanceSheetIdentityError,
     IncompleteFilingFactError,
 )
+from . import sec_filing_cost_excerpts as _filing_excerpts
 from . import sec_xbrl_tags as _tags
 from .valuation_params import load_valuation_params
 
@@ -550,6 +551,13 @@ class OfficialSecEdgarCollector:
             if 0.0 < op_cost_val < rev_val and cls._same_line_in_earlier_year(cogs_series, op_cost_series, best_end):
                 cogs_val, cogs_basis = op_cost_val, _tags.COGS_BASIS_SAME_LINE_OPERATING_COSTS
                 cogs_series = {**op_cost_series, **cogs_series}
+        excerpt_files = fin_basis["cost_of_revenue_filing_excerpt_files"] if fin_basis["cost_of_revenue_from_filing_excerpts"] else ()
+        excerpt_tol = float(fin_basis["cost_of_revenue_filing_excerpt_revenue_tolerance"])
+        if cogs_val <= 0 and excerpt_files:
+            # SEC 汇总数据只有分段成本、没有合计数：用年报利润表页面摘录的分段成本合计，摘录里的总营收须与此处营业收入一致
+            excerpt_cost = _filing_excerpts.cost_of_revenue(cik, best_end, rev_val, excerpt_files, excerpt_tol)
+            if excerpt_cost is not None:
+                cogs_val, cogs_basis = excerpt_cost, _tags.COGS_BASIS_FILING_STATEMENT_EXCERPT
         op_inc_val = _series_val_for_date(op_inc_series, best_end, strict=False) or 0.0
         net_inc_val = _series_val_for_date(net_inc_series, best_end, strict=False) or 0.0
 
@@ -671,6 +679,9 @@ class OfficialSecEdgarCollector:
 
         rev_prior = _series_val_for_date(rev_series, prior_end, strict=True) if prior_end else None
         cogs_prior = _series_val_for_date(cogs_series, prior_end, strict=True) if prior_end else None
+        if cogs_basis == _tags.COGS_BASIS_FILING_STATEMENT_EXCERPT and prior_end:
+            # 本年成本取自摘录时，上一年也按同一份摘录（同口径）；摘录没有上一年时不借成本科目里的单季数
+            cogs_prior = _filing_excerpts.cost_of_revenue(cik, prior_end, rev_prior, excerpt_files, excerpt_tol)
         gp_prior = (rev_prior - cogs_prior) if (rev_prior is not None and cogs_prior is not None and cogs_prior > 0) else None
         op_inc_prior = _series_val_for_date(op_inc_series, prior_end, strict=True) if prior_end else None
         net_inc_prior = _series_val_for_date(net_inc_series, prior_end, strict=True) if prior_end else None
