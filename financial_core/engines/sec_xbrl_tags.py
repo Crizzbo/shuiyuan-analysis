@@ -353,6 +353,14 @@ DEPRECIATION_TAGS: Tuple[str, ...] = (
 )
 
 # 少数股东权益与优先股：估值时从企业价值里扣除，剩余收益模型的账面净资产只算普通股东部分（2026-12-14.17 起）
+# 归属母公司股东的净利润；年报只申报合并净利润（ProfitLoss，含少数股东）时，减去少数股东损益
+PARENT_NET_INCOME_TAGS: Tuple[str, ...] = ("NetIncomeLoss", "ProfitLossAttributableToOwnersOfParent")
+CONSOLIDATED_NET_INCOME_TAGS: Tuple[str, ...] = ("ProfitLoss",)
+MINORITY_NET_INCOME_TAGS: Tuple[str, ...] = (
+    "NetIncomeLossAttributableToNoncontrollingInterest",
+    "ProfitLossAttributableToNoncontrollingInterest",
+)
+NET_INCOME_BASIS_MINUS_MINORITY = "CONSOLIDATED_MINUS_MINORITY"
 PARENT_EQUITY_TAGS: Tuple[str, ...] = (
     "StockholdersEquity",
 )

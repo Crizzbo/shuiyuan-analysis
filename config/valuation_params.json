@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-14.17",
+  "version": "2026-12-14.18",
   "说明": "个股现金流折现估值的全部假设参数（单一来源）。由 financial_core/engines/valuation_params.py 读取；估值结果与每日分析快照都记录本版本号。修改任何数值都必须同时升版本号。",
   "calibration_status": "部分校准（2026-12-04.5）：美股增长路径与三种情景改按 SEC 官方年报历史规律表（config/valuation_base_rates.json，含留出检验与幸存者偏差说明）；三种情景只改变经营结果，折现率与永续增速统一（2026-12-04.5 起，此前四项假设同向叠加使区间过宽）；中性公允价的风险溢价每日由全市场价格反推（只计官方财报的公司）；贝塔收缩、成熟期折现为方法修正；日股增长路径、杠杆与折现率加减项仍为旧经验值，未经回测拟合。2026-12-05.1 起周期行业不外推商品价格带来的营收增长、保守情景按周期中位现金流（见 cyclical 节，主观规则，非统计结果）。",
   "forecast_years": 10,
@@ -47,6 +47,8 @@
     "lessor_revenue_adds_lease_income": true,
     "depreciation_tag_sanity_check": true,
     "depreciation_min_share_of_largest": 0.5,
+    "net_income_excludes_minority_interest": true,
+    "net_income_minority_说明": "2026-12-14.18 起：年报没有申报归属母公司股东的净利润（NetIncomeLoss），只申报了合并净利润（ProfitLoss，含少数股东）时，减去少数股东损益（NetIncomeLossAttributableToNoncontrollingInterest）。自由港 2025 年报只有合并净利润 41.5 亿美元，其中 19.5 亿归少数股东，此前市盈率、回报率按 41.5 亿算。最近四个季度口径同样减去，少数股东损益季报对不上时沿用年报。设为 false 恢复旧做法",
     "depreciation_tag_说明": "2026-12-14.17 起：最新年报里排在前面的折旧科目不到同期最大折旧科目的一半时，改用大的那个（折旧合计不会小于其中一项）。瓦莱罗 2025 年报 DepreciationAndAmortization 只有 6,300 万美元，同期 Depreciation 23 亿、DepreciationAmortizationAndAccretionNet 31.6 亿。季报按同一科目。设为 false 恢复按固定顺序取第一个",
     "lessor_revenue_说明": "2026-12-14.4 起：年报没有总营收科目、只列客户合同收入，而同期租赁收入比它还大时（出租型公司），营业收入按两者相加（CPT 2025 年报只列 1,297 万美元合同收入和 15.7 亿美元租金收入，曾按 1,297 万美元算营收）。设为 false 恢复旧做法"
   },

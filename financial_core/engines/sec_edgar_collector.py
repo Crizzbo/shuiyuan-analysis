@@ -107,6 +107,7 @@ class SecExtractedFinancialFacts:
     fcf_cagr_3y: Optional[float] = None
     intangible_capex: Optional[float] = None
     total_debt_basis: str = _tags.DEBT_BASIS_NOT_REPORTED  # 有息负债合计的得出方式，取值见 sec_xbrl_tags.DEBT_BASIS_*
+    net_income_basis: str = "REPORTED"  # REPORTED：归属母公司净利润；CONSOLIDATED_MINUS_MINORITY：合并净利润减少数股东损益
     operating_income_basis: str = "REPORTED"  # REPORTED：年报单列；PRETAX_PLUS_INTEREST：未单列，按税前利润 + 利息费用推算
     capex_basis: Optional[str] = None  # None 为主科目；否则为补充科目名
     short_term_investments: Optional[float] = None  # 可随时变现的短期投资（现金科目已含时为 None）
@@ -566,6 +567,20 @@ class OfficialSecEdgarCollector:
                 cogs_val, cogs_basis = excerpt_cost, _tags.COGS_BASIS_FILING_STATEMENT_EXCERPT
         op_inc_val = _series_val_for_date(op_inc_series, best_end, strict=False) or 0.0
         net_inc_val = _series_val_for_date(net_inc_series, best_end, strict=False) or 0.0
+        net_inc_basis = "REPORTED"
+        if fin_basis.get("net_income_excludes_minority_interest"):
+            # 年报没有申报归属母公司的净利润、只有合并净利润（含少数股东）时，减去少数股东损益
+            # （FCX 2025 年报：合并 41.5 亿，其中少数股东 19.5 亿，归属母公司 22.0 亿）
+            parent_ni = _series_val_for_date(get_all_series(_tags.PARENT_NET_INCOME_TAGS, prefer_ccy=primary_ccy),
+                                             best_end, strict=True)
+            consolidated_ni = _series_val_for_date(get_all_series(_tags.CONSOLIDATED_NET_INCOME_TAGS, prefer_ccy=primary_ccy),
+                                                   best_end, strict=True)
+            minority_ni = _series_val_for_date(get_all_series(_tags.MINORITY_NET_INCOME_TAGS, prefer_ccy=primary_ccy),
+                                               best_end, strict=True)
+            if (parent_ni is None and consolidated_ni is not None and minority_ni
+                    and abs(consolidated_ni - net_inc_val) <= max(1.0, abs(consolidated_ni) * 1e-6)):
+                net_inc_val = consolidated_ni - minority_ni
+                net_inc_basis = _tags.NET_INCOME_BASIS_MINUS_MINORITY
 
         # 会计恒等式兜底推断：当官方年报中未单独对齐总营收标签时，依营业支出 + 营业利润精准还原总营业收入
         if rev_val <= 0.0 and op_inc_val != 0.0:
@@ -815,6 +830,7 @@ class OfficialSecEdgarCollector:
             fcf_cagr_3y=fcf_cagr_3y,
             intangible_capex=intangible_capex_val,
             operating_income_basis=op_inc_basis,
+            net_income_basis=net_inc_basis,
         )
 
     @classmethod
@@ -854,6 +870,7 @@ class OfficialSecEdgarCollector:
             "operating_income": facts.operating_income,
             "operating_income_basis": facts.operating_income_basis,
             "net_income": facts.net_income,
+            "net_income_basis": facts.net_income_basis,
             "operating_cash_flow": facts.operating_cash_flow,
             "capex": facts.capex,
             "free_cash_flow": facts.free_cash_flow,

@@ -250,6 +250,10 @@ def build_trailing_twelve_months(companyfacts: Dict[str, Any], annual_table: Dic
     for key, _, take_abs in _FLOWS:
         if take_abs and ttm[key] is not None:
             ttm[key] = abs(ttm[key])
+    if annual_table.get("net_income_basis") == _tags.NET_INCOME_BASIS_MINUS_MINORITY and ttm["net_income"] is not None:
+        # 年报净利润是合并数减少数股东损益：近一年也同样减去，少数股东损益季报对不上时沿用年报
+        minority_ttm, _ = _flow_ttm(namespaces, _tags.MINORITY_NET_INCOME_TAGS, unit, annual_end, q_end, tol)
+        ttm["net_income"] = ttm["net_income"] - minority_ttm if minority_ttm is not None else None
     if annual_table.get("operating_income_basis") == "PRETAX_PLUS_INTEREST":
         interest = ttm["interest_expense"] if ttm["interest_expense"] is not None else annual_table.get("interest_expense")
         ttm["operating_income"] = None if ttm["pretax_income"] is None else ttm["pretax_income"] + float(interest or 0.0)
