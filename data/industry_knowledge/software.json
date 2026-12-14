@@ -10,7 +10,7 @@
     "description_zh": "涵盖基础操作系统、数据库、云基础设施、网络安全、企业级 SaaS 订阅软件及生成式 AI 应用软件。"
   },
   "economic_structure": {
-    "typical_cogs_ratio": 0.25,
+    "typical_cogs_ratio": 0.22,
     "typical_markup_ratio": 1.45,
     "capex_intensity": "纯轻资产研发",
     "operating_leverage_exposure": "弱经营杠杆",
@@ -64,7 +64,7 @@
   },
   "benchmark_source": {
     "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
-    "generated_on": "2026-12-13",
+    "generated_on": "2026-12-14",
     "fiscal_years": [2025, 2026],
     "gross_margin": {
       "verified": true,
@@ -77,6 +77,11 @@
       "verified": false,
       "sample_n": 6,
       "basis_zh": "本行业不设存货周转基准"
-    }
+    },
+    "cogs_ratio": {
+      "verified": true,
+      "basis_zh": "同行 21 家 2025~2026 财年年报毛利率中位数换算"
+    },
+    "hand_set_zh": "加价率、研发资本化上限、大客户集中度红线、债务契约缓冲为经验值，未经财报核对"
   }
 }

@@ -10,7 +10,7 @@
     "description_zh": "涵盖高端烈酒与白酒、啤酒乳品、包装饮用水、软饮料及调味发酵品制造企业。"
   },
   "economic_structure": {
-    "typical_cogs_ratio": 0.52,
+    "typical_cogs_ratio": 0.67,
     "typical_markup_ratio": 1.35,
     "capex_intensity": "中等偏高",
     "operating_leverage_exposure": "中等经营杠杆",
@@ -64,7 +64,7 @@
   },
   "benchmark_source": {
     "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
-    "generated_on": "2026-12-13",
+    "generated_on": "2026-12-14",
     "fiscal_years": [2025, 2026],
     "gross_margin": {
       "verified": true,
@@ -78,6 +78,11 @@
       "sample_n": 16,
       "tickers": ["KO", "PEP", "MNST", "MDLZ", "KDP", "ADM", "SYY", "HSY", "KHC", "STZ", "BG", "TSN", "GIS", "SJM", "MKC", "HRL"],
       "basis_zh": "同行 16 家 2025~2026 财年年报，健康线取中位数，警戒线取最慢的十分之一"
-    }
+    },
+    "cogs_ratio": {
+      "verified": true,
+      "basis_zh": "同行 16 家 2025~2026 财年年报毛利率中位数换算"
+    },
+    "hand_set_zh": "加价率、研发资本化上限、大客户集中度红线、债务契约缓冲为经验值，未经财报核对"
   }
 }

@@ -10,7 +10,7 @@
     "description_zh": "涵盖超算 AI 数据中心机房、通信铁塔基站、现代化物流冷链立库及生物科技产业园区 REITs 企业。"
   },
   "economic_structure": {
-    "typical_cogs_ratio": 0.35,
+    "typical_cogs_ratio": 0.38,
     "typical_markup_ratio": 1.25,
     "capex_intensity": "极高重资产",
     "operating_leverage_exposure": "中等偏高经营杠杆",
@@ -64,7 +64,7 @@
   },
   "benchmark_source": {
     "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
-    "generated_on": "2026-12-13",
+    "generated_on": "2026-12-14",
     "fiscal_years": [2025],
     "gross_margin": {
       "verified": true,
@@ -77,6 +77,11 @@
       "verified": false,
       "sample_n": 1,
       "basis_zh": "本行业不设存货周转基准"
-    }
+    },
+    "cogs_ratio": {
+      "verified": true,
+      "basis_zh": "同行 12 家 2025 财年年报毛利率中位数换算"
+    },
+    "hand_set_zh": "加价率、研发资本化上限、大客户集中度红线、债务契约缓冲为经验值，未经财报核对"
   }
 }

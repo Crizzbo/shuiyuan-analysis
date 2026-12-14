@@ -10,7 +10,7 @@
     "description_zh": "涵盖军用战机、导弹防空系统、军用舰船、民用干线客机、航空发动机与军工电子企业。"
   },
   "economic_structure": {
-    "typical_cogs_ratio": 0.75,
+    "typical_cogs_ratio": 0.83,
     "typical_markup_ratio": 1.12,
     "capex_intensity": "极高重资产",
     "operating_leverage_exposure": "中等经营杠杆",
@@ -64,7 +64,7 @@
   },
   "benchmark_source": {
     "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
-    "generated_on": "2026-12-13",
+    "generated_on": "2026-12-14",
     "fiscal_years": [2025],
     "gross_margin": {
       "verified": false,
@@ -75,6 +75,11 @@
       "verified": false,
       "sample_n": 5,
       "basis_zh": "未经财报核对（样本不足）"
-    }
+    },
+    "cogs_ratio": {
+      "verified": false,
+      "basis_zh": "未经财报核对，与毛利率参考区间保持一致"
+    },
+    "hand_set_zh": "加价率、研发资本化上限、大客户集中度红线、债务契约缓冲为经验值，未经财报核对"
   }
 }

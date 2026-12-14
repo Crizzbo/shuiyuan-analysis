@@ -10,7 +10,7 @@
     "description_zh": "涵盖智能手机终端、PC平板、AI 算力服务器、800G/1.6T 高速光模块及精密电子制造企业。"
   },
   "economic_structure": {
-    "typical_cogs_ratio": 0.72,
+    "typical_cogs_ratio": 0.55,
     "typical_markup_ratio": 1.20,
     "capex_intensity": "中等偏高",
     "operating_leverage_exposure": "中等经营杠杆",
@@ -64,7 +64,7 @@
   },
   "benchmark_source": {
     "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
-    "generated_on": "2026-12-13",
+    "generated_on": "2026-12-14",
     "fiscal_years": [2025, 2026],
     "gross_margin": {
       "verified": true,
@@ -78,6 +78,11 @@
       "sample_n": 24,
       "tickers": ["AAPL", "CSCO", "DELL", "ANET", "SNDK", "APH", "STX", "WDC", "GLW", "LITE", "MSI", "KEYS", "TEL", "CIEN", "COHR", "GRMN", "P", "NTAP", "FLEX", "ROP", "JBL", "HPQ", "TDY", "SMCI"],
       "basis_zh": "同行 24 家 2025~2026 财年年报，健康线取中位数，警戒线取最慢的十分之一"
-    }
+    },
+    "cogs_ratio": {
+      "verified": true,
+      "basis_zh": "同行 24 家 2025~2026 财年年报毛利率中位数换算"
+    },
+    "hand_set_zh": "加价率、研发资本化上限、大客户集中度红线、债务契约缓冲为经验值，未经财报核对"
   }
 }
