@@ -9,6 +9,7 @@ import type {
   ValuationParamUnit,
   ValuationParamsCatalog,
   VolatilityEvidence,
+  CapexProxyEvidence,
 } from '../types/api'
 import { api, loadErrorOf } from '../services/api'
 import { formatNumber, formatPct } from '../utils/format'
@@ -132,6 +133,21 @@ function VolatilityEvidenceBlock({ ev }: { ev: VolatilityEvidence }) {
   )
 }
 
+function CapexProxyEvidenceBlock({ ev }: { ev: CapexProxyEvidence }) {
+  if (!ev || ev.companies === undefined) return <p className="text-xs text-[var(--text-muted)]">本行业在 SEC 年报样本里没有资本开支与折旧都齐的公司，按全市场比值。</p>
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-1 text-xs">
+      <span>样本公司 <b>{ev.companies}</b> 家</span>
+      <span>行业中位 <b>{formatValue(ev.median_ratio ?? null, 'x')}</b>（四分位 {formatValue(ev.p25_ratio ?? null, 'x')}–{formatValue(ev.p75_ratio ?? null, 'x')}）</span>
+      <span>留一误差：本行业比值 <b>{ev.loo_error_industry_pct ?? '—'}%</b></span>
+      <span>全市场比值 <b>{ev.loo_error_market_pct ?? '—'}%</b></span>
+      <span className="col-span-2 sm:col-span-4">结论：<b>{ev.verdict}</b>，用 {formatValue(ev.applied_ratio ?? null, 'x')}
+        <span className="text-[var(--text-muted)]">（误差 = 用其他公司的比值乘本公司折旧去估资本开支，与实际相差的中位）</span>
+      </span>
+    </div>
+  )
+}
+
 function ParamRow({
   spec, item, industry, busy, onChange,
 }: {
@@ -205,6 +221,7 @@ function ParamRow({
           {spec.hint && <p className="text-xs">{spec.hint}</p>}
           {spec.evidence === 'growth' && <GrowthEvidenceBlock ev={(item.evidence || {}) as GrowthEvidence} />}
           {spec.evidence === 'volatility' && <VolatilityEvidenceBlock ev={(item.evidence || {}) as VolatilityEvidence} />}
+          {spec.evidence === 'capex_proxy' && <CapexProxyEvidenceBlock ev={(item.evidence || {}) as CapexProxyEvidence} />}
           {item.notes?.map((n) => <p key={n} className="text-xs">{n}</p>)}
           {spec.explanation && <p className="text-xs leading-relaxed whitespace-pre-wrap">{spec.explanation}</p>}
           {editable && spec.unit !== undefined && spec.min !== null && (
@@ -371,6 +388,7 @@ export function ValuationParamsTab({ refreshKey }: ValuationParamsTabProps = {})
             <p><b>行业检验的数据：</b>{catalog.evidence.source || '尚未生成行业检验结果'}{catalog.evidence.generated_on ? `（${catalog.evidence.generated_on} 生成）` : ''}</p>
             {catalog.evidence.method?.growth && <p><b>增速修正怎么定：</b>{catalog.evidence.method.growth}</p>}
             {catalog.evidence.method?.volatility && <p><b>周期性怎么看：</b>{catalog.evidence.method.volatility}</p>}
+            {catalog.evidence.method?.capex_proxy && <p><b>资本开支按折旧估：</b>{catalog.evidence.method.capex_proxy}</p>}
             {catalog.evidence.survivorship_note && <p className="text-[var(--text-muted)]">{catalog.evidence.survivorship_note}</p>}
           </section>
 

@@ -72,6 +72,11 @@ INDUSTRY_PARAMS: List[Dict[str, Any]] = [
     {"key": "relative_multiple", "group": "相对估值", "label": "行业 EV/EBITDA 锚", "kind": "industry_number",
      "path": "relative_multiple.by_industry", "unit": "x", "min": 1.0, "max": 60.0, "missing": None,
      "missing_text": "表里没有，按所属板块或缺省值", "doc": "relative_multiple.说明", "source": "经验值，未经统计校准"},
+    {"key": "capex_proxy_ratio", "group": "现金流", "label": "资本开支取不到时按折旧估：资本开支/折旧比", "kind": "industry_number",
+     "path": "financial_basis.capex_from_depreciation_proxy.by_industry", "unit": "x", "min": 0.2, "max": 5.0, "missing": None,
+     "missing_text": "表里没有，按全市场比值（见通用参数）", "doc": "financial_basis.capex_from_depreciation_proxy.说明",
+     "source": "SEC 官方年报现金流量表，最近 5 个财年资本开支合计 ÷ 折旧合计，行业中位与留一检验（scripts/calibrate_industry_params.py）",
+     "evidence": "capex_proxy", "hint": "只用于资本开支用公司自定义科目、数据里取不到的公司"},
     {"key": "model_routing", "group": "估值模型", "label": "专用估值模型", "kind": "readonly",
      "path": "model_routing.profiles", "doc": None, "source": "用户定的模型分流规则（逐条见说明）"},
 ]
@@ -112,6 +117,13 @@ COMMON_PARAMS: List[Dict[str, Any]] = [
      "unit": "", "doc": "terminal_reinvestment.return_on_new_capital_excludes_goodwill_说明", "source": "用户定（2026-12-14.25）"},
     {"key": "capex_trigger", "group": "现金流", "label": "资本开支超过折旧几倍视为扩张", "path": "maintenance_capex.capex_to_depreciation_trigger",
      "unit": "x", "min": 1.0, "max": 5.0, "doc": "maintenance_capex.说明", "source": "主观规则，非统计结果"},
+    {"key": "capex_proxy_on", "group": "现金流", "label": "资本开支取不到时按折旧估", "path": "financial_basis.capex_from_depreciation_proxy.enabled",
+     "unit": "", "doc": "financial_basis.capex_from_depreciation_proxy.说明", "source": "SEC 年报逐行业检验（各行业比值见行业参数）"},
+    {"key": "capex_proxy_default", "group": "现金流", "label": "全市场资本开支/折旧比", "path": "financial_basis.capex_from_depreciation_proxy.default_ratio",
+     "unit": "x", "min": 0.2, "max": 5.0, "doc": "financial_basis.capex_from_depreciation_proxy.说明",
+     "source": "SEC 官方年报现金流量表，全部公司最近 5 个财年比值的中位"},
+    {"key": "capex_excerpts_on", "group": "现金流", "label": "资本开支取年报现金流量表摘录", "path": "financial_basis.capex_from_filing_excerpts",
+     "unit": "", "doc": "financial_basis.capex_from_filing_excerpts_说明", "source": "SEC 官方年报 XBRL 报表页逐行抄录（康菲、菲利普斯 66、NextEra）"},
     {"key": "valuation_cap", "group": "折现与永续", "label": "市场估值回落参考价的折现率上限", "path": "market_normalized.discount_cap",
      "unit": "pct", "min": 0.05, "max": 0.3, "doc": "market_normalized.说明", "source": "方法设定"},
 ]
@@ -202,6 +214,8 @@ def build_valuation_param_catalog() -> Dict[str, Any]:
             item.update(_industry_value(spec, params, base, ind, values))
             if spec.get("evidence") == "growth":
                 item["evidence"] = ev.get("growth") or {}
+            elif spec.get("evidence") == "capex_proxy":
+                item["evidence"] = ev.get("capex_proxy") or {}
             elif spec.get("evidence") == "volatility":
                 vol = ev.get("volatility") or {}
                 item["evidence"] = vol

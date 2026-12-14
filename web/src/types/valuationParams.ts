@@ -26,6 +26,17 @@ export interface VolatilityEvidence {
   data_says_cyclical?: boolean
 }
 
+export interface CapexProxyEvidence {
+  companies?: number
+  median_ratio?: number
+  p25_ratio?: number
+  p75_ratio?: number
+  loo_error_industry_pct?: number
+  loo_error_market_pct?: number
+  applied_ratio?: number
+  verdict?: string
+}
+
 export interface IndustryParamSpec {
   key: string
   group: string
@@ -37,7 +48,7 @@ export interface IndustryParamSpec {
   hint: string
   explanation: string
   source: string
-  evidence: '' | 'growth' | 'volatility'
+  evidence: '' | 'growth' | 'volatility' | 'capex_proxy'
 }
 
 export interface IndustryParamValue {
@@ -50,7 +61,7 @@ export interface IndustryParamValue {
   in_table?: boolean
   missing_text?: string
   notes?: string[]
-  evidence?: GrowthEvidence | VolatilityEvidence
+  evidence?: GrowthEvidence | VolatilityEvidence | CapexProxyEvidence
 }
 
 export interface IndustryParams {
@@ -103,7 +114,7 @@ export interface ValuationParamsCatalog {
     version?: string
     generated_on?: string
     source?: string
-    method?: { growth?: string; volatility?: string }
+    method?: { growth?: string; volatility?: string; capex_proxy?: string }
     survivorship_note?: string
   }
   calibration_status: string

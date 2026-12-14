@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import sec_filing_cost_excerpts as _filing_excerpts
+from . import sec_filing_capex_excerpts as _capex_excerpts
 from . import sec_xbrl_tags as _tags
 from .sec_edgar_collector import effective_tax_rate
 from .valuation_params import load_valuation_params
@@ -106,8 +107,9 @@ def extract_multi_year_history(
     ni_s = {**_ann(_tags.NET_INCOME_COMMON_FALLBACK_TAGS), **ni_s}
     cfo_s = _ann(collector_cls.CFO_TAGS)
     cap_s = _ann(collector_cls.CAPEX_TAGS)
+    _extra_capex_tags = _tags.capex_extra_fallback_tags(load_valuation_params()["financial_basis"])
     cap_fallback_s = {tag: _ann((tag,)) for tag in
-                      _tags.CAPEX_COMPONENT_TAGS + _tags.CAPEX_SINGLE_TAGS + (_tags.CAPEX_SEGMENT_ADDITIONS_TAG,)}
+                      _tags.CAPEX_COMPONENT_TAGS + _tags.CAPEX_SINGLE_TAGS + (_tags.CAPEX_SEGMENT_ADDITIONS_TAG,) + _extra_capex_tags}
     intang_s = _ann(collector_cls.INTANGIBLE_CAPEX_TAGS)
     cash_s = _ann(collector_cls.CASH_TAGS)
     debt_series: Dict[Tuple[str, ...], Any] = {}  # 有息负债各组科目的年度序列，按组缓存
@@ -161,7 +163,12 @@ def extract_multi_year_history(
         if cap is None:
             cap, _ = _tags.fallback_capex(
                 lambda group, d=end_dt: collector_cls._match_series_val(cap_fallback_s[group[0]], d, strict=True),
-                use_segment_additions=bool(fin_basis.get("capex_from_segment_additions", False)))
+                use_segment_additions=bool(fin_basis.get("capex_from_segment_additions", False)),
+                extra_tags=_extra_capex_tags)
+        if cap is None and fin_basis.get("capex_from_filing_excerpts"):
+            cap = _capex_excerpts.capital_expenditure(
+                cik, end_dt, cfo, fin_basis.get("capex_filing_excerpt_files") or (),
+                float(fin_basis.get("capex_filing_excerpt_cfo_tolerance", 0.001)))
         icx = abs(collector_cls._match_series_val(intang_s, end_dt, strict=True) or 0.0)
         # 资本开支未披露时自由现金流也记未披露，不把整笔经营现金流当成自由现金流
         fcf = (cfo - abs(cap)) if (cfo is not None and cap is not None) else None

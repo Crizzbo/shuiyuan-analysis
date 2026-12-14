@@ -5,8 +5,11 @@
  "source": "SEC EDGAR companyfacts（data/official_filings/sec/），608 家公司；行业按系统行业归类",
  "method": {
   "growth": "全市场历史规律表用到本行业时的偏差（预测减实际，百分点/年）。留出检验：基准年 ≤ 2016 统计、之后检验；至少 5 家公司、两段时期偏差同向、检验误差下降至少 0.25 个百分点才采用；采用值 = 全部基准年偏差 × 公司数 ÷ (公司数 + 10)，不超过 ±2 个百分点",
-  "volatility": "每家公司营收逐年变化与营业利润率的波动（标准差）、营收单年下滑超过 10% 的年份占比，取行业中位；下滑年份占比不低于 15% 且利润率波动不低于 8 个百分点视为数据上的周期行业"
+  "volatility": "每家公司营收逐年变化与营业利润率的波动（标准差）、营收单年下滑超过 10% 的年份占比，取行业中位；下滑年份占比不低于 15% 且利润率波动不低于 8 个百分点视为数据上的周期行业",
+  "capex_proxy": "每家公司最近 5 个财年（至少 3 年）现金流量表资本开支合计 ÷ 同期折旧摊销合计，取行业中位；留一检验用同行业其他公司的中位数乘本公司折旧估资本开支，误差为估计与实际之比偏离 1 的中位；至少 5 家且误差不高于全市场比值才用行业比值"
  },
+ "capex_proxy_market_ratio": 1.03,
+ "capex_proxy_companies": 535,
  "survivorship_note": "样本只含至今仍在申报的公司，退市失败的公司不在其中；高增长行业的幸存者偏差更大，修正值因此设上限。",
  "industries": {
   "aerospace_defense": {
@@ -44,6 +47,16 @@
     "operating_margin_volatility_pp": 3.6,
     "revenue_drop_over_10pct_share": 0.06,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 13,
+    "median_ratio": 1.0,
+    "p25_ratio": 0.56,
+    "p75_ratio": 1.1,
+    "loo_error_industry_pct": 16.6,
+    "loo_error_market_pct": 12.3,
+    "applied_ratio": 1.03,
+    "verdict": "用全市场比值：本行业比值的留一误差更大"
    }
   },
   "asset_management": {
@@ -81,6 +94,16 @@
     "operating_margin_volatility_pp": 8.5,
     "revenue_drop_over_10pct_share": 0.06,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 23,
+    "median_ratio": 0.75,
+    "p25_ratio": 0.45,
+    "p75_ratio": 1.22,
+    "loo_error_industry_pct": 63.7,
+    "loo_error_market_pct": 51.5,
+    "applied_ratio": 1.03,
+    "verdict": "用全市场比值：本行业比值的留一误差更大"
    }
   },
   "autos": {
@@ -112,6 +135,16 @@
     "operating_margin_volatility_pp": 3.8,
     "revenue_drop_over_10pct_share": 0.06,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 6,
+    "median_ratio": 0.83,
+    "p25_ratio": 0.8,
+    "p75_ratio": 0.87,
+    "loo_error_industry_pct": 6.1,
+    "loo_error_market_pct": 28.0,
+    "applied_ratio": 0.83,
+    "verdict": "用本行业比值"
    }
   },
   "banks": {
@@ -149,6 +182,16 @@
     "operating_margin_volatility_pp": 7.4,
     "revenue_drop_over_10pct_share": 0.06,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 16,
+    "median_ratio": 0.88,
+    "p25_ratio": 0.41,
+    "p75_ratio": 1.1,
+    "loo_error_industry_pct": 58.0,
+    "loo_error_market_pct": 33.8,
+    "applied_ratio": 1.03,
+    "verdict": "用全市场比值：本行业比值的留一误差更大"
    }
   },
   "biotech": {
@@ -184,6 +227,16 @@
     "operating_margin_volatility_pp": 106.0,
     "revenue_drop_over_10pct_share": 0.1,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 10,
+    "median_ratio": 1.54,
+    "p25_ratio": 0.58,
+    "p75_ratio": 1.69,
+    "loo_error_industry_pct": 17.8,
+    "loo_error_market_pct": 64.0,
+    "applied_ratio": 1.54,
+    "verdict": "用本行业比值"
    }
   },
   "business_services": {
@@ -221,6 +274,16 @@
     "operating_margin_volatility_pp": 3.9,
     "revenue_drop_over_10pct_share": 0.0,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 13,
+    "median_ratio": 0.79,
+    "p25_ratio": 0.46,
+    "p75_ratio": 1.08,
+    "loo_error_industry_pct": 48.6,
+    "loo_error_market_pct": 43.0,
+    "applied_ratio": 1.03,
+    "verdict": "用全市场比值：本行业比值的留一误差更大"
    }
   },
   "capital_goods": {
@@ -258,6 +321,16 @@
     "operating_margin_volatility_pp": 4.1,
     "revenue_drop_over_10pct_share": 0.1,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 39,
+    "median_ratio": 0.81,
+    "p25_ratio": 0.58,
+    "p75_ratio": 1.16,
+    "loo_error_industry_pct": 43.0,
+    "loo_error_market_pct": 58.5,
+    "applied_ratio": 0.81,
+    "verdict": "用本行业比值"
    }
   },
   "chemicals": {
@@ -295,6 +368,16 @@
     "operating_margin_volatility_pp": 7.7,
     "revenue_drop_over_10pct_share": 0.08,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 12,
+    "median_ratio": 1.19,
+    "p25_ratio": 0.8,
+    "p75_ratio": 2.59,
+    "loo_error_industry_pct": 76.3,
+    "loo_error_market_pct": 43.8,
+    "applied_ratio": 1.03,
+    "verdict": "用全市场比值：本行业比值的留一误差更大"
    }
   },
   "construction": {
@@ -324,6 +407,16 @@
     "operating_margin_volatility_pp": 1.7,
     "revenue_drop_over_10pct_share": 0.03,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 4,
+    "median_ratio": 1.4,
+    "p25_ratio": 1.29,
+    "p75_ratio": 2.05,
+    "loo_error_industry_pct": 23.2,
+    "loo_error_market_pct": 34.9,
+    "applied_ratio": 1.03,
+    "verdict": "用全市场比值：公司少于 5 家"
    }
   },
   "digital_platforms": {
@@ -356,6 +449,16 @@
     "operating_margin_volatility_pp": 19.8,
     "revenue_drop_over_10pct_share": 0.0,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 7,
+    "median_ratio": 1.02,
+    "p25_ratio": 0.73,
+    "p75_ratio": 2.97,
+    "loo_error_industry_pct": 75.5,
+    "loo_error_market_pct": 48.4,
+    "applied_ratio": 1.03,
+    "verdict": "用全市场比值：本行业比值的留一误差更大"
    }
   },
   "energy_services": {
@@ -384,6 +487,16 @@
     "operating_margin_volatility_pp": 15.1,
     "revenue_drop_over_10pct_share": 0.22,
     "data_says_cyclical": true
+   },
+   "capex_proxy": {
+    "companies": 3,
+    "median_ratio": 1.01,
+    "p25_ratio": 0.71,
+    "p75_ratio": 1.16,
+    "loo_error_industry_pct": 35.6,
+    "loo_error_market_pct": 12.6,
+    "applied_ratio": 1.03,
+    "verdict": "用全市场比值：公司少于 5 家"
    }
   },
   "equity_reit": {
@@ -421,6 +534,16 @@
     "operating_margin_volatility_pp": 6.2,
     "revenue_drop_over_10pct_share": 0.0,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 15,
+    "median_ratio": 0.83,
+    "p25_ratio": 0.39,
+    "p75_ratio": 1.36,
+    "loo_error_industry_pct": 68.7,
+    "loo_error_market_pct": 58.1,
+    "applied_ratio": 1.03,
+    "verdict": "用全市场比值：本行业比值的留一误差更大"
    }
   },
   "food_beverage": {
@@ -458,6 +581,16 @@
     "operating_margin_volatility_pp": 4.3,
     "revenue_drop_over_10pct_share": 0.03,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 18,
+    "median_ratio": 1.26,
+    "p25_ratio": 1.08,
+    "p75_ratio": 1.67,
+    "loo_error_industry_pct": 29.8,
+    "loo_error_market_pct": 22.2,
+    "applied_ratio": 1.03,
+    "verdict": "用全市场比值：本行业比值的留一误差更大"
    }
   },
   "general": {
@@ -473,7 +606,15 @@
     "test_pairs": 0,
     "verdict": "样本不足"
    },
-   "volatility": {}
+   "volatility": {},
+   "capex_proxy": {
+    "companies": 2,
+    "median_ratio": 0.84,
+    "p25_ratio": 0.78,
+    "p75_ratio": 0.9,
+    "applied_ratio": 1.03,
+    "verdict": "用全市场比值：公司少于 5 家"
+   }
   },
   "hardware": {
    "sec_companies": 28,
@@ -510,6 +651,16 @@
     "operating_margin_volatility_pp": 5.0,
     "revenue_drop_over_10pct_share": 0.06,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 27,
+    "median_ratio": 1.01,
+    "p25_ratio": 0.78,
+    "p75_ratio": 1.2,
+    "loo_error_industry_pct": 25.6,
+    "loo_error_market_pct": 25.4,
+    "applied_ratio": 1.03,
+    "verdict": "用全市场比值：本行业比值的留一误差更大"
    }
   },
   "health_services": {
@@ -546,6 +697,16 @@
     "operating_margin_volatility_pp": 1.8,
     "revenue_drop_over_10pct_share": 0.0,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 11,
+    "median_ratio": 0.67,
+    "p25_ratio": 0.59,
+    "p75_ratio": 0.92,
+    "loo_error_industry_pct": 25.8,
+    "loo_error_market_pct": 54.1,
+    "applied_ratio": 0.67,
+    "verdict": "用本行业比值"
    }
   },
   "household_personal": {
@@ -580,6 +741,16 @@
     "operating_margin_volatility_pp": 2.7,
     "revenue_drop_over_10pct_share": 0.06,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 9,
+    "median_ratio": 1.03,
+    "p25_ratio": 0.72,
+    "p75_ratio": 1.1,
+    "loo_error_industry_pct": 20.4,
+    "loo_error_market_pct": 13.1,
+    "applied_ratio": 1.03,
+    "verdict": "用全市场比值：本行业比值的留一误差更大"
    }
   },
   "housing_durables": {
@@ -616,6 +787,16 @@
     "operating_margin_volatility_pp": 5.6,
     "revenue_drop_over_10pct_share": 0.06,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 11,
+    "median_ratio": 1.19,
+    "p25_ratio": 0.73,
+    "p75_ratio": 1.56,
+    "loo_error_industry_pct": 37.0,
+    "loo_error_market_pct": 42.5,
+    "applied_ratio": 1.19,
+    "verdict": "用本行业比值"
    }
   },
   "insurance": {
@@ -653,6 +834,16 @@
     "operating_margin_volatility_pp": 2.5,
     "revenue_drop_over_10pct_share": 0.0,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 15,
+    "median_ratio": 0.97,
+    "p25_ratio": 0.54,
+    "p75_ratio": 1.5,
+    "loo_error_industry_pct": 61.6,
+    "loo_error_market_pct": 60.4,
+    "applied_ratio": 1.03,
+    "verdict": "用全市场比值：本行业比值的留一误差更大"
    }
   },
   "it_services": {
@@ -684,6 +875,16 @@
     "operating_margin_volatility_pp": 1.9,
     "revenue_drop_over_10pct_share": 0.0,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 5,
+    "median_ratio": 0.54,
+    "p25_ratio": 0.53,
+    "p75_ratio": 0.84,
+    "loo_error_industry_pct": 48.7,
+    "loo_error_market_pct": 90.5,
+    "applied_ratio": 0.54,
+    "verdict": "用本行业比值"
    }
   },
   "managed_care": {
@@ -713,6 +914,16 @@
     "operating_margin_volatility_pp": 1.3,
     "revenue_drop_over_10pct_share": 0.0,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 4,
+    "median_ratio": 0.8,
+    "p25_ratio": 0.77,
+    "p75_ratio": 1.27,
+    "loo_error_industry_pct": 19.7,
+    "loo_error_market_pct": 29.0,
+    "applied_ratio": 1.03,
+    "verdict": "用全市场比值：公司少于 5 家"
    }
   },
   "media_entertainment": {
@@ -750,6 +961,16 @@
     "operating_margin_volatility_pp": 8.2,
     "revenue_drop_over_10pct_share": 0.0,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 12,
+    "median_ratio": 0.99,
+    "p25_ratio": 0.82,
+    "p75_ratio": 1.45,
+    "loo_error_industry_pct": 37.7,
+    "loo_error_market_pct": 32.9,
+    "applied_ratio": 1.03,
+    "verdict": "用全市场比值：本行业比值的留一误差更大"
    }
   },
   "medical_devices": {
@@ -787,6 +1008,16 @@
     "operating_margin_volatility_pp": 5.4,
     "revenue_drop_over_10pct_share": 0.0,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 33,
+    "median_ratio": 1.07,
+    "p25_ratio": 0.59,
+    "p75_ratio": 1.77,
+    "loo_error_industry_pct": 77.0,
+    "loo_error_market_pct": 74.3,
+    "applied_ratio": 1.03,
+    "verdict": "用全市场比值：本行业比值的留一误差更大"
    }
   },
   "merchant_power": {
@@ -816,6 +1047,16 @@
     "operating_margin_volatility_pp": 12.4,
     "revenue_drop_over_10pct_share": 0.06,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 4,
+    "median_ratio": 0.88,
+    "p25_ratio": 0.74,
+    "p75_ratio": 4.62,
+    "loo_error_industry_pct": 65.9,
+    "loo_error_market_pct": 68.3,
+    "applied_ratio": 1.03,
+    "verdict": "用全市场比值：公司少于 5 家"
    }
   },
   "midstream": {
@@ -850,6 +1091,16 @@
     "operating_margin_volatility_pp": 6.0,
     "revenue_drop_over_10pct_share": 0.21,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 8,
+    "median_ratio": 1.34,
+    "p25_ratio": 0.96,
+    "p75_ratio": 1.74,
+    "loo_error_industry_pct": 40.0,
+    "loo_error_market_pct": 39.3,
+    "applied_ratio": 1.03,
+    "verdict": "用全市场比值：本行业比值的留一误差更大"
    }
   },
   "mining": {
@@ -887,6 +1138,16 @@
     "operating_margin_volatility_pp": 8.5,
     "revenue_drop_over_10pct_share": 0.16,
     "data_says_cyclical": true
+   },
+   "capex_proxy": {
+    "companies": 11,
+    "median_ratio": 1.25,
+    "p25_ratio": 1.1,
+    "p75_ratio": 2.51,
+    "loo_error_industry_pct": 24.1,
+    "loo_error_market_pct": 27.6,
+    "applied_ratio": 1.25,
+    "verdict": "用本行业比值"
    }
   },
   "oil_gas": {
@@ -924,6 +1185,16 @@
     "operating_margin_volatility_pp": 15.5,
     "revenue_drop_over_10pct_share": 0.3,
     "data_says_cyclical": true
+   },
+   "capex_proxy": {
+    "companies": 11,
+    "median_ratio": 0.97,
+    "p25_ratio": 0.8,
+    "p75_ratio": 1.14,
+    "loo_error_industry_pct": 20.6,
+    "loo_error_market_pct": 18.6,
+    "applied_ratio": 1.03,
+    "verdict": "用全市场比值：本行业比值的留一误差更大"
    }
   },
   "packaging": {
@@ -955,6 +1226,16 @@
     "operating_margin_volatility_pp": 1.3,
     "revenue_drop_over_10pct_share": 0.0,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 6,
+    "median_ratio": 0.93,
+    "p25_ratio": 0.77,
+    "p75_ratio": 1.32,
+    "loo_error_industry_pct": 39.4,
+    "loo_error_market_pct": 32.7,
+    "applied_ratio": 1.03,
+    "verdict": "用全市场比值：本行业比值的留一误差更大"
    }
   },
   "payments": {
@@ -989,6 +1270,16 @@
     "operating_margin_volatility_pp": 4.4,
     "revenue_drop_over_10pct_share": 0.0,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 9,
+    "median_ratio": 0.51,
+    "p25_ratio": 0.47,
+    "p75_ratio": 1.09,
+    "loo_error_industry_pct": 36.9,
+    "loo_error_market_pct": 104.2,
+    "applied_ratio": 0.51,
+    "verdict": "用本行业比值"
    }
   },
   "pharma": {
@@ -1026,6 +1317,16 @@
     "operating_margin_volatility_pp": 7.3,
     "revenue_drop_over_10pct_share": 0.0,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 9,
+    "median_ratio": 0.56,
+    "p25_ratio": 0.51,
+    "p75_ratio": 1.29,
+    "loo_error_industry_pct": 133.5,
+    "loo_error_market_pct": 91.9,
+    "applied_ratio": 1.03,
+    "verdict": "用全市场比值：本行业比值的留一误差更大"
    }
   },
   "real_estate_services": {
@@ -1053,6 +1354,14 @@
     "operating_margin_volatility_pp": 6.6,
     "revenue_drop_over_10pct_share": 0.03,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 2,
+    "median_ratio": 0.96,
+    "p25_ratio": 0.46,
+    "p75_ratio": 1.46,
+    "applied_ratio": 1.03,
+    "verdict": "用全市场比值：公司少于 5 家"
    }
   },
   "regulated_utilities": {
@@ -1090,6 +1399,16 @@
     "operating_margin_volatility_pp": 3.5,
     "revenue_drop_over_10pct_share": 0.06,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 24,
+    "median_ratio": 2.39,
+    "p25_ratio": 2.19,
+    "p75_ratio": 2.69,
+    "loo_error_industry_pct": 12.8,
+    "loo_error_market_pct": 135.9,
+    "applied_ratio": 2.39,
+    "verdict": "用本行业比值"
    }
   },
   "restaurants": {
@@ -1121,6 +1440,16 @@
     "operating_margin_volatility_pp": 5.5,
     "revenue_drop_over_10pct_share": 0.03,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 6,
+    "median_ratio": 1.34,
+    "p25_ratio": 1.27,
+    "p75_ratio": 1.68,
+    "loo_error_industry_pct": 8.4,
+    "loo_error_market_pct": 29.9,
+    "applied_ratio": 1.34,
+    "verdict": "用本行业比值"
    }
   },
   "retail": {
@@ -1158,6 +1487,16 @@
     "operating_margin_volatility_pp": 3.6,
     "revenue_drop_over_10pct_share": 0.0,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 24,
+    "median_ratio": 1.12,
+    "p25_ratio": 0.88,
+    "p75_ratio": 1.65,
+    "loo_error_industry_pct": 45.6,
+    "loo_error_market_pct": 44.0,
+    "applied_ratio": 1.03,
+    "verdict": "用全市场比值：本行业比值的留一误差更大"
    }
   },
   "semi_equipment": {
@@ -1188,6 +1527,16 @@
     "operating_margin_volatility_pp": 15.2,
     "revenue_drop_over_10pct_share": 0.21,
     "data_says_cyclical": true
+   },
+   "capex_proxy": {
+    "companies": 5,
+    "median_ratio": 1.48,
+    "p25_ratio": 0.83,
+    "p75_ratio": 1.7,
+    "loo_error_industry_pct": 90.9,
+    "loo_error_market_pct": 64.6,
+    "applied_ratio": 1.03,
+    "verdict": "用全市场比值：本行业比值的留一误差更大"
    }
   },
   "semiconductors": {
@@ -1225,6 +1574,16 @@
     "operating_margin_volatility_pp": 10.6,
     "revenue_drop_over_10pct_share": 0.11,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 17,
+    "median_ratio": 1.47,
+    "p25_ratio": 1.01,
+    "p75_ratio": 2.17,
+    "loo_error_industry_pct": 56.4,
+    "loo_error_market_pct": 66.0,
+    "applied_ratio": 1.47,
+    "verdict": "用本行业比值"
    }
   },
   "software": {
@@ -1262,6 +1621,16 @@
     "operating_margin_volatility_pp": 11.0,
     "revenue_drop_over_10pct_share": 0.0,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 47,
+    "median_ratio": 0.74,
+    "p25_ratio": 0.36,
+    "p75_ratio": 1.21,
+    "loo_error_industry_pct": 87.3,
+    "loo_error_market_pct": 74.9,
+    "applied_ratio": 1.03,
+    "verdict": "用全市场比值：本行业比值的留一误差更大"
    }
   },
   "staples_retail": {
@@ -1295,6 +1664,16 @@
     "operating_margin_volatility_pp": 1.1,
     "revenue_drop_over_10pct_share": 0.0,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 8,
+    "median_ratio": 1.53,
+    "p25_ratio": 1.37,
+    "p75_ratio": 1.99,
+    "loo_error_industry_pct": 28.4,
+    "loo_error_market_pct": 48.0,
+    "applied_ratio": 1.53,
+    "verdict": "用本行业比值"
    }
   },
   "telecom": {
@@ -1326,6 +1705,16 @@
     "operating_margin_volatility_pp": 6.4,
     "revenue_drop_over_10pct_share": 0.0,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 6,
+    "median_ratio": 1.01,
+    "p25_ratio": 0.79,
+    "p75_ratio": 1.32,
+    "loo_error_industry_pct": 32.6,
+    "loo_error_market_pct": 28.9,
+    "applied_ratio": 1.03,
+    "verdict": "用全市场比值：本行业比值的留一误差更大"
    }
   },
   "tobacco": {
@@ -1354,6 +1743,14 @@
     "operating_margin_volatility_pp": 11.1,
     "revenue_drop_over_10pct_share": 0.0,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 2,
+    "median_ratio": 0.78,
+    "p25_ratio": 0.72,
+    "p75_ratio": 0.85,
+    "applied_ratio": 1.03,
+    "verdict": "用全市场比值：公司少于 5 家"
    }
   },
   "transport_logistics": {
@@ -1391,6 +1788,16 @@
     "operating_margin_volatility_pp": 5.3,
     "revenue_drop_over_10pct_share": 0.11,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 16,
+    "median_ratio": 1.55,
+    "p25_ratio": 1.23,
+    "p75_ratio": 1.79,
+    "loo_error_industry_pct": 23.1,
+    "loo_error_market_pct": 61.2,
+    "applied_ratio": 1.55,
+    "verdict": "用本行业比值"
    }
   },
   "travel_leisure": {
@@ -1428,6 +1835,16 @@
     "operating_margin_volatility_pp": 18.3,
     "revenue_drop_over_10pct_share": 0.12,
     "data_says_cyclical": false
+   },
+   "capex_proxy": {
+    "companies": 12,
+    "median_ratio": 0.85,
+    "p25_ratio": 0.63,
+    "p75_ratio": 2.13,
+    "loo_error_industry_pct": 51.9,
+    "loo_error_market_pct": 68.0,
+    "applied_ratio": 0.85,
+    "verdict": "用本行业比值"
    }
   }
  }

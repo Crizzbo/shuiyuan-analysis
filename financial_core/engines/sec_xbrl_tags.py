@@ -3,7 +3,7 @@
 从 sec_edgar_collector 剥离的权威 XBRL 标签优先级字典，按报表精确程度降序排列。
 """
 
-from typing import Callable, NamedTuple, Optional, Tuple
+from typing import Any, Callable, Dict, NamedTuple, Optional, Sequence, Tuple
 
 REVENUE_TAGS: Tuple[str, ...] = (
     "Revenues",
@@ -119,8 +119,10 @@ CAPEX_SEGMENT_ADDITIONS_TAG = "SegmentExpenditureAdditionToLongLivedAssets"
 
 
 def fallback_capex(value_of: Callable[[Tuple[str, ...]], Optional[float]],
-                   use_segment_additions: bool = False) -> Tuple[Optional[float], Optional[str]]:
-    """主科目没有数时的资本开支：value_of(科目组) 返回同一报表日的数或 None。返回（金额，所用科目）。"""
+                   use_segment_additions: bool = False,
+                   extra_tags: Sequence[str] = ()) -> Tuple[Optional[float], Optional[str]]:
+    """主科目没有数时的资本开支：value_of(科目组) 返回同一报表日的数或 None。返回（金额，所用科目）。
+    extra_tags（config financial_basis.capex_extra_fallback_tags）排在最后，按顺序取第一个有正数的。"""
     parts = [(tag, value_of((tag,))) for tag in CAPEX_COMPONENT_TAGS]
     parts = [(tag, abs(v)) for tag, v in parts if v is not None]
     if parts:
@@ -133,7 +135,22 @@ def fallback_capex(value_of: Callable[[Tuple[str, ...]], Optional[float]],
         v = value_of((CAPEX_SEGMENT_ADDITIONS_TAG,))
         if v is not None and v > 0:
             return abs(v), CAPEX_SEGMENT_ADDITIONS_TAG
+    for tag in extra_tags:
+        v = value_of((tag,))
+        if v is not None and abs(v) > 0:
+            return abs(v), tag
     return None, None
+
+
+def capex_extra_fallback_tags(fin_basis: Dict[str, Any]) -> Tuple[str, ...]:
+    """config financial_basis.capex_extra_fallback_tags（空表为旧做法）."""
+    return tuple(str(t) for t in (fin_basis.get("capex_extra_fallback_tags") or ()))
+
+
+def depreciation_tags(fin_basis: Dict[str, Any]) -> Tuple[str, ...]:
+    """折旧科目：固定顺序之后接 config financial_basis.depreciation_extra_tags（国际准则公司用的科目；空表为旧做法）."""
+    extra = tuple(str(t) for t in (fin_basis.get("depreciation_extra_tags") or ()) if t not in DEPRECIATION_TAGS)
+    return DEPRECIATION_TAGS + extra
 
 INTANGIBLE_CAPEX_TAGS: Tuple[str, ...] = (
     "PaymentsToAcquireIntangibleAssets",

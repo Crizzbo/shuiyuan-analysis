@@ -24,6 +24,7 @@ from .filing_mapper import (
     IncompleteFilingFactError,
 )
 from . import sec_filing_cost_excerpts as _filing_excerpts
+from . import sec_filing_capex_excerpts as _capex_excerpts
 from . import sec_xbrl_tags as _tags
 from .valuation_params import load_valuation_params
 
@@ -605,7 +606,13 @@ class OfficialSecEdgarCollector:
         if raw_capex is None:
             raw_capex, capex_basis = _tags.fallback_capex(
                 lambda group: _series_val_for_date(get_all_series(group, prefer_ccy=primary_ccy), best_end, strict=True),
-                use_segment_additions=bool(fin_basis.get("capex_from_segment_additions", False)))
+                use_segment_additions=bool(fin_basis.get("capex_from_segment_additions", False)),
+                extra_tags=_tags.capex_extra_fallback_tags(fin_basis))
+        if raw_capex is None and fin_basis.get("capex_from_filing_excerpts"):
+            raw_capex = _capex_excerpts.capital_expenditure(
+                cik, best_end, cfo_val, fin_basis.get("capex_filing_excerpt_files") or (),
+                float(fin_basis.get("capex_filing_excerpt_cfo_tolerance", 0.001)))
+            capex_basis = _capex_excerpts.EXCERPT_BASIS if raw_capex is not None else None
         if raw_capex is None:
             raw_capex = _series_val_for_date(capex_series, best_end, strict=False)
         capex_val = abs(raw_capex) if raw_capex is not None else None
@@ -680,7 +687,7 @@ class OfficialSecEdgarCollector:
 
         st_debt, lt_debt = debt.short_term, debt.long_term
 
-        dep_tags = cls.DEPRECIATION_TAGS
+        dep_tags = _tags.depreciation_tags(fin_basis)
         if fin_basis.get("depreciation_tag_sanity_check"):
             dep_tags = _tags.order_depreciation_tags_for_company(
                 dep_tags, [us_gaap, ifrs], float(fin_basis["depreciation_min_share_of_largest"]))

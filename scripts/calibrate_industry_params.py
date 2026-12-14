@@ -18,6 +18,11 @@
    两项都超过门槛（见 CYCLICAL_*）的行业列为“数据显示为周期行业”，供参数页对照，是否按周期行业估值仍以
    valuation_params.cyclical.industries 为准。
 
+3. 资本开支与折旧之比：公司用自定义科目报资本开支（SEC 汇总数据里没有）时，估值按“折旧 × 本行业资本开支/折旧比”
+   估资本开支（financial_basis.capex_from_depreciation_proxy）。每家公司取最近 PROXY_YEARS 个财年资本开支合计 ÷ 折旧合计，
+   取行业中位；留一检验：每家公司用同行业其他公司的中位数（或全市场中位数）乘自己的折旧去估资本开支，比较误差。
+   行业至少 MIN_COMPANIES 家且留一误差不高于全市场比值时用行业比值，否则用全市场比值。
+
 局限：样本只含至今仍在申报的公司（幸存者偏差）；每个行业公司数有限，结果写明样本量。
 """
 
@@ -57,6 +62,7 @@ CAP = 0.02
 CYCLICAL_DROP_SHARE = 0.15  # 营收单年下滑超过 10% 的年份占比（行业中位）
 CYCLICAL_MARGIN_VOL_PP = 8.0  # 营业利润率波动（标准差，百分点，行业中位）
 MIN_YEARS_FOR_VOLATILITY = 8
+PROXY_YEARS = 5
 
 Pair = Tuple[int, float, float]  # (基准年, 近 3 年营收复合增速, 之后 5 年实际营收复合增速)
 
@@ -206,9 +212,92 @@ def volatility_evidence(companies: Sequence[Dict[str, Any]]) -> Dict[str, Dict[s
     return out
 
 
-def build_evidence(companies: Sequence[Dict[str, Any]], own_trailing: Sequence[str]) -> Dict[str, Any]:
+def load_capex_depreciation_ratios(sec_dir: Path = DEFAULT_CACHE_DIR) -> List[Dict[str, Any]]:
+    """每家公司：代码、行业、最近 PROXY_YEARS 个财年资本开支合计与折旧合计（两者同一年都有数的年份）。
+    资本开支只用主科目（不用补充科目和估算），折旧按估值同一科目顺序。"""
+    from financial_core.engines import sec_xbrl_tags as tags
+    from financial_core.engines.valuation_params import load_base_valuation_params
+
+    fin_basis = load_base_valuation_params()["financial_basis"]
+    tickers: Dict[int, str] = {}
+    if TICKERS_PATH.is_file():
+        for item in json.loads(TICKERS_PATH.read_text(encoding="utf-8")).values():
+            tickers.setdefault(int(item["cik_str"]), str(item["ticker"]).upper())
+    bridge = IndustryTaxonomyBridge()
+    col = OfficialSecEdgarCollector
+    out = []
+    for path in sorted(sec_dir.glob("CIK*.json")):
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        ticker = tickers.get(int(raw.get("cik") or 0))
+        if not ticker:
+            continue
+        facts = raw.get("facts") or {}
+        namespaces = [facts.get("us-gaap") or {}, facts.get("ifrs-full") or {}]
+        cap_s = col._collect_annual_series(col.CAPEX_TAGS, namespaces)
+        dep_tags = tags.order_depreciation_tags_for_company(
+            tags.depreciation_tags(fin_basis), namespaces, float(fin_basis["depreciation_min_share_of_largest"]))
+        dep_s = col._collect_annual_series(dep_tags, namespaces)
+        years: Dict[int, Tuple[float, float]] = {}
+        for end_dt, (cap, meta) in cap_s.items():
+            if not meta.get("_is_full_year", True):
+                continue
+            dep = col._match_series_val(dep_s, end_dt, strict=True)
+            if dep and dep > 0 and cap is not None:
+                years[int(str(end_dt)[:4])] = (abs(float(cap)), float(dep))
+        recent = [years[y] for y in sorted(years)[-PROXY_YEARS:]]
+        if len(recent) < 3:
+            continue
+        cap_sum, dep_sum = sum(c for c, _ in recent), sum(d for _, d in recent)
+        if dep_sum <= 0 or cap_sum <= 0:
+            continue
+        industry = bridge.resolve_industry_from_ticker_or_sector(ticker, "").industry_id
+        out.append({"ticker": ticker, "industry": industry, "ratio": cap_sum / dep_sum})
+    return out
+
+
+def capex_proxy_evidence(rows: Sequence[Dict[str, Any]]) -> Tuple[float, Dict[str, Dict[str, Any]]]:
+    """返回（全市场比值, 各行业依据）。误差为 |ln(估计/实际)| 的中位，换算成百分比。"""
+    import math
+
+    market = st.median(r["ratio"] for r in rows)
+    by_industry: Dict[str, List[float]] = {}
+    for r in rows:
+        by_industry.setdefault(r["industry"], []).append(r["ratio"])
+    out: Dict[str, Dict[str, Any]] = {}
+    for industry, ratios in by_industry.items():
+        if not industry:
+            continue
+        entry: Dict[str, Any] = {"companies": len(ratios)}
+        ratios_sorted = sorted(ratios)
+        med = st.median(ratios_sorted)
+        entry.update({
+            "median_ratio": round(med, 2),
+            "p25_ratio": round(ratios_sorted[len(ratios_sorted) // 4], 2),
+            "p75_ratio": round(ratios_sorted[(3 * len(ratios_sorted)) // 4], 2),
+        })
+        if len(ratios) >= 3:
+            loo = [abs(math.log(st.median(ratios[:i] + ratios[i + 1:]) / x)) for i, x in enumerate(ratios)]
+            mkt = [abs(math.log(market / x)) for x in ratios]
+            entry["loo_error_industry_pct"] = round((math.exp(st.median(loo)) - 1) * 100, 1)
+            entry["loo_error_market_pct"] = round((math.exp(st.median(mkt)) - 1) * 100, 1)
+        use_industry = (len(ratios) >= MIN_COMPANIES and "loo_error_industry_pct" in entry
+                        and entry["loo_error_industry_pct"] <= entry["loo_error_market_pct"])
+        entry["applied_ratio"] = round(med, 2) if use_industry else round(market, 2)
+        entry["verdict"] = ("用本行业比值" if use_industry else
+                            ("用全市场比值：公司少于 %d 家" % MIN_COMPANIES if len(ratios) < MIN_COMPANIES
+                             else "用全市场比值：本行业比值的留一误差更大"))
+        out[industry] = entry
+    return market, out
+
+
+def build_evidence(companies: Sequence[Dict[str, Any]], own_trailing: Sequence[str],
+                   capex_rows: Optional[Sequence[Dict[str, Any]]] = None) -> Dict[str, Any]:
     growth = growth_evidence(companies)
     volatility = volatility_evidence(companies)
+    capex_market, capex_proxy = capex_proxy_evidence(capex_rows) if capex_rows else (None, {})
     industries: Dict[str, Any] = {}
     for industry in sorted(set(growth) | set(volatility), key=str):
         if not industry:
@@ -224,6 +313,8 @@ def build_evidence(companies: Sequence[Dict[str, Any]], own_trailing: Sequence[s
             "growth": g,
             "volatility": volatility.get(industry) or {},
         }
+        if industry in capex_proxy:
+            industries[industry]["capex_proxy"] = capex_proxy[industry]
     return {
         "version": EVIDENCE_VERSION,
         "generated_on": date.today().isoformat(),
@@ -235,7 +326,12 @@ def build_evidence(companies: Sequence[Dict[str, Any]], own_trailing: Sequence[s
                        f"采用值 = 全部基准年偏差 × 公司数 ÷ (公司数 + {SHRINK_COMPANIES})，不超过 ±{CAP * 100:.0f} 个百分点"),
             "volatility": (f"每家公司营收逐年变化与营业利润率的波动（标准差）、营收单年下滑超过 10% 的年份占比，取行业中位；"
                            f"下滑年份占比不低于 {CYCLICAL_DROP_SHARE:.0%} 且利润率波动不低于 {CYCLICAL_MARGIN_VOL_PP:.0f} 个百分点视为数据上的周期行业"),
+            "capex_proxy": (f"每家公司最近 {PROXY_YEARS} 个财年（至少 3 年）现金流量表资本开支合计 ÷ 同期折旧摊销合计，取行业中位；"
+                            f"留一检验用同行业其他公司的中位数乘本公司折旧估资本开支，误差为估计与实际之比偏离 1 的中位；"
+                            f"至少 {MIN_COMPANIES} 家且误差不高于全市场比值才用行业比值"),
         },
+        "capex_proxy_market_ratio": round(capex_market, 2) if capex_market is not None else None,
+        "capex_proxy_companies": len(capex_rows or ()),
         "survivorship_note": "样本只含至今仍在申报的公司，退市失败的公司不在其中；高增长行业的幸存者偏差更大，修正值因此设上限。",
         "industries": industries,
     }
@@ -257,22 +353,48 @@ def write_corrections(evidence: Dict[str, Any]) -> Dict[str, float]:
     return table
 
 
+def _replace_line_value(section_key: str, field: str, value: Any) -> None:
+    """把 section_key 之后第一个 field 所在的一行替换为新值（文件其余内容与排版原样）。"""
+    text = PARAMS_PATH.read_text(encoding="utf-8")
+    start = text.index(f'"{section_key}"')
+    key = text.index(f'"{field}":', start)
+    end = text.index("\n", key)
+    line = f'"{field}": ' + json.dumps(value, ensure_ascii=False) + ("," if text[end - 1] == "," else "")
+    PARAMS_PATH.write_text(text[:key] + line + text[end:], encoding="utf-8")
+
+
+def write_capex_proxy(evidence: Dict[str, Any]) -> Dict[str, float]:
+    """把资本开支/折旧比写进 financial_basis.capex_from_depreciation_proxy 的 default_ratio 与 by_industry（单独一行）。"""
+    market = evidence.get("capex_proxy_market_ratio")
+    table = {ind: e["capex_proxy"]["applied_ratio"] for ind, e in evidence["industries"].items()
+             if (e.get("capex_proxy") or {}).get("verdict") == "用本行业比值"}
+    table = dict(sorted(table.items()))
+    _replace_line_value("capex_from_depreciation_proxy", "default_ratio", market)
+    _replace_line_value("capex_from_depreciation_proxy", "by_industry", table)
+    got = json.loads(PARAMS_PATH.read_text(encoding="utf-8"))["financial_basis"]["capex_from_depreciation_proxy"]
+    if got["by_industry"] != table or got["default_ratio"] != market:
+        raise RuntimeError("写入资本开支/折旧比后读回不一致")
+    return table
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--write", action="store_true", help="写出依据文件并更新 valuation_params 的行业增速修正")
     args = parser.parse_args(argv)
     params = json.loads(PARAMS_PATH.read_text(encoding="utf-8"))
     own = (params["growth"].get("own_trailing_growth") or {}).get("industries") or []
-    evidence = build_evidence(load_company_histories(), own)
+    evidence = build_evidence(load_company_histories(), own, load_capex_depreciation_ratios())
     for industry, e in evidence["industries"].items():
         g, v = e["growth"], e["volatility"]
         print(f"{industry:24s} 公司 {e['sec_companies']:3d}  增速：{g.get('verdict', '-')}"
               f"（误差 {g.get('test_mae_pp', '-')}→{g.get('test_mae_corrected_pp', '-')}，采用 {g.get('applied_correction', 0) * 100:+.2f}pp）"
-              f"  周期：{'是' if v.get('data_says_cyclical') else '否'}")
+              f"  周期：{'是' if v.get('data_says_cyclical') else '否'}"
+              f"  资本开支/折旧：{(e.get('capex_proxy') or {}).get('applied_ratio', '-')}")
     if args.write:
         EVIDENCE_PATH.write_text(json.dumps(evidence, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         table = write_corrections(evidence)
-        print(f"已写出 {EVIDENCE_PATH.name}；行业增速修正 {len(table)} 个行业")
+        ratios = write_capex_proxy(evidence)
+        print(f"已写出 {EVIDENCE_PATH.name}；行业增速修正 {len(table)} 个行业；资本开支/折旧比 {len(ratios)} 个行业")
     return 0
 
 

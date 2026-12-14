@@ -241,7 +241,7 @@ def build_trailing_twelve_months(companyfacts: Dict[str, Any], annual_table: Dic
                   for key, tags, take_abs in _FLOWS)
     if rules.get("depreciation_tag_sanity_check"):
         dep_tags = _tags.order_depreciation_tags_for_company(
-            _tags.DEPRECIATION_TAGS, namespaces, float(rules["depreciation_min_share_of_largest"]))
+            _tags.depreciation_tags(rules), namespaces, float(rules["depreciation_min_share_of_largest"]))
         flows = tuple((key, dep_tags if key == "depreciation" else tags, take_abs) for key, tags, take_abs in flows)
     pairs = {key: _flow_ttm(namespaces, tags, unit, annual_end, q_end, tol) for key, tags, _abs in flows}
     ttm = {key: pair[0] for key, pair in pairs.items()}

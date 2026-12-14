@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-14.29",
+  "version": "2026-12-14.30",
   "说明": "个股现金流折现估值的全部假设参数（单一来源）。由 financial_core/engines/valuation_params.py 读取；估值结果与每日分析快照都记录本版本号。修改任何数值都必须同时升版本号。",
   "calibration_status": "部分校准（2026-12-04.5）：美股增长路径与三种情景改按 SEC 官方年报历史规律表（config/valuation_base_rates.json，含留出检验与幸存者偏差说明）；三种情景只改变经营结果，折现率与永续增速统一（2026-12-04.5 起，此前四项假设同向叠加使区间过宽）；中性公允价的风险溢价每日由全市场价格反推（只计官方财报的公司）；贝塔收缩、成熟期折现为方法修正；日股增长路径、杠杆与折现率加减项仍为旧经验值，未经回测拟合。2026-12-05.1 起周期行业不外推商品价格带来的营收增长、保守情景按周期中位现金流（见 cyclical 节，主观规则，非统计结果）。",
   "forecast_years": 10,
@@ -53,6 +53,20 @@
     "cost_of_revenue_filing_excerpt_说明": "2026-12-14.6 起：SEC 汇总数据里本年只有分段营业成本（如产品、服务各一行）、没有合计数时，营业成本取上列文件里从官方年报利润表页面抄录的分段成本合计。摘录里的同期总营收须与 SEC 汇总数据的营业收入相差不超过上述比例才用，上一年的成本也按同一份摘录。目前收录通用电气、开利、雷神、通用动力、诺斯罗普、亨廷顿英格尔斯、德事隆 2024、2025 财年；西方石油利润表没有单一营业成本行，未收录。设为 false 恢复旧做法（记为营业成本未披露）",
     "capex_from_segment_additions": true,
     "capex_from_segment_additions_说明": "2026-12-14.13 起：现金流量表的资本开支主科目、分项科目都没有数时（公司用自定义科目，SEC 汇总数据里没有），用分部披露的“长期资产增加额”合计（SegmentExpenditureAdditionToLongLivedAssets）当资本开支，输出注明所用科目。2021 年以来两者都有的 639 组年报里 87% 相差不到 5%，中位数相同；它按权责发生制统计，个别公司偏高。补上 CMS、VLO、ED、URI、RL、TPL。另把“机器设备购置”（PaymentsToAcquireMachineryAndEquipment，7 组全部与主科目相同）加入单项科目。设为 false 恢复旧做法（记为未披露，估值等待补全）",
+    "capex_extra_fallback_tags": ["PaymentsForFlightEquipment", "AdditionsOtherThanThroughBusinessCombinationsPropertyPlantAndEquipment"],
+    "capex_extra_fallback_tags_说明": "2026-12-14.30 起：主科目、分项科目、分部长期资产增加额都没有数时，再按顺序试这两个科目。“飞机购置付款”是飞机租赁公司（AER）现金流量表的资本开支行；“非企业合并新增固定资产”是国际准则公司（VALE 等）固定资产附注里的本年新增，按权责发生制统计，在 47 组两者都有的年报里与现金流量表购建固定资产之比中位 1.06（中间八成 0.93–1.50，偏高）。设为空表恢复旧做法",
+    "depreciation_extra_tags": ["DepreciationAndAmortisationExpense", "AdjustmentsForDepreciationAndAmortisationExpense"],
+    "depreciation_extra_tags_说明": "2026-12-14.30 起：折旧科目在原有四个之后再试国际准则的“折旧摊销费用”与现金流量表“折旧摊销调整”（不含减值的那两个），补上 VALE、CNQ、TM、SHEL 等国际准则公司的折旧（此前记为未披露）。设为空表恢复旧做法",
+    "capex_from_filing_excerpts": true,
+    "capex_filing_excerpt_files": ["data/browser-search/sec-capex-reviewed-20261214.json"],
+    "capex_filing_excerpt_cfo_tolerance": 0.001,
+    "capex_from_filing_excerpts_说明": "2026-12-14.30 起：资本开支用公司自定义科目、SEC 汇总数据里没有时，取上列文件里从官方年报现金流量表页面抄录的资本开支（康菲、菲利普斯 66、NextEra 2023–2025 财年）。摘录里的同期经营现金流须与 SEC 汇总数据相差不超过上述比例才用。“最近四个季度”口径此时沿用年报。设为 false 恢复旧做法",
+    "capex_from_depreciation_proxy": {
+      "enabled": true,
+      "default_ratio": 1.03,
+      "by_industry": {"autos": 0.83, "biotech": 1.54, "capital_goods": 0.81, "health_services": 0.67, "housing_durables": 1.19, "it_services": 0.54, "mining": 1.25, "payments": 0.51, "regulated_utilities": 2.39, "restaurants": 1.34, "semiconductors": 1.47, "staples_retail": 1.53, "transport_logistics": 1.55, "travel_leisure": 0.85},
+      "说明": "2026-12-14.30 起：资本开支在年报和摘录里都取不到、但有折旧和经营现金流的非金融公司（不含房地产信托），估值时按“折旧 × 资本开支/折旧比”估资本开支，自由现金流 = 经营现金流 − 估计值，诊断里注明是估计。比值由 scripts/calibrate_industry_params.py --write 从 SEC 年报算出（本行业比值的留一误差不高于全市场时才用行业比值，依据见估值参数页）。估计值不再按扩张期加回。设 enabled 为 false 恢复旧做法（记为未披露，估值等待补全）"
+    },
     "lessor_revenue_adds_lease_income": true,
     "depreciation_tag_sanity_check": true,
     "depreciation_min_share_of_largest": 0.5,

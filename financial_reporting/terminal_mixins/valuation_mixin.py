@@ -386,6 +386,8 @@ class TerminalValuationMixin:
         debt_unverified_equity_only = nf.debt_unverified_equity_only
         raw_table = nf.normalized_table
 
+        capex_proxy_val: Optional[float] = None
+        proxy_ratio = 1.0
         try:
             filing = UnifiedDataCollectionGateway.ingest_company_financials(clean_ticker, market, nf.normalized_table)
             assets, liabilities, equity = (filing[key] for key in (
@@ -406,6 +408,15 @@ class TerminalValuationMixin:
                     and not adjustments.get("force_dcf") and filing["operating_cash_flow"] is not None):
                 fcf = filing["operating_cash_flow"]
                 financial_cash_flow_note = "年报资本开支用公司自定义科目，现金流一栏按经营现金流列示；房地产信托按运营现金流（FFO）估值，不用这个数"
+            # 资本开支用自定义科目、年报和摘录都取不到时：按折旧 × 行业资本开支/折旧比估计（financial_basis.capex_from_depreciation_proxy）
+            proxy_cfg = load_valuation_params()["financial_basis"].get("capex_from_depreciation_proxy") or {}
+            if (fcf is None and filing["capex"] is None and proxy_cfg.get("enabled") and not is_financial_ind
+                    and resolved_ind.industry_id != "equity_reit" and filing["operating_cash_flow"] is not None
+                    and (nf.depreciation or 0.0) > 0):
+                proxy_ratio = float((proxy_cfg.get("by_industry") or {}).get(
+                    resolved_ind.industry_id, proxy_cfg.get("default_ratio", 1.0)))
+                capex_proxy_val = float(nf.depreciation) * proxy_ratio
+                fcf = filing["operating_cash_flow"] - capex_proxy_val
             shares = nf.diluted_shares
             if any(value is None for value in (op_inc, net_inc, cash, fcf, shares)) or shares <= 0:
                 raise ValueError("等待补全现金流、资本结构或股本")
@@ -535,11 +546,16 @@ class TerminalValuationMixin:
         market_debt = max(0.0, debt or 0.0)
 
         raw_depreciation = nf.depreciation
-        raw_capex_val = nf.capex
+        raw_capex_val = nf.capex if capex_proxy_val is None else capex_proxy_val
+        if capex_proxy_val is not None:
+            valuation_diagnostics.append(
+                f"年报资本开支用公司自定义科目，数据里取不到；按折旧 {currency_symbol}{raw_depreciation / 1e9:,.2f}B × "
+                f"行业资本开支/折旧比 {proxy_ratio:.2f} 估为 {currency_symbol}{capex_proxy_val / 1e9:,.2f}B，自由现金流按此估计")
         reported_fcf = fcf
         # 扩张期资本开支只按折旧扣维持性开支；加回后现金转化率路径不高于当年值（见 maintenance_capex.cap_conversion_at_start_after_add_back）
+        # 按折旧估出的资本开支本来就是行业常态水平，不再加回
         growth_capex = None
-        if adj_cash_flow is None:
+        if adj_cash_flow is None and capex_proxy_val is None:
             fcf, growth_capex = add_back_growth_capex(
                 fcf=fcf, capex=raw_capex_val, depreciation=raw_depreciation, operating_income=op_inc, net_income=net_inc,
                 industry_id=resolved_ind.industry_id, currency_symbol=currency_symbol, diagnostics=valuation_diagnostics,
