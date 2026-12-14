@@ -14,7 +14,7 @@
     "typical_markup_ratio": 1.20,
     "capex_intensity": "极高重资产",
     "operating_leverage_exposure": "极高经营杠杆",
-    "typical_gross_margin_range": [0.28, 0.36]
+    "typical_gross_margin_range": [0.27, 0.37]
   },
   "financial_guardrails": {
     "dio_healthy_days": 83.0,
@@ -71,7 +71,8 @@
       "sample_n": 10,
       "tickers": ["SCCO", "NEM", "FCX", "VALE", "NUE", "CRH", "CCJ", "MLM", "STLD", "VMC"],
       "median_pct": 29.4,
-      "basis_zh": "同行 10 家 2025 财年年报，毛利率中间一半"
+      "basis_zh": "同行 10 家 2025 财年年报，毛利率中间一半只有 8 个百分点，两端各放宽，补足到 10 个百分点",
+      "widened_to_min_width": true
     },
     "inventory": {
       "verified": true,

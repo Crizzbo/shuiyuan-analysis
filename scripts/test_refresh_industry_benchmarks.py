@@ -55,6 +55,20 @@ class TestComputeUpdate(unittest.TestCase):
         self.assertIn("2025 财年", src["gross_margin"]["basis_zh"])
         self.assertEqual(new["economic_structure"]["typical_markup_ratio"], 1.1)  # 其他字段不动（成本率另有测试）
 
+    def test_narrow_band_widened_only_for_named_industries(self) -> None:
+        # 中间一半 32%~36% 只有 4 个点：点名的行业两端各放宽 3 个点到 10 个点，其他行业不动
+        self.assertIn("pharma", RULES["gross_margin_min_width_industries"])
+        prof = _profile()
+        prof["meta"]["industry_id"] = "pharma"
+        new = compute_update(prof, _rows(9), RULES, "2026-12-14")
+        self.assertEqual(new["economic_structure"]["typical_gross_margin_range"], [0.29, 0.39])
+        self.assertTrue(new["benchmark_source"]["gross_margin"]["widened_to_min_width"])
+        self.assertIn("补足到 10 个百分点", new["benchmark_source"]["gross_margin"]["basis_zh"])
+        other = compute_update(_profile(), _rows(9), RULES, "2026-12-14")
+        self.assertEqual(other["economic_structure"]["typical_gross_margin_range"], [0.32, 0.36])
+        off = compute_update(prof, _rows(9), dict(RULES, gross_margin_min_width_pct=0), "2026-12-14")
+        self.assertEqual(off["economic_structure"]["typical_gross_margin_range"], [0.32, 0.36])
+
     def test_too_few_samples_keeps_handwritten_and_marks_unverified(self) -> None:
         new = compute_update(_profile(), _rows(7), RULES, "2026-12-14")
         self.assertEqual(new["economic_structure"]["typical_gross_margin_range"], [0.15, 0.45])

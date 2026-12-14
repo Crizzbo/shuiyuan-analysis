@@ -115,12 +115,26 @@ def compute_update(profile: Dict[str, Any], rows: List[Dict[str, Any]], rules: D
         gms = [r["gross_margin_pct"] for r in gm_rows]
         low = round(percentile(gms, rules["gross_margin_low_pct"]))
         high = round(percentile(gms, rules["gross_margin_high_pct"]))
+        basis_zh = f"同行 {len(gm_rows)} 家 {year_zh} 财年年报，毛利率中间一半"
+        # 中间一半太窄时（同行分成两群，区间卡在中间），两端各放宽一半，补足到最小宽度；只用于用户点名的行业
+        min_width = float(rules.get("gross_margin_min_width_pct") or 0)
+        width_industries = set(rules.get("gross_margin_min_width_industries") or [])
+        industry_id = str((profile.get("meta") or {}).get("industry_id") or "")
+        widened = False
+        if min_width > 0 and industry_id in width_industries and high - low < min_width:
+            pad = (min_width - (high - low)) / 2.0
+            low = max(lo_ok, math.floor(low - pad))
+            high = min(hi_ok, low + round(min_width))
+            widened = True
+            basis_zh += f"只有 {round(percentile(gms, rules['gross_margin_high_pct'])) - round(percentile(gms, rules['gross_margin_low_pct']))} 个百分点，两端各放宽，补足到 {min_width:g} 个百分点"
         out["economic_structure"]["typical_gross_margin_range"] = [round(low / 100.0, 2), round(high / 100.0, 2)]
         source["gross_margin"] = {
             "verified": True, "sample_n": len(gm_rows), "tickers": [r["ticker"] for r in gm_rows],
             "median_pct": round(percentile(gms, 50), 1),
-            "basis_zh": f"同行 {len(gm_rows)} 家 {year_zh} 财年年报，毛利率中间一半",
+            "basis_zh": basis_zh,
         }
+        if widened:
+            source["gross_margin"]["widened_to_min_width"] = True
     else:
         source["gross_margin"] = {"verified": False, "sample_n": len(gm_rows), "basis_zh": UNVERIFIED_ZH}
 
