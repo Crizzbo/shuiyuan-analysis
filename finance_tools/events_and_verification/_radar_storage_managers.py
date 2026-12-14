@@ -269,17 +269,39 @@ class RadarDatabaseManager:
 
             conn.commit()
 
+    # 重复入库同一事件时更新的字段；已人工核验（有 verified_at 或已是 Confirmed_Fact）的事件，
+    # 核验相关字段保留原值，凭据路径 / 摘要 / 核验时间不在插入列里，始终不动
+    _UPSERT_PLAIN_COLUMNS = (
+        "collected_at", "published_at", "source_name", "category", "title", "micro_physical_impact",
+        "involved_entities", "affected_business_segments", "estimated_duration", "severity_level", "url", "raw_content",
+    )
+    _UPSERT_VERIFICATION_COLUMNS = (
+        "requires_deep_analysis", "credibility_tier", "credibility_score", "verification_status", "verification_note",
+    )
+
+    @classmethod
+    def _upsert_set_clause(cls) -> str:
+        verified = "(radar_events.verified_at IS NOT NULL OR radar_events.verification_status = 'Confirmed_Fact')"
+        parts = [f"{c} = excluded.{c}" for c in cls._UPSERT_PLAIN_COLUMNS]
+        parts += [f"{c} = CASE WHEN {verified} THEN radar_events.{c} ELSE excluded.{c} END"
+                  for c in cls._UPSERT_VERIFICATION_COLUMNS]
+        return ", ".join(parts)
+
     def insert_event(self, summary: StructuredEventSummary, item: RawNewsItem, collected_at: str) -> None:
+        set_clause = self._upsert_set_clause()
         with sqlite3.connect(self.db_path) as conn:
             cursor = conn.cursor()
-            cursor.execute("""
-                INSERT OR REPLACE INTO radar_events (
+            # 不用 INSERT OR REPLACE：它会先删旧行再插入，人工核验留下的凭据与核验时间会被清空
+            cursor.execute(f"""
+                INSERT INTO radar_events (
                     event_id, raw_hash, collected_at, published_at, source_name,
                     category, title, micro_physical_impact, involved_entities,
                     affected_business_segments, estimated_duration, severity_level,
                     requires_deep_analysis, url, raw_content,
                     credibility_tier, credibility_score, verification_status, verification_note
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(raw_hash) DO UPDATE SET {set_clause}
+                ON CONFLICT(event_id) DO UPDATE SET {set_clause}
             """, (
                 summary.event_id,
                 item.raw_hash,
