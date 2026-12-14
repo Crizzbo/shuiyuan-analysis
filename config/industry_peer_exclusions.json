@@ -9,7 +9,9 @@
     "gross_margin_high_pct": 75,
     "dio_healthy_pct": 50,
     "dio_warning_pct": 90,
-    "gross_margin_valid_range_pct": [-100, 100]
+    "gross_margin_valid_range_pct": [-100, 100],
+    "cogs_ratio_说明": "2026-12-14.6 起：典型营业成本率（供应链涨价传导测算用）跟着毛利率走：毛利率区间经财报核对的行业，取同行毛利率中位数换算（1 − 中位数）；未经核对的行业，原值落在区间换算出的营业成本率范围外（容差 cogs_ratio_band_tolerance）时改按区间中点换算，范围内的保留原值。行业目录 industry_catalog_data.py 同步改写",
+    "cogs_ratio_band_tolerance": 0.02
   },
   "peer_metrics": {
     "说明": "2026-12-14.2 起：公司页与规模最接近的同行逐项比较（同行按 SEC 名单的市值名次由近到远，取有官方年报的前 max_peers 家），各项取同行最近一个完整财年年报的中位数，只标高于、低于或持平（相差不超过 equal_tolerance_points 个百分点），不下结论。某项有数的同行少于 min_peers 家时该项不比较。omit_by_industry 列出对该行业没有意义的项。",

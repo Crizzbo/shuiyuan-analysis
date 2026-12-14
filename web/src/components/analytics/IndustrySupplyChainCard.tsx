@@ -100,7 +100,7 @@ export function IndustrySupplyChainCard({
             <span className="text-xs font-bold text-[var(--text-primary)]">🔗 产业链上下游与议价裁决</span>
             {eco && (
               <span className="text-xs font-mono px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
-                Hall 加价率 {formatMultiple(eco.typical_markup_ratio, { digits: 2 })}
+                Hall 加价率 {formatMultiple(eco.typical_markup_ratio, { digits: 2 })}（经验值）
               </span>
             )}
           </div>

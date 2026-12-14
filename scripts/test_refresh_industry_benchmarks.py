@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from refresh_industry_benchmarks import UNVERIFIED_ZH, compute_update, percentile, render  # noqa: E402
+from refresh_industry_benchmarks import UNVERIFIED_ZH, compute_update, percentile, render, render_catalog  # noqa: E402
 
 RULES = json.loads((ROOT / "config" / "industry_peer_exclusions.json").read_text(encoding="utf-8"))["knowledge_benchmarks"]
 KB = ROOT / "data" / "industry_knowledge"
@@ -53,7 +53,7 @@ class TestComputeUpdate(unittest.TestCase):
         self.assertTrue(src["gross_margin"]["verified"])
         self.assertEqual(src["gross_margin"]["sample_n"], 9)
         self.assertIn("2025 财年", src["gross_margin"]["basis_zh"])
-        self.assertEqual(new["economic_structure"]["typical_cogs_ratio"], 0.7)  # 其他字段不动
+        self.assertEqual(new["economic_structure"]["typical_markup_ratio"], 1.1)  # 其他字段不动（成本率另有测试）
 
     def test_too_few_samples_keeps_handwritten_and_marks_unverified(self) -> None:
         new = compute_update(_profile(), _rows(7), RULES, "2026-12-14")
@@ -71,6 +71,42 @@ class TestComputeUpdate(unittest.TestCase):
         rows = _rows(8) + [{"ticker": "BAD", "fiscal_year": 2025, "gross_margin_pct": -4270.0, "dio_days": None}]
         new = compute_update(_profile(), rows, RULES, "2026-12-14")
         self.assertNotIn("BAD", new["benchmark_source"]["gross_margin"]["tickers"])
+
+
+class TestCogsRatioFollowsGrossMargin(unittest.TestCase):
+    def test_verified_margin_sets_cogs_from_median(self) -> None:
+        new = compute_update(_profile(), _rows(9), RULES, "2026-12-14")  # 毛利率 30..38，中位数 34
+        self.assertEqual(new["economic_structure"]["typical_cogs_ratio"], 0.66)
+        self.assertTrue(new["benchmark_source"]["cogs_ratio"]["verified"])
+
+    def test_unverified_keeps_value_inside_band(self) -> None:
+        new = compute_update(_profile(), _rows(3), RULES, "2026-12-14")  # 区间 15%~45% → 成本率 0.55~0.85
+        self.assertEqual(new["economic_structure"]["typical_cogs_ratio"], 0.7)
+        self.assertFalse(new["benchmark_source"]["cogs_ratio"]["verified"])
+
+    def test_unverified_outside_band_moves_to_band_midpoint(self) -> None:
+        prof = _profile()
+        prof["economic_structure"]["typical_cogs_ratio"] = 0.40  # 航空国防、餐饮那类自相矛盾
+        new = compute_update(prof, _rows(3), RULES, "2026-12-14")
+        self.assertEqual(new["economic_structure"]["typical_cogs_ratio"], 0.70)
+        again = compute_update(new, _rows(3), RULES, "2026-12-14")  # 再算一遍不再变
+        self.assertEqual(again["economic_structure"], new["economic_structure"])
+
+    def test_every_industry_cogs_ratio_agrees_with_band(self) -> None:
+        tol = RULES["cogs_ratio_band_tolerance"]
+        for p in sorted(KB.glob("*.json")):
+            econ = json.loads(p.read_text(encoding="utf-8"))["economic_structure"]
+            lo, hi = econ["typical_gross_margin_range"]
+            self.assertTrue(1 - hi - tol <= econ["typical_cogs_ratio"] <= 1 - lo + tol, p.stem)
+
+    def test_catalog_rewrite_touches_only_that_industry(self) -> None:
+        text = ('"a": IndustryMappingRecord(\n    typical_cogs_ratio=0.50,\n    typical_markup_ratio=1.10,\n),\n'
+                '"b": IndustryMappingRecord(\n    typical_cogs_ratio=0.60,\n    typical_markup_ratio=1.20,\n),\n')
+        out = render_catalog(text, {"b": 0.66})
+        self.assertIn("typical_cogs_ratio=0.50", out)
+        self.assertIn("typical_cogs_ratio=0.66", out)
+        with self.assertRaises(ValueError):
+            render_catalog(text, {"c": 0.1})
 
 
 class TestRenderKeepsLayout(unittest.TestCase):

@@ -24,6 +24,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 UNVERIFIED_ZH = "未经财报核对（样本不足）"
+# 这几项 SEC 年报汇总数据里没有可比的数，只能按经验设定
+HAND_SET_ZH = "加价率、研发资本化上限、大客户集中度红线、债务契约缓冲为经验值，未经财报核对"
 
 
 def percentile(values: List[float], pct: float) -> float:
@@ -116,8 +118,23 @@ def compute_update(profile: Dict[str, Any], rows: List[Dict[str, Any]], rules: D
         }
     else:
         source["inventory"] = {"verified": False, "sample_n": len(dio_rows), "basis_zh": UNVERIFIED_ZH}
+    source["cogs_ratio"] = _update_cogs_ratio(out["economic_structure"], source["gross_margin"], rules, year_zh)
+    source["hand_set_zh"] = HAND_SET_ZH
     out["benchmark_source"] = source
     return out
+
+
+def _update_cogs_ratio(econ: Dict[str, Any], gm_source: Dict[str, Any], rules: Dict[str, Any], year_zh: str) -> Dict[str, Any]:
+    """典型营业成本率跟毛利率走（规则见 knowledge_benchmarks.cogs_ratio_说明），就地改 econ，返回来源说明。"""
+    if gm_source.get("verified"):
+        econ["typical_cogs_ratio"] = round(1.0 - gm_source["median_pct"] / 100.0, 2)
+        return {"verified": True, "basis_zh": f"同行 {gm_source['sample_n']} 家 {year_zh} 财年年报毛利率中位数换算"}
+    lo, hi = econ["typical_gross_margin_range"]
+    tol = float(rules["cogs_ratio_band_tolerance"])
+    cogs = float(econ["typical_cogs_ratio"])
+    if not (1.0 - hi - tol <= cogs <= 1.0 - lo + tol):
+        econ["typical_cogs_ratio"] = round(1.0 - (lo + hi) / 2.0, 2)
+    return {"verified": False, "basis_zh": "未经财报核对，与毛利率参考区间保持一致"}
 
 
 def render(original_text: str, new: Dict[str, Any]) -> str:
@@ -127,6 +144,9 @@ def render(original_text: str, new: Dict[str, Any]) -> str:
     lo, hi = new["economic_structure"]["typical_gross_margin_range"]
     rails = new["financial_guardrails"]
     text = re.sub(r'("typical_gross_margin_range":\s*)\[[^\]]*\]', lambda m: f"{m.group(1)}[{lo:.2f}, {hi:.2f}]", original_text, count=1)
+    cogs = new["economic_structure"].get("typical_cogs_ratio")
+    if cogs is not None:
+        text = re.sub(r'("typical_cogs_ratio":\s*)[-0-9.]+', lambda m: f"{m.group(1)}{cogs:.2f}", text, count=1)
     for key in ("dio_healthy_days", "dio_warning_days"):
         text = re.sub(rf'("{key}":\s*)[-0-9.]+', lambda m, k=key: f"{m.group(1)}{float(rails[k]):.1f}", text, count=1)
     block = json.dumps(new["benchmark_source"], ensure_ascii=False, indent=2).replace("\n", "\n  ")
@@ -143,6 +163,18 @@ def render(original_text: str, new: Dict[str, Any]) -> str:
     return text
 
 
+def render_catalog(catalog_text: str, cogs_by_industry: Dict[str, float]) -> str:
+    """行业目录（industry_catalog_data.py）里各行业的营业成本率与知识库同步，只改这一个数。"""
+    import re
+
+    for industry_id, cogs in cogs_by_industry.items():
+        pattern = re.compile(rf'("{re.escape(industry_id)}":\s*IndustryMappingRecord\((?:(?!IndustryMappingRecord\().)*?typical_cogs_ratio=)[-0-9.]+', re.S)
+        catalog_text, n = pattern.subn(lambda m, c=cogs: f"{m.group(1)}{c:.2f}", catalog_text, count=1)
+        if n != 1:
+            raise ValueError(f"行业目录里找不到 {industry_id} 的营业成本率")
+    return catalog_text
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dry-run", action="store_true")
@@ -150,6 +182,7 @@ def main() -> int:
     rules = json.loads((ROOT / "config" / "industry_peer_exclusions.json").read_text(encoding="utf-8"))["knowledge_benchmarks"]
     data_dir = ROOT / "data"
     today = date.today().isoformat()
+    cogs_by_industry: Dict[str, float] = {}
     for path in sorted((data_dir / "industry_knowledge").glob("*.json")):
         profile = json.loads(path.read_text(encoding="utf-8"))
         rows = collect_samples(data_dir, path.stem, int(rules["max_members"]))
@@ -157,7 +190,8 @@ def main() -> int:
         old_gm = profile["economic_structure"]["typical_gross_margin_range"]
         new_gm = new["economic_structure"]["typical_gross_margin_range"]
         old_r, new_r = profile["financial_guardrails"], new["financial_guardrails"]
-        print(f"{path.stem:22} 毛利率 {old_gm} -> {new_gm} ({new['benchmark_source']['gross_margin']['basis_zh']}); "
+        cogs_by_industry[path.stem] = new["economic_structure"]["typical_cogs_ratio"]
+        print(f"{path.stem:22} 成本率 {profile['economic_structure']['typical_cogs_ratio']} -> {cogs_by_industry[path.stem]}; 毛利率 {old_gm} -> {new_gm} ({new['benchmark_source']['gross_margin']['basis_zh']}); "
               f"存货 {old_r.get('dio_healthy_days')}/{old_r.get('dio_warning_days')} -> "
               f"{new_r.get('dio_healthy_days')}/{new_r.get('dio_warning_days')} ({new['benchmark_source']['inventory']['basis_zh']})")
         if not args.dry_run:
@@ -165,6 +199,12 @@ def main() -> int:
             crlf = b"\r\n" in raw
             text = render(raw.decode("utf-8").replace("\r\n", "\n"), new)
             path.write_bytes((text.replace("\n", "\r\n") if crlf else text).encode("utf-8"))
+    if not args.dry_run:
+        catalog = ROOT / "financial_core" / "engines" / "industry_catalog_data.py"
+        raw = catalog.read_bytes()
+        crlf = b"\r\n" in raw
+        text = render_catalog(raw.decode("utf-8").replace("\r\n", "\n"), cogs_by_industry)
+        catalog.write_bytes((text.replace("\n", "\r\n") if crlf else text).encode("utf-8"))
     return 0
 
 
