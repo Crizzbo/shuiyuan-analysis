@@ -351,6 +351,8 @@ class ConversionStartSameBasis(unittest.TestCase):
             self.skipTest("本地没有默克的 SEC 底账")
         params = copy.deepcopy(load_valuation_params())
         params["growth"]["conversion_start_after_owner_adjustments"] = enabled
+        # 本组用默克最近四季被一次性费用压低的利润作例子；盈利锚改用年报的开关另见 test_ttm_earnings_anchor
+        params["financial_basis"]["ttm_earnings_anchor_fallback"]["enabled"] = False
         as_of = "2026-12-11T21:00:00Z"
         quote = {"price": 139.17, "raw_price": 139.17, "is_valid": True, "market": "US", "currency": "USD",
                  "timestamp_iso": as_of, "staleness_status": "fresh", "data_status": "VERIFIED"}
