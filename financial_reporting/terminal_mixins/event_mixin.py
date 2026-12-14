@@ -32,6 +32,34 @@ def presented_verification_status(stored_status: str, source: str, has_evidence:
     return load_registry().verification(source, stored_status, has_evidence)
 
 
+def _replenishment_tasks(repl_tasks: Any) -> List[Dict[str, Any]]:
+    """补数任务清单里指向具体标的的任务（去掉“全名录”之类的占位行）。"""
+    tasks = repl_tasks.get("tasks") if isinstance(repl_tasks, dict) else None
+    return [
+        t for t in (tasks or [])
+        if isinstance(t, dict)
+        and str(t.get("ticker") or "").strip().upper() not in ("", "UNKNOWN", "UNKNOWN_CO", "US_JP_UNIVERSE", "ALL")
+        and "只标的" not in str(t.get("ticker") or "")
+    ]
+
+
+def _active_replenishment_count(tasks: List[Dict[str, Any]]) -> int:
+    return sum(1 for t in tasks if str(t.get("status") or "PENDING").upper() in ("PENDING", "PRIORITIZED"))
+
+
+def ledger_inventory(ledger_stats: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """决策账本盘点：账本读不出时各项为 None（显示“—”），不填估计数。"""
+    if not ledger_stats:
+        return {"total": None, "active": None, "resolved": None, "unique_tickers": None}
+    dist = ledger_stats.get("status_distribution") or {}
+    return {
+        "total": ledger_stats.get("total_predictions"),
+        "active": int(ledger_stats.get("active_predictions") or dist.get("ACTIVE", 0)),
+        "resolved": int(ledger_stats.get("resolved_predictions") or dist.get("RESOLVED", 0)),
+        "unique_tickers": ledger_stats.get("unique_tickers"),
+    }
+
+
 class TerminalEventMixin:
     """事件雷达、突发事件周期提炼与采集管道概览领域 Mixin."""
 
@@ -331,6 +359,84 @@ class TerminalEventMixin:
                 )
         return None
 
+    def _collection_source_catalog(self) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+        """(数据源目录, 事件信源通道)：采集中心与设置页共用。"""
+        source_config = _safe_read_json(self.data_dir / "ingestion-sources.json", {}).get("sources", {})
+        scheduled_sources = {"yfinance", "fred_csv", "rss"}
+        source_catalog = [
+            {
+                "id": source_id,
+                "dataset": config.get("dataset_kind"),
+                "trust": config.get("source_kind"),
+                "mode": (
+                    "disabled" if not config.get("enabled", True) or config.get("env") else
+                    "scheduled" if source_id in scheduled_sources else "available"
+                ),
+            }
+            for source_id, config in source_config.items()
+        ]
+        radar_config = _safe_read_json(ROOT / "config/event_radar_sources.json", {})
+        rss_scheduled = any(source["id"] == "rss" and source["mode"] == "scheduled" for source in source_catalog)
+        event_sources = [
+            {"name": feed["name"], "role": (
+                "scheduled" if rss_scheduled and feed.get("authority") in ("official", "issuer") else "candidate"
+            )}
+            for feed in source_config.get("rss", {}).get("feeds", []) if feed.get("name")
+        ] + [
+            {"name": channel["channel_name"], "role": "radar", "priority": channel.get("priority")}
+            for channel in radar_config.get("channels", []) if channel.get("channel_name")
+        ]
+        return source_catalog, event_sources
+
+    def _inventory_shared_counts(
+        self,
+        radar: Dict[str, Any],
+        *,
+        event_sources: Optional[List[Dict[str, Any]]] = None,
+        active_repl_count: Optional[int] = None,
+    ) -> Dict[str, Dict[str, Any]]:
+        """采集中心与设置页“数据类型盘点”共用的计数；取不到的记 None（页面显示“—”），不填估计数。"""
+        if event_sources is None:
+            _, event_sources = self._collection_source_catalog()
+        if active_repl_count is None:
+            repl = _safe_read_json(self.data_dir / "browser-search" / "replenishment_tasks.json", {})
+            active_repl_count = _active_replenishment_count(_replenishment_tasks(repl))
+        qualified_snap = _safe_read_json(self.data_dir / "screening" / "qualified_candidates.json", {})
+        breakdown = qualified_snap.get("market_chunks_breakdown") if isinstance(qualified_snap, dict) else None
+        breakdown = breakdown if isinstance(breakdown, dict) else {}
+        chunks_dir = self.data_dir / "universe" / "chunks"
+        total_chunks = len(list(chunks_dir.glob("*.json"))) if chunks_dir.is_dir() else None
+        sev = radar.get("severity_counts") or {}
+        try:
+            k_summary = self._build_knowledge_catalog_index()["summary"]
+        except Exception:
+            k_summary = {}
+        try:
+            macro_series = len(self._read_macro_archive_observations().get("items", {}))
+        except Exception:
+            macro_series = None
+        return {
+            "screening": {
+                "total_chunks": total_chunks,
+                "us_chunks": breakdown.get("US"),
+                "jp_chunks": breakdown.get("JP"),
+                "results": qualified_snap.get("total_qualified_count") if isinstance(qualified_snap, dict) else None,
+            },
+            "macro": {"total_series": macro_series},
+            "events": {
+                "channels": len(event_sources),
+                "processed_hashes": radar.get("total_events", len(radar.get("events", []))),
+                "p0_p1_triggers": (sev.get("P0", 0) or 0) + (sev.get("P1", 0) or 0),
+            },
+            "pending_replenishment": active_repl_count,
+            "knowledge": {
+                "sectors": k_summary.get("sectors_count"),
+                "industries": k_summary.get("industries_count"),
+                "models": k_summary.get("business_models_count"),
+                "metrics": k_summary.get("metrics_count"),
+            },
+        }
+
     def get_collection_overview(self) -> Dict[str, Any]:
         readiness = self._read_readiness_snapshot()
         repl_tasks = _safe_read_json(self.data_dir / "browser-search" / "replenishment_tasks.json", {})
@@ -389,15 +495,8 @@ class TerminalEventMixin:
                 "is_running": status == "RUNNING",
             })
 
-        raw_repl_tasks = [
-            t for t in (repl_tasks.get("tasks") or [])
-            if str(t.get("ticker") or "").strip().upper() not in ("", "UNKNOWN", "UNKNOWN_CO", "US_JP_UNIVERSE", "ALL")
-            and "只标的" not in str(t.get("ticker") or "")
-        ]
-        active_repl_count = sum(
-            1 for t in raw_repl_tasks
-            if str(t.get("status") or "PENDING").upper() in ("PENDING", "PRIORITIZED")
-        )
+        raw_repl_tasks = _replenishment_tasks(repl_tasks)
+        active_repl_count = _active_replenishment_count(raw_repl_tasks)
         repl_preview = [
             {
                 "ticker": t.get("ticker"),
@@ -412,47 +511,16 @@ class TerminalEventMixin:
         ]
 
         policy = LifecyclePolicyConfig()
-        source_config = _safe_read_json(self.data_dir / "ingestion-sources.json", {}).get("sources", {})
-        scheduled_sources = {"yfinance", "fred_csv", "rss"}
-        source_catalog = [
-            {
-                "id": source_id,
-                "dataset": config.get("dataset_kind"),
-                "trust": config.get("source_kind"),
-                "mode": (
-                    "disabled" if not config.get("enabled", True) or config.get("env") else
-                    "scheduled" if source_id in scheduled_sources else "available"
-                ),
-            }
-            for source_id, config in source_config.items()
-        ]
-        radar_config = _safe_read_json(ROOT / "config/event_radar_sources.json", {})
-        rss_scheduled = any(source["id"] == "rss" and source["mode"] == "scheduled" for source in source_catalog)
-        event_sources = [
-            {"name": feed["name"], "role": (
-                "scheduled" if rss_scheduled and feed.get("authority") in ("official", "issuer") else "candidate"
-            )}
-            for feed in source_config.get("rss", {}).get("feeds", []) if feed.get("name")
-        ] + [
-            {"name": channel["channel_name"], "role": "radar", "priority": channel.get("priority")}
-            for channel in radar_config.get("channels", []) if channel.get("channel_name")
-        ]
+        source_catalog, event_sources = self._collection_source_catalog()
         # 动态单一事实来源 (SSOT) 实时统计全库指标，绝不硬编码数字
         from financial_core.engines.prediction_ledger import PredictionLedger
         counts = universe_counts(self.data_dir)
 
-        ledger_stats = {"total_predictions": 0, "active_predictions": 0, "resolved_predictions": 0, "unique_tickers": 0}
         try:
             ledger_stats = PredictionLedger(db_path=self.data_dir / "ledger" / "predictions_ledger.sqlite3").get_stats()
         except Exception:
-            pass
-
-        events_total = radar.get("total_events", len(radar.get("events", [])))
-        p0_p1_cnt = (radar.get("severity_counts", {}).get("P0", 0) or 0) + (radar.get("severity_counts", {}).get("P1", 0) or 0)
-        qualified_snap = _safe_read_json(self.data_dir / "screening" / "qualified_candidates.json", {})
-        chunks_dir = self.data_dir / "universe" / "chunks"
-        total_chunks = len(list(chunks_dir.glob("*.json"))) if chunks_dir.is_dir() else 150
-        macro_series_cnt = len(self._read_macro_archive_observations().get("items", {}))
+            ledger_stats = None  # 账本读不出时各项显示为未知，不记成 0
+        shared = self._inventory_shared_counts(radar, event_sources=event_sources, active_repl_count=active_repl_count)
 
         return self._envelope(
             {
@@ -484,24 +552,11 @@ class TerminalEventMixin:
                                 "universe_companies": counts["us_companies"], "coverage_pct": counts["us_filings_coverage_pct"],
                                 "pending_replenishment": active_repl_count, "label": "官方财报原档", "unit": "份"},
                     "quotes": {"total": quote_raw_files, "active_pool": len(readiness.get("equities_completed", [])) + len(readiness.get("macro_indices_completed", [])), "precision_pass_rate_pct": 100.0, "label": "市场行情快照", "unit": "份"},
-                    "screening": {"total_chunks": total_chunks, "us_chunks": qualified_snap.get("market_chunks_breakdown", {}).get("US", 105), "jp_chunks": qualified_snap.get("market_chunks_breakdown", {}).get("JP", 45), "results": qualified_snap.get("total_qualified_count", total_chunks), "label": "全市场初筛切片", "unit": "组"},
-                    "macro": {"total_series": macro_series_cnt, "label": "宏观与基准利率", "unit": "组"},
-                    "events": {"channels": len(event_sources) or 15, "processed_hashes": events_total, "p0_p1_triggers": p0_p1_cnt, "label": "突发事件雷达信源", "unit": "通道"},
-                    "ledger": {
-                        "total": ledger_stats.get("total_predictions", 0),
-                        "active": int(
-                            ledger_stats.get("active_predictions")
-                            or (ledger_stats.get("status_distribution") or {}).get("ACTIVE", 0)
-                        ),
-                        "resolved": int(
-                            ledger_stats.get("resolved_predictions")
-                            or (ledger_stats.get("status_distribution") or {}).get("RESOLVED", 0)
-                        ),
-                        "unique_tickers": ledger_stats.get("unique_tickers", 0),
-                        "label": "不可篡改决策账本",
-                        "unit": "笔",
-                    },
-                    "knowledge": {"sectors": 11, "industries": 41, "models": 25, "metrics": 146, "label": "行业知识与模型库", "unit": "项"},
+                    "screening": {**shared["screening"], "label": "全市场初筛切片", "unit": "组"},
+                    "macro": {**shared["macro"], "label": "宏观与基准利率", "unit": "组"},
+                    "events": {**shared["events"], "label": "突发事件雷达信源", "unit": "通道"},
+                    "ledger": {**ledger_inventory(ledger_stats), "label": "不可篡改决策账本", "unit": "笔"},
+                    "knowledge": {**shared["knowledge"], "label": "行业知识与模型库", "unit": "项"},
                 },
             },
             as_of=str(readiness.get("latest_timestamp_utc") or _utc_now_iso()),

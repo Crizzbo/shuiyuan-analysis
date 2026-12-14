@@ -8,7 +8,7 @@ import {
   TrendUpIcon,
   ZapIcon,
 } from '../common'
-import { formatNumber, formatPct, roundTo } from '../../utils/format'
+import { MISSING_VALUE, formatNumber, formatPct, roundTo } from '../../utils/format'
 
 interface DataInventoryOverviewProps {
   overview: CollectionOverviewData | null
@@ -36,15 +36,18 @@ export function DataInventoryOverview({
   const filingsTotal = inventory?.filings?.universe_companies ?? 0
   const filingsCovPct = filingsTotal > 0 ? roundTo((filingsCovered / filingsTotal) * 100, 1) : 0
 
-  const screeningTotal = inventory?.screening?.total_chunks ?? 0
-  const usChunks = inventory?.screening?.us_chunks ?? 0
-  const jpChunks = inventory?.screening?.jp_chunks ?? 0
-  const usScreenPct = screeningTotal > 0 ? roundTo((usChunks / screeningTotal) * 100, 1) : 0
-  const jpScreenPct = screeningTotal > 0 ? roundTo((jpChunks / screeningTotal) * 100, 1) : 0
+  // 后端取不到真实数时为 null，显示“—”，进度条按 0 画
+  const screeningTotal = inventory?.screening?.total_chunks ?? null
+  const usChunks = inventory?.screening?.us_chunks ?? null
+  const jpChunks = inventory?.screening?.jp_chunks ?? null
+  const usScreenPct = screeningTotal && usChunks != null ? roundTo((usChunks / screeningTotal) * 100, 1) : 0
+  const jpScreenPct = screeningTotal && jpChunks != null ? roundTo((jpChunks / screeningTotal) * 100, 1) : 0
 
-  const ledgerTotal = inventory?.ledger?.total ?? 0
-  const ledgerActive = inventory?.ledger?.active ?? 0
-  const ledgerActivePct = ledgerTotal > 0 ? roundTo((ledgerActive / ledgerTotal) * 100, 1) : 0
+  const ledgerTotal = inventory?.ledger?.total ?? null
+  const ledgerActive = inventory?.ledger?.active ?? null
+  const ledgerActivePct = ledgerTotal && ledgerActive != null ? roundTo((ledgerActive / ledgerTotal) * 100, 1) : 0
+  const macroSeries = inventory?.macro?.total_series ?? null
+  const knowledgeModels = inventory?.knowledge?.models ?? null
 
   return (
     <div className="space-y-2.5">
@@ -149,11 +152,11 @@ export function DataInventoryOverview({
               <div
                 className="bg-emerald-500 h-full rounded-full transition-all"
                 style={{ width: `${inventory?.quotes?.precision_pass_rate_pct ?? 0}%` }}
-                title={`交易时钟核验通过率: ${inventory?.quotes?.precision_pass_rate_pct ?? 0}%`}
+                title={`交易时钟核验通过率: ${formatPct(inventory?.quotes?.precision_pass_rate_pct)}`}
               />
             </div>
             <div className="flex flex-wrap justify-between items-center gap-x-2 text-xs font-mono text-[var(--text-muted)] [&>span]:whitespace-nowrap">
-              <span className="text-emerald-700 dark:text-emerald-300 font-bold">{hasInv ? `${inventory?.quotes?.precision_pass_rate_pct ?? 0}%` : '--'} 达标</span>
+              <span className="text-emerald-700 dark:text-emerald-300 font-bold">{hasInv ? formatPct(inventory?.quotes?.precision_pass_rate_pct) : '--'} 达标</span>
               <span>{hasInv ? (inventory?.quotes?.active_pool ?? 0) : '--'} 重点监控标的</span>
             </div>
           </div>
@@ -166,7 +169,7 @@ export function DataInventoryOverview({
             <span className="truncate">趋势与形态初筛结果</span>
           </div>
           <div className="text-xl font-black font-mono text-indigo-700 dark:text-indigo-300 leading-tight">
-            {hasInv ? screeningTotal : '--'}
+            {hasInv ? formatNumber(screeningTotal) : '--'}
           </div>
           {/* 动态切片分布进度条 */}
           <div className="space-y-1">
@@ -174,17 +177,17 @@ export function DataInventoryOverview({
               <div
                 className="bg-indigo-500 h-full transition-all"
                 style={{ width: `${usScreenPct}%` }}
-                title={`美股分组: ${usChunks} (${formatPct(usScreenPct)})`}
+                title={`美股分组: ${formatNumber(usChunks)} (${formatPct(usScreenPct)})`}
               />
               <div
                 className="bg-teal-400 h-full transition-all"
                 style={{ width: `${jpScreenPct}%` }}
-                title={`日股分组: ${jpChunks} (${formatPct(jpScreenPct)})`}
+                title={`日股分组: ${formatNumber(jpChunks)} (${formatPct(jpScreenPct)})`}
               />
             </div>
             <div className="flex flex-wrap justify-between items-center gap-x-2 text-xs font-mono text-[var(--text-muted)] [&>span]:whitespace-nowrap">
-              <span className="text-indigo-700 dark:text-indigo-300 font-bold">美股 {hasInv ? usChunks : '--'} 组</span>
-              <span className="text-teal-700 dark:text-teal-300 font-bold">日股 {hasInv ? jpChunks : '--'} 组</span>
+              <span className="text-indigo-700 dark:text-indigo-300 font-bold">美股 {hasInv ? formatNumber(usChunks) : '--'} 组</span>
+              <span className="text-teal-700 dark:text-teal-300 font-bold">日股 {hasInv ? formatNumber(jpChunks) : '--'} 组</span>
             </div>
           </div>
         </div>
@@ -200,15 +203,15 @@ export function DataInventoryOverview({
             <span className="truncate">宏观与基准利率</span>
           </div>
           <div className="text-xl font-black font-mono text-teal-700 dark:text-teal-300 leading-tight">
-            {hasInv ? (inventory?.macro?.total_series ?? 0) : '--'}
+            {hasInv ? formatNumber(macroSeries) : '--'}
           </div>
           {/* 进度条与序列就绪 */}
           <div className="space-y-1">
             <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
-              <div className="bg-teal-500 h-full rounded-full transition-all" style={{ width: `${hasInv && (inventory?.macro?.total_series ?? 0) > 0 ? 100 : 0}%` }} title={`核心利率序列就绪: ${inventory?.macro?.total_series ?? 0}`} />
+              <div className="bg-teal-500 h-full rounded-full transition-all" style={{ width: `${hasInv && (macroSeries ?? 0) > 0 ? 100 : 0}%` }} title={`核心利率序列就绪: ${formatNumber(macroSeries)}`} />
             </div>
             <div className="flex flex-wrap justify-between items-center gap-x-2 text-xs font-mono text-[var(--text-muted)] [&>span]:whitespace-nowrap">
-              <span className="text-teal-700 dark:text-teal-300 font-bold">{hasInv ? `${inventory?.macro?.total_series ?? 0} 序列` : '--'} 就绪</span>
+              <span className="text-teal-700 dark:text-teal-300 font-bold">{hasInv ? `${formatNumber(macroSeries)} 序列` : '--'} 就绪</span>
               <span>通胀保值债与利差</span>
             </div>
           </div>
@@ -254,17 +257,17 @@ export function DataInventoryOverview({
               <div
                 className="bg-cyan-500 h-full transition-all"
                 style={{ width: `${ledgerActivePct}%` }}
-                title={`活跃跟踪: ${ledgerActive} (${formatPct(ledgerActivePct)})`}
+                title={`活跃跟踪: ${formatNumber(ledgerActive)} (${formatPct(ledgerActivePct)})`}
               />
               <div
                 className="bg-indigo-400 h-full transition-all"
-                style={{ width: `${roundTo(Math.max(0, 100 - ledgerActivePct), 1)}%` }}
-                title={`结案复盘: ${inventory?.ledger?.resolved ?? 0}`}
+                style={{ width: `${ledgerTotal ? roundTo(Math.max(0, 100 - ledgerActivePct), 1) : 0}%` }}
+                title={`结案复盘: ${formatNumber(inventory?.ledger?.resolved)}`}
               />
             </div>
             <div className="flex flex-wrap justify-between items-center gap-x-2 text-xs font-mono text-[var(--text-muted)] [&>span]:whitespace-nowrap">
-              <span className="text-cyan-700 dark:text-cyan-300 font-bold">{hasInv ? `${formatPct(ledgerActivePct)} 活跃` : '载入中'}</span>
-              <span>{hasInv ? (inventory?.ledger?.unique_tickers ?? 0) : '--'} 标的</span>
+              <span className="text-cyan-700 dark:text-cyan-300 font-bold">{hasInv ? `${ledgerTotal ? formatPct(ledgerActivePct) : MISSING_VALUE} 活跃` : '载入中'}</span>
+              <span>{hasInv ? formatNumber(inventory?.ledger?.unique_tickers) : '--'} 标的</span>
             </div>
           </div>
         </div>
@@ -276,16 +279,16 @@ export function DataInventoryOverview({
             <span className="truncate">行业知识库</span>
           </div>
           <div className="text-xl font-black font-mono text-violet-700 dark:text-violet-300 leading-tight">
-            {hasInv ? (inventory?.knowledge?.models ?? 0) : '--'} <span className="text-xs font-normal">模型</span>
+            {hasInv ? formatNumber(knowledgeModels) : '--'} <span className="text-xs font-normal">模型</span>
           </div>
           {/* 进度条与覆盖度 */}
           <div className="space-y-1">
             <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
-              <div className="bg-violet-500 h-full rounded-full transition-all" style={{ width: `${hasInv && (inventory?.knowledge?.models ?? 0) > 0 ? 100 : 0}%` }} title={`已装配模型: ${inventory?.knowledge?.models ?? 0}`} />
+              <div className="bg-violet-500 h-full rounded-full transition-all" style={{ width: `${hasInv && (knowledgeModels ?? 0) > 0 ? 100 : 0}%` }} title={`已装配模型: ${formatNumber(knowledgeModels)}`} />
             </div>
             <div className="flex flex-wrap justify-between items-center gap-x-2 text-xs font-mono text-[var(--text-muted)] [&>span]:whitespace-nowrap">
-              <span className="text-violet-700 dark:text-violet-300 font-bold">{hasInv ? (inventory?.knowledge?.industries ?? 0) : '--'} 细分行业</span>
-              <span>{hasInv ? (inventory?.knowledge?.metrics ?? 0) : '--'} 指标</span>
+              <span className="text-violet-700 dark:text-violet-300 font-bold">{hasInv ? formatNumber(inventory?.knowledge?.industries) : '--'} 细分行业</span>
+              <span>{hasInv ? formatNumber(inventory?.knowledge?.metrics) : '--'} 指标</span>
             </div>
           </div>
         </div>
