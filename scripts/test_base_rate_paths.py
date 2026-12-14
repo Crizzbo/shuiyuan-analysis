@@ -317,5 +317,53 @@ class TestOwnTrailingGrowth(unittest.TestCase):
         self.assertAlmostEqual(old[-1], new[-1])
 
 
+class TestIndustryBiasCorrection(unittest.TestCase):
+    """按行业修正全市场规律（valuation_params.growth.industry_bias_correction，2026-12-14.28 起）。"""
+
+    def _run(self, enabled, table, industry_id="software", own=()):
+        from unittest.mock import patch
+        import copy
+
+        params = copy.deepcopy(vcb.load_valuation_params())
+        params["growth"]["industry_bias_correction"] = {"enabled": enabled, "by_industry": table}
+        params["growth"]["own_trailing_growth"] = {"industries": list(own)}
+        diags = []
+        with patch.object(vcb, "load_valuation_params", return_value=params):
+            out = _scenarios(rev_cagr=0.10, diagnostics=diags, industry_id=industry_id)
+        return out, diags
+
+    def test_negative_correction_raises_all_scenarios_equally(self):
+        old, _ = self._run(False, {"software": -0.02})
+        new, diags = self._run(True, {"software": -0.02})
+        for s in ("conservative", "base", "optimistic"):
+            self.assertAlmostEqual(new["growth_drivers"][s]["revenue_growth"][0] - old["growth_drivers"][s]["revenue_growth"][0], 0.02, places=4)
+        self.assertTrue(any("按行业修正历史规律" in d and "上调 2.0" in d for d in diags))
+        main = next(d for d in diags if d.startswith("增长路径按官方年报历史规律"))
+        old_main = next(d for d in self._run(False, {})[1] if d.startswith("增长路径按官方年报历史规律"))
+        self.assertEqual(main.split("；")[0], old_main.split("；")[0])  # 主说明仍给全市场规律的原值
+
+    def test_other_industries_and_own_trailing_unchanged(self):
+        old, _ = self._run(False, {}, industry_id="general")
+        new, _ = self._run(True, {"software": -0.02}, industry_id="general")
+        self.assertEqual(old["growth_drivers"], new["growth_drivers"])
+        a, _ = self._run(True, {}, industry_id="telecom", own=["telecom"])
+        b, _ = self._run(True, {"telecom": -0.02}, industry_id="telecom", own=["telecom"])
+        self.assertEqual(a["growth_drivers"], b["growth_drivers"])
+
+    def test_evidence_file_matches_applied_table(self):
+        import json
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1]
+        evidence = json.loads((root / "config" / "industry_param_evidence.json").read_text(encoding="utf-8"))
+        applied = {k: v["growth"]["applied_correction"] for k, v in evidence["industries"].items()
+                   if v["growth"].get("applied_correction")}
+        from financial_core.engines.valuation_params import load_base_valuation_params
+
+        table = load_base_valuation_params()["growth"]["industry_bias_correction"]["by_industry"]
+        self.assertEqual(applied, table)
+        self.assertTrue(all(abs(v) <= 0.02 for v in table.values()))
+
+
 if __name__ == "__main__":
     unittest.main()

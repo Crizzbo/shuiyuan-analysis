@@ -1,0 +1,1434 @@
+{
+ "version": "2026-12-14.1",
+ "generated_on": "2026-12-14",
+ "说明": "按行业检验估值参数的依据，由 scripts/calibrate_industry_params.py 从 SEC 官方 XBRL 年报生成，勿手改。",
+ "source": "SEC EDGAR companyfacts（data/official_filings/sec/），608 家公司；行业按系统行业归类",
+ "method": {
+  "growth": "全市场历史规律表用到本行业时的偏差（预测减实际，百分点/年）。留出检验：基准年 ≤ 2016 统计、之后检验；至少 5 家公司、两段时期偏差同向、检验误差下降至少 0.25 个百分点才采用；采用值 = 全部基准年偏差 × 公司数 ÷ (公司数 + 10)，不超过 ±2 个百分点",
+  "volatility": "每家公司营收逐年变化与营业利润率的波动（标准差）、营收单年下滑超过 10% 的年份占比，取行业中位；下滑年份占比不低于 15% 且利润率波动不低于 8 个百分点视为数据上的周期行业"
+ },
+ "survivorship_note": "样本只含至今仍在申报的公司，退市失败的公司不在其中；高增长行业的幸存者偏差更大，修正值因此设上限。",
+ "industries": {
+  "aerospace_defense": {
+   "sec_companies": 13,
+   "sample_tickers": [
+    "AXON",
+    "BA",
+    "GD",
+    "GE",
+    "HEI",
+    "HII",
+    "HWM",
+    "LHX",
+    "LMT",
+    "NOC",
+    "RTX",
+    "TDG"
+   ],
+   "growth": {
+    "companies": 12,
+    "sample_pairs": 123,
+    "test_pairs": 46,
+    "train_bias_pp": -1.41,
+    "test_bias_pp": -0.39,
+    "test_mae_pp": 4.05,
+    "test_mae_corrected_pp": 4.3,
+    "full_sample_bias_pp": 0.97,
+    "same_direction": true,
+    "applied_correction": 0.0,
+    "verdict": "不修正：修正后检验误差没有明显下降"
+   },
+   "volatility": {
+    "companies": 12,
+    "revenue_change_volatility_pp": 13.3,
+    "operating_margin_volatility_pp": 3.6,
+    "revenue_drop_over_10pct_share": 0.06,
+    "data_says_cyclical": false
+   }
+  },
+  "asset_management": {
+   "sec_companies": 27,
+   "sample_tickers": [
+    "AMP",
+    "APO",
+    "ARES",
+    "BAM",
+    "BEN",
+    "BLK",
+    "BN",
+    "BNY",
+    "BX",
+    "CBOE",
+    "CME",
+    "COIN"
+   ],
+   "growth": {
+    "companies": 22,
+    "sample_pairs": 205,
+    "test_pairs": 84,
+    "train_bias_pp": -2.14,
+    "test_bias_pp": -1.83,
+    "test_mae_pp": 4.66,
+    "test_mae_corrected_pp": 3.84,
+    "full_sample_bias_pp": -0.39,
+    "same_direction": true,
+    "applied_correction": -0.0027,
+    "verdict": "采用修正"
+   },
+   "volatility": {
+    "companies": 11,
+    "revenue_change_volatility_pp": 12.5,
+    "operating_margin_volatility_pp": 8.5,
+    "revenue_drop_over_10pct_share": 0.06,
+    "data_says_cyclical": false
+   }
+  },
+  "autos": {
+   "sec_companies": 6,
+   "sample_tickers": [
+    "APTV",
+    "F",
+    "GM",
+    "RACE",
+    "TM",
+    "TSLA"
+   ],
+   "growth": {
+    "companies": 6,
+    "sample_pairs": 49,
+    "test_pairs": 23,
+    "train_bias_pp": 1.46,
+    "test_bias_pp": -5.02,
+    "test_mae_pp": 5.02,
+    "test_mae_corrected_pp": 5.51,
+    "full_sample_bias_pp": -0.06,
+    "same_direction": false,
+    "applied_correction": 0.0,
+    "verdict": "不修正：训练期与检验期偏差方向相反、修正后检验误差没有明显下降"
+   },
+   "volatility": {
+    "companies": 6,
+    "revenue_change_volatility_pp": 10.4,
+    "operating_margin_volatility_pp": 3.8,
+    "revenue_drop_over_10pct_share": 0.06,
+    "data_says_cyclical": false
+   }
+  },
+  "banks": {
+   "sec_companies": 31,
+   "sample_tickers": [
+    "AXP",
+    "BAC",
+    "BBVA",
+    "BMO",
+    "BNS",
+    "C",
+    "CFG",
+    "COF",
+    "FITB",
+    "GS",
+    "HBAN",
+    "HDB"
+   ],
+   "growth": {
+    "companies": 27,
+    "sample_pairs": 227,
+    "test_pairs": 98,
+    "train_bias_pp": -0.2,
+    "test_bias_pp": -2.26,
+    "test_mae_pp": 3.55,
+    "test_mae_corrected_pp": 3.59,
+    "full_sample_bias_pp": 0.23,
+    "same_direction": true,
+    "applied_correction": 0.0,
+    "verdict": "不修正：修正后检验误差没有明显下降"
+   },
+   "volatility": {
+    "companies": 6,
+    "revenue_change_volatility_pp": 8.9,
+    "operating_margin_volatility_pp": 7.4,
+    "revenue_drop_over_10pct_share": 0.06,
+    "data_says_cyclical": false
+   }
+  },
+  "biotech": {
+   "sec_companies": 10,
+   "sample_tickers": [
+    "ALNY",
+    "AMGN",
+    "BIIB",
+    "GILD",
+    "ILMN",
+    "INCY",
+    "MRNA",
+    "NBIX",
+    "REGN",
+    "VRTX"
+   ],
+   "growth": {
+    "companies": 9,
+    "sample_pairs": 73,
+    "test_pairs": 31,
+    "train_bias_pp": -6.89,
+    "test_bias_pp": -2.48,
+    "test_mae_pp": 4.69,
+    "test_mae_corrected_pp": 4.19,
+    "full_sample_bias_pp": -5.58,
+    "same_direction": true,
+    "applied_correction": -0.02,
+    "verdict": "采用修正"
+   },
+   "volatility": {
+    "companies": 10,
+    "revenue_change_volatility_pp": 55.3,
+    "operating_margin_volatility_pp": 106.0,
+    "revenue_drop_over_10pct_share": 0.1,
+    "data_says_cyclical": false
+   }
+  },
+  "business_services": {
+   "sec_companies": 15,
+   "sample_tickers": [
+    "ADP",
+    "BR",
+    "CPRT",
+    "CTAS",
+    "EFX",
+    "LDOS",
+    "PAYX",
+    "RELX",
+    "ROL",
+    "RSG",
+    "TRI",
+    "VLTO"
+   ],
+   "growth": {
+    "companies": 14,
+    "sample_pairs": 98,
+    "test_pairs": 50,
+    "train_bias_pp": -3.33,
+    "test_bias_pp": -1.85,
+    "test_mae_pp": 2.17,
+    "test_mae_corrected_pp": 2.46,
+    "full_sample_bias_pp": -0.96,
+    "same_direction": true,
+    "applied_correction": 0.0,
+    "verdict": "不修正：修正后检验误差没有明显下降"
+   },
+   "volatility": {
+    "companies": 13,
+    "revenue_change_volatility_pp": 7.8,
+    "operating_margin_volatility_pp": 3.9,
+    "revenue_drop_over_10pct_share": 0.0,
+    "data_says_cyclical": false
+   }
+  },
+  "capital_goods": {
+   "sec_companies": 41,
+   "sample_tickers": [
+    "AER",
+    "AME",
+    "ARRY",
+    "BE",
+    "CAT",
+    "CMI",
+    "DD",
+    "DE",
+    "DOV",
+    "EMR",
+    "ENPH",
+    "ETN"
+   ],
+   "growth": {
+    "companies": 31,
+    "sample_pairs": 274,
+    "test_pairs": 120,
+    "train_bias_pp": 1.46,
+    "test_bias_pp": -2.33,
+    "test_mae_pp": 3.93,
+    "test_mae_corrected_pp": 4.54,
+    "full_sample_bias_pp": 0.87,
+    "same_direction": false,
+    "applied_correction": 0.0,
+    "verdict": "不修正：训练期与检验期偏差方向相反、修正后检验误差没有明显下降"
+   },
+   "volatility": {
+    "companies": 30,
+    "revenue_change_volatility_pp": 13.4,
+    "operating_margin_volatility_pp": 4.1,
+    "revenue_drop_over_10pct_share": 0.1,
+    "data_says_cyclical": false
+   }
+  },
+  "chemicals": {
+   "sec_companies": 12,
+   "sample_tickers": [
+    "ALB",
+    "APD",
+    "CF",
+    "CTVA",
+    "DOW",
+    "ECL",
+    "IFF",
+    "LIN",
+    "LYB",
+    "MOS",
+    "PPG",
+    "SHW"
+   ],
+   "growth": {
+    "companies": 11,
+    "sample_pairs": 89,
+    "test_pairs": 36,
+    "train_bias_pp": 2.82,
+    "test_bias_pp": -1.96,
+    "test_mae_pp": 3.48,
+    "test_mae_corrected_pp": 4.47,
+    "full_sample_bias_pp": 3.01,
+    "same_direction": false,
+    "applied_correction": 0.0,
+    "verdict": "不修正：训练期与检验期偏差方向相反、修正后检验误差没有明显下降"
+   },
+   "volatility": {
+    "companies": 10,
+    "revenue_change_volatility_pp": 25.3,
+    "operating_margin_volatility_pp": 7.7,
+    "revenue_drop_over_10pct_share": 0.08,
+    "data_says_cyclical": false
+   }
+  },
+  "construction": {
+   "sec_companies": 4,
+   "sample_tickers": [
+    "EME",
+    "FIX",
+    "J",
+    "PWR"
+   ],
+   "growth": {
+    "companies": 4,
+    "sample_pairs": 32,
+    "test_pairs": 14,
+    "train_bias_pp": -1.07,
+    "test_bias_pp": -6.21,
+    "test_mae_pp": 8.19,
+    "test_mae_corrected_pp": 8.19,
+    "full_sample_bias_pp": -4.61,
+    "same_direction": true,
+    "applied_correction": 0.0,
+    "verdict": "不修正：公司少于 5 家、修正后检验误差没有明显下降"
+   },
+   "volatility": {
+    "companies": 4,
+    "revenue_change_volatility_pp": 11.1,
+    "operating_margin_volatility_pp": 1.7,
+    "revenue_drop_over_10pct_share": 0.03,
+    "data_says_cyclical": false
+   }
+  },
+  "digital_platforms": {
+   "sec_companies": 7,
+   "sample_tickers": [
+    "BIDU",
+    "GOOGL",
+    "META",
+    "MTCH",
+    "PINS",
+    "RDDT",
+    "SNAP"
+   ],
+   "growth": {
+    "companies": 6,
+    "sample_pairs": 38,
+    "test_pairs": 20,
+    "train_bias_pp": -8.27,
+    "test_bias_pp": -4.28,
+    "test_mae_pp": 4.28,
+    "test_mae_corrected_pp": 4.73,
+    "full_sample_bias_pp": -0.78,
+    "same_direction": true,
+    "applied_correction": 0.0,
+    "verdict": "不修正：修正后检验误差没有明显下降"
+   },
+   "volatility": {
+    "companies": 6,
+    "revenue_change_volatility_pp": 20.6,
+    "operating_margin_volatility_pp": 19.8,
+    "revenue_drop_over_10pct_share": 0.0,
+    "data_says_cyclical": false
+   }
+  },
+  "energy_services": {
+   "sec_companies": 3,
+   "sample_tickers": [
+    "BKR",
+    "HAL",
+    "SLB"
+   ],
+   "growth": {
+    "companies": 3,
+    "sample_pairs": 25,
+    "test_pairs": 11,
+    "train_bias_pp": 12.47,
+    "test_bias_pp": 3.29,
+    "test_mae_pp": 4.21,
+    "test_mae_corrected_pp": 2.41,
+    "full_sample_bias_pp": 7.97,
+    "same_direction": true,
+    "applied_correction": 0.0,
+    "verdict": "不修正：公司少于 5 家"
+   },
+   "volatility": {
+    "companies": 3,
+    "revenue_change_volatility_pp": 17.2,
+    "operating_margin_volatility_pp": 15.1,
+    "revenue_drop_over_10pct_share": 0.22,
+    "data_says_cyclical": true
+   }
+  },
+  "equity_reit": {
+   "sec_companies": 28,
+   "sample_tickers": [
+    "AMT",
+    "ARE",
+    "BXP",
+    "CCI",
+    "CPT",
+    "DLR",
+    "DOC",
+    "EQIX",
+    "ESS",
+    "EXR",
+    "FRT",
+    "HST"
+   ],
+   "growth": {
+    "companies": 28,
+    "sample_pairs": 206,
+    "test_pairs": 88,
+    "train_bias_pp": -0.31,
+    "test_bias_pp": -1.16,
+    "test_mae_pp": 3.41,
+    "test_mae_corrected_pp": 3.43,
+    "full_sample_bias_pp": -0.74,
+    "same_direction": true,
+    "applied_correction": 0.0,
+    "verdict": "不修正：修正后检验误差没有明显下降"
+   },
+   "volatility": {
+    "companies": 18,
+    "revenue_change_volatility_pp": 9.5,
+    "operating_margin_volatility_pp": 6.2,
+    "revenue_drop_over_10pct_share": 0.0,
+    "data_says_cyclical": false
+   }
+  },
+  "food_beverage": {
+   "sec_companies": 19,
+   "sample_tickers": [
+    "ADM",
+    "BG",
+    "BUD",
+    "CELH",
+    "DEO",
+    "GIS",
+    "HRL",
+    "HSY",
+    "KDP",
+    "KHC",
+    "KO",
+    "MDLZ"
+   ],
+   "growth": {
+    "companies": 17,
+    "sample_pairs": 154,
+    "test_pairs": 68,
+    "train_bias_pp": 2.33,
+    "test_bias_pp": -2.74,
+    "test_mae_pp": 3.52,
+    "test_mae_corrected_pp": 4.15,
+    "full_sample_bias_pp": 1.42,
+    "same_direction": false,
+    "applied_correction": 0.0,
+    "verdict": "不修正：训练期与检验期偏差方向相反、修正后检验误差没有明显下降"
+   },
+   "volatility": {
+    "companies": 16,
+    "revenue_change_volatility_pp": 8.8,
+    "operating_margin_volatility_pp": 4.3,
+    "revenue_drop_over_10pct_share": 0.03,
+    "data_says_cyclical": false
+   }
+  },
+  "general": {
+   "sec_companies": 3,
+   "sample_tickers": [
+    "ATEYY",
+    "HTHIY",
+    "SKYD"
+   ],
+   "growth": {
+    "companies": 0,
+    "sample_pairs": 0,
+    "test_pairs": 0,
+    "verdict": "样本不足"
+   },
+   "volatility": {}
+  },
+  "hardware": {
+   "sec_companies": 28,
+   "sample_tickers": [
+    "AAPL",
+    "ANET",
+    "APH",
+    "CIEN",
+    "COHR",
+    "CSCO",
+    "DELL",
+    "FFIV",
+    "FLEX",
+    "GLW",
+    "GRMN",
+    "HPE"
+   ],
+   "growth": {
+    "companies": 26,
+    "sample_pairs": 240,
+    "test_pairs": 113,
+    "train_bias_pp": -0.03,
+    "test_bias_pp": -0.35,
+    "test_mae_pp": 3.59,
+    "test_mae_corrected_pp": 3.61,
+    "full_sample_bias_pp": 0.79,
+    "same_direction": true,
+    "applied_correction": 0.0,
+    "verdict": "不修正：修正后检验误差没有明显下降"
+   },
+   "volatility": {
+    "companies": 27,
+    "revenue_change_volatility_pp": 13.5,
+    "operating_margin_volatility_pp": 5.0,
+    "revenue_drop_over_10pct_share": 0.06,
+    "data_says_cyclical": false
+   }
+  },
+  "health_services": {
+   "sec_companies": 11,
+   "sample_tickers": [
+    "CAH",
+    "CI",
+    "COR",
+    "CVS",
+    "DGX",
+    "DVA",
+    "HCA",
+    "HSIC",
+    "LH",
+    "MCK",
+    "UHS"
+   ],
+   "growth": {
+    "companies": 11,
+    "sample_pairs": 90,
+    "test_pairs": 40,
+    "train_bias_pp": -2.75,
+    "test_bias_pp": -1.62,
+    "test_mae_pp": 3.26,
+    "test_mae_corrected_pp": 2.29,
+    "full_sample_bias_pp": -0.45,
+    "same_direction": true,
+    "applied_correction": -0.0024,
+    "verdict": "采用修正"
+   },
+   "volatility": {
+    "companies": 10,
+    "revenue_change_volatility_pp": 7.4,
+    "operating_margin_volatility_pp": 1.8,
+    "revenue_drop_over_10pct_share": 0.0,
+    "data_says_cyclical": false
+   }
+  },
+  "household_personal": {
+   "sec_companies": 9,
+   "sample_tickers": [
+    "CHD",
+    "CL",
+    "CLX",
+    "EL",
+    "ELF",
+    "KMB",
+    "KVUE",
+    "PG",
+    "UL"
+   ],
+   "growth": {
+    "companies": 7,
+    "sample_pairs": 66,
+    "test_pairs": 29,
+    "train_bias_pp": 2.09,
+    "test_bias_pp": 0.18,
+    "test_mae_pp": 2.14,
+    "test_mae_corrected_pp": 2.23,
+    "full_sample_bias_pp": 2.36,
+    "same_direction": true,
+    "applied_correction": 0.0,
+    "verdict": "不修正：修正后检验误差没有明显下降"
+   },
+   "volatility": {
+    "companies": 7,
+    "revenue_change_volatility_pp": 6.9,
+    "operating_margin_volatility_pp": 2.7,
+    "revenue_drop_over_10pct_share": 0.06,
+    "data_says_cyclical": false
+   }
+  },
+  "housing_durables": {
+   "sec_companies": 11,
+   "sample_tickers": [
+    "ALLE",
+    "AOS",
+    "CARR",
+    "DHI",
+    "JCI",
+    "LEN",
+    "LII",
+    "MAS",
+    "NVR",
+    "PHM",
+    "TT"
+   ],
+   "growth": {
+    "companies": 10,
+    "sample_pairs": 97,
+    "test_pairs": 40,
+    "train_bias_pp": -2.16,
+    "test_bias_pp": -1.14,
+    "test_mae_pp": 2.93,
+    "test_mae_corrected_pp": 2.65,
+    "full_sample_bias_pp": -0.01,
+    "same_direction": true,
+    "applied_correction": 0.0,
+    "verdict": "不修正：全部年份合计偏差接近 0"
+   },
+   "volatility": {
+    "companies": 8,
+    "revenue_change_volatility_pp": 10.8,
+    "operating_margin_volatility_pp": 5.6,
+    "revenue_drop_over_10pct_share": 0.06,
+    "data_says_cyclical": false
+   }
+  },
+  "insurance": {
+   "sec_companies": 23,
+   "sample_tickers": [
+    "ACGL",
+    "AFL",
+    "AIG",
+    "AIZ",
+    "AJG",
+    "ALL",
+    "AON",
+    "BRO",
+    "CB",
+    "CINF",
+    "EG",
+    "ERIE"
+   ],
+   "growth": {
+    "companies": 23,
+    "sample_pairs": 235,
+    "test_pairs": 90,
+    "train_bias_pp": -0.49,
+    "test_bias_pp": -1.27,
+    "test_mae_pp": 4.27,
+    "test_mae_corrected_pp": 4.16,
+    "full_sample_bias_pp": 0.46,
+    "same_direction": true,
+    "applied_correction": 0.0,
+    "verdict": "不修正：修正后检验误差没有明显下降"
+   },
+   "volatility": {
+    "companies": 7,
+    "revenue_change_volatility_pp": 7.5,
+    "operating_margin_volatility_pp": 2.5,
+    "revenue_drop_over_10pct_share": 0.0,
+    "data_says_cyclical": false
+   }
+  },
+  "it_services": {
+   "sec_companies": 6,
+   "sample_tickers": [
+    "ACN",
+    "CDW",
+    "CTSH",
+    "IBM",
+    "INOD",
+    "IT"
+   ],
+   "growth": {
+    "companies": 6,
+    "sample_pairs": 61,
+    "test_pairs": 25,
+    "train_bias_pp": -1.72,
+    "test_bias_pp": -1.5,
+    "test_mae_pp": 2.87,
+    "test_mae_corrected_pp": 2.89,
+    "full_sample_bias_pp": 0.05,
+    "same_direction": true,
+    "applied_correction": 0.0,
+    "verdict": "不修正：修正后检验误差没有明显下降"
+   },
+   "volatility": {
+    "companies": 5,
+    "revenue_change_volatility_pp": 9.5,
+    "operating_margin_volatility_pp": 1.9,
+    "revenue_drop_over_10pct_share": 0.0,
+    "data_says_cyclical": false
+   }
+  },
+  "managed_care": {
+   "sec_companies": 4,
+   "sample_tickers": [
+    "CNC",
+    "ELV",
+    "HUM",
+    "UNH"
+   ],
+   "growth": {
+    "companies": 4,
+    "sample_pairs": 43,
+    "test_pairs": 16,
+    "train_bias_pp": -5.21,
+    "test_bias_pp": -5.55,
+    "test_mae_pp": 5.55,
+    "test_mae_corrected_pp": 4.06,
+    "full_sample_bias_pp": -3.68,
+    "same_direction": true,
+    "applied_correction": 0.0,
+    "verdict": "不修正：公司少于 5 家"
+   },
+   "volatility": {
+    "companies": 4,
+    "revenue_change_volatility_pp": 5.8,
+    "operating_margin_volatility_pp": 1.3,
+    "revenue_drop_over_10pct_share": 0.0,
+    "data_says_cyclical": false
+   }
+  },
+  "media_entertainment": {
+   "sec_companies": 14,
+   "sample_tickers": [
+    "APP",
+    "DIS",
+    "FOXA",
+    "LYV",
+    "NFLX",
+    "NTES",
+    "NWSA",
+    "OMC",
+    "RBLX",
+    "ROKU",
+    "SPOT",
+    "TKO"
+   ],
+   "growth": {
+    "companies": 11,
+    "sample_pairs": 77,
+    "test_pairs": 38,
+    "train_bias_pp": -3.24,
+    "test_bias_pp": -3.95,
+    "test_mae_pp": 5.41,
+    "test_mae_corrected_pp": 5.1,
+    "full_sample_bias_pp": -2.68,
+    "same_direction": true,
+    "applied_correction": -0.014,
+    "verdict": "采用修正"
+   },
+   "volatility": {
+    "companies": 9,
+    "revenue_change_volatility_pp": 17.6,
+    "operating_margin_volatility_pp": 8.2,
+    "revenue_drop_over_10pct_share": 0.0,
+    "data_says_cyclical": false
+   }
+  },
+  "medical_devices": {
+   "sec_companies": 33,
+   "sample_tickers": [
+    "A",
+    "ABT",
+    "ALGN",
+    "BAX",
+    "BDX",
+    "BSX",
+    "COO",
+    "CRL",
+    "DHR",
+    "DXCM",
+    "EW",
+    "GEHC"
+   ],
+   "growth": {
+    "companies": 29,
+    "sample_pairs": 257,
+    "test_pairs": 112,
+    "train_bias_pp": -4.34,
+    "test_bias_pp": -2.08,
+    "test_mae_pp": 3.66,
+    "test_mae_corrected_pp": 3.08,
+    "full_sample_bias_pp": -1.83,
+    "same_direction": true,
+    "applied_correction": -0.0136,
+    "verdict": "采用修正"
+   },
+   "volatility": {
+    "companies": 29,
+    "revenue_change_volatility_pp": 10.5,
+    "operating_margin_volatility_pp": 5.4,
+    "revenue_drop_over_10pct_share": 0.0,
+    "data_says_cyclical": false
+   }
+  },
+  "merchant_power": {
+   "sec_companies": 4,
+   "sample_tickers": [
+    "AES",
+    "CEG",
+    "NRG",
+    "VST"
+   ],
+   "growth": {
+    "companies": 3,
+    "sample_pairs": 21,
+    "test_pairs": 9,
+    "train_bias_pp": 8.83,
+    "test_bias_pp": -2.96,
+    "test_mae_pp": 2.96,
+    "test_mae_corrected_pp": 4.43,
+    "full_sample_bias_pp": 3.95,
+    "same_direction": false,
+    "applied_correction": 0.0,
+    "verdict": "不修正：公司少于 5 家、训练期与检验期偏差方向相反、修正后检验误差没有明显下降"
+   },
+   "volatility": {
+    "companies": 2,
+    "revenue_change_volatility_pp": 34.3,
+    "operating_margin_volatility_pp": 12.4,
+    "revenue_drop_over_10pct_share": 0.06,
+    "data_says_cyclical": false
+   }
+  },
+  "midstream": {
+   "sec_companies": 9,
+   "sample_tickers": [
+    "ENB",
+    "KMI",
+    "LNG",
+    "MPC",
+    "OKE",
+    "PSX",
+    "TRGP",
+    "VLO",
+    "WMB"
+   ],
+   "growth": {
+    "companies": 9,
+    "sample_pairs": 69,
+    "test_pairs": 32,
+    "train_bias_pp": 1.49,
+    "test_bias_pp": -5.02,
+    "test_mae_pp": 6.39,
+    "test_mae_corrected_pp": 6.43,
+    "full_sample_bias_pp": 1.14,
+    "same_direction": false,
+    "applied_correction": 0.0,
+    "verdict": "不修正：训练期与检验期偏差方向相反、修正后检验误差没有明显下降"
+   },
+   "volatility": {
+    "companies": 8,
+    "revenue_change_volatility_pp": 30.1,
+    "operating_margin_volatility_pp": 6.0,
+    "revenue_drop_over_10pct_share": 0.21,
+    "data_says_cyclical": false
+   }
+  },
+  "mining": {
+   "sec_companies": 12,
+   "sample_tickers": [
+    "BHP",
+    "CCJ",
+    "CRH",
+    "FCX",
+    "MLM",
+    "NEM",
+    "NUE",
+    "RIO",
+    "SCCO",
+    "STLD",
+    "VALE",
+    "VMC"
+   ],
+   "growth": {
+    "companies": 11,
+    "sample_pairs": 75,
+    "test_pairs": 38,
+    "train_bias_pp": -2.57,
+    "test_bias_pp": -3.0,
+    "test_mae_pp": 4.33,
+    "test_mae_corrected_pp": 3.68,
+    "full_sample_bias_pp": -0.64,
+    "same_direction": true,
+    "applied_correction": -0.0034,
+    "verdict": "采用修正"
+   },
+   "volatility": {
+    "companies": 10,
+    "revenue_change_volatility_pp": 17.2,
+    "operating_margin_volatility_pp": 8.5,
+    "revenue_drop_over_10pct_share": 0.16,
+    "data_says_cyclical": true
+   }
+  },
+  "oil_gas": {
+   "sec_companies": 17,
+   "sample_tickers": [
+    "BP",
+    "CNQ",
+    "COP",
+    "CVX",
+    "DVN",
+    "EOG",
+    "EQNR",
+    "EQT",
+    "EXE",
+    "FANG",
+    "IMO",
+    "OXY"
+   ],
+   "growth": {
+    "companies": 15,
+    "sample_pairs": 89,
+    "test_pairs": 47,
+    "train_bias_pp": 11.03,
+    "test_bias_pp": -1.81,
+    "test_mae_pp": 8.37,
+    "test_mae_corrected_pp": 7.59,
+    "full_sample_bias_pp": 0.39,
+    "same_direction": false,
+    "applied_correction": 0.0,
+    "verdict": "不修正：训练期与检验期偏差方向相反"
+   },
+   "volatility": {
+    "companies": 13,
+    "revenue_change_volatility_pp": 33.1,
+    "operating_margin_volatility_pp": 15.5,
+    "revenue_drop_over_10pct_share": 0.3,
+    "data_says_cyclical": true
+   }
+  },
+  "packaging": {
+   "sec_companies": 6,
+   "sample_tickers": [
+    "AMCR",
+    "AVY",
+    "BALL",
+    "IP",
+    "PKG",
+    "SW"
+   ],
+   "growth": {
+    "companies": 4,
+    "sample_pairs": 33,
+    "test_pairs": 14,
+    "train_bias_pp": -1.61,
+    "test_bias_pp": 2.45,
+    "test_mae_pp": 3.64,
+    "test_mae_corrected_pp": 3.69,
+    "full_sample_bias_pp": 1.55,
+    "same_direction": false,
+    "applied_correction": 0.0,
+    "verdict": "不修正：公司少于 5 家、训练期与检验期偏差方向相反、修正后检验误差没有明显下降"
+   },
+   "volatility": {
+    "companies": 4,
+    "revenue_change_volatility_pp": 15.8,
+    "operating_margin_volatility_pp": 1.3,
+    "revenue_drop_over_10pct_share": 0.0,
+    "data_says_cyclical": false
+   }
+  },
+  "payments": {
+   "sec_companies": 9,
+   "sample_tickers": [
+    "CPAY",
+    "FIS",
+    "FISV",
+    "GPN",
+    "JKHY",
+    "MA",
+    "PYPL",
+    "V",
+    "XYZ"
+   ],
+   "growth": {
+    "companies": 9,
+    "sample_pairs": 72,
+    "test_pairs": 35,
+    "train_bias_pp": -4.22,
+    "test_bias_pp": -2.41,
+    "test_mae_pp": 5.3,
+    "test_mae_corrected_pp": 3.71,
+    "full_sample_bias_pp": -2.98,
+    "same_direction": true,
+    "applied_correction": -0.0141,
+    "verdict": "采用修正"
+   },
+   "volatility": {
+    "companies": 9,
+    "revenue_change_volatility_pp": 13.4,
+    "operating_margin_volatility_pp": 4.4,
+    "revenue_drop_over_10pct_share": 0.0,
+    "data_says_cyclical": false
+   }
+  },
+  "pharma": {
+   "sec_companies": 14,
+   "sample_tickers": [
+    "ABBV",
+    "AZN",
+    "BMY",
+    "GSK",
+    "JNJ",
+    "LLY",
+    "MRK",
+    "NVO",
+    "NVS",
+    "PFE",
+    "RPRX",
+    "SNY"
+   ],
+   "growth": {
+    "companies": 11,
+    "sample_pairs": 73,
+    "test_pairs": 39,
+    "train_bias_pp": 0.2,
+    "test_bias_pp": -5.65,
+    "test_mae_pp": 6.21,
+    "test_mae_corrected_pp": 6.28,
+    "full_sample_bias_pp": -0.36,
+    "same_direction": false,
+    "applied_correction": 0.0,
+    "verdict": "不修正：训练期与检验期偏差方向相反、修正后检验误差没有明显下降"
+   },
+   "volatility": {
+    "companies": 8,
+    "revenue_change_volatility_pp": 10.6,
+    "operating_margin_volatility_pp": 7.3,
+    "revenue_drop_over_10pct_share": 0.0,
+    "data_says_cyclical": false
+   }
+  },
+  "real_estate_services": {
+   "sec_companies": 2,
+   "sample_tickers": [
+    "CBRE",
+    "CSGP"
+   ],
+   "growth": {
+    "companies": 2,
+    "sample_pairs": 19,
+    "test_pairs": 8,
+    "train_bias_pp": -11.72,
+    "test_bias_pp": -5.22,
+    "test_mae_pp": 5.22,
+    "test_mae_corrected_pp": 3.27,
+    "full_sample_bias_pp": -5.25,
+    "same_direction": true,
+    "applied_correction": 0.0,
+    "verdict": "不修正：公司少于 5 家"
+   },
+   "volatility": {
+    "companies": 2,
+    "revenue_change_volatility_pp": 11.4,
+    "operating_margin_volatility_pp": 6.6,
+    "revenue_drop_over_10pct_share": 0.03,
+    "data_says_cyclical": false
+   }
+  },
+  "regulated_utilities": {
+   "sec_companies": 27,
+   "sample_tickers": [
+    "AEE",
+    "AEP",
+    "ATO",
+    "AWK",
+    "CMS",
+    "CNP",
+    "D",
+    "DTE",
+    "DUK",
+    "ED",
+    "EIX",
+    "ES"
+   ],
+   "growth": {
+    "companies": 24,
+    "sample_pairs": 203,
+    "test_pairs": 82,
+    "train_bias_pp": 2.51,
+    "test_bias_pp": -1.76,
+    "test_mae_pp": 3.13,
+    "test_mae_corrected_pp": 4.03,
+    "full_sample_bias_pp": 2.43,
+    "same_direction": false,
+    "applied_correction": 0.0,
+    "verdict": "不修正：训练期与检验期偏差方向相反、修正后检验误差没有明显下降"
+   },
+   "volatility": {
+    "companies": 26,
+    "revenue_change_volatility_pp": 9.4,
+    "operating_margin_volatility_pp": 3.5,
+    "revenue_drop_over_10pct_share": 0.06,
+    "data_says_cyclical": false
+   }
+  },
+  "restaurants": {
+   "sec_companies": 6,
+   "sample_tickers": [
+    "CMG",
+    "DPZ",
+    "DRI",
+    "MCD",
+    "SBUX",
+    "YUM"
+   ],
+   "growth": {
+    "companies": 5,
+    "sample_pairs": 44,
+    "test_pairs": 18,
+    "train_bias_pp": 3.65,
+    "test_bias_pp": -2.17,
+    "test_mae_pp": 2.18,
+    "test_mae_corrected_pp": 3.21,
+    "full_sample_bias_pp": -0.69,
+    "same_direction": false,
+    "applied_correction": 0.0,
+    "verdict": "不修正：训练期与检验期偏差方向相反、修正后检验误差没有明显下降"
+   },
+   "volatility": {
+    "companies": 6,
+    "revenue_change_volatility_pp": 7.4,
+    "operating_margin_volatility_pp": 5.5,
+    "revenue_drop_over_10pct_share": 0.03,
+    "data_says_cyclical": false
+   }
+  },
+  "retail": {
+   "sec_companies": 26,
+   "sample_tickers": [
+    "AMZN",
+    "AZO",
+    "BABA",
+    "BBY",
+    "CPNG",
+    "CVNA",
+    "DASH",
+    "DECK",
+    "EBAY",
+    "GPC",
+    "HD",
+    "JD"
+   ],
+   "growth": {
+    "companies": 23,
+    "sample_pairs": 202,
+    "test_pairs": 100,
+    "train_bias_pp": -1.22,
+    "test_bias_pp": -3.09,
+    "test_mae_pp": 4.15,
+    "test_mae_corrected_pp": 3.89,
+    "full_sample_bias_pp": -0.88,
+    "same_direction": true,
+    "applied_correction": -0.0061,
+    "verdict": "采用修正"
+   },
+   "volatility": {
+    "companies": 21,
+    "revenue_change_volatility_pp": 11.2,
+    "operating_margin_volatility_pp": 3.6,
+    "revenue_drop_over_10pct_share": 0.0,
+    "data_says_cyclical": false
+   }
+  },
+  "semi_equipment": {
+   "sec_companies": 5,
+   "sample_tickers": [
+    "AMAT",
+    "KLAC",
+    "LRCX",
+    "Q",
+    "TER"
+   ],
+   "growth": {
+    "companies": 4,
+    "sample_pairs": 41,
+    "test_pairs": 18,
+    "train_bias_pp": -7.68,
+    "test_bias_pp": -4.46,
+    "test_mae_pp": 5.64,
+    "test_mae_corrected_pp": 3.93,
+    "full_sample_bias_pp": -5.32,
+    "same_direction": true,
+    "applied_correction": 0.0,
+    "verdict": "不修正：公司少于 5 家"
+   },
+   "volatility": {
+    "companies": 4,
+    "revenue_change_volatility_pp": 26.7,
+    "operating_margin_volatility_pp": 15.2,
+    "revenue_drop_over_10pct_share": 0.21,
+    "data_says_cyclical": true
+   }
+  },
+  "semiconductors": {
+   "sec_companies": 18,
+   "sample_tickers": [
+    "ADI",
+    "AMD",
+    "ARM",
+    "ASML",
+    "AVGO",
+    "FSLR",
+    "INTC",
+    "MCHP",
+    "MPWR",
+    "MRVL",
+    "MU",
+    "NVDA"
+   ],
+   "growth": {
+    "companies": 16,
+    "sample_pairs": 150,
+    "test_pairs": 63,
+    "train_bias_pp": -4.41,
+    "test_bias_pp": -6.15,
+    "test_mae_pp": 9.31,
+    "test_mae_corrected_pp": 8.05,
+    "full_sample_bias_pp": -4.49,
+    "same_direction": true,
+    "applied_correction": -0.02,
+    "verdict": "采用修正"
+   },
+   "volatility": {
+    "companies": 16,
+    "revenue_change_volatility_pp": 19.6,
+    "operating_margin_volatility_pp": 10.6,
+    "revenue_drop_over_10pct_share": 0.11,
+    "data_says_cyclical": false
+   }
+  },
+  "software": {
+   "sec_companies": 49,
+   "sample_tickers": [
+    "ADBE",
+    "ADSK",
+    "AKAM",
+    "BILL",
+    "CDNS",
+    "CRM",
+    "CRWD",
+    "DDOG",
+    "DOCU",
+    "DT",
+    "ESTC",
+    "FICO"
+   ],
+   "growth": {
+    "companies": 35,
+    "sample_pairs": 215,
+    "test_pairs": 117,
+    "train_bias_pp": -3.9,
+    "test_bias_pp": -8.71,
+    "test_mae_pp": 8.75,
+    "test_mae_corrected_pp": 6.75,
+    "full_sample_bias_pp": -8.63,
+    "same_direction": true,
+    "applied_correction": -0.02,
+    "verdict": "采用修正"
+   },
+   "volatility": {
+    "companies": 40,
+    "revenue_change_volatility_pp": 12.4,
+    "operating_margin_volatility_pp": 11.0,
+    "revenue_drop_over_10pct_share": 0.0,
+    "data_says_cyclical": false
+   }
+  },
+  "staples_retail": {
+   "sec_companies": 8,
+   "sample_tickers": [
+    "CART",
+    "CASY",
+    "COST",
+    "DG",
+    "DLTR",
+    "KR",
+    "TGT",
+    "WMT"
+   ],
+   "growth": {
+    "companies": 7,
+    "sample_pairs": 73,
+    "test_pairs": 35,
+    "train_bias_pp": 0.89,
+    "test_bias_pp": -1.65,
+    "test_mae_pp": 3.9,
+    "test_mae_corrected_pp": 3.91,
+    "full_sample_bias_pp": 1.04,
+    "same_direction": false,
+    "applied_correction": 0.0,
+    "verdict": "不修正：训练期与检验期偏差方向相反、修正后检验误差没有明显下降"
+   },
+   "volatility": {
+    "companies": 6,
+    "revenue_change_volatility_pp": 4.5,
+    "operating_margin_volatility_pp": 1.1,
+    "revenue_drop_over_10pct_share": 0.0,
+    "data_says_cyclical": false
+   }
+  },
+  "telecom": {
+   "sec_companies": 6,
+   "sample_tickers": [
+    "CHTR",
+    "CMCSA",
+    "ECHO",
+    "T",
+    "TMUS",
+    "VZ"
+   ],
+   "growth": {
+    "companies": 6,
+    "sample_pairs": 61,
+    "test_pairs": 24,
+    "train_bias_pp": 0.27,
+    "test_bias_pp": 2.09,
+    "test_mae_pp": 5.12,
+    "test_mae_corrected_pp": 5.12,
+    "full_sample_bias_pp": 2.35,
+    "same_direction": true,
+    "applied_correction": 0.0,
+    "verdict": "不修正：修正后检验误差没有明显下降"
+   },
+   "volatility": {
+    "companies": 6,
+    "revenue_change_volatility_pp": 29.5,
+    "operating_margin_volatility_pp": 6.4,
+    "revenue_drop_over_10pct_share": 0.0,
+    "data_says_cyclical": false
+   }
+  },
+  "tobacco": {
+   "sec_companies": 3,
+   "sample_tickers": [
+    "BTI",
+    "MO",
+    "PM"
+   ],
+   "growth": {
+    "companies": 3,
+    "sample_pairs": 25,
+    "test_pairs": 11,
+    "train_bias_pp": 11.75,
+    "test_bias_pp": 3.21,
+    "test_mae_pp": 3.43,
+    "test_mae_corrected_pp": 2.83,
+    "full_sample_bias_pp": 4.61,
+    "same_direction": true,
+    "applied_correction": 0.0,
+    "verdict": "不修正：公司少于 5 家"
+   },
+   "volatility": {
+    "companies": 3,
+    "revenue_change_volatility_pp": 13.2,
+    "operating_margin_volatility_pp": 11.1,
+    "revenue_drop_over_10pct_share": 0.0,
+    "data_says_cyclical": false
+   }
+  },
+  "transport_logistics": {
+   "sec_companies": 17,
+   "sample_tickers": [
+    "CHRW",
+    "CNI",
+    "CP",
+    "CSX",
+    "DAL",
+    "EXPD",
+    "FDX",
+    "FDXF",
+    "JBHT",
+    "LUV",
+    "LYFT",
+    "NSC"
+   ],
+   "growth": {
+    "companies": 16,
+    "sample_pairs": 136,
+    "test_pairs": 53,
+    "train_bias_pp": 2.4,
+    "test_bias_pp": -0.67,
+    "test_mae_pp": 2.49,
+    "test_mae_corrected_pp": 2.71,
+    "full_sample_bias_pp": 1.72,
+    "same_direction": false,
+    "applied_correction": 0.0,
+    "verdict": "不修正：训练期与检验期偏差方向相反、修正后检验误差没有明显下降"
+   },
+   "volatility": {
+    "companies": 16,
+    "revenue_change_volatility_pp": 12.0,
+    "operating_margin_volatility_pp": 5.3,
+    "revenue_drop_over_10pct_share": 0.11,
+    "data_says_cyclical": false
+   }
+  },
+  "travel_leisure": {
+   "sec_companies": 12,
+   "sample_tickers": [
+    "ABNB",
+    "BKNG",
+    "CCL",
+    "EXPE",
+    "HAS",
+    "HLT",
+    "LVS",
+    "MAR",
+    "MGM",
+    "NCLH",
+    "RCL",
+    "WYNN"
+   ],
+   "growth": {
+    "companies": 11,
+    "sample_pairs": 96,
+    "test_pairs": 44,
+    "train_bias_pp": 3.22,
+    "test_bias_pp": 1.89,
+    "test_mae_pp": 5.03,
+    "test_mae_corrected_pp": 3.85,
+    "full_sample_bias_pp": 2.61,
+    "same_direction": true,
+    "applied_correction": 0.0137,
+    "verdict": "采用修正"
+   },
+   "volatility": {
+    "companies": 11,
+    "revenue_change_volatility_pp": 32.9,
+    "operating_margin_volatility_pp": 18.3,
+    "revenue_drop_over_10pct_share": 0.12,
+    "data_says_cyclical": false
+   }
+  }
+ }
+}

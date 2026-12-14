@@ -379,9 +379,14 @@ def build_growth_and_discount_scenarios(
                                                 params["forecast_years"], margin, fade_end["base"])[0]
             anchor = max(min(raw_rev_cagr, own_reference), terminal["base"])
             growth_shift = round(max(0.0, own_reference - anchor), 6)
+        # 按行业修正全市场规律（growth.industry_bias_correction，2026-12-14.28 起）：正数下调、负数上调；已按自身增速出发的行业不叠加
+        bias_cfg = grow.get("industry_bias_correction") or {}
+        industry_shift = 0.0
+        if bias_cfg.get("enabled") and own_reference is None:
+            industry_shift = float((bias_cfg.get("by_industry") or {}).get(industry_id) or 0.0)
         paths = {s: _base_rate_scenario(raw_rev_cagr, start_conversion, revenue_quantile[s], SCENARIO_QUANTILE[s],
                                         terminal[s], params["forecast_years"], cap_conversion_at_start, margin,
-                                        fade_end[s], growth_shift)
+                                        fade_end[s], growth_shift + industry_shift)
                  for s in SCENARIO_QUANTILE}
         cons_rates, base_rates, opt_rates = (paths[s]["cash_flow_growth"] for s in ("conservative", "base", "optimistic"))
         drivers = {s: {k: v for k, v in p.items() if k != "cash_flow_growth"} for s, p in paths.items()}
@@ -390,8 +395,8 @@ def build_growth_and_discount_scenarios(
             f"增长路径按官方年报历史规律：近 3 年营收增速 {raw_rev_cagr * 100:.1f}% "
             + (f"、营业利润率 {margin * 100:.1f}%（{margin_tier_label(margin)}档）" if margin is not None else "")
             + f"的同类公司，之后 5 年营收增速中位 "
-            f"{(base_path['revenue_growth'][0] + growth_shift) * 100:.1f}%（保守 {(drivers['conservative']['revenue_growth'][0] + growth_shift) * 100:.1f}% / "
-            f"乐观 {(drivers['optimistic']['revenue_growth'][0] + growth_shift) * 100:.1f}%）"
+            f"{(base_path['revenue_growth'][0] + growth_shift + industry_shift) * 100:.1f}%（保守 {(drivers['conservative']['revenue_growth'][0] + growth_shift + industry_shift) * 100:.1f}% / "
+            f"乐观 {(drivers['optimistic']['revenue_growth'][0] + growth_shift + industry_shift) * 100:.1f}%）"
             + (
                 f"；现金转化率由当年 {start_conversion:.2f} 逐年过渡到第 10 年 {base_path['fcf_conversion'][-1]:.2f}"
                 + ("（已按折旧加回扩张期资本开支，转化率只回落不回升，避免重复计入资本开支回落）" if cap_conversion_at_start else "")
@@ -402,6 +407,13 @@ def build_growth_and_discount_scenarios(
                 if fade_end["base"] is not None else ""
             )
         )
+        if industry_shift:
+            diagnostics.append(
+                f"按行业修正历史规律：全市场规律用到本行业的公司时，之后 5 年实际营收增速系统性"
+                f"{'偏低' if industry_shift < 0 else '偏高'}，前 5 年营收增速三个情景各{'上调' if industry_shift < 0 else '下调'} "
+                f"{abs(industry_shift) * 100:.1f} 个百分点，中性情景为 {base_path['revenue_growth'][0] * 100:.1f}%"
+                f"（依据：SEC 年报逐行业留出检验，见估值参数页）"
+            )
         if growth_shift > 0:
             diagnostics.append(
                 f"成熟行业按自身增速：前 5 年营收增速从公司近 3 年增速 {raw_rev_cagr * 100:.1f}% 出发"
