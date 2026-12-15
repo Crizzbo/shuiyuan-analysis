@@ -1,5 +1,5 @@
 import type { BatchQuoteCollectedItem, StreamChunkStatusData, StreamFullUniverseData } from '../../types/api'
-import { formatDeviceTime, formatNumber, formatPct } from '../../utils/format'
+import { FLAT_TONE_BADGE, MISSING_VALUE, changeBadgeClass, changeDirection, formatDeviceTime, formatNumber, formatPct } from '../../utils/format'
 import {
   BarChartIcon,
   CheckIcon,
@@ -31,11 +31,11 @@ function renderPresetIcon(key: PresetIconKey) {
 }
 
 const PRESET_POOLS: readonly { id: string; label: string; iconKey: PresetIconKey; tickers: string }[] = [
-  { id: 'mag7', label: '科技七巨头 (Mag 7)', iconKey: 'layers', tickers: 'AAPL, MSFT, GOOGL, AMZN, NVDA, META, TSLA' },
-  { id: 'semis', label: '全球半导体算力 (Semis)', iconKey: 'zap', tickers: 'NVDA, TSM, ASML, AVGO, AMD, QCOM, AMAT, LRCX, MU, ARM' },
-  { id: 'jpx_prime', label: '东证核心龙头 (JPX Prime)', iconKey: 'chart', tickers: '8035, 6857, 9984, 7203, 6501, 7974' },
-  { id: 'macro', label: '大盘与避险 (Macro & ETF)', iconKey: 'shield', tickers: 'SPY, QQQ, DIA, IWM, TLT, GLD, 1306, ^N225VI' },
-  { id: 'defensive', label: '高分红防御资产 (Dividend)', iconKey: 'coins', tickers: 'SCHD, VIG, KO, PG, JNJ, XOM, CVX' },
+  { id: 'mag7', label: '科技七巨头', iconKey: 'layers', tickers: 'AAPL, MSFT, GOOGL, AMZN, NVDA, META, TSLA' },
+  { id: 'semis', label: '全球半导体', iconKey: 'zap', tickers: 'NVDA, TSM, ASML, AVGO, AMD, QCOM, AMAT, LRCX, MU, ARM' },
+  { id: 'jpx_prime', label: '东证核心龙头', iconKey: 'chart', tickers: '8035, 6857, 9984, 7203, 6501, 7974' },
+  { id: 'macro', label: '大盘与避险资产', iconKey: 'shield', tickers: 'SPY, QQQ, DIA, IWM, TLT, GLD, 1306, ^N225VI' },
+  { id: 'defensive', label: '高分红防御资产', iconKey: 'coins', tickers: 'SCHD, VIG, KO, PG, JNJ, XOM, CVX' },
 ]
 
 export interface BatchQuotesResultState {
@@ -56,7 +56,6 @@ interface BatchQuotesWorkbenchProps {
   selectedMarket: 'ALL' | 'US' | 'JP'
   runningBatchCollect: boolean
   runningFullUniverse: boolean
-  batchProgress: number | null
   batchResult: BatchQuotesResultState | null
   filteredQuotes: BatchQuoteCollectedItem[]
   quoteFilter: 'ALL' | 'US' | 'JP' | 'UP_ONLY'
@@ -79,7 +78,6 @@ export function BatchQuotesWorkbench({
   selectedMarket,
   runningBatchCollect,
   runningFullUniverse,
-  batchProgress,
   batchResult,
   filteredQuotes,
   quoteFilter,
@@ -96,16 +94,16 @@ export function BatchQuotesWorkbench({
   const totalUniverse = usUniverseCount + jpUniverseCount
   const marketLabel =
     selectedMarket === 'ALL'
-      ? `美日全量 (${formatNumber(totalUniverse)}家)`
+      ? `美日全部 ${formatNumber(totalUniverse)} 只`
       : selectedMarket === 'US'
-      ? `美股全量 (${formatNumber(usUniverseCount)}家)`
-      : `日股全量 (${formatNumber(jpUniverseCount)}家)`
+      ? `美股全部 ${formatNumber(usUniverseCount)} 只`
+      : `日股全部 ${formatNumber(jpUniverseCount)} 只`
 
   return (
     <div className="space-y-4">
       {/* 预设资产池快速填充胶囊 */}
       <div className="space-y-1.5">
-        <div className="text-xs text-[var(--text-muted)] font-medium">快速注入核心资产池:</div>
+        <div className="text-xs text-[var(--text-muted)] font-medium">常用股票组合（点一下填入代码）：</div>
         <div className="flex flex-wrap items-center gap-2">
           {PRESET_POOLS.map((pool) => (
             <button
@@ -134,7 +132,7 @@ export function BatchQuotesWorkbench({
           <div className="flex flex-wrap justify-between items-center gap-2 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <label htmlFor="batch-tickers-input" className="text-[var(--text-primary)] font-bold">
-                标的筛选范围 (留空默认一键跑完全盘):
+                要更新的股票（留空就更新整个市场）：
               </label>
               <div className="flex items-center gap-1">
                 {(['ALL', 'US', 'JP'] as const).map((m) => (
@@ -154,11 +152,11 @@ export function BatchQuotesWorkbench({
                     {m === 'ALL' && (
                       <>
                         <GlobeIcon className="w-3 h-3" />
-                        <span>美日全量 {formatNumber(totalUniverse)}家</span>
+                        <span>美日全部 {formatNumber(totalUniverse)} 只</span>
                       </>
                     )}
-                    {m === 'US' && <span>US 美股 {formatNumber(usUniverseCount)}家</span>}
-                    {m === 'JP' && <span>JP 日股 {formatNumber(jpUniverseCount)}家</span>}
+                    {m === 'US' && <span>美股 {formatNumber(usUniverseCount)} 只</span>}
+                    {m === 'JP' && <span>日股 {formatNumber(jpUniverseCount)} 只</span>}
                   </button>
                 ))}
               </div>
@@ -170,7 +168,7 @@ export function BatchQuotesWorkbench({
               </span>
             ) : (
               <span className="text-xs font-mono text-sky-700 dark:text-sky-300 font-bold bg-sky-50 dark:bg-sky-950/50 px-2.5 py-0.5 rounded-full border border-sky-200 dark:border-sky-500/35">
-                已输入 {parsedTickerCount} 只指定标的
+                已输入 {parsedTickerCount} 只股票
               </span>
             )}
           </div>
@@ -180,7 +178,7 @@ export function BatchQuotesWorkbench({
             rows={2}
             value={batchTickersInput}
             onChange={(e) => onChangeInput(e.target.value)}
-            placeholder={`留空直接点击右侧按钮一键跑完全盘（${formatNumber(totalUniverse)} 家上市公司）；亦可输入任意指定代码进行精准补数 (如: NVDA, AAPL, 7203, TSLA)...`}
+            placeholder={`留空再点右侧按钮，会更新整个市场（${formatNumber(totalUniverse)} 只上市股票）的报价；也可以只输入几只代码，如 NVDA, AAPL, 7203, TSLA`}
             className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] px-3 py-2 text-xs font-mono text-[var(--text-primary)] placeholder-[var(--text-muted)] shadow-2xs focus:border-sky-500 focus:outline-hidden"
           />
         </div>
@@ -204,28 +202,29 @@ export function BatchQuotesWorkbench({
               )}
               <span className="text-sm font-black">
                 {runningBatchCollect || runningFullUniverse
-                  ? parsedTickerCount === 0 ? '正在流式并发跑完全盘…' : `正在同步 ${parsedTickerCount} 只标的…`
+                  ? parsedTickerCount === 0 ? '正在分批更新全市场报价…' : `正在更新 ${parsedTickerCount} 只股票的报价…`
                   : parsedTickerCount === 0
-                  ? `默认一键跑完全盘 (${marketLabel})`
-                  : `一键同步指定行情 (${parsedTickerCount} 只)`}
+                  ? `更新整个市场的报价（${marketLabel}）`
+                  : `更新这 ${parsedTickerCount} 只股票的报价`}
               </span>
             </div>
             <span className="text-xs text-white/90 font-normal">
               {parsedTickerCount === 0
-                ? '全盘分批抽取 · 失败重试 · 增量断点续传'
-                : '指定标的精准同步 · 市场交易时段自适应 · 官方精度核验'}
+                ? '每批 50 只分批更新，每批完成就保存'
+                : '只更新你输入的这些代码'}
             </span>
           </button>
         </div>
       </div>
 
       {/* 采集进度条 */}
-      {runningBatchCollect && batchProgress !== null && (
-        <div className="space-y-1">
+      {/* 后台做完才返回结果，没有逐批进度可读：只显示“进行中”，不显示百分比 */}
+      {(runningBatchCollect || runningFullUniverse) && (
+        <div className="space-y-1" role="status">
           <div className="w-full bg-sky-100 dark:bg-sky-950/60 rounded-full h-2 overflow-hidden">
-            <div className="bg-sky-600 h-2 rounded-full transition-all duration-300" style={{ width: `${batchProgress}%` }} />
+            <div className="bg-sky-600/70 h-2 w-full rounded-full animate-pulse" />
           </div>
-          <div className="text-xs text-sky-700 dark:text-sky-300 text-right font-mono">处理进度: {batchProgress}%</div>
+          <div className="text-xs text-sky-700 dark:text-sky-300 text-right">进行中，完成后在下方显示结果</div>
         </div>
       )}
 
@@ -239,38 +238,38 @@ export function BatchQuotesWorkbench({
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-bold text-[var(--text-primary)] text-xs sm:text-sm">
-                  全盘流式分批并发采集管线 (Chunk-and-Stream 方案1)
+                  全市场报价分批更新
                 </span>
                 <span className="text-xs bg-sky-100 dark:bg-sky-900/50 text-sky-800 dark:text-sky-300 font-bold px-2 py-0.5 rounded-full border border-sky-200 dark:border-sky-500/35 font-mono">
                   全量 {formatNumber(totalUniverse)} 家上市公司
                 </span>
               </div>
               <p className="text-xs text-[var(--text-secondary)]">
-                将万家企业按批次切分（每批 50~100 家），流式轮询生成公式矩阵并并发入账，边渲染边采集，防范云端超时崩溃
+                把全部上市公司分成每批 50 到 100 家依次更新，每批完成就保存，中途断开也能从断点接着做
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2 text-xs">
             <span className="text-xs font-mono text-[var(--text-secondary)] bg-[var(--surface-color)] border border-[var(--border-color)] px-2.5 py-1 rounded-lg">
-              已入账标的: <strong className="text-emerald-600 dark:text-emerald-400">{streamStatus?.total_tickers_archived ?? 0}</strong> 条
+              已保存报价: <strong className="text-emerald-600 dark:text-emerald-400">{streamStatus ? formatNumber(streamStatus.total_tickers_archived) : MISSING_VALUE}</strong> 条
             </span>
             <span className="text-xs font-mono text-[var(--text-secondary)] bg-[var(--surface-color)] border border-[var(--border-color)] px-2.5 py-1 rounded-lg">
-              已完成分块: <strong className="text-sky-600 dark:text-sky-400">{streamStatus?.completed_chunks_count ?? 0}</strong> / {streamStatus?.total_chunks_available ?? 100}
+              已完成批次: <strong className="text-sky-600 dark:text-sky-400">{streamStatus ? streamStatus.completed_chunks_count : MISSING_VALUE}</strong> / {streamStatus?.total_chunks_available || MISSING_VALUE}
             </span>
           </div>
         </div>
 
-        {streamStatus && (
+        {streamStatus && streamStatus.total_chunks_available > 0 && (
           <div className="space-y-1">
             <div className="flex justify-between items-center text-xs font-mono text-[var(--text-muted)]">
-              <span>全盘分块覆盖进度: {streamStatus.completed_chunks_count} / {streamStatus.total_chunks_available} Chunks</span>
-              <span>{Math.round(((streamStatus.completed_chunks_count || 0) / (streamStatus.total_chunks_available || 100)) * 100)}%</span>
+              <span>批次进度: {streamStatus.completed_chunks_count} / {streamStatus.total_chunks_available} 批</span>
+              <span>{Math.round(((streamStatus.completed_chunks_count || 0) / streamStatus.total_chunks_available) * 100)}%</span>
             </div>
             <div className="w-full bg-slate-200/70 dark:bg-slate-800 rounded-full h-2 overflow-hidden">
               <div
                 className="bg-gradient-to-r from-sky-500 to-indigo-600 h-2 rounded-full transition-all duration-500"
-                style={{ width: `${Math.min(100, Math.round(((streamStatus.completed_chunks_count || 0) / (streamStatus.total_chunks_available || 100)) * 100))}%` }}
+                style={{ width: `${Math.min(100, Math.round(((streamStatus.completed_chunks_count || 0) / streamStatus.total_chunks_available) * 100))}%` }}
               />
             </div>
           </div>
@@ -278,18 +277,18 @@ export function BatchQuotesWorkbench({
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[var(--text-muted)]">当前断点检查点:</span>
+            <span className="text-[var(--text-muted)]">下次从这里开始:</span>
             <span className="font-mono font-bold text-sky-700 dark:text-sky-300 bg-sky-100/80 dark:bg-sky-900/50 border border-sky-200/70 dark:border-sky-500/30 px-2 py-0.5 rounded-md">
-              Chunk {streamStatus?.next_chunk_to_process ?? 1} (全盘 {formatNumber(totalUniverse)} 家上市公司)
+              第 {streamStatus?.next_chunk_to_process ?? MISSING_VALUE} 批（全市场 {formatNumber(totalUniverse)} 家上市公司）
             </span>
             <span className="text-xs text-[var(--text-muted)]">
-              · 最近调度: {streamStatus?.last_run_at ? formatDeviceTime(streamStatus.last_run_at) : '尚未运行'}
+              · 最近一次运行: {streamStatus?.last_run_at ? formatDeviceTime(streamStatus.last_run_at) : '尚未运行'}
             </span>
           </div>
 
           <div className="text-xs text-[var(--text-secondary)] font-medium flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span>断点续传检查点生效中：点击上方主按钮即可从当前断点流式并发推进覆盖。</span>
+            <span>点上方主按钮，会从上次停下的批次接着更新。</span>
           </div>
         </div>
 
@@ -298,11 +297,11 @@ export function BatchQuotesWorkbench({
             <div className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-300 font-medium">
               <CheckIcon className="w-4 h-4 shrink-0" />
               <span>
-                本轮流式成功处理 <strong>{streamResult.total_shards}</strong> 个分片，新落盘 <strong>{streamResult.total_tickers_collected}</strong> 条权威行情，总耗时 {streamResult.elapsed_seconds} 秒
+                这次完成 <strong>{streamResult.total_shards}</strong> 批，新保存 <strong>{streamResult.total_tickers_collected}</strong> 条报价，用时 {streamResult.elapsed_seconds} 秒
               </span>
             </div>
             <div className="text-xs text-[var(--text-muted)] font-mono">
-              最新检查点已保存至 data/google-finance/manifests/stream_chunk_checkpoint.json
+              进度已保存，下次从停下的批次接着更新
             </div>
           </div>
         )}
@@ -323,13 +322,13 @@ export function BatchQuotesWorkbench({
               </div>
             </div>
             <div className="ice-block rounded-xl p-3 shadow-2xs space-y-0.5">
-              <div className="text-xs text-[var(--text-muted)]">交易时段感知状态</div>
+              <div className="text-xs text-[var(--text-muted)]">交易时段</div>
               <div className="text-xs font-bold text-[var(--text-primary)] truncate" title={batchResult.market_session_note}>
-                {batchResult.market_session_note || '动态时钟感知就绪'}
+                {batchResult.market_session_note || '已按当前交易时段核对'}
               </div>
             </div>
             <div className="ice-block rounded-xl p-3 shadow-2xs space-y-0.5">
-              <div className="text-xs text-[var(--text-muted)]">落盘时间戳</div>
+              <div className="text-xs text-[var(--text-muted)]">保存时间</div>
               <div className="text-xs font-mono text-[var(--text-secondary)] truncate">{formatDeviceTime(batchResult.collected_at)}</div>
             </div>
           </div>
@@ -349,8 +348,8 @@ export function BatchQuotesWorkbench({
                   }`}
                 >
                   {mode === 'ALL' && `全部 (${batchResult.items?.length ?? 0})`}
-                  {mode === 'US' && `美股 US (${batchResult.items?.filter((i) => i.market === 'US').length ?? 0})`}
-                  {mode === 'JP' && `日股 JP (${batchResult.items?.filter((i) => i.market === 'JP').length ?? 0})`}
+                  {mode === 'US' && `美股 (${batchResult.items?.filter((i) => i.market === 'US').length ?? 0})`}
+                  {mode === 'JP' && `日股 (${batchResult.items?.filter((i) => i.market === 'JP').length ?? 0})`}
                   {mode === 'UP_ONLY' && (
                     <>
                       <TrendUpIcon className="w-3 h-3" />
@@ -361,7 +360,7 @@ export function BatchQuotesWorkbench({
               ))}
             </div>
 
-            <span className="text-xs text-[var(--text-muted)] font-mono">已归档至 data/google-finance/raw/</span>
+            <span className="text-xs text-[var(--text-muted)] font-mono">报价已存入本地行情归档</span>
           </div>
 
           <div className="overflow-x-auto rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] shadow-2xs">
@@ -379,7 +378,7 @@ export function BatchQuotesWorkbench({
               </thead>
               <tbody className="divide-y divide-[var(--border-color)]/50 font-mono">
                 {filteredQuotes.map((item) => {
-                  const isUp = (item.change_percent ?? 0) >= 0
+                  const dir = changeDirection(item.change_percent)
                   return (
                     <tr key={`${item.market}-${item.ticker}`} className="hover:bg-sky-50/40 dark:hover:bg-sky-900/20 transition-colors">
                       <td className="py-2.5 px-3 font-bold text-[var(--text-primary)]">
@@ -393,8 +392,8 @@ export function BatchQuotesWorkbench({
                       <td className="py-2.5 px-3 text-[var(--text-secondary)] font-sans max-w-[200px] truncate">{item.company_name}</td>
                       <td className="py-2.5 px-3 text-right font-black text-[var(--text-primary)]">{item.formatted_price}</td>
                       <td className="py-2.5 px-3 text-right">
-                        <span className={`px-2 py-0.5 rounded text-xs font-bold ${isUp ? 'flame-badge' : 'frost-badge'}`}>
-                          {isUp ? '▲ ' : '▼ '}
+                        <span className={`px-2 py-0.5 rounded text-xs font-bold border ${dir ? changeBadgeClass(dir) : FLAT_TONE_BADGE}`}>
+                          {dir === 'up' ? '▲ ' : dir === 'down' ? '▼ ' : ''}
                           {formatPct(item.change_percent, { digits: 2, signed: true })}
                         </span>
                       </td>

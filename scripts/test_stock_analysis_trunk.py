@@ -262,7 +262,14 @@ class TestStockAnalysisTrunk(unittest.TestCase):
         plain = by_id(make_pack())["net_cash"]
         self.assertAlmostEqual(plain.value, 100.0)
         self.assertEqual([i.label for i in plain.inputs], ["现金", "有息负债"])
-        self.assertIn("有价证券未计入", plain.caveat)
+        self.assertIn("只计现金及现金等价物", plain.caveat)
+        # 财报单列短期投资时与现金一起抵减有息负债，输入明细里列出
+        with_sti = make_pack(statements=replace(make_pack().statements,
+                                                current={**make_pack().statements.current, "short_term_investments": 50.0}))
+        sti_reading = by_id(with_sti)["net_cash"]
+        self.assertAlmostEqual(sti_reading.value, 150.0)
+        self.assertEqual([i.label for i in sti_reading.inputs], ["现金", "有息负债", "短期投资"])
+        self.assertNotIn("只计现金", sti_reading.caveat or "")
         self.assertNotIn("偏低", plain.caveat)
         # 摘录说明合计只来自单项债务工具：读数照登记的说明写进使用限制
         partial = by_id(make_pack(statements=replace(make_pack().statements, debt_basis="SINGLE_INSTRUMENT")))["net_cash"]
@@ -426,7 +433,7 @@ class TestFactPackAdapters(unittest.TestCase):
         self.assertEqual((dict(partial.items), partial.debt_basis), ({"cash": 250.0, "diluted_shares": 98.0}, ""))
         full = _latest_balance({"quarter_end_items": ["cash", "total_debt", "shares"],
                                 "quarter_source": "SEC EDGAR 10-Q (accn: 0001-26-000075) 季度末资产负债表"}, lambda table: nf)
-        self.assertEqual(full.source, "SEC EDGAR 10-Q（文件编号 0001-26-000075） 季度末资产负债表")
+        self.assertEqual(full.source, "美国证监会 10-Q 季报（文件编号 0001-26-000075） 季度末资产负债表")
         self.assertEqual(set(full.items), {"cash", "diluted_shares", "total_debt", "short_term_debt", "long_term_debt"})
         self.assertEqual((full.period_end, full.debt_basis), ("2026-07-26", "CURRENT_PLUS_NONCURRENT"))
         self.assertIsNone(_latest_balance(None, lambda table: nf))

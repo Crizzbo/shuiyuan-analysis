@@ -12,15 +12,45 @@ import math
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from .adr_fx_normalizer import compute_adr_normalization_details
+from .adr_fx_normalizer import (
+    compute_adr_normalization_details,
+    lookup_adr_registry_entry,
+    same_currency_adr_share_ratio,
+)
 from .filing_mapper import OfficialFilingMapper
 from .reit_and_relative_valuation import enrich_jp_dossier_table
+from .valuation_params import load_valuation_params
 
 VERIFIED_CORPORATE_SPLITS: Dict[str, Tuple[float, float, str]] = {
     "6501": (5.0, 2_000_000_000.0, "2024-07-01 东证 5:1 官方拆股"),
     "6758": (5.0, 2_500_000_000.0, "2024-10-01 东证 5:1 官方拆股"),
     "6762": (5.0, 800_000_000.0, "2024-10-01 东证 5:1 官方拆股"),
 }
+
+def registered_us_split(ticker: str, period_end: str, shares: float) -> Optional[Tuple[float, str]]:
+    """登记过的美股拆股（config/valuation_params.json corporate_actions.us_splits）：
+    最新财报期在生效日之前、股数仍是拆股前口径时返回 (比例, 说明)；否则 None。开关 corporate_actions.registered_splits。"""
+    cfg = load_valuation_params().get("corporate_actions") or {}
+    if not bool(cfg.get("registered_splits", False)):
+        return None
+    entry = (cfg.get("us_splits") or {}).get(ticker)
+    if not isinstance(entry, dict):
+        return None
+    try:
+        ratio = float(entry["ratio"])
+        effective = str(entry["effective"])
+        max_pre = float(entry["max_pre_split_shares"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if ratio <= 0 or shares > max_pre:
+        return None
+    period_day = str(period_end or "")[:10]
+    if len(period_day) == 10 and period_day[4] == "-" and period_day >= effective:
+        return None  # 财报期已在拆股之后，股数本来就是拆股后口径
+    after = shares * ratio
+    return ratio, (f"{effective} 起 {ratio:g} 拆 1：最新财报股数 {shares / 1e6:,.1f} 百万股是拆股前口径，"
+                   f"按拆股后 {after / 1e6:,.1f} 百万股计，与现价一致")
+
 
 _PRIOR_MONETARY_KEYS = (
     "revenue_prior",
@@ -42,6 +72,14 @@ _PRIOR_MONETARY_KEYS = (
     "retained_earnings",
     "ppe_net",
     "sga_expense",
+    "real_estate_sale_gain",
+    "real_estate_impairment",
+    "parent_equity",
+    "minority_interest",
+    "preferred_equity",
+    "preferred_dividends",
+    "acquired_intangible_amortization",
+    "goodwill",
 )
 
 
@@ -54,11 +92,15 @@ def detect_foreign_reporting_currency(
     dossier: Optional[Dict[str, Any]] = None,
     raw_table: Optional[Dict[str, Any]] = None,
 ) -> Optional[str]:
-    """检测 20-F/40-F 海外存托凭证原始财报币种是否与市场计价币种冲突."""
-    if not any(tag in str(source_filing or "") for tag in ("20-F", "40-F")):
-        return None
+    """检测原始财报币种是否与市场计价币种冲突。
+
+    财报表自带币种时一律比对（加拿大公司常用 10-K、6-K 申报加元财报，不只 20-F/40-F）；
+    表里没有币种时，只对 20-F/40-F 去原始财报里找。
+    """
     rt = raw_table or {}
     filing_ccy = rt.get("reporting_currency") or rt.get("currency")
+    if not filing_ccy and not any(tag in str(source_filing or "") for tag in ("20-F", "40-F")):
+        return None
     if not filing_ccy:
         cik_raw = str(((dossier or {}).get("overview") or {}).get("cik") or "").strip()
         if not cik_raw:
@@ -116,7 +158,7 @@ class NormalizedCompanyFacts:
     stockholders_equity: Optional[float]
     cash: Optional[float]
     total_debt: Optional[float]
-    net_debt: Optional[float]
+    net_debt: Optional[float]  # 有息负债 − 现金 − 短期投资（金融业不减短期投资）
     diluted_shares: Optional[float]
     short_term_debt: Optional[float] = None
     long_term_debt: Optional[float] = None
@@ -135,9 +177,12 @@ class NormalizedCompanyFacts:
     fx_multiplier: float = 1.0
     shares_ratio: float = 1.0
     adr_currency_blocked: Optional[str] = None
+    # 申报 20-F/40-F 但换股比例未登记（valuation_params.adr.block_unregistered_foreign_filers）
+    adr_ratio_unregistered: bool = False
     debt_unverified_equity_only: bool = False
     adr_fx_diag: Optional[str] = None
     jp_enrich_diag: Optional[str] = None
+    short_term_investments: Optional[float] = None  # 可随时变现的短期投资；金融业为 None
     jp_split_diag: Optional[str] = None
     normalized_table: Dict[str, Any] = field(default_factory=dict)
     diagnostics: List[str] = field(default_factory=list)
@@ -155,6 +200,74 @@ def _parse_field(mapping: Dict[str, Any], target_key: str, *aliases: str) -> Opt
     if raw is None or raw == "":
         return None
     return OfficialFilingMapper.parse_optional_financial_number(raw, target_key)
+
+
+_CAPTIVE_FINANCE_FILE = Path(__file__).resolve().parents[2] / "config" / "captive_finance_debt.json"
+
+
+def _captive_finance_debt(ticker: str, debt: float) -> Optional[Tuple[float, float, str]]:
+    """旗下金融子公司（如 GM Financial）的借款是放贷、租车的经营负债，从合并有息负债里扣除。
+
+    借款既按经营负债处理，金融资产的净投入（新放贷款、新购租赁车减回收）超过借款增加的部分
+    也是经营投入，按登记的 finance_cash_flow_adjustment 从自由现金流里扣（返回值第二项，未登记为 0）。
+
+    开关 valuation_params.capital_structure.exclude_captive_finance_debt；登记见 config/captive_finance_debt.json。
+    合并有息负债须不低于登记的金融子公司借款与制造业务借款之和的 90%，否则视为口径不同，不扣。
+    """
+    cfg = load_valuation_params().get("capital_structure") or {}
+    if not cfg.get("exclude_captive_finance_debt"):
+        return None
+    try:
+        reg = json.loads(_CAPTIVE_FINANCE_FILE.read_text(encoding="utf-8")).get("companies") or {}
+    except (OSError, ValueError):
+        return None
+    meta = reg.get(str(ticker or "").strip().upper())
+    if not isinstance(meta, dict) or not str(meta.get("source") or "").strip():
+        return None
+    try:
+        fin = float(meta.get("finance_debt") or 0)
+        ind = float(meta.get("industrial_debt") or 0)
+    except (TypeError, ValueError):
+        return None
+    if not (fin > 0 and debt >= (fin + ind) * 0.9):
+        return None
+    left = round(debt - fin, 0)
+    try:
+        cf_adj = float(meta.get("finance_cash_flow_adjustment") or 0.0)
+    except (TypeError, ValueError):
+        cf_adj = 0.0
+    if not str(meta.get("cash_flow_source") or "").strip():
+        cf_adj = 0.0
+    return left, cf_adj, (
+        f"金融子公司借款不计入净负债：{meta.get('segment')} 借款 ${fin / 1e9:,.1f}B（{meta.get('as_of')} 年报分部列示）用于车贷和租赁，"
+        f"由对应应收款偿还；有息负债按扣除后的 ${left / 1e9:,.1f}B 计"
+        + (f"；同一口径下，金融资产净投入超出借款增加的 ${-cf_adj / 1e9:,.2f}B 从自由现金流里扣除" if cf_adj < 0 else "")
+    )
+
+
+def _add_registered_other_share_classes(
+    ticker: str, shares: float, data_dir: Path
+) -> Optional[Tuple[float, str]]:
+    """登记表写明公司还有另一类同权股份（如 Petrobras 的优先股）时，把它加进股数。
+
+    只在财报股数与登记的普通股数相差 5% 以内时才加，避免财报已含两类股时重复计入。
+    """
+    meta = lookup_adr_registry_entry(ticker, data_dir)
+    if not meta:
+        return None
+    try:
+        other = float(meta.get("other_share_class_shares") or 0)
+        ordinary = float(meta.get("registered_ordinary_shares") or 0)
+    except (TypeError, ValueError):
+        return None
+    if not (math.isfinite(other) and other > 0 and math.isfinite(ordinary) and ordinary > 0):
+        return None
+    if not str(meta.get("other_share_class_source") or "").strip():
+        return None
+    if abs(shares - ordinary) / ordinary > 0.05:
+        return None
+    total = round(shares + other, 0)
+    return total, f"登记表注明另有 {other / 1e9:.2f}B 股同权股份，股数按合计 {total / 1e9:.2f}B 股计"
 
 
 def build_normalized_company_facts(
@@ -212,6 +325,8 @@ def build_normalized_company_facts(
     shares_ratio = 1.0
     adr_blocked: Optional[str] = None
     adr_diag: Optional[str] = None
+    adr_fx_applied = False
+    adr_ratio_unregistered = False
 
     if has_stmt and data_dir is not None:
         mismatch_ccy = detect_foreign_reporting_currency(
@@ -241,9 +356,19 @@ def build_normalized_company_facts(
                 adr_diag = details["diagnostic"]
                 fx_mult = float(details["fx_multiplier"])
                 shares_ratio = float(details["shares_ratio"])
+                adr_fx_applied = True
                 diagnostics.append(adr_diag)
             else:
                 adr_blocked = mismatch_ccy
+
+    is_foreign_filer = any(tag in source_filing for tag in ("20-F", "40-F"))
+    adr_cfg = (load_valuation_params().get("adr") or {}) if (has_stmt and data_dir is not None and is_foreign_filer) else {}
+    if adr_cfg and adr_blocked is None and not adr_fx_applied:
+        if lookup_adr_registry_entry(clean_tk, data_dir) is None:
+            # 场外交易的 5 字母、F 结尾代码是普通股本身，1 份 = 1 股
+            is_otc_ordinary = len(clean_tk) == 5 and clean_tk.endswith("F")
+            if bool(adr_cfg.get("block_unregistered_foreign_filers", False)) and not is_otc_ordinary:
+                adr_ratio_unregistered = True
 
     tbl, jp_diag, debt_unverified = enrich_jp_dossier_table(
         market=mkt,
@@ -273,7 +398,49 @@ def build_normalized_company_facts(
             if tbl.get("diluted_shares") is not None:
                 tbl["diluted_shares"] = shares
             jp_split_diag = f"已按 {sp_label} 比例校准稀释股本至拆股后口径 ({shares / 1e9:.2f}B 股)"
-            diagnostics.append(jp_split_diag)
+    elif shares is not None and shares > 0 and mkt == "US":
+        us_split = registered_us_split(clean_tk, period_end, shares)
+        if us_split is not None:
+            ratio, note = us_split
+            shares = round(shares * ratio, 0)
+            for key in ("shares", "shares_outstanding", "diluted_shares"):
+                if tbl.get(key) is not None:
+                    tbl[key] = shares
+            jp_split_diag = note
+
+    if (
+        adr_cfg
+        and bool(adr_cfg.get("add_registered_other_share_classes", False))
+        and adr_blocked is None
+        and not adr_fx_applied
+        and shares is not None
+        and shares > 0
+    ):
+        other_diag = _add_registered_other_share_classes(clean_tk, shares, data_dir)
+        if other_diag is not None:
+            shares, msg = other_diag
+            for sk in ("shares", "shares_outstanding", "diluted_shares"):
+                if tbl.get(sk) is not None:
+                    tbl[sk] = shares
+            diagnostics.append(msg)
+
+    if (
+        adr_cfg
+        and bool(adr_cfg.get("apply_same_currency_ratio", False))
+        and adr_blocked is None
+        and not adr_fx_applied
+        and shares is not None
+        and shares > 0
+    ):
+        same_ratio = same_currency_adr_share_ratio(clean_tk, ccy, data_dir)
+        if same_ratio is not None and abs(same_ratio - 1.0) > 1e-9:
+            shares = round(shares / same_ratio, 0)
+            for sk in ("shares", "shares_outstanding", "diluted_shares"):
+                if tbl.get(sk) is not None:
+                    tbl[sk] = shares
+            shares_ratio = same_ratio
+            adr_diag = f"在美上市证券 1 份 = {same_ratio:g} 股普通股，股数已折成约 {shares / 1e6:.1f}M 份"
+            diagnostics.append(adr_diag)
 
     rev = _parse_field(tbl, "revenue", "operating_revenue")
     cogs = _parse_field(tbl, "cost_of_revenue")
@@ -293,7 +460,18 @@ def build_normalized_company_facts(
     liab = _parse_field(tbl, "total_liabilities")
     eq = _parse_field(tbl, "stockholders_equity", "equity", "total_equity")
     debt = _parse_field(tbl, "total_debt")
-    net_debt = (debt - cash) if (debt is not None and cash is not None) else None
+    if debt is not None and debt > 0:
+        captive = _captive_finance_debt(clean_tk, debt)
+        if captive is not None:
+            debt, cf_adj, captive_msg = captive
+            tbl["total_debt"] = debt
+            if fcf is not None and cf_adj:
+                fcf = round(fcf + cf_adj, 2)
+            diagnostics.append(captive_msg)
+    # 可随时变现的短期投资与现金一起抵减有息负债；银行、保险的投资是经营资产，不抵减
+    sti = None if is_financial_industry else _parse_field(tbl, "short_term_investments")
+    liquid = (cash + (sti or 0.0)) if cash is not None else None
+    net_debt = (debt - liquid) if (debt is not None and liquid is not None) else None
 
     is_bal: Optional[bool] = None
     b_diff: Optional[float] = None
@@ -362,6 +540,7 @@ def build_normalized_company_facts(
         cash=cash,
         total_debt=debt,
         net_debt=net_debt,
+        short_term_investments=sti,
         diluted_shares=shares,
         short_term_debt=_parse_field(tbl, "short_term_debt"),
         long_term_debt=_parse_field(tbl, "long_term_debt"),
@@ -380,6 +559,7 @@ def build_normalized_company_facts(
         fx_multiplier=fx_mult,
         shares_ratio=shares_ratio,
         adr_currency_blocked=adr_blocked,
+        adr_ratio_unregistered=adr_ratio_unregistered,
         debt_unverified_equity_only=debt_unverified,
         adr_fx_diag=adr_diag,
         jp_enrich_diag=jp_diag,
@@ -447,7 +627,8 @@ def build_statement_metrics_dict(norm: NormalizedCompanyFacts) -> Dict[str, Any]
         "total_debt": debt,
         "cash": cash,
         "shares": norm.diluted_shares,
-        "net_cash": (cash - debt) if (cash is not None and debt is not None) else None,
+        "short_term_investments": norm.short_term_investments,
+        "net_cash": -norm.net_debt if norm.net_debt is not None else None,
         "gross_margin_pct": round((gp / rev) * 100.0, 2) if (gp is not None and rev and rev > 0) else None,
         "operating_margin_pct": round((ebit / rev) * 100.0, 2) if (ebit is not None and rev and rev > 0) else None,
         "fcf_conversion_pct": round((fcf / ni) * 100.0, 2) if (fcf is not None and ni and ni != 0) else None,

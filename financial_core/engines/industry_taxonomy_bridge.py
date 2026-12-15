@@ -31,6 +31,77 @@ class IndustryTaxonomyBridge:
     _UNIVERSE_META_CACHE: Optional[Dict[str, Tuple[str, str, str]]] = None
     _SEC_SIC_CACHE: Optional[Dict[str, Dict[str, Any]]] = None
     _INDUSTRY_TICKERS_CACHE: Optional[Dict[str, List[str]]] = None
+    _MANUAL_CACHE: Optional[Dict[str, str]] = None
+    _JPX_REIT_CACHE: Optional[frozenset] = None
+
+    # 高确定性核心标的代码特征优先兜底（公司页归类与行业成员名单共用）
+    _EXPLICIT_TICKER_MAP: Dict[str, str] = {
+        **{k: "semiconductors" for k in ("NVDA", "AMD", "INTC", "TSM", "ASML", "QCOM", "AVGO", "TXN", "MU", "ARM")},
+        **{k: "semi_equipment" for k in ("AMAT", "LRCX", "KLAC", "8035", "6857", "6146")},
+        **{k: "biotech" for k in ("RXRX", "MRNA", "BIIB", "VRTX", "REGN", "BNTX", "ILMN", "GILD", "AMGN")},
+        **{k: "pharma" for k in ("PFE", "JNJ", "LLY", "ABBV", "NVO", "MRK", "VTRS", "BMY")},
+        **{k: "food_beverage" for k in ("000858", "600519", "000568", "KO", "PEP", "BUD", "MDLZ")},
+        **{k: "software" for k in ("MSFT", "ORCL", "CRM", "SAP", "ADBE", "SNOW", "PLTR", "PTC", "NOW", "INTU", "BRZE", "TOST")},
+        # IONQ：SEC 登记为计算机系统集成（7373），主营销售量子计算机整机与算力，按科技硬件对比
+        **{k: "hardware" for k in ("AAPL", "DELL", "HPQ", "STX", "WDC", "SONY", "6758", "IONQ")},
+        **{k: "banks" for k in ("JPM", "BAC", "WFC", "C", "GS", "MS", "8306", "8316")},
+        **{k: "autos" for k in ("TSLA", "TM", "F", "GM", "RACE", "7203", "7267")},
+        # 金矿与贵金属：巴里克 2026-12 起用代码 B（SEC 登记名 BARRICK MINING CORP，底账无行业代码）
+        **{k: "mining" for k in ("B", "NEM", "AEM", "WPM", "FNV")},
+        # 软银集团：东证业种为信息通信业，实质为投资控股公司（与 GICS 综合控股的归法一致）
+        "9984": "asset_management",
+    }
+
+    @staticmethod
+    def gross_margin_not_applicable_reason(industry_id: str) -> Optional[str]:
+        """该行业不比毛利率的原因（config/industry_peer_exclusions.json 的 gross_margin_not_applicable 节），否则 None."""
+        path = Path(__file__).resolve().parents[2] / "config" / "industry_peer_exclusions.json"
+        try:
+            cfg = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return ((cfg.get("gross_margin_not_applicable") or {}).get("industries") or {}).get(industry_id) or None
+
+    @classmethod
+    def get_manual_classification(cls) -> Dict[str, str]:
+        """手工行业归类（config/industry_manual_classification.json）：代码 → 行业；关闭时为空."""
+        if cls._MANUAL_CACHE is None:
+            path = Path(__file__).resolve().parents[2] / "config" / "industry_manual_classification.json"
+            mapping: Dict[str, str] = {}
+            try:
+                cfg = json.loads(path.read_text(encoding="utf-8"))
+                if cfg.get("enabled"):
+                    for ind_id, tickers in (cfg.get("industries") or {}).items():
+                        if ind_id in cls._RECORDS:
+                            for t in tickers:
+                                mapping[str(t).strip().upper()] = ind_id
+            except (OSError, ValueError):
+                mapping = {}
+            cls._MANUAL_CACHE = mapping
+        return cls._MANUAL_CACHE
+
+    @classmethod
+    def get_jpx_reit_codes(cls) -> frozenset:
+        """东证 REIT 市场区分里的房地产投资信托代码（industry_manual_classification.json 的 jpx_reit_segment）；关闭时为空."""
+        if cls._JPX_REIT_CACHE is None:
+            codes = set()
+            root = Path(__file__).resolve().parents[2]
+            try:
+                cfg = (json.loads((root / "config" / "industry_manual_classification.json").read_text(encoding="utf-8"))
+                       .get("jpx_reit_segment") or {})
+                if cfg.get("enabled"):
+                    seg = str(cfg.get("segment") or "")
+                    excl = [str(k) for k in (cfg.get("exclude_name_keywords") or [])]
+                    for item in json.loads((root / "data" / "universe" / "jpx_company_tickers.json").read_text(encoding="utf-8")):
+                        name = str(item.get("name") or "")
+                        if seg and str(item.get("market_segment") or "") == seg and not any(k in name for k in excl):
+                            code = str(item.get("code") or "").strip().upper()
+                            if code:
+                                codes.add(code)
+            except (OSError, ValueError):
+                codes = set()
+            cls._JPX_REIT_CACHE = frozenset(codes)
+        return cls._JPX_REIT_CACHE
 
     @staticmethod
     def _map_sec_sic_to_industry(sic_val: Any, combined_text: str = "") -> Optional[str]:
@@ -296,25 +367,15 @@ class IndustryTaxonomyBridge:
                 return rec
 
         t = ticker.strip().upper().removeprefix("TYO:")
-        # 高确定性核心标的代码特征优先兜底
-        explicit_ticker_map = {
-            **{k: "semiconductors" for k in ("NVDA", "AMD", "INTC", "TSM", "ASML", "QCOM", "AVGO", "TXN", "MU", "ARM")},
-            **{k: "semi_equipment" for k in ("AMAT", "LRCX", "KLAC", "8035", "6857", "6146")},
-            **{k: "biotech" for k in ("RXRX", "MRNA", "BIIB", "VRTX", "REGN", "BNTX", "ILMN", "GILD", "AMGN")},
-            **{k: "pharma" for k in ("PFE", "JNJ", "LLY", "ABBV", "NVO", "MRK", "VTRS", "BMY")},
-            **{k: "food_beverage" for k in ("000858", "600519", "000568", "KO", "PEP", "BUD", "MDLZ")},
-            **{k: "software" for k in ("MSFT", "ORCL", "CRM", "SAP", "ADBE", "SNOW", "PLTR", "PTC", "NOW", "INTU", "BRZE", "TOST")},
-            # IONQ：SEC 登记为计算机系统集成（7373），主营销售量子计算机整机与算力，按科技硬件对比
-            **{k: "hardware" for k in ("AAPL", "DELL", "HPQ", "STX", "WDC", "SONY", "6758", "IONQ")},
-            **{k: "banks" for k in ("JPM", "BAC", "WFC", "C", "GS", "MS", "8306", "8316")},
-            **{k: "autos" for k in ("TSLA", "TM", "F", "GM", "RACE", "7203", "7267")},
-            # 金矿与贵金属：巴里克 2026-12 起用代码 B（SEC 登记名 BARRICK MINING CORP，底账无行业代码）
-            **{k: "mining" for k in ("B", "NEM", "AEM", "WPM", "FNV")},
-            # 软银集团：东证业种为信息通信业，实质为投资控股公司（与 GICS 综合控股的归法一致）
-            "9984": "asset_management",
-        }
-        if t in explicit_ticker_map:
-            return self._RECORDS[explicit_ticker_map[t]]
+        if t in self._EXPLICIT_TICKER_MAP:
+            return self._RECORDS[self._EXPLICIT_TICKER_MAP[t]]
+        # 底账没有官方行业代码的公司按手工归类（排在关键词猜测之前）
+        manual_id = self.get_manual_classification().get(t)
+        if manual_id:
+            return self._RECORDS[manual_id]
+        # 东证 J-REIT 没有 33 业种代码，按市场区分归房地产信托（基础设施基金除外）
+        if t in self.get_jpx_reit_codes():
+            return self._RECORDS["equity_reit"]
 
         # 查全市场 S&P 500 GICS / JPX 33 业种 / SEC 企业全名
         meta_sector, meta_ind, meta_title = self._get_universe_meta(t)
@@ -404,9 +465,15 @@ class IndustryTaxonomyBridge:
                         grouped_secondary.setdefault(rec.industry_id, []).append(sym)
                     else:
                         grouped_primary.setdefault(rec.industry_id, []).append(sym)
+            # 底账没有任何行业标签、但代码已明确归类（固定名单或手工归类）的公司排在最后
+            grouped = {s for rows in list(grouped_primary.values()) + list(grouped_secondary.values()) for s in rows}
+            grouped_tertiary: Dict[str, List[str]] = {}
+            for sym, ind_id in sorted({**cls._EXPLICIT_TICKER_MAP, **cls.get_manual_classification()}.items()):
+                if sym not in grouped and ind_id in self._RECORDS and sym in (cls._UNIVERSE_META_CACHE or {}):
+                    grouped_tertiary.setdefault(ind_id, []).append(sym)
             merged: Dict[str, List[str]] = {}
-            for k in set(grouped_primary.keys()) | set(grouped_secondary.keys()):
-                merged[k] = grouped_primary.get(k, []) + grouped_secondary.get(k, [])
+            for k in set(grouped_primary) | set(grouped_secondary) | set(grouped_tertiary):
+                merged[k] = grouped_primary.get(k, []) + grouped_secondary.get(k, []) + grouped_tertiary.get(k, [])
             cls._INDUSTRY_TICKERS_CACHE = merged
         rows = list((cls._INDUSTRY_TICKERS_CACHE or {}).get(industry_id, []))
         return rows[:limit] if limit is not None else rows

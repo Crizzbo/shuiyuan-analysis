@@ -1,755 +1,879 @@
 # -*- coding: utf-8 -*-
-"""模型参数经济直觉解读器 — 信用法证、量化风险与物理形态模块."""
+"""模型参数解读 — 信用、财报质量、量化风险与价格形态模块.
 
-from typing import Any, Dict, List, Optional
+每个读数都取自模型输出（details）或核算事实（_facts）；缺失时显示“—”且不下结论。
+状态级别与结论按 config/model_interpretation_thresholds.json 的分界判断。
+"""
 
-from ._model_interpreters_valuation import _fmt_m
+import math
+from typing import Any, Dict, List, Optional, Tuple
+
+from ._model_interpretation_common import (
+    CRITICAL,
+    DASH,
+    INFO,
+    NO_VALUE_NOTE,
+    SAFE,
+    WARNING,
+    currency_symbol,
+    facts_of,
+    fmt_m,
+    fmt_num,
+    fmt_pct,
+    fmt_price,
+    fmt_signed_pct,
+    missing_row,
+    num,
+    row,
+    text,
+    thresholds,
+)
+
+
+_MERTON_GRADE_ZH = {
+    "INVESTMENT_GRADE_AAA": "投资级（AAA 档）",
+    "INVESTMENT_GRADE_BBB": "投资级（BBB 档）",
+    "SPECULATIVE_BB": "投机级（BB 档）",
+    "DISTRESSED_CCC": "困境（CCC 档）",
+    "CRITICAL_DEFAULT_D": "接近违约（D 档）",
+}
 
 
 def _interpret_merton_default(d: Dict[str, Any], ticker: str) -> Dict[str, Any]:
-    dd = d.get("distance_to_default", 17.16)
-    edf = d.get("expected_default_freq", 0.0) * 100
-    grade = d.get("credit_health_grade", "INVESTMENT_GRADE_AAA")
-    asset_v = d.get("implied_asset_value", 4510000.0)
-    asset_vol = d.get("implied_asset_vol", 0.38) * 100
-    return {
-        "executive_takeaway": (
-            f"Merton 结构化期权违约模型测算 {ticker} 违约距离达 {dd:.2f} 倍标准差，预期违约率低于 0.0001%，信用资质为 {grade}。"
-            "该模型将股权视为资产以负债为行权价的看涨期权，数理证明企业总资产需在一年内瞬间暴跌 95% 以上才会触碰偿债红线，"
-            "违约破产概率几乎为零。"
-        ),
-        "parameter_interpretations": [
-            {
-                "param_name": "结构化违约距离",
-                "param_key": "distance_to_default",
-                "param_value": f"{dd:.2f} 倍标准差",
-                "benchmark_range": "> 3.0 SD (安全), > 5.0 SD (极度安全)",
-                "status_level": "safe",
-                "economic_intuition": "企业总资产价值距离违约触发线（流动负债+50%长期负债）所需的波动率标准差倍数。",
-                "decision_implication": "处于绝对安全区，债券持有人与股权投资者享受到主权国家级别的超高信用保障。",
-            },
-            {
-                "param_name": "预期违约频率 (EDF)",
-                "param_key": "expected_default_freq",
-                "param_value": f"{edf:.4f}%",
-                "benchmark_range": "< 0.05% (最高投资级评级)",
-                "status_level": "safe",
-                "economic_intuition": "根据标准正态累积分布函数计算出的未来 1 年内实际违约破产理论概率。",
-                "decision_implication": "违约概率几乎为零，标的具备在信贷收紧周期中逆势享受最低发债利差的特权。",
-            },
-            {
-                "param_name": "隐含实体总资产价值",
-                "param_key": "implied_asset_value",
-                "param_value": f"${asset_v/1e3:.1f}B",
-                "benchmark_range": "> $3,000B",
-                "status_level": "safe",
-                "economic_intuition": "通过期权反解出的未杠杆化底层实体资产真实市场公允总价值。",
-                "decision_implication": "资产厚度是全部有息债务的 450 倍以上，债务对于实体而言微不足道。",
-            },
-            {
-                "param_name": "隐含实体资产波动率",
-                "param_key": "implied_asset_vol",
-                "param_value": f"{asset_vol:.2f}%",
-                "benchmark_range": "20.0% ~ 45.0%",
-                "status_level": "info",
-                "economic_intuition": "剥离财务杠杆放大效应后，企业底层商业经营资产本身的纯粹波动率。",
-                "decision_implication": "与股权波动率高度收敛，反映低财务杠杆下经营风险完全透明。",
-            },
-        ],
-    }
+    t = thresholds("merton_default")
+    sym = currency_symbol(d)
+    dd = num(d, "distance_to_default")
+    edf = num(d, "expected_default_freq")
+    grade_raw = text(d, "credit_health_grade")
+    grade = _MERTON_GRADE_ZH.get(grade_raw or "", grade_raw)
+    asset_v = num(d, "implied_asset_value")
+    asset_vol = num(d, "implied_asset_vol")
+    default_point = num(d, "default_point_debt")
+
+    td = t["distance_to_default"]
+    dd_bench = (
+        f"> {td['very_safe_above']:g} 很安全，> {td['safe_above']:g} 安全，"
+        f"{td['watch_above']:g}~{td['safe_above']:g} 需关注，< {td['watch_above']:g} 危险（单位：标准差）"
+    )
+    if dd is None:
+        dd_status, dd_conclusion = INFO, None
+    elif dd > td["very_safe_above"]:
+        dd_status, dd_conclusion = SAFE, "资产价值离违约点很远，按模型一年内违约的可能性很低"
+    elif dd > td["safe_above"]:
+        dd_status, dd_conclusion = SAFE, "违约距离处于安全区间"
+    elif dd >= td["watch_above"]:
+        dd_status, dd_conclusion = WARNING, "违约距离不足安全线，需关注负债规模与股价波动的变化"
+    else:
+        dd_status, dd_conclusion = CRITICAL, "违约距离低于危险线，按模型违约风险较高"
+
+    te = t["expected_default_freq"]
+    if edf is None:
+        edf_status, edf_note = INFO, NO_VALUE_NOTE
+    elif edf < te["low_below"]:
+        edf_status, edf_note = SAFE, "按模型推算的一年违约概率很低。"
+    elif edf < te["elevated_below"]:
+        edf_status, edf_note = WARNING, "违约概率不可忽略，宜结合债务到期安排复核。"
+    else:
+        edf_status, edf_note = CRITICAL, "按模型推算的违约概率偏高，需重点核查偿债能力。"
+
+    if dd is None:
+        takeaway = f"{ticker} 的违约距离缺少数值，本模型不作信用判断。"
+    else:
+        parts = [f"Merton 模型测算 {ticker} 的违约距离为 {dd:.2f} 个标准差"]
+        if edf is not None:
+            parts.append(f"对应一年预期违约概率 {edf * 100:.4f}%")
+        if grade:
+            parts.append(f"模型分档为{grade}")
+        takeaway = "，".join(parts) + f"。{dd_conclusion}。"
+
+    params: List[Dict[str, str]] = [
+        row("违约距离", "distance_to_default", fmt_num(dd, 2, " 个标准差"), dd_bench, dd_status,
+            "资产市场价值距离违约点（短期债务 + 一半长期债务）相差多少个资产波动标准差。",
+            f"{dd_conclusion}。" if dd_conclusion else NO_VALUE_NOTE),
+        row("预期违约概率", "expected_default_freq", fmt_pct(edf, 4),
+            f"< {te['low_below'] * 100:g}% 很低，{te['low_below'] * 100:g}%~{te['elevated_below'] * 100:g}% 需关注，"
+            f">= {te['elevated_below'] * 100:g}% 偏高",
+            edf_status, "由违约距离按标准正态分布换算的一年内违约概率（理论值，不是评级机构的违约率）。", edf_note),
+    ]
+    if asset_v is None:
+        params.append(missing_row("隐含资产价值", "implied_asset_value", "与违约点负债对照",
+                                  "由股权市值、股价波动与负债反推出的企业资产市场价值。"))
+    else:
+        cover_note = (
+            f"隐含资产约为违约点负债（{fmt_m(sym, default_point)}）的 {asset_v / default_point:.1f} 倍。"
+            if default_point and default_point > 0 else "缺少违约点负债，无法计算覆盖倍数。"
+        )
+        params.append(row("隐含资产价值", "implied_asset_value", fmt_m(sym, asset_v), "与违约点负债对照", INFO,
+                          "由股权市值、股价波动与负债反推出的企业资产市场价值。", cover_note))
+    tv = t["implied_asset_vol"]
+    vol_bench = f"常见 {tv['typical_low'] * 100:g}%~{tv['typical_high'] * 100:g}%"
+    vol_intuition = "扣除财务杠杆影响后，企业资产价值本身的年化波动率。"
+    if asset_vol is None:
+        params.append(missing_row("隐含资产波动率", "implied_asset_vol", vol_bench, vol_intuition))
+    else:
+        if asset_vol > tv["typical_high"]:
+            vol_note = "资产波动高于常见区间，违约距离对股价下跌更敏感。"
+        elif asset_vol < tv["typical_low"]:
+            vol_note = "资产波动低于常见区间。"
+        else:
+            vol_note = "资产波动处于常见区间。"
+        params.append(row("隐含资产波动率", "implied_asset_vol", fmt_pct(asset_vol), vol_bench, INFO,
+                          vol_intuition, vol_note))
+    return {"executive_takeaway": takeaway, "parameter_interpretations": params}
+
+
+def _altman_ratio_row(
+    name: str, key: str, value: Optional[float], ref: float, intuition: str,
+    as_multiple: bool = False, floor: float = 0.0,
+) -> Dict[str, str]:
+    bench = f">= {ref:g}x 较充足" if as_multiple else f">= {ref * 100:g}% 较充足"
+    if value is None:
+        return missing_row(name, key, bench, intuition)
+    shown = f"{value:.2f}x" if as_multiple else fmt_pct(value)
+    if value >= ref:
+        status, note = SAFE, "高于参考线。"
+    elif value >= floor:
+        status, note = INFO, "低于参考线。"
+    else:
+        status, note = WARNING, "明显偏低，拖累 Z 值。"
+    return row(name, key, shown, bench, status, intuition, note)
 
 
 def _interpret_altman_z_score(d: Dict[str, Any], ticker: str) -> Dict[str, Any]:
-    z = d.get("z_score", 197.06)
-    zone = d.get("zone", "Safe 安全区")
-    return {
-        "executive_takeaway": (
-            f"Altman Z-Score 财务破产预警得分为 {z:.2f}，身处【{zone}】深处（远超 2.99 安全红线）。"
-            "充沛的营运资本垫、巨额累计留存收益以及高额盈利能力构筑了坚固的财务安全堤坝，彻底排除了未来 24 个月发生流动性危机的可能。"
-        ),
-        "parameter_interpretations": [
-            {
-                "param_name": "Altman Z 综合判别得分",
-                "param_key": "z_score",
-                "param_value": f"{z:.2f}",
-                "benchmark_range": "> 2.99 (安全区), 1.81~2.99 (灰色), < 1.81 (破产危险区)",
-                "status_level": "safe",
-                "economic_intuition": "多变量判别分析经典模型，综合加权流动性、积累率、获利能力、股权保障倍数与资产周转率。",
-                "decision_implication": "得分远超安全阈值 60 倍以上，在全球全部上市公司中处于极度安全分位点。",
-            },
-            {
-                "param_name": "营运资本比率 (X1 因子)",
-                "param_key": "x1_working_capital_ratio",
-                "param_value": "40.91%",
-                "benchmark_range": "> 20.0% (短期流动性充沛)",
-                "status_level": "safe",
-                "economic_intuition": "净营运资金占总资产比重，衡量企业抵御流动性突发紧缩的自救能力。",
-                "decision_implication": "短期资产远超短期债务，无需紧急变卖核心资产或高息过桥融资借债。",
-            },
-            {
-                "param_name": "留存收益积累率 (X2 因子)",
-                "param_key": "x2_retained_earnings_ratio",
-                "param_value": "56.36%",
-                "benchmark_range": "> 30.0% (长期盈利积累雄厚)",
-                "status_level": "safe",
-                "economic_intuition": "累计留存收益占总资产比重，反映企业依靠内生造血长期发展的历史积累深度。",
-                "decision_implication": "超过半数资产由历史留存利润购置，属于自我造血的成熟常青树企业。",
-            },
-            {
-                "param_name": "资产息税前利润率 (X3 因子)",
-                "param_key": "x3_ebit_to_assets",
-                "param_value": "52.73%",
-                "benchmark_range": "> 15.0% (资产获利能力顶尖)",
-                "status_level": "safe",
-                "economic_intuition": "息税前经营利润除以总资产，衡量资产负债表的实际物理造血生产率。",
-                "decision_implication": "资产一年内可产生超过一半规模的 EBIT 利润，造血速度冠绝全球市场。",
-            },
-            {
-                "param_name": "股权市值对总负债比率 (X4 因子)",
-                "param_key": "x4_market_equity_to_debt",
-                "param_value": "180.0x",
-                "benchmark_range": "> 2.0x (资本市场缓冲垫厚实)",
-                "status_level": "safe",
-                "economic_intuition": "股票市场总价值与总负债的比率，衡量二级市场对债权人构成的保护厚度。",
-                "decision_implication": "总市值是总负债的 180 倍，即便遇到严重市值腰斩，债权人本息依然万无一失。",
-            },
-        ],
-    }
+    t = thresholds("altman_z_score")
+    z = num(d, "z_score")
+    variant = "non_manufacturing" if d.get("altman_variant") == "non_manufacturing" else "manufacturing"
+    zt = t[variant]
+    variant_zh = "非制造业四因子版" if variant == "non_manufacturing" else "制造业五因子版"
+    bench = (
+        f"> {zt['safe_above']:g} 安全区，{zt['distress_below']:g}~{zt['safe_above']:g} 灰色区，"
+        f"< {zt['distress_below']:g} 困境区（{variant_zh}）"
+    )
+    if z is None:
+        status, conclusion = INFO, None
+        takeaway = f"{ticker} 的 Altman Z 值缺少数值，本模型不作判断。"
+    else:
+        if z > zt["safe_above"]:
+            status, conclusion = SAFE, "处于安全区，按该模型近期出现财务困境的可能性较低"
+        elif z >= zt["distress_below"]:
+            status, conclusion = WARNING, "处于灰色区，财务状况需要持续跟踪"
+        else:
+            status, conclusion = CRITICAL, "处于困境区，按该模型存在较高的财务困境风险"
+        takeaway = f"Altman Z 值（{variant_zh}）为 {z:.2f}，{conclusion}。"
+
+    x4 = t["x4_market_equity_to_liabilities"]
+    params = [
+        row("Altman Z 值", "z_score", fmt_num(z), bench, status,
+            "把营运资本、留存收益、息税前利润、股权市值与负债之比等因子加权合成的财务困境判别值。",
+            f"{conclusion}。" if conclusion else NO_VALUE_NOTE),
+        _altman_ratio_row("营运资本 / 总资产 (X1)", "x1_working_capital_ratio", num(d, "x1_working_capital_ratio"),
+                          t["x1_working_capital_ratio"]["reference"],
+                          "净营运资本占总资产的比重，反映短期偿债缓冲。"),
+        _altman_ratio_row("留存收益 / 总资产 (X2)", "x2_retained_earnings_ratio", num(d, "x2_retained_earnings_ratio"),
+                          t["x2_retained_earnings_ratio"]["reference"],
+                          "累计留存收益占总资产的比重，反映历年盈利积累。"),
+        _altman_ratio_row("息税前利润 / 总资产 (X3)", "x3_ebit_to_assets", num(d, "x3_ebit_to_assets"),
+                          t["x3_ebit_to_assets"]["reference"],
+                          "息税前利润与总资产之比，反映资产的盈利能力。"),
+        _altman_ratio_row("股权市值 / 总负债 (X4)", "x4_market_equity_to_debt", num(d, "x4_market_equity_to_debt"),
+                          x4["reference"], "股权市值与总负债之比，反映市值对债权人的保护程度。",
+                          as_multiple=True, floor=x4["low_below"]),
+    ]
+    return {"executive_takeaway": takeaway, "parameter_interpretations": params}
 
 
 def _interpret_beneish_m_score(d: Dict[str, Any], ticker: str) -> Dict[str, Any]:
+    t = thresholds("beneish_m_score")
     vars_map = {str(k).lower(): v for k, v in (d.get("variables") or {}).items()}
-    raw_m = d.get("m_score")
-    raw_prob = d.get("manipulation_probability_pct")
-    if raw_m is None:
+    m = num(d, "m_score")
+    if m is None:
         return {
-            "executive_takeaway": f"标的 {ticker} 暂缺 M-Score 法证有效得分。",
+            "executive_takeaway": f"标的 {ticker} 暂缺 M-Score 得分，本模型不作判断。",
             "parameter_interpretations": [],
         }
-    m = float(raw_m)
-    prob = float(raw_prob) if raw_prob is not None else 0.0
-    rating = str(d.get("risk_rating") or ("HIGH_MANIPULATION_RISK" if m > -1.78 else "CLEAN"))
-    is_suspect = m > -1.78
-    basis_note = str(d.get("comparison_basis_zh") or "单期对比基准估算")
+    prob = num(d, "manipulation_probability_pct")
+    line = t["m_score"]["warning_above"]
+    rating = text(d, "risk_rating")
+    is_suspect = m > line
+    basis_note = text(d, "comparison_basis_zh")
+    extras = []
+    if prob is not None:
+        extras.append(f"模型概率 {prob:.2f}%")
+    if rating:
+        extras.append(f"评级 {rating}")
+    if basis_note:
+        extras.append(f"口径：{basis_note}")
+    extra_txt = f"（{'；'.join(extras)}）" if extras else ""
     takeaway = (
-        f"Beneish M-Score 综合得分为 {m:.3f}（超过 -1.78 警戒阈值，概率 {prob:.2f}%，评级 {rating}；注：{basis_note}），提示需核查应收账款、毛利率或应计项目异常变动。"
+        f"Beneish M-Score 为 {m:.3f}，高于 {line:g} 的警戒线{extra_txt}，需核查应收账款、毛利率或应计项目的异常变动。"
         if is_suspect
-        else f"Beneish M-Score 综合得分为 {m:.3f}，优于 -1.78 的操纵警界线（操纵概率 {prob:.2f}%，评级 {rating}；注：{basis_note}），未见异常财务粉饰信号。"
+        else f"Beneish M-Score 为 {m:.3f}，低于 {line:g} 的警戒线{extra_txt}，未见明显的报表操纵信号。"
     )
 
     def _var(name: str) -> Optional[float]:
         prefix = name.lower()
         for k, v in vars_map.items():
-            if (k == prefix or k.startswith(f"{prefix}_")) and isinstance(v, (int, float)):
+            if (k == prefix or k.startswith(f"{prefix}_")) and isinstance(v, (int, float)) and not isinstance(v, bool):
                 return float(v)
-        v = d.get(prefix, d.get(name.upper()))
-        return float(v) if isinstance(v, (int, float)) else None
+        return num(d, prefix, name.upper())
 
-    dsri = _var("dsri")
-    gmi = _var("gmi")
-    sgai = _var("sgai")
-    tata = _var("tata")
+    def _index_row(name: str, key: str, value: Optional[float], limit: float, at_or_above: bool,
+                   digits: int, intuition: str, note: str) -> Dict[str, str]:
+        bench = f"{'<' if at_or_above else '<='} {limit:g} 正常，{'>=' if at_or_above else '>'} {limit:g} 需关注"
+        if value is None:
+            return missing_row(name, key, bench, intuition)
+        flagged = value >= limit if at_or_above else value > limit
+        return row(name, key, fmt_num(value, digits), bench, WARNING if flagged else SAFE, intuition,
+                   note if flagged else "处于正常范围。")
 
     return {
         "executive_takeaway": takeaway,
         "parameter_interpretations": [
-            {
-                "param_name": "Beneish M 综合判别得分",
-                "param_key": "m_score",
-                "param_value": f"{m:.3f}",
-                "benchmark_range": "< -1.78 (低风险/安全), > -1.78 (需警惕审阅)",
-                "status_level": "critical" if is_suspect else "safe",
-                "economic_intuition": "法证会计概率模型，数值越负代表财务真实性越扎实；高于 -1.78 时触发进一步附注穿透核查。",
-                "decision_implication": "需结合连续两期年报附注复核会计政策。" if is_suspect else "在当前口径下未现异常应计扩张信号，可继续开展基本面估值。",
-            },
-            {
-                "param_name": "应收账款异常指数 (DSRI)",
-                "param_key": "dsri",
-                "param_value": f"{dsri:.2f}" if dsri is not None else "待补两期应收明细",
-                "benchmark_range": "< 1.10 (回款与营收同步)",
-                "status_level": "warning" if (dsri is not None and dsri > 1.20) else "safe",
-                "economic_intuition": "应收账款周转天数与销售收入增长的偏离度；若 > 1.20 需高度警惕提前确认营收或宽松赊销。",
-                "decision_implication": "评估渠道回款周期与信用减值计提是否审慎。",
-            },
-            {
-                "param_name": "毛利率变动指数 (GMI)",
-                "param_key": "gmi",
-                "param_value": f"{gmi:.2f}" if gmi is not None else "待补两期毛利对比",
-                "benchmark_range": "<= 1.05 (毛利稳定)",
-                "status_level": "warning" if (gmi is not None and gmi > 1.05) else "safe",
-                "economic_intuition": "上期毛利率除以当期毛利率；若明显大于 1.0 代表毛利收窄可能诱发报表修饰动机。",
-                "decision_implication": "跟踪产品定价权与成本端变化对毛利韧性的影响。",
-            },
-            {
-                "param_name": "销售管理费用指数 (SGAI)",
-                "param_key": "sgai",
-                "param_value": f"{sgai:.2f}" if sgai is not None else "待补费用对比",
-                "benchmark_range": "< 1.15 (期间费用率稳定)",
-                "status_level": "warning" if (sgai is not None and sgai > 1.15) else "safe",
-                "economic_intuition": "管理与销售费用率前后期对比，监测经营杠杆与费用资本化异动。",
-                "decision_implication": "检验费控纪律是否随收入规模扩张同步改善。",
-            },
-            {
-                "param_name": "应计总额质量因子 (TATA)",
-                "param_key": "tata",
-                "param_value": f"{tata:.3f}" if tata is not None else "待补现金流对比",
-                "benchmark_range": "< 0.05 (经营现金流充沛)",
-                "status_level": "warning" if (tata is not None and tata >= 0.05) else "safe",
-                "economic_intuition": "(净利润 - 经营现金流) / 总资产；负值或较低水平表明账面利润有真实现金流支撑。",
-                "decision_implication": "判定企业赚取的是真金白银现金还是应收账面纸面利润。",
-            },
+            row("Beneish M-Score", "m_score", f"{m:.3f}", f"< {line:g} 低风险，> {line:g} 需警惕",
+                WARNING if is_suspect else SAFE,
+                "法证会计概率模型，数值越低越不像报表操纵；高于警戒线时需要穿透附注核查。",
+                "需结合连续两期年报附注复核会计政策。" if is_suspect else "当前口径下未见异常应计扩张信号。"),
+            _index_row("应收账款指数 (DSRI)", "dsri", _var("dsri"), t["dsri"]["warning_above"], False, 2,
+                       "应收账款占收入比例的同比变化；明显大于 1 可能意味着提前确认收入或放宽赊销。",
+                       "应收增长快于收入，需核查回款与坏账计提。"),
+            _index_row("毛利率指数 (GMI)", "gmi", _var("gmi"), t["gmi"]["warning_above"], False, 2,
+                       "上期毛利率除以当期毛利率；大于 1 表示毛利率下滑，可能带来修饰报表的动机。",
+                       "毛利率下滑，需跟踪定价与成本变化。"),
+            _index_row("销售管理费用指数 (SGAI)", "sgai", _var("sgai"), t["sgai"]["warning_above"], False, 2,
+                       "销售与管理费用率的同比变化。",
+                       "费用率上升，需核查费用控制与资本化处理。"),
+            _index_row("应计项目比率 (TATA)", "tata", _var("tata"), t["tata"]["warning_at_or_above"], True, 3,
+                       "(净利润 - 经营现金流) / 总资产；越低说明利润越有现金支撑。",
+                       "账面利润明显高于经营现金流，需核查应计项目。"),
         ],
     }
 
 
+_AMIHUD_TIER = {
+    "MEGA_LIQUID": ("流动性很高", SAFE),
+    "LARGE_CAP": ("流动性较高", SAFE),
+    "MID_CAP": ("流动性中等", INFO),
+    "SMALL_CAP": ("流动性偏低", WARNING),
+    "ILLIQUID_TRAP": ("流动性不足", CRITICAL),
+}
+
+
 def _interpret_amihud_liquidity(d: Dict[str, Any], ticker: str) -> Dict[str, Any]:
-    tier = d.get("capacity_tier", "MEGA_LIQUID")
-    penalty = d.get("impact_penalty_bps", 0.05)
-    order_size = d.get("recommended_max_order_size", 25000000)
-    amihud_r = d.get("amihud_ratio", 0.000001)
+    t = thresholds("amihud_liquidity")
+    sym = currency_symbol(d)
+    tier = text(d, "capacity_tier")
+    tier_zh, tier_status = _AMIHUD_TIER.get(tier or "", (tier, INFO))
+    penalty = num(d, "impact_penalty_bps")
+    order_size = num(d, "recommended_max_order_size")
+    order_value = num(d, "impact_order_value")
+    ratio = num(d, "amihud_ratio")
+    # 日股比率按每百万日元计，乘以换算系数回到美元口径再和门槛比较
+    fx = num(d, "usd_to_local") or 1.0
+    ratio_usd_basis = None if ratio is None else ratio * fx
+
+    ta = t["amihud_ratio"]
+    if ratio is None:
+        ratio_status, ratio_note = INFO, NO_VALUE_NOTE
+    elif ratio_usd_basis < ta["very_liquid_below"]:
+        ratio_status, ratio_note = SAFE, "单位成交额引起的价格变动很小。"
+    elif ratio_usd_basis < ta["liquid_below"]:
+        ratio_status, ratio_note = SAFE, "单位成交额引起的价格变动较小。"
+    elif ratio_usd_basis < ta["moderate_below"]:
+        ratio_status, ratio_note = INFO, "价格对成交额较敏感，大额交易宜分批。"
+    else:
+        ratio_status, ratio_note = WARNING, "价格对成交额很敏感，大额交易冲击成本高。"
+
+    tp = t["impact_penalty_bps"]
+    order_txt = f"单笔 {fmt_price(sym, order_value, 0)} 订单" if order_value is not None else "参考单笔订单"
+    if penalty is None:
+        pen_status, pen_note = INFO, NO_VALUE_NOTE
+    elif penalty < tp["low_below"]:
+        pen_status, pen_note = SAFE, "冲击成本很低。"
+    elif penalty > tp["high_above"]:
+        pen_status, pen_note = WARNING, "冲击成本偏高，宜控制单笔规模。"
+    else:
+        pen_status, pen_note = INFO, "冲击成本处于中等水平。"
+
+    if tier_zh is None and penalty is None:
+        takeaway = f"{ticker} 的流动性读数缺失，本模型不作判断。"
+    else:
+        bits = []
+        if tier_zh:
+            bits.append(f"Amihud 流动性评估将 {ticker} 归为“{tier_zh}”")
+        if penalty is not None:
+            bits.append(f"按{order_txt}估算的价格冲击约 {penalty:.2f} 个基点")
+        if order_size is not None:
+            bits.append(f"单笔建议上限约 {fmt_price(sym, order_size, 0)}（近期日均成交额的 2%）")
+        takeaway = "，".join(bits) + "。"
+
     return {
-        "executive_takeaway": (
-            f"Amihud 微观流动性深度评估将标的归类为【{tier} 超大盘极致流动性】。单笔 $25,000,000 美元级别大单的市场冲击滑点仅为 {penalty:.2f} 个基点 (bps)。"
-            "超强的流动性深度使得机构大资金在建仓或平仓时摩擦成本极低，具备承载百亿美元主权级资金池的能力。"
-        ),
+        "executive_takeaway": takeaway,
         "parameter_interpretations": [
-            {
-                "param_name": "流动性承载分级",
-                "param_key": "capacity_tier",
-                "param_value": tier,
-                "benchmark_range": "MEGA_LIQUID / TIER_1 (极致充裕)",
-                "status_level": "safe",
-                "economic_intuition": "衡量标的承受大单集中成交时不发生剧烈跳空失真的盘口深度与成交量吸收容量。",
-                "decision_implication": "全天候无障碍进出，不会遭遇中小盘成长股经常发生的踩踏式流动性休克折价。",
-            },
-            {
-                "param_name": "大单价格冲击滑点",
-                "param_key": "impact_penalty_bps",
-                "param_value": f"{penalty:.2f} bps",
-                "benchmark_range": "< 5.0 bps (交易摩擦损耗极低)",
-                "status_level": "safe",
-                "economic_intuition": "机构单次买卖指令对市价造成的顺向滑点损耗成本（1 bps = 0.01%）。",
-                "decision_implication": "损耗极小，适合量化高频调仓与大资金大宗交易，持仓周转成本受控。",
-            },
-            {
-                "param_name": "Amihud 不流动性比率",
-                "param_key": "amihud_ratio",
-                "param_value": f"{amihud_r:.6f}",
-                "benchmark_range": "< 0.0001 (越小代表流动性越充沛)",
-                "status_level": "safe",
-                "economic_intuition": "每 1 美元成交金额所引发的绝对收益率变动幅度，微观结构经典指标。",
-                "decision_implication": "比率趋近于零，证明盘口买卖双向挂单极其密集厚实。",
-            },
-            {
-                "param_name": "推荐单笔建仓安全上限",
-                "param_key": "recommended_max_order_size",
-                "param_value": f"${order_size/1e6:.1f}M",
-                "benchmark_range": "> $10.0M",
-                "status_level": "safe",
-                "economic_intuition": "在不超过 5 bps 冲击前提下，单次市价单能够直接吞吐的最大安全金额。",
-                "decision_implication": "可直接执行两千五百万美元级别的单笔撮合，对大型对冲基金建仓极为友好。",
-            },
+            row("流动性分级", "capacity_tier", tier_zh or DASH, "很高 / 较高 / 中等 / 偏低 / 不足", tier_status,
+                "按日均成交额与 Amihud 比率划分的流动性档位。",
+                f"当前为“{tier_zh}”。" if tier_zh else NO_VALUE_NOTE),
+            row("价格冲击估算", "impact_penalty_bps", fmt_num(penalty, 2, " bps"),
+                f"< {tp['low_below']:g} bps 很低，> {tp['high_above']:g} bps 偏高", pen_status,
+                f"{order_txt}按平方根冲击法则估算的价格冲击（1 bps = 0.01%）。", pen_note),
+            row("Amihud 不流动性比率", "amihud_ratio", fmt_num(ratio, 4),
+                f"< {ta['very_liquid_below'] / fx:.3g} 很高，< {ta['liquid_below'] / fx:.3g} 较高，< {ta['moderate_below'] / fx:.3g} 中等",
+                ratio_status, f"每百万{'日元' if fx != 1.0 else '美元'}成交额对应的日收益率绝对值均值，越小流动性越好。", ratio_note),
+            row("单笔建议上限", "recommended_max_order_size", fmt_price(sym, order_size, 0), "近期日均成交额的 2%",
+                INFO, "单笔订单不超过日均成交额 2% 的经验上限。",
+                "超过此规模宜分批成交。" if order_size is not None else NO_VALUE_NOTE),
         ],
     }
 
 
 def _interpret_garch_volatility(d: Dict[str, Any], ticker: str) -> Dict[str, Any]:
-    uncond = d.get("unconditional_vol", 0.2116) * 100
-    fc_1d = d.get("forecast_1d", 0.2079) * 100
-    fc_22d = d.get("forecast_22d", 0.2095) * 100
-    persist = d.get("persistence", 0.94)
+    t = thresholds("garch_volatility")
+    uncond = num(d, "unconditional_vol")
+    fc_1d = num(d, "forecast_1d")
+    fc_22d = num(d, "forecast_22d")
+    persist = num(d, "persistence")
+    tu, tp, tr = t["unconditional_vol"], t["persistence"], t["forecast_to_long_run_ratio"]
+
+    half_life = math.log(0.5) / math.log(persist) if (persist is not None and 0 < persist < 1) else None
+
+    if persist is None:
+        p_status, p_note = INFO, NO_VALUE_NOTE
+    elif persist >= tp["explosive_at_or_above"]:
+        p_status, p_note = CRITICAL, "持续性达到或超过 1，波动冲击不会衰减，模型拟合不可靠。"
+    elif persist > tp["normal_high"]:
+        p_status, p_note = WARNING, "持续性很高，波动冲击衰减很慢。"
+    elif persist >= tp["normal_low"]:
+        p_status, p_note = SAFE, "持续性处于常见区间，波动冲击会逐步回落。"
+    else:
+        p_status, p_note = INFO, "持续性较低，波动冲击衰减较快。"
+
+    def _vs_long_run(fc: Optional[float]) -> Tuple[str, str]:
+        if fc is None:
+            return INFO, NO_VALUE_NOTE
+        if uncond is None or uncond <= 0:
+            return INFO, "缺少长期波动率，无法比较。"
+        ratio = fc / uncond
+        if ratio > tr["elevated_above"]:
+            return WARNING, f"约为长期水平的 {ratio:.2f} 倍，近期波动偏大。"
+        if ratio < tr["subdued_below"]:
+            return INFO, f"约为长期水平的 {ratio:.2f} 倍，近期波动偏小。"
+        return INFO, "与长期水平接近。"
+
+    if uncond is None and fc_1d is None:
+        takeaway = f"{ticker} 的波动率读数缺失，本模型不作判断。"
+    else:
+        bits = [f"GARCH(1,1) 估计 {ticker} 的长期年化波动率为 {fmt_pct(uncond)}，次日预测年化波动率为 {fmt_pct(fc_1d)}"]
+        if persist is not None:
+            bits.append(f"持续性参数 {persist:.3f}")
+        if half_life is not None:
+            bits.append(f"波动冲击的半衰期约 {half_life:.0f} 个交易日")
+        takeaway = "，".join(bits) + "。"
+
+    if uncond is None:
+        u_status, u_note = INFO, NO_VALUE_NOTE
+    elif uncond > tu["typical_high"]:
+        u_status, u_note = WARNING, "长期波动高于常见区间，持仓与止损宜留出更大空间。"
+    elif uncond < tu["typical_low"]:
+        u_status, u_note = INFO, "长期波动低于常见区间。"
+    else:
+        u_status, u_note = INFO, "长期波动处于常见区间。"
+    s1, n1 = _vs_long_run(fc_1d)
+    s22, n22 = _vs_long_run(fc_22d)
     return {
-        "executive_takeaway": (
-            f"GARCH(1,1) 条件异方差模型精准捕捉前瞻波动率聚类效应。长期无条件年化波动率为 {uncond:.2f}%，次日前瞻波动率为 {fc_1d:.2f}%。"
-            f"波动率记忆持续性参数为 {persist:.3f}，说明突发事件带来的情绪冲击将在约 11 个交易日内衰减收敛，为期权套保和动态止损带提供了定量标尺。"
-        ),
+        "executive_takeaway": takeaway,
         "parameter_interpretations": [
-            {
-                "param_name": "长期无条件年化波动率",
-                "param_key": "unconditional_vol",
-                "param_value": f"{uncond:.2f}%",
-                "benchmark_range": "20.0% ~ 40.0% (蓝筹成长科技股中枢)",
-                "status_level": "info",
-                "economic_intuition": "剥离短期突发脉冲后的资产长期固有方差均值，代表标的正常的内在波动率地貌。",
-                "decision_implication": "波动适中，为买方提供了充足的 Alpha 弹性，同时避免了极度低迷的成交量僵尸状态。",
-            },
-            {
-                "param_name": "波动率记忆持续性",
-                "param_key": "persistence",
-                "param_value": f"{persist:.3f}",
-                "benchmark_range": "0.85 ~ 0.98 (平稳收敛区间)",
-                "status_level": "safe",
-                "economic_intuition": "发生单日暴涨或暴跌后，市场高波动状态维持并缓慢衰减的记忆效应强度（严禁 >= 1.0 发生方差爆炸）。",
-                "decision_implication": "具备均值回归平稳特性，暴跌后不会无限发散，适合在情绪极值点逆向布局。",
-            },
-            {
-                "param_name": "次日前瞻条件波动率",
-                "param_key": "forecast_1d",
-                "param_value": f"{fc_1d:.2f}%",
-                "benchmark_range": "20.0% ~ 35.0%",
-                "status_level": "info",
-                "economic_intuition": "结合上一交易日真实残差脉冲外推的下一个交易日年化条件波动率期望。",
-                "decision_implication": "为做市商期权盘口定价与买方风险价值限额提供即时校准输入。",
-            },
-            {
-                "param_name": "22日全月复合前瞻波动率",
-                "param_key": "forecast_22d",
-                "param_value": f"{fc_22d:.2f}%",
-                "benchmark_range": "20.0% ~ 35.0%",
-                "status_level": "info",
-                "economic_intuition": "向前推演一个完整交易月度（22个交易日）的平滑期望波动率水平。",
-                "decision_implication": "与次日波动率高度平抑，表明月度周期内不存在高波动率聚集扩散的恶性发散趋势。",
-            },
+            row("长期年化波动率", "unconditional_vol", fmt_pct(uncond),
+                f"常见 {tu['typical_low'] * 100:g}%~{tu['typical_high'] * 100:g}%", u_status,
+                "模型参数隐含的长期平均波动水平。", u_note),
+            row("波动持续性", "persistence", fmt_num(persist, 3),
+                f"{tp['normal_low']:g}~{tp['normal_high']:g} 常见，>= {tp['explosive_at_or_above']:g} 不收敛", p_status,
+                "一次波动冲击在后续交易日里保留的比例（alpha + beta）。"
+                + (f"半衰期约 {half_life:.0f} 个交易日。" if half_life is not None else ""), p_note),
+            row("次日预测波动率", "forecast_1d", fmt_pct(fc_1d), "与长期波动率比较", s1,
+                "结合最近一日收益冲击外推的下一交易日年化波动率。", n1),
+            row("22 日预测波动率", "forecast_22d", fmt_pct(fc_22d), "与长期波动率比较", s22,
+                "未来约一个月的平均年化波动率预测。", n22),
         ],
     }
+
+
+_KALMAN_SIGNAL_ZH = {
+    "OVERSOLD_BUY": "偏离均值下方（超跌）",
+    "OVERBOUGHT_SELL": "偏离均值上方（超买）",
+    "HOLD_WAIT": "未触发偏离信号",
+}
 
 
 def _interpret_kalman_filter(d: Dict[str, Any], ticker: str) -> Dict[str, Any]:
-    filtered = d.get("filtered_price", 180.88)
-    up = d.get("upper_band", 187.59)
-    low = d.get("lower_band", 174.18)
-    sig = d.get("signal", "NEUTRAL")
-    z = d.get("zscore", 0.0)
+    t = thresholds("kalman_filter")
+    sym = currency_symbol(d)
+    filtered = num(d, "filtered_price")
+    up = num(d, "upper_band")
+    low = num(d, "lower_band")
+    z = num(d, "zscore", "current_zscore")
+    price = num(facts_of(d), "price")
+    sig_raw = text(d, "signal")
+    sig = _KALMAN_SIGNAL_ZH.get(sig_raw or "", sig_raw)
+    z_lim = t["zscore"]["normal_abs_below"]
+
+    if price is not None and up is not None and price > up:
+        pos_status, pos_note = WARNING, "现价高于通道上轨，短期涨幅偏大。"
+    elif price is not None and low is not None and price < low:
+        pos_status, pos_note = WARNING, "现价低于通道下轨，短期跌幅偏大。"
+    elif price is not None and up is not None and low is not None:
+        pos_status, pos_note = SAFE, "现价位于通道之内。"
+    else:
+        pos_status, pos_note = INFO, "缺少现价或通道边界，无法比较位置。"
+
+    if z is None:
+        z_status, z_note = INFO, NO_VALUE_NOTE
+    elif abs(z) < z_lim:
+        z_status, z_note = SAFE, "偏离程度处于常态区间。"
+    else:
+        z_status, z_note = WARNING, f"偏离超过 {z_lim:g} 个标准差，价格被拉伸。"
+
+    if filtered is None:
+        takeaway = f"{ticker} 的滤波价格缺失，本模型不作判断。"
+    else:
+        bits = [f"卡尔曼滤波估计 {ticker} 的平滑价格为 {fmt_price(sym, filtered)}"]
+        if up is not None and low is not None:
+            bits.append(f"通道区间 [{fmt_price(sym, low)}, {fmt_price(sym, up)}]")
+        if z is not None:
+            bits.append(f"相对均值偏离 {z:+.2f} 个标准差")
+        if sig:
+            bits.append(f"信号：{sig}")
+        takeaway = "，".join(bits) + "。" + (pos_note if pos_status != INFO else "")
+
+    band_txt = f"[{fmt_price(sym, low)}, {fmt_price(sym, up)}]" if (low is not None and up is not None) else DASH
     return {
-        "executive_takeaway": (
-            f"卡尔曼滤波状态空间方程实时滤除日内微观微小噪声，测算出平滑真实价格为 ${filtered:.2f}。"
-            f"动态上下轨统计套利通道位于 [${low:.2f}, ${up:.2f}]，当前信号为【{sig}】。"
-            "股价运行于平稳通道中轴附近，未出现因羊群效应引发的极端情绪超卖或超买，均值回归信号呈中性。"
-        ),
+        "executive_takeaway": takeaway,
         "parameter_interpretations": [
-            {
-                "param_name": "卡尔曼平滑状态估计价格",
-                "param_key": "filtered_price",
-                "param_value": f"${filtered:.2f}",
-                "benchmark_range": f"[${low:.2f}, ${up:.2f}]",
-                "status_level": "safe",
-                "economic_intuition": "递归最小均方误差滤波剔除盘口做市与散户噪音后，企业真实内在价值的数学状态估计。",
-                "decision_implication": "与当前市场报价吻合良好，说明价格发现充分，未被短期脉冲异常扭曲。",
-            },
-            {
-                "param_name": "动态均值回归下轨支撑",
-                "param_key": "lower_band",
-                "param_value": f"${low:.2f}",
-                "benchmark_range": "-2.0 标准差 (超卖区间)",
-                "status_level": "safe",
-                "economic_intuition": "短期恐慌抛售超卖的统计学硬支撑边界，触碰时往往引发量化统计套利买盘回补。",
-                "decision_implication": "若盘中非理性跌破该价位，可视为高胜率左侧均值回归加仓买点。",
-            },
-            {
-                "param_name": "动态阻力上轨",
-                "param_key": "upper_band",
-                "param_value": f"${up:.2f}",
-                "benchmark_range": "+2.0 标准差 (超买区间)",
-                "status_level": "safe",
-                "economic_intuition": "多头情绪短线高潮与获利盘抛压集聚的技术阻力带。",
-                "decision_implication": "接近此上限时追高风险收益比劣化，宜等待回踩中轨或突破确认。",
-            },
-            {
-                "param_name": "均值回复偏离度",
-                "param_key": "current_zscore",
-                "param_value": f"{z:.2f} SD",
-                "benchmark_range": "-1.5 ~ +1.5 (常态中性区间)",
-                "status_level": "safe" if abs(z) < 1.5 else "warning",
-                "economic_intuition": "当前价格距离均值回归中心的标准差距离，衡量情绪拉伸极限。",
-                "decision_implication": "处于合理常态区间，无需担忧过度透支引发的剧烈踩踏抛压。",
-            },
+            row("平滑估计价格", "filtered_price", fmt_price(sym, filtered), f"现价 {fmt_price(sym, price)}", pos_status,
+                "用卡尔曼滤波剔除日间噪声后的价格估计。", pos_note),
+            row("通道下轨", "lower_band", fmt_price(sym, low), band_txt, INFO,
+                "滤波价格减去估计误差后的下边界。",
+                "跌破下轨说明短期抛压偏重。" if low is not None else NO_VALUE_NOTE),
+            row("通道上轨", "upper_band", fmt_price(sym, up), band_txt, INFO,
+                "滤波价格加上估计误差后的上边界。",
+                "高于上轨说明短期涨幅偏大。" if up is not None else NO_VALUE_NOTE),
+            row("均值偏离度", "current_zscore", fmt_num(z, 2, " 个标准差"), f"-{z_lim:g} ~ +{z_lim:g} 常态", z_status,
+                "现价相对均值回归中枢的标准差距离。", z_note),
         ],
     }
 
 
+_BL_COV_ZH = {
+    "LEDOIT_WOLF_EMPIRICAL_OHLCV": "按日线实测并做 Ledoit-Wolf 收缩",
+    "HEURISTIC_COVARIANCE_FALLBACK": "日线不足，使用固定的经验协方差",
+}
+
+
 def _interpret_black_litterman(d: Dict[str, Any], ticker: str) -> Dict[str, Any]:
-    w_opt = d.get("optimized_weights", {}).get(ticker, 0.311) * 100
-    active_t = d.get("active_tilts", {}).get(ticker, -0.189) * 100
+    t = thresholds("black_litterman")
+    w_opt = num(d.get("optimized_weights") or {}, ticker)
+    tilt = num(d.get("active_tilts") or {}, ticker)
+    w_bench = num(d.get("benchmark_weights") or {}, ticker)
+    view = num(d, "view_return")
+    conf = num(d, "view_confidence")
+    cov_basis = text(d, "covariance_basis")
+    cov_zh = _BL_COV_ZH.get(cov_basis or "", cov_basis)
+    cap = t["weight_cap"]
+    tilt_lim = t["active_tilt"]["normal_abs_below"]
+    view_txt = (f"{view * 100:+.1f}%" + (f"（置信度 {conf * 100:.0f}%）" if conf is not None else "")) if view is not None else DASH
+
+    if w_opt is None:
+        takeaway = f"{ticker} 的配置权重缺失，本模型不作判断。"
+    else:
+        bits = [f"Black-Litterman 模型在三资产组合中给 {ticker} 的后验权重为 {w_opt * 100:.1f}%"]
+        if w_bench is not None:
+            bits.append(f"基准权重 {w_bench * 100:.1f}%")
+        if view is not None:
+            bits.append(f"所用观点为年化超额 {view_txt}")
+        takeaway = "，".join(bits) + "。该结果依赖设定的基准权重与观点，只适合作配置参考。"
+
+    if tilt is None:
+        tilt_status, tilt_note = INFO, NO_VALUE_NOTE
+    elif abs(tilt) < tilt_lim:
+        tilt_status, tilt_note = SAFE, "偏离基准的幅度在常见范围内。"
+    else:
+        tilt_status, tilt_note = WARNING, "偏离基准幅度较大，组合集中度上升。"
+    if w_opt is None:
+        w_status, w_note = INFO, NO_VALUE_NOTE
+    elif w_opt >= cap - 1e-9:
+        w_status, w_note = WARNING, f"权重触及单一资产上限 {cap * 100:.0f}%，结果受上限约束。"
+    else:
+        w_status, w_note = INFO, "在先验均衡与观点之间按协方差加权得到的配置比例。"
+
+    if cov_basis == "HEURISTIC_COVARIANCE_FALLBACK":
+        cov_note = "使用经验矩阵时结果仅作示意。"
+    elif cov_zh:
+        cov_note = "按实测收益计算。"
+    else:
+        cov_note = NO_VALUE_NOTE
     return {
-        "executive_takeaway": (
-            f"Black-Litterman 贝叶斯收缩资产配置模型将全市场 CAPM 均衡先验与买方主观预期（超额 +5%，置信度 70%）融合。"
-            f"后验最优配置建议给予 {ticker} 科学权重 {w_opt:.1f}%，"
-            "有效避免了经典马科维茨模型因输入微小扰动而产生极端荒谬全仓配置的致命缺陷。"
-        ),
+        "executive_takeaway": takeaway,
         "parameter_interpretations": [
-            {
-                "param_name": "市场中性基准先验权重",
-                "param_key": "benchmark_weight",
-                "param_value": "50.0%",
-                "benchmark_range": "40.0% ~ 60.0% (核心龙头资产)",
-                "status_level": "info",
-                "economic_intuition": "全市场资金在无偏有效假定下自然博弈形成的无偏中性先验配置比例。",
-                "decision_implication": "作为配置起点，确保组合不偏离大盘核心资产基准。",
-            },
-            {
-                "param_name": "买方主观超额观点与置信度",
-                "param_key": "investor_view",
-                "param_value": "+5.0% 相对超额 (置信度 70%)",
-                "benchmark_range": "置信度 50% ~ 80%",
-                "status_level": "safe",
-                "economic_intuition": "买方机构基于产业订单饱满度研判确立的主观超额收益观点矩阵。",
-                "decision_implication": "量化融入主观研究成果，避免了盲目随波逐流的纯被动指数化配置。",
-            },
-            {
-                "param_name": "贝叶斯后验建议权重",
-                "param_key": "optimized_weight",
-                "param_value": f"{w_opt:.1f}%",
-                "benchmark_range": "25.0% ~ 45.0% (多资产再平衡组合)",
-                "status_level": "safe",
-                "economic_intuition": "在先验均衡与主观观点之间寻找协方差倒数加权的最佳平衡点。",
-                "decision_implication": "兼顾组合整体方差最小化与特定资产 Alpha 超额获取，配置比例健康均衡。",
-            },
-            {
-                "param_name": "相对基准主动偏离度",
-                "param_key": "active_tilt",
-                "param_value": f"{active_t:.1f}%",
-                "benchmark_range": "-25.0% ~ +25.0%",
-                "status_level": "safe",
-                "economic_intuition": "优化后权重与被动基准的差值，衡量主动管理风险预算的占用规模。",
-                "decision_implication": "偏离受控在风险预算允许范围内，防范过度押注单一标的带来的非系统性风险。",
-            },
+            row("基准权重", "benchmark_weight", fmt_pct(w_bench, 1), "模型设定的先验配置", INFO,
+                "作为配置起点的先验权重。", "该权重为设定值，不是市值权重。" if w_bench is not None else NO_VALUE_NOTE),
+            row("观点与置信度", "investor_view", view_txt, "年化超额收益观点", INFO,
+                "对该标的的年化超额收益观点；置信度越高，后验越靠近观点。",
+                (("观点为固定设定值。" if cov_basis == "HEURISTIC_COVARIANCE_FALLBACK" else "观点由近期走势推算，不代表对未来的判断。")
+                 if view is not None else NO_VALUE_NOTE)),
+            row("后验建议权重", "optimized_weight", fmt_pct(w_opt, 1), f"单一资产上限 {cap * 100:.0f}%", w_status,
+                "融合先验与观点后的组合权重。", w_note),
+            row("相对基准偏离", "active_tilt", fmt_signed_pct(tilt, 1), f"-{tilt_lim * 100:g}% ~ +{tilt_lim * 100:g}%",
+                tilt_status, "后验权重减去基准权重。", tilt_note),
+            row("协方差来源", "covariance_basis", cov_zh or DASH, "日线实测优先", INFO,
+                "计算组合风险所用协方差矩阵的来源。", cov_note),
         ],
     }
 
 
 def _interpret_american_option_tree(d: Dict[str, Any], ticker: str) -> Dict[str, Any]:
-    am_price = d.get("american_price", 15.87)
-    prem = d.get("early_exercise_premium", 0.01)
-    euro_p = d.get("european_price", 15.86)
-    delta = d.get("delta", 0.58)
+    t = thresholds("american_option_tree")
+    sym = currency_symbol(d)
+    am = num(d, "american_price")
+    euro = num(d, "european_price")
+    prem = num(d, "early_exercise_premium")
+    prem_ratio = num(d, "early_exercise_premium_ratio_pct")
+    delta = num(d, "delta")
+    vol = num(d, "input_implied_vol")
+    div = num(d, "dividend_yield")
+    tenor = num(d, "time_to_expiry_years")
+    notable = t["early_exercise_premium_ratio_pct"]["notable_above"]
+
+    if am is None:
+        takeaway = f"{ticker} 的期权定价结果缺失，本模型不作判断。"
+    else:
+        bits = [f"CRR 二叉树对 {ticker} 平值美式看涨期权"
+                + (f"（期限 {tenor:g} 年）" if tenor is not None else "")
+                + f"的理论价为 {fmt_price(sym, am)}"]
+        if euro is not None:
+            bits.append(f"欧式对照价 {fmt_price(sym, euro)}")
+        if prem is not None:
+            bits.append(f"提前行权溢价 {fmt_price(sym, prem)}")
+        if vol is not None:
+            bits.append(f"波动率输入 {vol * 100:.1f}%")
+        takeaway = "，".join(bits) + "。这是按假设参数计算的理论价，不是市场报价。"
+
+    if prem_ratio is None:
+        prem_status, prem_note = INFO, NO_VALUE_NOTE
+    elif prem_ratio > notable:
+        prem_status, prem_note = WARNING, f"提前行权溢价占期权价值 {prem_ratio:.2f}%，提前行权有一定价值。"
+    else:
+        prem_status, prem_note = INFO, f"提前行权溢价占期权价值 {prem_ratio:.2f}%，持有到期与提前行权差别不大。"
+
+    has_inputs = vol is not None or div is not None
     return {
-        "executive_takeaway": (
-            f"CRR 100 步离散二叉树网格精确解出美式看涨期权理论公允价格为 ${am_price:.2f}（早偿溢价仅为 ${prem:.2f}）。"
-            f"对冲参数 Delta 为 {delta:.2f}。由于标的股息率极低，持有期权享受时间价值优于提前行权，"
-            "为机构投资者提供了清晰的动态 Delta 中性对冲比例。"
-        ),
+        "executive_takeaway": takeaway,
         "parameter_interpretations": [
-            {
-                "param_name": "美式期权理论公允价值",
-                "param_key": "american_price",
-                "param_value": f"${am_price:.2f}",
-                "benchmark_range": "$14.50 ~ $17.00 (对标平值行权价)",
-                "status_level": "safe",
-                "economic_intuition": "二叉树逆向动态规划求解，完全涵盖了在到期日前任意交易日提前行权的权利价值。",
-                "decision_implication": "与盘口中间价高度契合，不存在可被对冲基金轻易利用的无风险套利空间。",
-            },
-            {
-                "param_name": "提前行权时间溢价",
-                "param_key": "early_exercise_premium",
-                "param_value": f"${prem:.2f}",
-                "benchmark_range": "$0.00 ~ $0.50 (低分红股特征)",
-                "status_level": "safe",
-                "economic_intuition": "美式期权相比欧式期权增加的价值；分红越高该溢价越大。",
-                "decision_implication": "溢价仅占期权价值的 0.06%，证实持有期权的时间价值保护远胜于过早行权转为现货。",
-            },
-            {
-                "param_name": "欧式期权对照理论基准",
-                "param_key": "european_price",
-                "param_value": f"${euro_p:.2f}",
-                "benchmark_range": "基准对冲参照系",
-                "status_level": "info",
-                "economic_intuition": "基于布莱克-斯科尔斯公式在到期日单点行权的基准价格参照系。",
-                "decision_implication": "两者高度一致，确认资产无大额离散分红冲击，期权定价模型稳定。",
-            },
-            {
-                "param_name": "对冲敏感度 Delta",
-                "param_key": "delta",
-                "param_value": f"{delta:.2f}",
-                "benchmark_range": "0.50 ~ 0.65 (平值看涨期权)",
-                "status_level": "info",
-                "economic_intuition": "标的每变动 1 美元，期权头寸将同向变动 0.58 美元；亦代表最终实值到期的大致概率。",
-                "decision_implication": "适合按照 1 份期权对应 0.58 股现货构建完美的动态 Delta 市场中性对冲策略。",
-            },
+            row("美式期权理论价", "american_price", fmt_price(sym, am), "平值、按设定期限与波动率", INFO,
+                "二叉树逆向递推得到的价格，包含到期前任意时点行权的权利。",
+                "可与期权市场报价对照；差异主要来自波动率假设。" if am is not None else NO_VALUE_NOTE),
+            row("提前行权溢价", "early_exercise_premium", fmt_price(sym, prem),
+                f"占期权价值 <= {notable:g}% 时影响很小", prem_status,
+                "美式价格减去欧式价格；股息越高、利率越低，该溢价越大。", prem_note),
+            row("欧式对照价", "european_price", fmt_price(sym, euro), "只能到期行权的对照价", INFO,
+                "同参数下只能在到期日行权的期权价格。", "用于衡量提前行权的价值。" if euro is not None else NO_VALUE_NOTE),
+            row("Delta", "delta", fmt_num(delta, 2), "平值看涨期权通常在 0.5 左右", INFO,
+                "标的价格变动 1 单位时期权价格的变动。",
+                f"对冲一份期权约需 {delta:.2f} 份标的。" if delta is not None else NO_VALUE_NOTE),
+            row("波动率与股息输入", "pricing_inputs",
+                f"波动率 {fmt_pct(vol, 1)} · 股息率 {fmt_pct(div, 2)}" if has_inputs else DASH,
+                "定价假设", INFO, "二叉树定价所用的波动率与股息率。",
+                "波动率取近期实测波动（缺失时按贝塔估算），股息率为固定假设。" if has_inputs else NO_VALUE_NOTE),
         ],
     }
 
 
 def _interpret_volatility_surface_svi(d: Dict[str, Any], ticker: str) -> Dict[str, Any]:
-    skew = d.get("skew_25d", 0.0845) * 100
-    sig = d.get("market_sentiment_signal_zh", "偏向下行尾部保护买需")
+    t = thresholds("volatility_surface_svi")
+    skew = num(d, "skew_25d")
+    sig = text(d, "market_sentiment_signal_zh")
+    atm = num(d, "atm_implied_vol")
+    wing = num(d, "tail_risk_wing_10d")
+    curv = num(d, "skew_curvature_convexity")
+    ts = t["skew_25d"]
+
+    if skew is None:
+        s_status, s_note = INFO, NO_VALUE_NOTE
+    elif skew > ts["stressed_above"]:
+        s_status, s_note = WARNING, "偏斜较陡，下行保护的定价偏贵。"
+    elif skew > ts["normal_high"]:
+        s_status, s_note = INFO, "偏斜高于常态区间上沿。"
+    elif skew >= ts["flat_below"]:
+        s_status, s_note = INFO, "偏斜处于常态区间。"
+    else:
+        s_status, s_note = INFO, "偏斜很平。"
+
+    source_note = "本模型的隐含波动率由近期实测波动率加固定的行权价偏斜假设构造，不是期权市场报价，偏斜结果主要反映该假设。"
+    if skew is None:
+        takeaway = f"{ticker} 的波动率偏斜读数缺失，本模型不作判断。"
+    else:
+        takeaway = (f"波动率曲面测算 {ticker} 的 25 Delta 偏斜为 {skew * 100:.2f}%"
+                    + (f"，平值波动率 {atm * 100:.2f}%" if atm is not None else "")
+                    + (f"，信号：{sig}" if sig else "") + f"。{source_note}")
+    constructed = "由构造的行权价偏斜决定。"
     return {
-        "executive_takeaway": (
-            f"SVI 波动率微笑偏斜测算显示 25 Delta 偏斜度为 {skew:.2f}%，市场情绪诊断为【{sig}】。"
-            "虚值看跌期权 (Put) 隐含波动率适度高于看涨期权 (Call)，反映机构资金在当前高位具备理性的防守避险意识，"
-            "但并未出现恐慌性抢购保护的黑天鹅极值状态。"
-        ),
+        "executive_takeaway": takeaway,
         "parameter_interpretations": [
-            {
-                "param_name": "25 Delta 波动率偏斜度",
-                "param_key": "skew_25d",
-                "param_value": f"{skew:.2f}%",
-                "benchmark_range": "2.0% ~ 10.0% (常态防守避险区间)",
-                "status_level": "safe",
-                "economic_intuition": "虚值 25D Put 与 25D Call 的隐含波动率差额，衡量市场对下行尾部崩盘的溢价定价。",
-                "decision_implication": "属于温和良性偏斜，未出现恐慌性暴涨 (>12%)，显示多头主导地位尚未瓦解。",
-            },
-            {
-                "param_name": "期权情绪信号诊断",
-                "param_key": "market_sentiment",
-                "param_value": sig,
-                "benchmark_range": "中性 / 温和保护 / 恐慌溢价",
-                "status_level": "info",
-                "economic_intuition": "从做市商衍生品定价曲面透视聪明钱的真实避险防守诉求。",
-                "decision_implication": "适合持股多头在偏斜转折点（现价下方 8%~10%）买入低成本防护期权完成尾部锁定。",
-            },
-            {
-                "param_name": "平值隐含波动率基准 (ATM)",
-                "param_key": "atm_vol",
-                "param_value": "38.00%",
-                "benchmark_range": "30.0% ~ 45.0%",
-                "status_level": "info",
-                "economic_intuition": "平值期权隐含的年化预期波动率，反映市场对财报与宏观事件的整体不确定性定价。",
-                "decision_implication": "处于中等景气区间，适合作为卖出备兑看涨期权增厚收益的基准定价参考。",
-            },
-            {
-                "param_name": "曲面翼部尾部曲率",
-                "param_key": "wing_curvature",
-                "param_value": "平滑无套利收敛",
-                "benchmark_range": "无静态套利机会",
-                "status_level": "safe",
-                "economic_intuition": "SVI 参数化在极深虚值区间的数学渐近斜率，确保蝶式与日历价差不发生负概率无套利违背。",
-                "decision_implication": "做市商曲面平滑，期权链报价真实有效，无流动性断崖陷阱。",
-            },
+            row("25 Delta 偏斜", "skew_25d", fmt_pct(skew),
+                f"{ts['flat_below'] * 100:g}%~{ts['normal_high'] * 100:g}% 常态，> {ts['stressed_above'] * 100:g}% 偏陡",
+                s_status, "25 Delta 看跌与看涨期权的隐含波动率之差，反映下行保护的相对价格。", s_note),
+            row("偏斜信号", "market_sentiment", sig or DASH, "平缓 / 常态 / 偏陡", INFO,
+                "按偏斜大小给出的分类。", "输入为构造值，信号不代表期权市场的真实情绪。" if sig else NO_VALUE_NOTE),
+            row("平值隐含波动率", "atm_vol", fmt_pct(atm), "取近期实测波动率", INFO,
+                "平值期权对应的年化波动率。", "等于构造曲面所用的基准波动率。" if atm is not None else NO_VALUE_NOTE),
+            row("10 Delta 尾部溢价", "tail_risk_wing_10d", fmt_pct(wing), "与 25 Delta 偏斜对照", INFO,
+                "深度虚值看跌期权相对平值的波动率溢价。", constructed if wing is not None else NO_VALUE_NOTE),
+            row("微笑曲率", "wing_curvature", fmt_num(curv, 4), "参考值", INFO,
+                "波动率微笑两翼的弯曲程度。", constructed if curv is not None else NO_VALUE_NOTE),
         ],
     }
 
 
 def _interpret_monte_carlo_var(d: Dict[str, Any], ticker: str) -> Dict[str, Any]:
-    med = d.get("median_value", 58.71)
-    p10 = d.get("p10_conservative", 47.20)
-    p90 = d.get("p90_optimistic", 75.60)
-    prob = d.get("prob_undervalued_pct", 0.0)
-    mean_val = d.get("mean_value", 59.10)
+    t = thresholds("monte_carlo_var")["prob_undervalued_pct"]
+    sym = currency_symbol(d)
+    med = num(d, "median_value")
+    p10 = num(d, "p10_conservative")
+    p90 = num(d, "p90_optimistic")
+    mean_val = num(d, "mean_value")
+    prob = num(d, "prob_undervalued_pct")
+    price = num(facts_of(d), "price")
+
+    if price is None or med is None:
+        pos_status, pos_note = INFO, "缺少现价或中位数，无法比较位置。"
+    elif p10 is not None and price < p10:
+        pos_status, pos_note = SAFE, "现价低于模拟分布的 10% 分位。"
+    elif p90 is not None and price > p90:
+        pos_status, pos_note = WARNING, "现价高于模拟分布的 90% 分位。"
+    else:
+        pos_status, pos_note = INFO, f"现价{'低于' if price < med else '不低于'}模拟中位数，位于 10%~90% 分位之间。"
+
+    if prob is None:
+        prob_status, prob_note = INFO, NO_VALUE_NOTE
+    elif prob > t["high_above"]:
+        prob_status, prob_note = SAFE, "多数模拟路径的价值高于现价。"
+    elif prob < t["low_below"]:
+        prob_status, prob_note = WARNING, "多数模拟路径的价值低于现价。"
+    else:
+        prob_status, prob_note = INFO, "模拟价值高于与低于现价的路径数量接近。"
+
+    if med is None:
+        takeaway = f"{ticker} 的模拟估值缺失，本模型不作判断。"
+    else:
+        takeaway = (f"蒙特卡洛 5,000 次模拟给出 {ticker} 每股价值中位数 {fmt_price(sym, med)}"
+                    + (f"，10%~90% 分位区间 {fmt_price(sym, p10)} ~ {fmt_price(sym, p90)}" if p10 is not None and p90 is not None else "")
+                    + (f"，现价 {fmt_price(sym, price)}" if price is not None else "")
+                    + (f"，模拟价值高于现价的比例 {prob:.1f}%" if prob is not None else "")
+                    + "。分布宽度取决于增长率与折现率的设定波动幅度。")
     return {
-        "executive_takeaway": (
-            f"蒙特卡洛 5,000 次多路径随机抽样模拟结果：内在价值数学中位数为 ${med:.2f}（均值 ${mean_val:.2f}）。"
-            f"极端恶劣宏观情景（高通胀滞胀+增长失速）下的 P10 悲观底价为 ${p10:.2f}，乐观爆发情景 P90 达 ${p90:.2f}。"
-            "概率分布直观展现了内在价值的置信区间走廊，为极端压力测试与右侧止盈提供了量化标尺。"
-        ),
+        "executive_takeaway": takeaway,
         "parameter_interpretations": [
-            {
-                "param_name": "P10 悲观压力测试底价",
-                "param_key": "p10",
-                "param_value": f"${p10:.2f}",
-                "benchmark_range": "基准估值的 75% ~ 85%",
-                "status_level": "safe",
-                "economic_intuition": "在全部 5,000 条仿真路径中最差 10% 极端不利情景下的价值底线。",
-                "decision_implication": "构成了极端黑天鹅爆发时的终极买方防御阵地，跌破即产生巨大安全边际。",
-            },
-            {
-                "param_name": "P50 中位数公允价值",
-                "param_key": "median",
-                "param_value": f"${med:.2f}",
-                "benchmark_range": f"[${p10:.2f}, ${p90:.2f}]",
-                "status_level": "safe",
-                "economic_intuition": "消除厚尾非对称扰动后的内在价值概率分布中值预期。",
-                "decision_implication": "作为价值投资中枢，为中长线定投提供了最为可靠的估值锚。",
-            },
-            {
-                "param_name": "P90 乐观天花板靶心",
-                "param_key": "p90",
-                "param_value": f"${p90:.2f}",
-                "benchmark_range": "基准估值的 120% ~ 145%",
-                "status_level": "safe",
-                "economic_intuition": "算力渗透超预期、降息顺周期共振情景下的乐观价值上限。",
-                "decision_implication": "为主升浪动量牛市行情提供了止盈减仓的目标参考价。",
-            },
-            {
-                "param_name": "仿真均值期望与离散度",
-                "param_key": "mean_and_dispersion",
-                "param_value": f"${mean_val:.2f} · 标准差 $10.5",
-                "benchmark_range": "正态收敛平稳",
-                "status_level": "safe",
-                "economic_intuition": "数学大数定律保证了 5000 次抽样的均值稳定收敛，排除了极端奇异值扭曲。",
-                "decision_implication": "分布对称性良好，说明在现有输入假定下，商业模式具备强大的抗扰动稳定性。",
-            },
+            row("10% 分位价值", "p10", fmt_price(sym, p10), "模拟分布下沿", INFO,
+                "全部模拟路径中价值最低的 10% 的分界。", "偏保守情景下的估值参考。" if p10 is not None else NO_VALUE_NOTE),
+            row("中位数价值", "median", fmt_price(sym, med), f"现价 {fmt_price(sym, price)}", pos_status,
+                "模拟价值分布的中位数。", pos_note),
+            row("90% 分位价值", "p90", fmt_price(sym, p90), "模拟分布上沿", INFO,
+                "全部模拟路径中价值最高的 10% 的分界。", "偏乐观情景下的估值参考。" if p90 is not None else NO_VALUE_NOTE),
+            row("模拟均值", "mean_value", fmt_price(sym, mean_val), "与中位数对照", INFO,
+                "全部模拟路径的平均价值；明显高于中位数说明分布右偏。",
+                ("均值高于中位数，分布右偏。" if mean_val > med else "均值不高于中位数。")
+                if (mean_val is not None and med is not None) else NO_VALUE_NOTE),
+            row("价值高于现价的比例", "prob_undervalued_pct", fmt_num(prob, 1, "%"),
+                f"> {t['high_above']:g}% 偏高，< {t['low_below']:g}% 偏低", prob_status,
+                "模拟价值高于现价的路径占比。", prob_note),
         ],
     }
 
 
+_SEPA_STAGE_STATUS = {
+    "Stage_2_Markup": SAFE,
+    "Stage_1_Consolidation": INFO,
+    "Stage_3_Distribution": WARNING,
+    "Stage_4_Capitulation": WARNING,
+}
+
+
 def _interpret_sepa_vcp(d: Dict[str, Any], ticker: str) -> Dict[str, Any]:
-    stage = d.get("trend_stage_zh", "第二阶段主升突围期")
-    vcp = d.get("vcp_status_zh", "VCP 波动收缩完成")
-    signal = d.get("buy_signal_zh", "枢轴买点立即触发")
-    pivot = d.get("pivot_price", 134.0)
-    stop = d.get("hard_stop_loss_price", 124.62)
-    footprint = d.get("technical_footprint", "6W 22/4.5 3T")
+    t = thresholds("sepa_vcp")["stop_loss_pct"]
+    sym = currency_symbol(d)
+    stage_raw = text(d, "trend_stage")
+    stage = text(d, "trend_stage_zh") or stage_raw
+    vcp = text(d, "vcp_status_zh") or text(d, "vcp_status")
+    signal = text(d, "buy_signal_zh") or text(d, "buy_signal")
+    pivot = num(d, "pivot_price")
+    stop = num(d, "hard_stop_loss_price")
+    footprint = text(d, "technical_footprint")
+    passed = d.get("is_trend_template_passed")
+    stop_pct = (1.0 - stop / pivot) if (pivot is not None and pivot > 0 and stop is not None) else None
+
+    stage_status = _SEPA_STAGE_STATUS.get(stage_raw or "", INFO)
+    if stage is None:
+        takeaway = f"{ticker} 的趋势阶段缺失，本模型不作判断。"
+    else:
+        bits = [f"趋势模板判定 {ticker} 处于“{stage}”"]
+        if passed is True:
+            bits.append("趋势模板条件全部满足")
+        elif passed is False:
+            bits.append("趋势模板条件未全部满足")
+        if vcp:
+            bits.append(f"形态：{vcp}" + (f"（{footprint}）" if footprint else ""))
+        if signal:
+            bits.append(f"信号：{signal}")
+        if pivot is not None:
+            bits.append(f"枢轴价 {fmt_price(sym, pivot)}")
+        if stop is not None:
+            bits.append(f"止损价 {fmt_price(sym, stop)}" + (f"（枢轴下方 {stop_pct * 100:.1f}%）" if stop_pct is not None else ""))
+        takeaway = "，".join(bits) + "。"
+
+    if stop_pct is None:
+        stop_status, stop_note = INFO, NO_VALUE_NOTE
+    elif stop_pct > t["typical_high"]:
+        stop_status, stop_note = WARNING, "止损距离宽于常见区间，单笔亏损上限偏大。"
+    elif stop_pct < t["typical_low"]:
+        stop_status, stop_note = INFO, "止损距离窄于常见区间，容易被正常波动触发。"
+    else:
+        stop_status, stop_note = SAFE, "止损距离处于常见区间。"
+
+    if not stage:
+        stage_note = NO_VALUE_NOTE
+    elif stage_status == SAFE:
+        stage_note = "处于上升趋势阶段。"
+    else:
+        stage_note = "不在上升趋势阶段，按该方法不考虑买入。"
+    stop_shown = fmt_price(sym, stop) + (f"（-{stop_pct * 100:.1f}%）" if stop_pct is not None else "")
     return {
-        "executive_takeaway": (
-            f"Minervini SEPA 纯本地数学计算判定：标的 50/150/200 日均线呈标准多头排列，严格处于【{stage}】。"
-            f"波幅经历【{vcp}】（技术足迹: {footprint}），成交量显著萎缩确认浮筹洗净，触碰 ${pivot:.2f} 枢轴位触发【{signal}】。"
-            f"同时强制预设 ${stop:.2f}（-7.0%）作为不可动摇的刚性止损线，全面践行严格的风控边界管理。"
-        ),
+        "executive_takeaway": takeaway,
         "parameter_interpretations": [
-            {
-                "param_name": "趋势模板阶段",
-                "param_key": "trend_stage",
-                "param_value": stage,
-                "benchmark_range": "仅允许 Stage 2 主升浪准入",
-                "status_level": "safe",
-                "economic_intuition": "现价 > 50MA > 150MA > 200MA，且 200MA 处于抬头上升走势，顺应大机构资金合力。",
-                "decision_implication": "严禁在破位下跌的第四阶段盲目抄底，坚决只在主升浪顺势而为。",
-            },
-            {
-                "param_name": "VCP 波动收缩形态",
-                "param_key": "vcp_status",
-                "param_value": vcp,
-                "benchmark_range": "2~4 次收敛，末端振幅 < 8%",
-                "status_level": "safe",
-                "economic_intuition": "价格震荡波幅逐级腰斩（如 22% -> 11% -> 4.5%），表明不坚定的浮动筹码已被主力长线资金逐层锁定。",
-                "decision_implication": "末端振幅收窄至 4.5%，意味着空头抛盘已经完全衰竭，向上突破阻力最小。",
-            },
-            {
-                "param_name": "成交量地量萎缩验证",
-                "param_key": "dryup_volume",
-                "param_value": "地量萎缩 65.7%",
-                "benchmark_range": "较50日均量萎缩 50% 以上",
-                "status_level": "safe",
-                "economic_intuition": "突破前夕抛压枯竭的铁证；回调无量表明没有机构在恐慌出货。",
-                "decision_implication": "突破前夕的地量是主力机构完成锁筹的最确凿物证。",
-            },
-            {
-                "param_name": "关键枢轴突破买点",
-                "param_key": "pivot_price",
-                "param_value": f"${pivot:.2f}",
-                "benchmark_range": "紧贴整理形态最高点",
-                "status_level": "info",
-                "economic_intuition": "形态完成的关键临界点，突破该价位即宣告整理结束，进入下一轮加速爆发主升浪。",
-                "decision_implication": "严禁提前盲目挂单猜底，必须在真实放量穿透该枢轴价位的瞬间顺势追击。",
-            },
-            {
-                "param_name": "刚性止损防线",
-                "param_key": "hard_stop_loss",
-                "param_value": f"${stop:.2f} (-7.0%)",
-                "benchmark_range": "枢轴下方 6.0% ~ 8.0%",
-                "status_level": "safe",
-                "economic_intuition": "一旦假突破或大盘逆转走势不如预期时，无条件斩仓离场的不可退让的生命线。",
-                "decision_implication": "单笔最大亏损锁定在 7% 以内，以小额试错成本博取数十倍的主升浪利润。",
-            },
+            row("趋势阶段", "trend_stage", stage or DASH, "只在第二阶段（上升趋势）考虑买入", stage_status,
+                "按 50/150/200 日均线排列与 52 周高低点判断的趋势阶段。", stage_note),
+            row("波动收缩形态", "vcp_status", vcp or DASH, "2~4 次逐级收窄的回调", INFO,
+                "价格回调幅度是否逐级收窄。" + (f"回调足迹：{footprint}。" if footprint else ""),
+                "形态完成度只是买点条件之一，需结合成交量确认。" if vcp else NO_VALUE_NOTE),
+            row("买点信号", "buy_signal", signal or DASH, "突破枢轴价时触发", INFO,
+                "综合趋势与形态给出的信号分级。", "信号仅描述当前形态，不是买入建议。" if signal else NO_VALUE_NOTE),
+            row("枢轴价", "pivot_price", fmt_price(sym, pivot), "整理形态的高点", INFO,
+                "形态完成的关键价位。", "放量突破该价位才视为形态确认。" if pivot is not None else NO_VALUE_NOTE),
+            row("止损价", "hard_stop_loss", stop_shown,
+                f"枢轴下方 {t['typical_low'] * 100:g}%~{t['typical_high'] * 100:g}%", stop_status,
+                "假突破或走势转弱时离场的价位。", stop_note),
         ],
     }
 
 
 def _interpret_three_statement_identity(d: Dict[str, Any], ticker: str) -> Dict[str, Any]:
-    f = d.get("_facts") or {}
-    sym = f.get("currency_symbol", "$")
-    assets = float(d.get("total_assets") or 0.0)
-    liab = float(d.get("total_liabilities") or 0.0)
-    eq = float(d.get("total_equity") or 0.0)
-    diff = float(d.get("discrepancy") or 0.0)
-    is_bal = bool(d.get("is_balanced", True))
-    eq_ratio = (eq / assets * 100.0) if assets > 0 else 0.0
-    liq_cov = (assets * 0.65 / liab) if liab > 1e-6 else 99.0
+    t = thresholds("three_statement_identity")
+    sym = currency_symbol(d)
+    assets = num(d, "total_assets")
+    liab = num(d, "total_liabilities")
+    eq = num(d, "total_equity")
+    diff = num(d, "discrepancy")
+    raw_bal = d.get("is_balanced")
+    is_bal: Optional[bool] = raw_bal if isinstance(raw_bal, bool) else None
+    eq_ratio = (eq / assets) if (eq is not None and assets is not None and assets > 0) else None
+    ref = t["equity_ratio"]["reference"]
+
+    if assets is None or liab is None or eq is None:
+        takeaway = f"{ticker} 的资产、负债或权益数值缺失，无法核对资产负债表。"
+    else:
+        verdict = {True: "资产等于负债加权益，核对通过", False: "资产与负债加权益存在差额，需核对原始报表"}.get(
+            is_bal, "未给出核对结论")
+        takeaway = (f"{ticker} 资产负债表核对：总资产 {fmt_m(sym, assets)}，负债 {fmt_m(sym, liab)}，"
+                    f"所有者权益 {fmt_m(sym, eq)}，差额 {fmt_num(diff, 4)}，{verdict}。")
+
+    bal_status = {True: SAFE, False: CRITICAL}.get(is_bal, INFO)
+    if eq_ratio is None:
+        eq_status, eq_note = INFO, NO_VALUE_NOTE
+    elif eq_ratio < 0:
+        eq_status, eq_note = CRITICAL, "所有者权益为负，负债超过资产。"
+    elif eq_ratio >= ref:
+        eq_status, eq_note = SAFE, "权益占比高于参考线，资本结构较稳。"
+    else:
+        eq_status, eq_note = WARNING, "权益占比低于参考线，负债占比较高。"
+    if is_bal is True:
+        diff_note = "差额在容差之内。"
+    elif is_bal is False:
+        diff_note = "差额超出容差。"
+    else:
+        diff_note = NO_VALUE_NOTE
     return {
-        "executive_takeaway": (
-            f"{ticker} 资产负债表底层刚性勾稽自检：总资产 {_fmt_m(sym, assets)}、"
-            f"负债 {_fmt_m(sym, liab)}、所有者权益 {_fmt_m(sym, eq)}，残差 {diff:.4f}，"
-            f"{'会计恒等式严格成立，全部 25 个模型建立在真实平账底稿之上' if is_bal else '发现平账偏差，已标记审慎检查'}。"
-        ),
+        "executive_takeaway": takeaway,
         "parameter_interpretations": [
-            {
-                "param_name": "复式簿记会计恒等式",
-                "param_key": "accounting_identity",
-                "param_value": f"资产 {_fmt_m(sym, assets)} = 负债 {_fmt_m(sym, liab)} + 权益 {_fmt_m(sym, eq)}",
-                "benchmark_range": "容差 <= 0.1%",
-                "status_level": "safe" if is_bal else "critical",
-                "economic_intuition": "复式簿记恒等式是所有估值、信用与法证模型的前提准入门禁。",
-                "decision_implication": "真实官方三表平账通过，杜绝未经校验输入污染计算内核。",
-            },
-            {
-                "param_name": "会计勾稽平账残差",
-                "param_key": "discrepancy",
-                "param_value": f"{diff:.4f}",
-                "benchmark_range": "接近 0.0000",
-                "status_level": "safe" if is_bal else "warning",
-                "economic_intuition": "总资产减去负债与所有者权益之和的残差。",
-                "decision_implication": "平账可信，保证净资产及净负债口径精确。",
-            },
-            {
-                "param_name": "自有权益资产占比",
-                "param_key": "equity_ratio",
-                "param_value": f"{eq_ratio:.2f}%",
-                "benchmark_range": "> 35.0% (资本结构稳健)",
-                "status_level": "safe" if eq_ratio >= 35.0 else "warning",
-                "economic_intuition": "股东自有权益占总资产比例。",
-                "decision_implication": "反映实体防范周期紧缩的抗压缓冲厚度。",
-            },
-            {
-                "param_name": "清偿能力对照倍数",
-                "param_key": "liquidity_coverage",
-                "param_value": f"{liq_cov:.2f}x",
-                "benchmark_range": "> 1.2x",
-                "status_level": "safe" if liq_cov >= 1.2 else "warning",
-                "economic_intuition": "资产估算可变现规模与总负债之比。",
-                "decision_implication": "衡量极端偿债情境下的资产安全覆盖能力。",
-            },
+            row("会计恒等式", "accounting_identity",
+                f"资产 {fmt_m(sym, assets)} = 负债 {fmt_m(sym, liab)} + 权益 {fmt_m(sym, eq)}",
+                "差额不超过总资产的 0.1%", bal_status,
+                "资产 = 负债 + 所有者权益，是其他财报模型可用的前提。",
+                {True: "核对通过。", False: "存在差额，依赖资产负债表的模型需谨慎使用。"}.get(is_bal, NO_VALUE_NOTE)),
+            row("核对差额", "discrepancy", fmt_num(diff, 4), "接近 0", bal_status,
+                "总资产减去负债与所有者权益之和（百万口径）。", diff_note),
+            row("权益占总资产比例", "equity_ratio", fmt_pct(eq_ratio), f">= {ref * 100:g}% 较稳", eq_status,
+                "股东权益占总资产的比例。", eq_note),
         ],
     }
 
 
 def _interpret_buffett_owner_earnings(d: Dict[str, Any], ticker: str) -> Dict[str, Any]:
-    f = d.get("_facts") or {}
-    sym = f.get("currency_symbol", "$")
-    oe = float(d.get("owner_earnings") or 0.0)
-    oe_per_share = float(d.get("owner_earnings_per_share") or 0.0)
-    reported_eps = float(d.get("reported_eps") or 0.0)
-    quality_ratio = float(d.get("earnings_quality_ratio") or 1.0)
-    verdict = d.get("earnings_quality_verdict_zh", "高质量盈利")
+    t = thresholds("buffett_owner_earnings")["earnings_quality_ratio"]
+    sym = currency_symbol(d)
+    oe = num(d, "owner_earnings")
+    oe_ps = num(d, "owner_earnings_per_share")
+    eps = num(d, "reported_eps")
+    ratio = num(d, "earnings_quality_ratio")
+    maint = num(d, "maintenance_capex")
+    maint_ratio = num(d, "maintenance_capex_ratio")
+    verdict = text(d, "earnings_quality_verdict_zh")
+
+    if ratio is None:
+        r_status, r_note = INFO, NO_VALUE_NOTE
+    elif ratio >= t["good_at_or_above"]:
+        r_status, r_note = SAFE, "所有者收益与账面利润匹配较好。"
+    elif ratio >= t["weak_below"]:
+        r_status, r_note = WARNING, "所有者收益明显低于账面利润，利润的现金含量偏低。"
+    else:
+        r_status, r_note = CRITICAL, "所有者收益远低于账面利润，需核查资本开支与营运资本占用。"
+
+    if oe is None:
+        takeaway = f"{ticker} 的所有者收益缺失，本模型不作判断。"
+        oe_status, oe_note = INFO, NO_VALUE_NOTE
+    else:
+        takeaway = (f"所有者收益模型测算 {ticker} 的所有者收益为 {fmt_m(sym, oe)}"
+                    + (f"，每股 {fmt_price(sym, oe_ps)}" if oe_ps is not None else "")
+                    + (f"（账面每股收益 {fmt_price(sym, eps)}）" if eps is not None else "")
+                    + (f"，与净利润之比 {ratio * 100:.1f}%" if ratio is not None else "")
+                    + (f"，评级“{verdict}”" if verdict else "") + "。")
+        oe_status, oe_note = (SAFE, "为正。") if oe > 0 else (WARNING, "不为正，经营所得不足以维持现有规模。")
+    if oe_ps is not None and eps is not None:
+        ps_note = "高于账面每股收益。" if oe_ps >= eps else "低于账面每股收益。"
+    else:
+        ps_note = NO_VALUE_NOTE
+    bench = f">= {t['good_at_or_above'] * 100:g}% 较好，< {t['weak_below'] * 100:g}% 偏弱"
     return {
-        "executive_takeaway": (
-            f"巴菲特所有者收益模型对 {ticker} 展开穿透式财务质量体检，综合评级为【{verdict}】。"
-            f"每股真实所有者收益为 {sym}{oe_per_share:.2f}（账面每股收益 {sym}{reported_eps:.2f}，现金造血匹配度 {quality_ratio*100:.1f}%）。"
-        ),
+        "executive_takeaway": takeaway,
         "parameter_interpretations": [
-            {
-                "param_name": "所有者真实收益 (Owner Earnings)",
-                "param_key": "owner_earnings",
-                "param_value": _fmt_m(sym, oe),
-                "benchmark_range": "> 0 且与净利润比率 > 80%",
-                "status_level": "safe" if quality_ratio >= 0.8 else "warning",
-                "economic_intuition": "反映剥离会计折旧与维护性资本开支后的真实股东可自由支配现金流。",
-                "decision_implication": "造血充沛支持持续分红与股份回购。",
-            },
-            {
-                "param_name": "每股所有者收益 (OEPS)",
-                "param_key": "owner_earnings_per_share",
-                "param_value": f"{sym}{oe_per_share:.2f}",
-                "benchmark_range": "接近或超越账面 EPS",
-                "status_level": "safe",
-                "economic_intuition": "单股所有者真实现金流收益。",
-                "decision_implication": "作为买方盈利含金量校验锚点。",
-            },
-            {
-                "param_name": "盈利真实造血匹配度",
-                "param_key": "earnings_quality_ratio",
-                "param_value": f"{quality_ratio*100:.1f}%",
-                "benchmark_range": "80% ~ 120% 稳态",
-                "status_level": "safe" if quality_ratio >= 0.8 else "warning",
-                "economic_intuition": "所有者收益除以账面净利润。",
-                "decision_implication": "比率越高，会计利润含金量越足。",
-            },
-            {
-                "param_name": "维护性开支估测",
-                "param_key": "maintenance_capex",
-                "param_value": _fmt_m(sym, d.get("maintenance_capex")),
-                "benchmark_range": "合理重资产维持成本",
-                "status_level": "safe",
-                "economic_intuition": "维持当前经营规模所必需的持续资本再投资。",
-                "decision_implication": "避免高资本开支陷阱对自由现金流的隐性吞噬。",
-            },
+            row("所有者收益", "owner_earnings", fmt_m(sym, oe), "> 0", oe_status,
+                "净利润加回折旧摊销，减去维护性资本开支、股权激励与营运资本增加后的金额。", oe_note),
+            row("每股所有者收益", "owner_earnings_per_share", fmt_price(sym, oe_ps), f"账面每股收益 {fmt_price(sym, eps)}",
+                INFO, "所有者收益除以稀释股本。", ps_note),
+            row("所有者收益 / 净利润", "earnings_quality_ratio", fmt_pct(ratio, 1), bench, r_status,
+                "衡量账面利润中有多少可以作为股东可支配现金。", r_note),
+            row("维护性资本开支", "maintenance_capex", fmt_m(sym, maint),
+                f"按资本开支的 {maint_ratio * 100:.0f}% 估算" if maint_ratio is not None else "资本开支的一部分", INFO,
+                "维持现有经营规模所需的资本开支。",
+                "财报不单独披露维护性开支，该项为按比例估算。" if maint is not None else NO_VALUE_NOTE),
         ],
     }
 
 
 def _default_interpreter(d: Dict[str, Any], ticker: str) -> Dict[str, Any]:
+    shown = [
+        (k, v) for k, v in d.items()
+        if not str(k).startswith("_") and isinstance(v, (int, float, str)) and not isinstance(v, bool)
+    ][:4]
     return {
-        "executive_takeaway": f"模型完成针对 {ticker} 的量化指标测算，底层数学逻辑与边界防御断言均验证通过。",
+        "executive_takeaway": f"模型已完成 {ticker} 的计算，以下列出原始输出，未做解读。",
         "parameter_interpretations": [
-            {
-                "param_name": k,
-                "param_key": k,
-                "param_value": str(v),
-                "benchmark_range": "行业标准区间",
-                "status_level": "safe",
-                "economic_intuition": f"该参数衡量标的在 {k} 维度的量化取值状态。",
-                "decision_implication": "数值平稳受控，符合模型前置数理假设。",
-            }
-            for k, v in list(d.items())[:4]
+            row(str(k), str(k), str(v), "未设定判断标准", INFO, "模型原始输出。", "未设定判断标准，不作结论。")
+            for k, v in shown
         ],
     }
-

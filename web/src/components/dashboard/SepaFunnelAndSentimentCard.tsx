@@ -53,36 +53,41 @@ export function SepaFunnelAndSentimentCard({
         {funnel.screened && (() => {
           const tot = funnel.total_screened || 1
           // 占全盘比例；全盘扫描数为 0 时不给比例
-          const share = (n: number, digits = 1) =>
-            funnel.total_screened > 0 ? formatPct((n / funnel.total_screened) * 100, { digits }) : MISSING_VALUE
+          const share = (n: number | null, digits = 1) =>
+            n != null && funnel.total_screened > 0 ? formatPct((n / funnel.total_screened) * 100, { digits }) : MISSING_VALUE
+          const bar = (n: number | null, scale: number, floor: number) =>
+            n == null ? '0%' : `${Math.min(100, Math.max(floor, (n / tot) * 100 * scale))}%`
+          const rsStage = funnel.rs_threshold != null
+            ? `相对强度 ${formatNumber(funnel.rs_threshold, { digits: 0 })} 分以上`
+            : '相对强度达标'
           const stages = [
             { stage: '参与筛选的股票', count: funnel.total_screened, pct: '100%', barW: '100%', preset: { sepaStage: 'ALL' as const } },
             {
               stage: '站上 200 日牛熊线',
               count: funnel.stage_1_base_building,
               pct: share(funnel.stage_1_base_building),
-              barW: `${Math.min(100, Math.max(5, (funnel.stage_1_base_building / tot) * 100 * 3))}%`,
+              barW: bar(funnel.stage_1_base_building, 3, 5),
               preset: { sepaStage: 'STAGE2' as const },
             },
             {
               stage: '第二阶段主升浪结构',
               count: funnel.stage_2_trend_aligned,
               pct: share(funnel.stage_2_trend_aligned),
-              barW: `${Math.min(100, Math.max(5, (funnel.stage_2_trend_aligned / tot) * 100 * 5))}%`,
+              barW: bar(funnel.stage_2_trend_aligned, 5, 5),
               preset: { sepaStage: 'WATCHLIST' as const },
             },
             {
-              stage: '高相对强度 (RS ≥ 80)',
+              stage: rsStage,
               count: funnel.stage_3_near_high,
               pct: share(funnel.stage_3_near_high),
-              barW: `${Math.min(100, Math.max(4, (funnel.stage_3_near_high / tot) * 100 * 8))}%`,
+              barW: bar(funnel.stage_3_near_high, 8, 4),
               preset: { sepaStage: 'STAGE2' as const },
             },
             {
-              stage: 'VCP 临界突破候选',
+              stage: '波动收缩、临近突破',
               count: funnel.stage_4_vcp_candidates,
               pct: share(funnel.stage_4_vcp_candidates, 2),
-              barW: `${Math.min(100, Math.max(3, (funnel.stage_4_vcp_candidates / tot) * 100 * 40))}%`,
+              barW: bar(funnel.stage_4_vcp_candidates, 40, 3),
               preset: { sepaStage: 'PIVOT_READY' as const },
             },
           ]
@@ -116,7 +121,7 @@ export function SepaFunnelAndSentimentCard({
                       </span>
                     </div>
                     <span className="font-mono font-bold text-[var(--text-primary)]">
-                      {formatNumber(f.count)} 家 <span className="text-[var(--text-muted)] text-xs">({f.pct})</span> <span className="text-sky-600 dark:text-sky-400 opacity-0 group-hover:opacity-100">&rarr;</span>
+                      {f.count == null ? MISSING_VALUE : formatNumber(f.count)} 家 <span className="text-[var(--text-muted)] text-xs">({f.pct})</span> <span className="text-sky-600 dark:text-sky-400 opacity-0 group-hover:opacity-100">&rarr;</span>
                     </span>
                   </div>
                   <div className="w-full bg-slate-200/80 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
@@ -144,7 +149,7 @@ export function SepaFunnelAndSentimentCard({
         {/* 顶尖 VCP 突破候选个股卡片直达 */}
         <div className="space-y-2 pt-2 border-t border-[var(--border-color)]/60">
           <div className="flex items-center justify-between text-xs font-semibold text-[var(--text-secondary)]">
-            <span>临界突破 VCP 精选标的 ({funnel.top_candidates.length}席)</span>
+            <span>临近突破的候选股票（{funnel.top_candidates.length} 只）</span>
             <span className="text-xs text-sky-700 dark:text-sky-300 font-medium">点击进入分析 &rarr;</span>
           </div>
           <div className="space-y-2">
@@ -230,12 +235,12 @@ export function SepaFunnelAndSentimentCard({
                   },
                   {
                     id: 'pcr',
-                    title: '期权看跌/看涨比 (PCR)',
+                    title: '期权看跌/看涨比',
                     value: formatNumber(pcrVal, { digits: 2 }),
                     sub: sentiment?.put_call_signal || '未接入数据源',
                     valColor: typeof pcrVal === 'number' ? 'text-blue-600' : 'text-slate-500',
-                    detail: '需独立 CBOE/交易所期权看跌看涨汇总数据源，拒绝以线性近似填充。',
-                    param_reflection: typeof pcrVal === 'number' ? `当前 PCR=${formatNumber(pcrVal, { digits: 2 })}` : '未接入期权 PCR 数据源，已保持空值。',
+                    detail: '需要交易所的期权看跌/看涨成交汇总数据，系统未接入，不用近似值代替。',
+                    param_reflection: typeof pcrVal === 'number' ? `当前看跌/看涨比 ${formatNumber(pcrVal, { digits: 2 })}` : '未接入期权数据，暂不显示。',
                   },
                   {
                     id: 'inflow',
@@ -243,16 +248,16 @@ export function SepaFunnelAndSentimentCard({
                     value: sentiment?.institutional_net_inflow_str || '—',
                     sub: '未接入大单资金流源',
                     valColor: 'text-slate-500',
-                    detail: '机构大单/暗池席位资金净流向需独立 Level-2 席位流数据源支持。',
-                    param_reflection: '未接入真实席位资金流源，已拒绝线性拟合伪造数值。',
+                    detail: '机构大单与场外资金的净流向需要逐笔成交的席位数据，系统未接入。',
+                    param_reflection: '未接入席位资金数据，暂不显示。',
                   },
                   {
                     id: 'volume',
                     title: '全盘真实量能倍率',
                     value: formatMultiple(volVal, { digits: 2 }),
-                    sub: sentiment?.volume_verdict || '待归档 OHLCV',
+                    sub: sentiment?.volume_verdict || '待补齐日线',
                     valColor: typeof volVal === 'number' ? 'text-[var(--text-primary)]' : 'text-slate-500',
-                    detail: '基于本地已归档全 OHLCV 日线标的的最新成交量相对前 50 日均量真实均值计算。',
+                    detail: '用已归档日线的全部股票计算：最新成交量与前 50 个交易日平均成交量之比的平均值。',
                     param_reflection: typeof volVal === 'number' ? `实算均量倍率 ${formatMultiple(volVal, { digits: 2 })}（样本 ${sentiment?.volume_sample_count ?? '—'} 只）` : '待补齐日线成交量归档。',
                   },
                 ]
@@ -333,7 +338,7 @@ export function SepaFunnelAndSentimentCard({
               <EventCard
                 key={ev.event_id}
                 id={ev.event_id}
-                title={ev.title}
+                title={ev.display_title || ev.title}
                 severity={ev.severity}
                 verification_status={ev.verification_status}
                 is_quarantined_rumor={ev.is_quarantined_rumor}

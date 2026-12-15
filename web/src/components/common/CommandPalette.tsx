@@ -112,8 +112,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             {
               id: 'action-knowledge',
               type: 'action' as const,
-              label: '投研知识库与指标辞典 (Knowledge Hub)',
-              subtext: '浏览方法论总纲、52 个细分行业图谱、16 种商业模式与 146 项公式字典',
+              label: '投研知识库与指标辞典',
+              subtext: '研究方法、行业档案、商业模式与指标词典',
               shortcut: 'K',
               icon: <BookOpenIcon className="w-4 h-4 text-emerald-600" />,
               perform: () => {
@@ -126,7 +126,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       {
         id: 'action-dashboard',
         type: 'action',
-        label: '总览仪表盘 (Dashboard)',
+        label: '总览',
         subtext: '大盘双市场罗盘、行业天梯、涨跌分布直方图与宏观指标',
         shortcut: '1',
         icon: <CompassIcon className="w-4 h-4 text-sky-600" />,
@@ -138,7 +138,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       {
         id: 'action-intelligence',
         type: 'action',
-        label: '事件情报库 (Intelligence)',
+        label: '事件情报',
         subtext: '官方资讯流水雷达、突发事件穿透与买方舆情质检',
         shortcut: '2',
         icon: <TargetIcon className="w-4 h-4 text-amber-600" />,
@@ -150,7 +150,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       {
         id: 'action-collection',
         type: 'action',
-        label: '数据中心 (Data Operations)',
+        label: '采集中心',
         subtext: '美日全市场数据同步、行情校准与官方披露核查',
         shortcut: '3',
         icon: <DatabaseIcon className="w-4 h-4 text-cyan-600" />,
@@ -162,7 +162,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       {
         id: 'action-analytics',
         type: 'action',
-        label: '计算分析 (Valuation Cockpit)',
+        label: '计算分析',
         subtext: '买方估值走廊、25 项核心量化模型与官方三表深度底稿',
         shortcut: '4',
         icon: <BarChartIcon className="w-4 h-4 text-emerald-600" />,
@@ -174,8 +174,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       {
         id: 'action-logs',
         type: 'action',
-        label: '系统日志 (System Logs)',
-        subtext: 'SSE 实时推流、各模块任务流水与异常排查追踪',
+        label: '系统日志',
+        subtext: '各模块的实时运行记录、任务流水与异常排查',
         shortcut: '5',
         icon: <LayersIcon className="w-4 h-4 text-indigo-600" />,
         perform: () => {
@@ -186,12 +186,24 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       {
         id: 'action-settings',
         type: 'action',
-        label: '合规审计 (Compliance & Rules)',
+        label: '合规审计',
         subtext: '全市场数据质量审计、财报勾稽核验与系统健康状态',
         shortcut: '6',
         icon: <SettingsIcon className="w-4 h-4 text-slate-600" />,
         perform: () => {
           onNavigateTab('settings')
+          onClose()
+        },
+      },
+      {
+        id: 'action-params',
+        type: 'action',
+        label: '估值参数',
+        subtext: '各行业估值参数的取值、出处与历史年报检验，可在本机修改',
+        shortcut: '7',
+        icon: <SettingsIcon className="w-4 h-4 text-sky-600" />,
+        perform: () => {
+          onNavigateTab('params')
           onClose()
         },
       },
@@ -327,7 +339,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       id: `ev-${ev.event_id}`,
       type: 'event',
       eventId: ev.event_id,
-      title: ev.title,
+      title: ev.display_title || ev.title,
       severity: ev.severity,
       publishedAt: ev.published_at_iso || ev.published_at,
       perform: () => {
@@ -544,7 +556,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                             </span>
                           </div>
                           <div className="text-xs text-[var(--text-muted)] truncate mt-0.5">
-                            {item.readiness ? `数据就绪: ${item.readiness}` : '点击查看深度投研与 DCF 估值走廊'}
+                            {item.readiness ? `数据就绪: ${item.readiness}` : '点击查看深度研究与估值区间'}
                           </div>
                         </div>
                       </div>

@@ -20,16 +20,21 @@ from statistics import median
 from financial_core.engines.market_calibration_math import (
     BetaEstimate,
     BetaPrior,
+    CapitalLeg,
     CashFlowStream,
     aggregate_value,
     build_beta_priors,
+    enterprise_return_from_equity_return,
+    equity_return_from_enterprise_return,
     solve_implied_return,
 )
 from financial_core.engines.valuation_params import load_valuation_params, valuation_params_version
 from finance_tools.governance_and_pipeline.append_only_store import write_append_only
 from financial_reporting.analysis_snapshot import quote_trading_date
 
-SCHEMA = "market_calibration.v1"
+# v2：反推出的整家公司回报先按市值与负债权重换成股东回报，再减无风险利率得到风险溢价。
+# v1 直接拿整家公司回报减无风险利率，把债务的低成本摊进了股东溢价，溢价偏低、估值偏高；v1 文件不再提供溢价。
+SCHEMA = "market_calibration.v2"
 
 
 def calibration_root(data_dir: Path) -> Path:
@@ -52,10 +57,13 @@ def build_market_calibration(svc: Any, market: str) -> Dict[str, Any]:
         members.pop(t)
 
     streams: List[CashFlowStream] = []
+    legs: List[CapitalLeg] = []
     betas: Dict[str, List[BetaEstimate]] = defaultdict(list)
+    debt_to_equity: Dict[str, List[float]] = defaultdict(list)
     rates: List[float] = []
     trading_date = calibration_trading_date(members.values(), market)
     admitted = frozenset(mi["admitted_filing_provenances"])
+    apply_cap = bool(mi.get("apply_terminal_reinvestment_cap"))
     unofficial = 0
     for ticker in sorted(members):
         code, env = svc.auto_calculate_company_valuation(ticker, quotes_map=quotes_map, as_of_iso=as_of_iso, skip_ledger_verify=True)
@@ -67,20 +75,30 @@ def build_market_calibration(svc: Any, market: str) -> Dict[str, Any]:
             betas[str(data.get("industry_id") or "")].append(
                 BetaEstimate(raw=risk["raw_beta"], standard_error=risk["raw_beta_se"], observations=risk["matched_days"])
             )
-        stream, reason = constituent_stream(data, admitted)
+            facts = data.get("underlying_facts") or {}
+            if facts.get("market_equity") and facts.get("market_equity") > 0 and facts.get("market_debt") is not None:
+                debt_to_equity[str(data.get("industry_id") or "")].append(
+                    max(0.0, float(facts["market_debt"])) / float(facts["market_equity"])
+                )
+        stream, reason = constituent_stream(data, admitted, apply_reinvestment_cap=apply_cap)
         if stream is None:
             if reason == "UNOFFICIAL_FILING":
                 unofficial += 1
             continue
+        leg = constituent_leg(data)
+        if leg is None:
+            continue
         streams.append(stream)
+        legs.append(leg)
         rates.append(float(data["underlying_facts"]["risk_free_rate"]))
 
     priors, market_prior = build_beta_priors(
         betas, min_members=shrink["industry_min_members"], market_mean=shrink["market_mean"],
-        min_variance=shrink["min_prior_variance"],
+        min_variance=shrink["min_prior_variance"], debt_to_equity_by_group=debt_to_equity,
     )
     risk_free = median(rates) if rates else None
     implied = None
+    implied_equity = None
     status = "INSUFFICIENT_CONSTITUENTS"
     if len(streams) >= mi["min_constituents"] and risk_free is not None:
         lo, hi = mi["solve_bounds"]
@@ -88,14 +106,21 @@ def build_market_calibration(svc: Any, market: str) -> Dict[str, Any]:
         lo = max(lo, max(s.terminal_growth for s in streams) + 0.001)
         implied = solve_implied_return(streams, lower=lo, upper=hi)
         status = "SOLVED" if implied is not None else "NO_SOLUTION"
-    implied_erp = (implied - risk_free) if implied is not None else None
+    if implied is not None:
+        # 反推的是整家公司（股东 + 债权人）的回报，换成股东回报后才是风险溢价的口径
+        implied_equity = equity_return_from_enterprise_return(implied, legs)
+        if implied_equity is None:
+            status = "NO_SOLUTION"
+    implied_erp = (implied_equity - risk_free) if implied_equity is not None else None
     if implied_erp is not None and not (mi["erp_bounds"][0] <= implied_erp <= mi["erp_bounds"][1]):
         status = "OUT_OF_BOUNDS"
 
     long_run_erp = params["cost_of_capital"]["equity_risk_premium"]["normal"]
     market_gap = None
     if streams and risk_free is not None:
-        value_long_run = aggregate_value(streams, risk_free + long_run_erp)
+        # 长期常规溢价是股东口径，折现整家公司的现金流前先换成同一组权重下的整体回报
+        long_run_rate = enterprise_return_from_equity_return(risk_free + long_run_erp, legs) or (risk_free + long_run_erp)
+        value_long_run = aggregate_value(streams, long_run_rate)
         market_gap = sum(s.enterprise_value for s in streams) / value_long_run - 1.0
 
     payload = {
@@ -111,9 +136,17 @@ def build_market_calibration(svc: Any, market: str) -> Dict[str, Any]:
         "excluded_unofficial_filings": unofficial,
         # 同一家公司的非主交易代码（优先股、票据、其他股份类别、场外重复挂牌），未计入反推
         "excluded_secondary_listings": len(secondary),
+        # 是否按个股估值同一规则给终值现金流设永续期再投资上限（参数 market_implied.apply_terminal_reinvestment_cap）
+        "terminal_reinvestment_cap_applied": apply_cap,
+        "constituents_with_reinvestment_cap": sum(1 for s in streams if s.final_year_nopat is not None),
         "risk_free_rate": risk_free,
+        # implied_return：整家公司回报；implied_equity_return：换算后的股东回报；implied_erp 由后者减无风险利率
         "implied_return": implied,
+        "implied_equity_return": implied_equity,
         "implied_erp": implied_erp,
+        "aggregate_debt_weight": (
+            round(sum(l.market_debt for l in legs) / sum(l.market_equity + l.market_debt for l in legs), 4) if legs else None
+        ),
         "long_run_erp": long_run_erp,
         "market_premium_over_long_run_pct": round(market_gap * 100.0, 1) if market_gap is not None else None,
         "beta_priors": {
@@ -134,9 +167,13 @@ def calibration_trading_date(quotes: Iterable[Dict[str, Any]], market: str) -> O
     return max(counts, key=lambda day: (counts[day], day)) if counts else None
 
 
-def constituent_stream(data: Dict[str, Any], admitted: frozenset) -> Tuple[Optional[CashFlowStream], Optional[str]]:
+def constituent_stream(
+    data: Dict[str, Any], admitted: frozenset, *, apply_reinvestment_cap: bool = False,
+) -> Tuple[Optional[CashFlowStream], Optional[str]]:
     """一家公司能否计入市场反推：须为现金流折现估值、有净负债、末年现金流为正，且三表来自官方底账。
 
+    apply_reinvestment_cap 为 True 且该公司中性情景用了永续期再投资上限时，带上末年税后营业利润
+    与现有投入资本回报率，反推时按每个试算折现率重算上限，与个股估值同一口径。
     返回 (现金流, None)，或 (None, 不计入原因)。
     """
     facts = data.get("underlying_facts") or {}
@@ -149,15 +186,36 @@ def constituent_stream(data: Dict[str, Any], admitted: frozenset) -> Tuple[Optio
         return None, "NEGATIVE_TERMINAL_CASH_FLOW"
     if facts.get("filing_provenance") not in admitted:
         return None, "UNOFFICIAL_FILING"
+    nopat = roc = None
+    reinvest = base.get("terminal_reinvestment") if apply_reinvestment_cap else None
+    if reinvest and reinvest.get("final_year_nopat") is not None:
+        nopat = float(reinvest["final_year_nopat"])
+        if reinvest.get("existing_return_on_capital_pct") is not None:
+            roc = float(reinvest["existing_return_on_capital_pct"]) / 100.0
     return CashFlowStream(
         cash_flows=cash_flows,
         terminal_growth=float(base["terminal_growth_pct"]) / 100.0,
         enterprise_value=float(facts["market_equity"]) + float(facts["net_debt"]),
+        final_year_nopat=nopat,
+        return_on_capital=roc,
     ), None
 
 
+def constituent_leg(data: Dict[str, Any]) -> Optional[CapitalLeg]:
+    """一家公司估值时资本成本用的市值、有息负债与税后债务成本；缺任何一项返回 None。"""
+    facts = data.get("underlying_facts") or {}
+    wacc = data.get("capital_cost_wacc") or {}
+    equity, debt, kd_pct = facts.get("market_equity"), facts.get("market_debt"), wacc.get("after_tax_cost_of_debt_pct")
+    if equity is None or debt is None or kd_pct is None or float(equity) <= 0:
+        return None
+    return CapitalLeg(market_equity=float(equity), market_debt=max(0.0, float(debt)), after_tax_cost_of_debt=float(kd_pct) / 100.0)
+
+
 def _prior_dict(prior: BetaPrior) -> Dict[str, Any]:
-    return {"mean": round(prior.mean, 4), "variance": round(prior.variance, 5), "members": prior.members, "scope": prior.scope}
+    row = {"mean": round(prior.mean, 4), "variance": round(prior.variance, 5), "members": prior.members, "scope": prior.scope}
+    if prior.debt_to_equity is not None:
+        row["debt_to_equity"] = round(prior.debt_to_equity, 4)
+    return row
 
 
 def write_calibration(data_dir: Path, payload: Dict[str, Any]) -> Path:
@@ -193,14 +251,16 @@ def beta_prior_for(calibration: Optional[Dict[str, Any]], industry_id: str) -> B
         priors = calibration.get("beta_priors") or {}
         row = (priors.get("industries") or {}).get(industry_id) or priors.get("market")
         if row:
-            return BetaPrior(mean=row["mean"], variance=row["variance"], members=row["members"], scope=row["scope"])
+            return BetaPrior(mean=row["mean"], variance=row["variance"], members=row["members"], scope=row["scope"],
+                             debt_to_equity=row.get("debt_to_equity"))
     shrink = load_valuation_params()["cost_of_capital"]["beta_shrinkage"]
     return BetaPrior(mean=shrink["market_mean"], variance=shrink["default_prior_variance"], members=0, scope="DEFAULT")
 
 
 def usable_implied_erp(calibration: Optional[Dict[str, Any]]) -> Optional[float]:
     """校准状态为 SOLVED 时返回市场隐含风险溢价，否则 None（调用方改用长期常规值并明示）。"""
-    if calibration and calibration.get("status") == "SOLVED" and calibration.get("implied_erp") is not None:
+    if (calibration and calibration.get("schema") == SCHEMA and calibration.get("status") == "SOLVED"
+            and calibration.get("implied_erp") is not None):
         return float(calibration["implied_erp"])
     return None
 
@@ -248,6 +308,9 @@ class CostOfCapitalChoice:
     erp_basis_zh: str
     calibration: Optional[Dict[str, Any]]
     notices: List[str]
+    # 永续阶段贝塔：有行业贝塔时取它向 1 回归后的值（有无日线同一口径），否则取市场整体贝塔按本公司负债换算后的值；
+    # 没有负债与税率输入时为 None（调用方用参数文件 mature_beta）
+    mature_beta: Optional[float] = None
 
 
 def resolve_cost_of_capital_choice(
@@ -261,8 +324,14 @@ def resolve_cost_of_capital_choice(
     small_cap_add: float = 0.0,
     adj_beta: Optional[float] = None,
     preloaded_bars: Optional[List[Dict[str, Any]]] = None,
+    debt_to_equity: Optional[float] = None,
+    tax_rate: Optional[float] = None,
 ) -> CostOfCapitalChoice:
-    from financial_core.engines.market_calibration_math import shrink_beta
+    """debt_to_equity（有息负债/市值）与 tax_rate 都给出时，收缩目标按本公司负债重新加杠杆
+    （cost_of_capital.beta_shrinkage.relever）；实测回归贝塔本身已含本公司杠杆，不再调整。
+    回归目标为 1（relever.relever_reversion_target 为 true 时按本公司负债放大）；行业有贝塔时，
+    有无日线都向同一行业贝塔收缩，永续期贝塔取它向 1 回归后的值（industry_asset_beta.apply_to_measured）。"""
+    from financial_core.engines.market_calibration_math import BetaPrior as _Prior, relever_beta, shrink_beta
     from financial_reporting.terminal_mixins._common import resolve_empirical_risk_profile
 
     coc = load_valuation_params()["cost_of_capital"]
@@ -280,6 +349,11 @@ def resolve_cost_of_capital_choice(
     implied = usable_implied_erp(calibration)
     if implied is not None:
         erp_basis_zh = f"市场隐含回报反推 {implied * 100:.2f}%（{calibration['trading_date']}，{calibration['constituents']} 家官方财报成分股）"
+    elif calibration and calibration.get("schema") != SCHEMA:
+        erp_basis_zh = (
+            f"长期常规 {long_run * 100:.1f}%（{calibration.get('trading_date')} 的市场反推按旧算法生成，"
+            f"把债务成本也算进了股东溢价，需重新生成一次市场校准后才采用）"
+        )
     elif calibration and calibration.get("status") == "INSUFFICIENT_CONSTITUENTS":
         erp_basis_zh = (
             f"长期常规 {long_run * 100:.1f}%（{calibration['trading_date']} 市场反推样本不足："
@@ -291,25 +365,106 @@ def resolve_cost_of_capital_choice(
     risk = resolve_empirical_risk_profile(svc, ticker, market, preloaded_bars=preloaded_bars)
     prior = beta_prior_for(calibration, industry_id)
     prior_zh = {"INDUSTRY": f"行业（{industry_id}，{prior.members} 家）", "MARKET": "全市场", "DEFAULT": "全市场默认"}[prior.scope]
+    rel = coc["beta_shrinkage"]["relever"]
+    # 银行、保险的负债是经营原料（存款、保单准备金），不是融资杠杆，不按负债换算贝塔
+    relevered = (rel["enabled"] and debt_to_equity is not None and tax_rate is not None
+                 and industry_id not in rel["exempt_industries"])
+    # 全市场参考负债水平：优先用当日校准成分股的合计有息负债/合计市值（风险溢价就是按这个组合反推的，市场贝塔 1 对应它的杠杆），
+    # 没有校准时用参数文件的参考值
+    agg_w = (calibration or {}).get("aggregate_debt_weight")
+    market_de = agg_w / (1.0 - agg_w) if isinstance(agg_w, (int, float)) and 0.0 <= agg_w < 1.0 else rel["market_debt_to_equity"][market]
+    shrink_cfg = coc["beta_shrinkage"]
+    asset_cfg = shrink_cfg["industry_asset_beta"]
+    # 回归目标：2026-12-14.12 起按 1（Blume 的经验规律本身就是“股权贝塔向 1 靠拢”，与没有行情时的行业贝塔同一口径）；
+    # relever.relever_reversion_target 为 true 时恢复旧口径（市场贝塔 1 按本公司负债放大，高负债公司会被拉向 1.6 以上）
+    target = (
+        relever_beta(1.0, from_debt_to_equity=market_de, to_debt_to_equity=debt_to_equity, tax_rate=tax_rate)
+        if relevered and rel.get("relever_reversion_target", True) else shrink_cfg["market_mean"]
+    )
+    mature_beta = (
+        relever_beta(coc["mature_beta"], from_debt_to_equity=market_de, to_debt_to_equity=debt_to_equity, tax_rate=tax_rate)
+        if relevered else None
+    )
+    estimate = (
+        BetaEstimate(raw=risk["raw_beta"], standard_error=risk["raw_beta_se"], observations=risk["matched_days"])
+        if risk.get("raw_beta") is not None else None
+    )
+    # 没有自身日线回归贝塔时按行业平均（cost_of_capital.beta_shrinkage.industry_asset_beta）：
+    # 全市场平均按本公司负债放大会把高负债低风险行业（公用事业、电信）抬到 1.6 以上。
+    # 有实测贝塔时（industry_asset_beta.apply_to_measured），收缩目标与永续期贝塔也取这个行业贝塔
+    industry_anchor = None
+    if adj_beta is None and relevered and (estimate is None or asset_cfg.get("apply_to_measured", False)):
+        asset_table = asset_cfg["by_industry"]
+        if prior.scope == "INDUSTRY" and prior.debt_to_equity is not None:
+            industry_anchor = (
+                relever_beta(prior.mean, from_debt_to_equity=prior.debt_to_equity, to_debt_to_equity=debt_to_equity, tax_rate=tax_rate),
+                "INDUSTRY_PRIOR",
+                f"{prior_zh}实测平均 {prior.mean:.2f}",
+            )
+        elif industry_id in asset_table:
+            unlevered = float(asset_table[industry_id])
+            industry_anchor = (
+                relever_beta(unlevered, from_debt_to_equity=0.0, to_debt_to_equity=debt_to_equity, tax_rate=tax_rate),
+                "INDUSTRY_ASSET_PRIOR",
+                f"行业（{industry_id}）去杠杆贝塔 {unlevered:.2f}（Damodaran 美国行业数据）",
+            )
+    lo, hi = shrink_cfg["final_bounds"]
+    reversion = shrink_cfg["mean_reversion_weight"]
+    anchor_pulled = None
+    if industry_anchor is not None:
+        # 与实测贝塔同样向 1 回归 mean_reversion_weight（三分之一）：低贝塔按公式算出的回报要求往往低于市场实际要求
+        anchor_pulled = (1.0 - reversion) * industry_anchor[0] + reversion * shrink_cfg["market_mean"]
     if adj_beta is not None:
         beta, basis, basis_zh = adj_beta, "USER_CUSTOM_BETA", "用户自定义压力测试 Beta"
-    else:
-        estimate = (
-            BetaEstimate(raw=risk["raw_beta"], standard_error=risk["raw_beta_se"], observations=risk["matched_days"])
-            if risk.get("raw_beta") is not None else None
+    elif industry_anchor is not None and estimate is None:
+        anchor_beta, basis, source_zh = industry_anchor
+        pulled = anchor_pulled
+        beta = round(max(lo, min(hi, pulled)), 4)
+        mature_beta = beta  # 没有自身数据时永续期也按同一贝塔
+        basis_zh = (
+            f"日线重合样本不足 30 日 · 采用{source_zh}，按本公司有息负债/市值 {debt_to_equity * 100:.0f}% 换算杠杆为 "
+            f"{anchor_beta:.2f}，再向 1 回归 {reversion:.0%} 得 {pulled:.2f}"
         )
-        shrunk, weight = shrink_beta(estimate, prior, mean_reversion=coc["beta_shrinkage"]["mean_reversion_weight"])
+        if beta != round(pulled, 4):
+            notices.append(f"贝塔合理区间保护：行业贝塔回归后 {pulled:.2f} 超出 {lo}~{hi}，按 {beta:.2f} 计")
+    else:
+        prior_used = prior
+        prior_used_zh = f"{prior_zh}平均"
+        prior_scope = prior.scope
+        relever_zh = ""
+        if industry_anchor is not None:
+            # 收缩目标取行业贝塔（行业实测平均或行业去杠杆贝塔，已按本公司负债换算），
+            # 永续期贝塔取没有行情时的同一行业贝塔（已向 1 回归），不再用全市场平均按本公司负债放大
+            prior_used = _Prior(mean=industry_anchor[0], variance=prior.variance, members=prior.members,
+                                scope=prior.scope, debt_to_equity=debt_to_equity)
+            if industry_anchor[1] == "INDUSTRY_ASSET_PRIOR":
+                prior_scope = "INDUSTRY_ASSET"
+                prior_used_zh = f"行业（{industry_id}）贝塔"
+            mature_beta = round(max(lo, min(hi, anchor_pulled)), 4)
+            relever_zh = f"（按本公司有息负债/市值 {debt_to_equity * 100:.0f}% 换算杠杆；永续期按行业贝塔 {mature_beta:.2f}）"
+        elif relevered:
+            # 行业平均在行业负债中位数下测得；全市场与默认平均（=1）按全市场参考负债水平；旧校准缺行业负债时不换算行业平均
+            prior_de = prior.debt_to_equity if prior.scope == "INDUSTRY" else market_de
+            if prior_de is not None:
+                prior_used = _Prior(
+                    mean=relever_beta(prior.mean, from_debt_to_equity=prior_de, to_debt_to_equity=debt_to_equity, tax_rate=tax_rate),
+                    variance=prior.variance, members=prior.members, scope=prior.scope, debt_to_equity=debt_to_equity,
+                )
+            relever_zh = f"（按本公司有息负债/市值 {debt_to_equity * 100:.0f}% 换算杠杆）"
+        shrunk, weight = shrink_beta(
+            estimate, prior_used, mean_reversion=coc["beta_shrinkage"]["mean_reversion_weight"], reversion_target=target,
+        )
         lo, hi = coc["beta_shrinkage"]["final_bounds"]
         beta = round(max(lo, min(hi, shrunk)), 4)
         if estimate is not None:
-            basis = f"SHRUNK_TO_{prior.scope}"
+            basis = f"SHRUNK_TO_{prior_scope}"
             basis_zh = (
                 f"相对 {risk['benchmark_symbol']} 实测 {estimate.observations} 日回归 {estimate.raw:.2f}"
-                f"（可信度权重 {weight:.0%}），向{prior_zh}平均 {prior.mean:.2f} 收缩，再向 1 回归"
+                f"（可信度权重 {weight:.0%}），向{prior_used_zh} {prior_used.mean:.2f} 收缩，再向 {target:.2f} 回归{relever_zh}"
             )
         else:
-            basis = f"{prior.scope}_PRIOR"
-            basis_zh = f"日线重合样本不足 30 日 · 采用{prior_zh}平均贝塔 {prior.mean:.2f}"
+            basis = f"{prior_scope}_PRIOR"
+            basis_zh = f"日线重合样本不足 30 日 · 采用{prior_used_zh}贝塔 {prior_used.mean:.2f}，再向 {target:.2f} 回归{relever_zh}"
         if beta != round(shrunk, 4):
             notices.append(f"贝塔合理区间保护：收缩后贝塔 {shrunk:.2f} 超出 {lo}~{hi}，按 {beta:.2f} 计")
     return CostOfCapitalChoice(
@@ -322,4 +477,5 @@ def resolve_cost_of_capital_choice(
         erp_basis_zh=erp_basis_zh,
         calibration=calibration,
         notices=notices,
+        mature_beta=mature_beta,
     )

@@ -629,7 +629,11 @@ class AIEngineAdapter:
 
         gm_range = getattr(prof, "typical_gross_margin_range", None) if prof else None
         gm_benchmark_note = ""
-        if gm_pct is not None and isinstance(gm_range, (tuple, list)) and len(gm_range) == 2:
+        from financial_core.engines.industry_taxonomy_bridge import IndustryTaxonomyBridge
+        gm_not_applicable = IndustryTaxonomyBridge.gross_margin_not_applicable_reason(getattr(prof, "industry_id", "") or "") if prof else None
+        if gm_pct is not None and gm_not_applicable:
+            gm_benchmark_note = f"实测毛利率 {gm_pct:.1f}%（本行业不比毛利率：{gm_not_applicable}）"
+        elif gm_pct is not None and isinstance(gm_range, (tuple, list)) and len(gm_range) == 2:
             lo_pct, hi_pct = float(gm_range[0]) * 100.0, float(gm_range[1]) * 100.0
             if gm_pct > hi_pct:
                 gm_benchmark_note = f"实测毛利率 {gm_pct:.1f}% 显著优于 {industry_name} 参考中枢 ({lo_pct:.0f}%~{hi_pct:.0f}%)，具备高毛利定价溢价特征"

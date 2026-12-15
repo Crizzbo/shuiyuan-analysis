@@ -2,7 +2,7 @@
 """SEC 20-F / 40-F 跨境存托凭证 (ADR/ADS) 汇率与换股比例严格折算器.
 
 核心原则：
-1. 必须命中已核验的 `data/universe/adr_ratio_registry.json`；
+1. 必须命中已核验的登记表 `config/adr_ratio_registry.json`（旧位置 `data/universe/adr_ratio_registry.json` 仍兼容）；
 2. 必须在本地已获取行情表 (`quotes_map`) 中存在有效实盘汇价，缺失汇率时严禁猜测并拒绝放行；
 3. 折算后必须通过市值与现金/营收量级交叉验证，防范换股比错误导致的数倍失真。
 """
@@ -26,6 +26,7 @@ _MONETARY_KEYS = (
     "free_cash_flow",
     "cash",
     "cash_and_equivalents",
+    "short_term_investments",
     "total_assets",
     "total_liabilities",
     "stockholders_equity",
@@ -36,6 +37,8 @@ _MONETARY_KEYS = (
     "long_term_debt",
     "depreciation",
     "intangible_capex",
+    "acquired_intangible_amortization",
+    "goodwill",
     "stock_based_compensation",
     "income_tax_expense",
     "pretax_income",
@@ -43,8 +46,10 @@ _MONETARY_KEYS = (
 )
 
 
-def _load_adr_registry(data_dir: Path) -> Dict[str, Any]:
-    path = data_dir / "universe" / "adr_ratio_registry.json"
+_CONFIG_REGISTRY = Path(__file__).resolve().parents[2] / "config" / "adr_ratio_registry.json"
+
+
+def _read_registry(path: Path) -> Dict[str, Any]:
     if not path.is_file():
         return {}
     try:
@@ -55,6 +60,38 @@ def _load_adr_registry(data_dir: Path) -> Dict[str, Any]:
         return {}
 
 
+def _load_adr_registry(data_dir: Path) -> Dict[str, Any]:
+    """登记表以 config 为准；旧的 data/universe 登记只补 config 没有的代码。"""
+    merged = dict(_read_registry(data_dir / "universe" / "adr_ratio_registry.json"))
+    merged.update(_read_registry(_CONFIG_REGISTRY))
+    return merged
+
+
+def lookup_adr_registry_entry(ticker: str, data_dir: Path) -> Optional[Dict[str, Any]]:
+    """登记表里该代码的条目；没登记返回 None。"""
+    meta = _load_adr_registry(data_dir).get(str(ticker or "").strip().upper())
+    return meta if isinstance(meta, dict) else None
+
+
+def same_currency_adr_share_ratio(ticker: str, reporting_ccy: str, data_dir: Path) -> Optional[float]:
+    """财报币种已与股价币种一致时（如用美元出财报的 HSBC、BHP），返回每份美国上市证券对应的普通股数。
+
+    没登记、登记币种对不上或股数口径不是普通股时返回 None。
+    """
+    meta = lookup_adr_registry_entry(ticker, data_dir)
+    if meta is None:
+        return None
+    if str(meta.get("reporting_currency") or "").upper() != str(reporting_ccy or "").upper():
+        return None
+    if str(meta.get("shares_basis") or "ordinary").lower() != "ordinary":
+        return None
+    try:
+        ratio = float(meta.get("ordinary_shares_per_adr") or 1.0)
+    except (TypeError, ValueError):
+        return None
+    return ratio if math.isfinite(ratio) and ratio > 0 else None
+
+
 def _resolve_usd_multiplier(
     fx_pair: str,
     fx_convention: str,
@@ -62,6 +99,12 @@ def _resolve_usd_multiplier(
 ) -> Tuple[Optional[float], Optional[float]]:
     """从本地真实 quotes_map 解析 1 外币 = ? USD 的精确乘数与原始牌价."""
     q = quotes_map.get(fx_pair) or quotes_map.get(f"{fx_pair}=X") or {}
+    if not q and len(fx_pair) == 6 and fx_pair.isalpha():
+        # 行情表可能只有反向代码（例如登记 EURUSD、行情只有 USDEUR）：取倒数后按原约定使用
+        inv = quotes_map.get(fx_pair[3:] + fx_pair[:3]) or quotes_map.get(f"{fx_pair[3:]}{fx_pair[:3]}=X") or {}
+        inv_px = inv.get("price") if (inv.get("is_valid") and inv.get("price")) else inv.get("raw_price")
+        if isinstance(inv_px, (int, float)) and not isinstance(inv_px, bool) and math.isfinite(inv_px) and inv_px > 0:
+            q = {"price": 1.0 / float(inv_px), "is_valid": True}
     raw_px = q.get("price") if (q.get("is_valid") and q.get("price")) else q.get("raw_price")
     if not isinstance(raw_px, (int, float)) or isinstance(raw_px, bool) or not math.isfinite(raw_px) or float(raw_px) <= 0:
         return None, None
@@ -138,7 +181,7 @@ def compute_adr_normalization_details(
         return None
 
     diag = (
-        f"跨境 20-F ADR 自动折算：原表计价 {reporting_ccy} 已按本地真实汇率 "
+        f"境外公司财报折算：原表计价 {reporting_ccy} 已按本地真实汇率 "
         f"{fx_pair}={raw_fx:.3f} 转算 USD，且股本已按 1 ADR = {ratio:g} 股校准 "
         f"(约 {norm['shares'] / 1e6:.1f}M ADS)"
     )

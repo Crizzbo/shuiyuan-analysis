@@ -1,16 +1,14 @@
 import React, { useMemo } from 'react'
 import type { EventItem, EventsData } from '../../types/api'
 import { Pagination } from '../Pagination'
-import { EVENT_LEVELS, toList, getSeverityBadge, getVerificationBadge, formatSourceName, formatDeviceTime } from '../../utils/format'
+import { toList, getSeverityBadge, getVerificationBadge, formatSourceName, formatDeviceTime } from '../../utils/format'
 import {
-  EntityPills,
-  MicroImpactBox,
   CalendarIcon,
   ShieldCheckIcon,
   FilterIcon,
   SearchIcon,
   XIcon,
-  LayersIcon,
+  LoadErrorNotice,
 } from '../common'
 import { EventDetailDrawer } from './EventDetailDrawer'
 import { CardListSkeleton } from '../common/Skeleton'
@@ -18,6 +16,9 @@ import { CardListSkeleton } from '../common/Skeleton'
 export interface EventRadarViewProps {
   data: EventsData | null
   loading: boolean
+  /** 事件列表读取失败的原因；读取成功时为空 */
+  loadError?: string | null
+  onRetry?: () => void
   severityFilter: string
   setSeverityFilter: (s: string) => void
   statusFilter: string
@@ -49,21 +50,6 @@ export interface EventRadarViewProps {
   onSelectTicker?: (ticker: string) => void
 }
 
-const SEVERITY_FILTERS = [{ id: 'ALL', label: '全部级别' }, ...EVENT_LEVELS.map((level) => ({ id: level.id as string, label: level.label as string }))]
-
-function cleanContentSnippet(raw?: string): string {
-  if (!raw) return ''
-  let text = raw.replace(/<(?:br|p|div)\s*\/?>/gi, ' · ').replace(/<[^>]+>/g, ' ')
-  text = text
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&#39;/g, "'")
-    .replace(/&quot;/g, '"')
-  text = text.replace(/\s+/g, ' ').trim()
-  return text.replace(/^[·\s]+/, '').replace(/[·\s]+$/, '')
-}
-
 /**
  * 事件雷达全息深度研判子视图 (Event Radar View)
  * 提供双层子菜单分类检索、精准日历筛选、板块切片与事件列表/详情抽屉联动
@@ -71,8 +57,9 @@ function cleanContentSnippet(raw?: string): string {
 export const EventRadarView: React.FC<EventRadarViewProps> = ({
   data,
   loading,
+  loadError = null,
+  onRetry,
   severityFilter,
-  setSeverityFilter,
   statusFilter,
   setStatusFilter,
   dateFilter,
@@ -103,7 +90,6 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
 }) => {
   const eventsList = data?.events
   const allEvents = useMemo(() => eventsList || [], [eventsList])
-  const sevCounts = data?.severity_counts || {}
   const availableDates = data?.available_dates || []
   const dateCounts = data?.date_counts || {}
 
@@ -159,52 +145,8 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* 综合情报控制台 (双层子菜单架构) */}
+      {/* 筛选条：按级别筛选用上方统计卡，这里只放日期、核验状态、业务板块与搜索 */}
       <div className="ice-panel rounded-2xl p-4 space-y-3.5 shadow-xs">
-        {/* 子菜单一级：影响级别分类导航项 */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-sky-200/60 dark:border-sky-800/50">
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="text-[var(--text-muted)] font-semibold text-xs mr-1 shrink-0">情报分类:</span>
-            {SEVERITY_FILTERS.map((f) => {
-              const activeCls =
-                f.id === 'P0'
-                  ? 'bg-gradient-to-r from-rose-600 to-orange-500 text-white shadow-sm'
-                  : f.id === 'P1'
-                  ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-sm'
-                  : 'bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-sm'
-              return (
-                <button
-                  type="button"
-                  key={f.id}
-                  onClick={() => setSeverityFilter(f.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
-                    severityFilter === f.id
-                      ? activeCls
-                      : 'bg-[var(--bg-card)]/90 text-[var(--text-secondary)] hover:bg-sky-50/80 dark:hover:bg-slate-800 hover:text-[var(--text-primary)] border border-sky-200/70 dark:border-sky-800/60 hover:border-sky-300 dark:hover:border-sky-700'
-                  }`}
-                >
-                  <span>{f.label}</span>
-                  <span
-                    className={`text-xs px-1.5 py-0.2 rounded-full font-mono ${
-                      severityFilter === f.id
-                        ? 'bg-white/20 text-white'
-                        : 'bg-sky-50 dark:bg-slate-800 text-sky-700 dark:text-sky-300'
-                    }`}
-                  >
-                    {f.id === 'ALL' ? (data?.total_events ?? 0) : (sevCounts[f.id] ?? 0)}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-
-          {/* 右侧：总览与已收录统计 */}
-          <div className="text-xs text-[var(--text-muted)] font-mono flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse" />
-            <span>收录 {availableDates.length} 个历史日期（按世界标准时间 UTC 归日） · 共 {data?.total_events ?? 0} 条消息</span>
-          </div>
-        </div>
-
         {/* 子菜单二级：日历精准筛选 + 核验状态 + 可扩展维度 (业务板块) + 搜索框 */}
         <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex flex-wrap items-center gap-3">
@@ -344,10 +286,13 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
       {/* 主界面：左侧事件列表 + 右侧事件详情抽屉 */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className={`space-y-3 ${activeEvent ? 'lg:col-span-7' : 'lg:col-span-12'}`}>
+          <LoadErrorNotice message={loadError} subject="事件列表" hasStaleData={Boolean(data?.events?.length)} onRetry={onRetry} />
           {loading ? (
             <CardListSkeleton count={4} />
           ) : pagedEvents.length > 0 ? (
             <>
+              {/* 一行一条：级别、标题、时间、来源、核验状态；摘要、原文摘录与涉及公司点开在右侧详情里看 */}
+              <div className="ice-panel rounded-xl overflow-hidden divide-y divide-sky-200/50 dark:divide-sky-800/40" data-testid="event-list-compact">
               {pagedEvents.map((ev) => {
                 const sBadge = getSeverityBadge(ev.severity)
                 const vBadge = getVerificationBadge(ev.verification_status, ev.verification_status_zh)
@@ -356,144 +301,104 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
                 const isIgnored = Boolean(ignoredEventIds?.has(ev.event_id))
                 const safeUrl = ev.url && /^https?:\/\//i.test(ev.url.trim()) ? ev.url.trim() : null
                 const upperSev = String(ev.severity || '').toUpperCase()
-                const cardAccent =
+                const rowAccent =
                   ev.is_quarantined_rumor || upperSev === 'P0'
-                    ? 'border-l-4 border-l-rose-500'
+                    ? 'border-l-rose-500'
                     : upperSev === 'P1'
-                    ? 'border-l-4 border-l-amber-500'
-                    : 'border-l-4 border-l-sky-400/75'
+                    ? 'border-l-amber-500'
+                    : 'border-l-transparent'
+                const entities = toList(ev.involved_entities)
+                const open = () => {
+                  onSelectEvent(ev.event_id)
+                  if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                    setTimeout(() => {
+                      document.getElementById('event-detail-drawer')?.scrollIntoView({ behavior: 'smooth' })
+                    }, 150)
+                  }
+                }
 
                 return (
                   <div
                     key={ev.event_id}
-                    onClick={() => {
-                      onSelectEvent(ev.event_id)
-                      if (typeof window !== 'undefined' && window.innerWidth < 1024) {
-                        setTimeout(() => {
-                          document.getElementById('event-detail-drawer')?.scrollIntoView({ behavior: 'smooth' })
-                        }, 150)
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={isSelected}
+                    onClick={open}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        open()
                       }
                     }}
-                    className={`ice-block rounded-xl p-4 cursor-pointer transition-all ${cardAccent} ${
+                    className={`flex items-center gap-3 px-3.5 py-2.5 border-l-4 ${rowAccent} cursor-pointer transition-colors ${
                       isSelected
-                        ? 'ring-2 ring-sky-500/80 border-sky-500 shadow-md'
+                        ? 'bg-sky-50/90 dark:bg-sky-950/50'
                         : isIgnored
-                        ? 'opacity-55 hover:opacity-90'
+                        ? 'opacity-55 hover:opacity-90 hover:bg-sky-50/50 dark:hover:bg-slate-800/50'
                         : isRead
-                        ? 'opacity-80 hover:opacity-100 hover:border-sky-400/75'
-                        : 'hover:border-sky-400/75'
+                        ? 'opacity-80 hover:opacity-100 hover:bg-sky-50/50 dark:hover:bg-slate-800/50'
+                        : 'hover:bg-sky-50/50 dark:hover:bg-slate-800/50'
                     }`}
                   >
-                    {/* 顶部状态与信息行 */}
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-start gap-3">
-                        <span className={`px-2 py-0.5 rounded text-xs font-bold shrink-0 border ${sBadge.cls}`}>
-                          {sBadge.text}
+                    <span className={`px-2 py-0.5 rounded text-xs font-bold shrink-0 border ${sBadge.cls}`}>
+                      {sBadge.text}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <h3 className="text-sm font-semibold text-[var(--text-primary)] truncate" title={ev.display_title || ev.title}>
+                        {ev.display_title || ev.title}
+                      </h3>
+                      <div className="flex items-center gap-2 mt-0.5 text-xs text-[var(--text-muted)] min-w-0">
+                        {/* 发布时间按本机时区显示并标注时区（后端给的是世界标准时间） */}
+                        <span className="font-mono shrink-0">
+                          {ev.published_at_iso && ev.published_time
+                            ? formatDeviceTime(ev.published_at_iso)
+                            : ev.published_date || ev.published_at?.slice(0, 10)}
                         </span>
-                        <div>
-                          <h3 className="text-sm font-semibold text-[var(--text-primary)] hover:text-sky-700 dark:hover:text-sky-300 transition-colors">
-                            {ev.title}
-                          </h3>
-                          <div className="flex flex-wrap items-center gap-2 mt-2 text-xs text-[var(--text-muted)]">
-                            <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-sky-50/80 dark:bg-sky-950/60 border border-sky-200/70 dark:border-sky-800/60 text-xs font-mono">
-                              {/* 发布时间按本机时区显示并标注时区（后端给的是世界标准时间） */}
-                              <span className="text-sky-700 dark:text-sky-300 font-bold">
-                                {ev.published_at_iso && ev.published_time
-                                  ? formatDeviceTime(ev.published_at_iso)
-                                  : ev.published_date || ev.published_at?.slice(0, 10)}
-                              </span>
-                            </div>
-                            {(ev.source_publisher || ev.source_name) && (
-                              <span className="px-2 py-0.5 rounded bg-[var(--bg-card)]/90 border border-[var(--border-color)] text-xs" data-testid="event-source">
-                                来源：{ev.source_publisher || formatSourceName(ev.source_name)}
-                              </span>
-                            )}
-                            {(ev.category_zh || ev.category) && (
-                              <span className="px-2 py-0.5 rounded bg-indigo-50/80 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-700/50 text-xs font-medium">
-                                {ev.category_zh || ev.category}
-                              </span>
-                            )}
-                            {safeUrl && (
-                              <a
-                                href={safeUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                onClick={(e) => e.stopPropagation()}
-                                className="px-2 py-0.5 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-700/50 text-xs font-semibold hover:underline"
-                              >
-                                原文 ↗
-                              </a>
-                            )}
-                            {isRead && (
-                              <span className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-xs">
-                                已读
-                              </span>
-                            )}
-                            {isIgnored && (
-                              <span className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 text-xs">
-                                已忽略
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* 状态徽章 */}
-                      <div className="shrink-0">
-                        {ev.is_quarantined_rumor ? (
-                          <span className="px-2 py-0.5 rounded text-xs flame-badge font-semibold flex items-center gap-1">
-                            待核实传闻
+                        {(ev.source_publisher || ev.source_name) && (
+                          <span className="truncate shrink-0 max-w-[14rem]" data-testid="event-source">
+                            来源：{ev.source_publisher || formatSourceName(ev.source_name)}
                           </span>
-                        ) : (
-                          <span className={`px-2 py-0.5 rounded text-xs border font-medium ${vBadge.cls}`}>
-                            {vBadge.text}
-                          </span>
+                        )}
+                        {(ev.category_zh || ev.category) && (
+                          <span className="shrink-0 hidden md:inline">· {ev.category_zh || ev.category}</span>
+                        )}
+                        {entities.length > 0 && (
+                          <span className={`truncate ${activeEvent ? 'hidden' : 'hidden xl:inline'}`}>· 涉及 {entities.slice(0, 2).join('、')}{entities.length > 2 ? ` 等 ${entities.length} 个` : ''}</span>
                         )}
                       </div>
                     </div>
-
-                    {/* 事件摘要：发布方、原标题与正文摘录，不含研判 */}
-                    {ev.micro_physical_impact && (
-                      <MicroImpactBox impact={ev.micro_physical_impact} />
-                    )}
-
-                    {/* 原始情报与披露事实摘要预览 */}
-                    {(ev.clean_content || ev.raw_content) && (
-                      <div className="mt-2.5 px-3 py-2 rounded-lg bg-[var(--surface-color)]/90 border border-sky-200/60 dark:border-sky-800/50 text-xs text-[var(--text-secondary)] leading-relaxed flex items-start gap-2">
-                        <LayersIcon className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 mt-0.5 shrink-0" />
-                        <div className="line-clamp-2">
-                          <span className="font-semibold text-[var(--text-muted)] mr-1.5">原文摘录：</span>
-                          {ev.clean_content || cleanContentSnippet(ev.raw_content)}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* 底部关联主体与受影响分部 */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 mt-3 pt-2.5 border-t border-sky-200/50 dark:border-sky-800/40">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {toList(ev.involved_entities).length > 0 && (
-                          <>
-                            <span className="text-xs text-[var(--text-muted)] mr-1">涉及：</span>
-                            <EntityPills entities={ev.involved_entities} onSelectTicker={onSelectTicker} />
-                          </>
-                        )}
-                      </div>
-                      {toList(ev.affected_business_segments).length > 0 && (
-                        <div className="flex flex-wrap items-center gap-1">
-                          {toList(ev.affected_business_segments).slice(0, 3).map((seg, idx) => (
-                            <span
-                              key={idx}
-                              className="text-xs px-2 py-0.5 rounded bg-sky-50/70 dark:bg-slate-800 text-sky-900 dark:text-slate-300 border border-sky-200/70 dark:border-slate-700 font-medium"
-                            >
-                              {seg}
-                            </span>
-                          ))}
-                        </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {isRead && (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-xs">
+                          已读
+                        </span>
+                      )}
+                      {isIgnored && (
+                        <span className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 text-xs">
+                          已忽略
+                        </span>
+                      )}
+                      {ev.is_quarantined_rumor ? (
+                        <span className="px-2 py-0.5 rounded text-xs flame-badge font-semibold">待核实传闻</span>
+                      ) : (
+                        <span className={`px-2 py-0.5 rounded text-xs border font-medium ${vBadge.cls}`}>{vBadge.text}</span>
+                      )}
+                      {safeUrl && (
+                        <a
+                          href={safeUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="px-2 py-0.5 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-700/50 text-xs font-semibold hover:underline"
+                        >
+                          原文 ↗
+                        </a>
                       )}
                     </div>
                   </div>
                 )
               })}
+              </div>
 
               <div className="pt-2">
                 <Pagination
@@ -507,7 +412,7 @@ export const EventRadarView: React.FC<EventRadarViewProps> = ({
             </>
           ) : (
             <div className="ice-panel text-center py-12 text-xs text-[var(--text-muted)] rounded-2xl">
-              未找到匹配条件的事件记录
+              {loadError && !data?.events?.length ? '事件列表没有读到，暂时无法显示' : '未找到匹配条件的事件记录'}
             </div>
           )}
         </div>

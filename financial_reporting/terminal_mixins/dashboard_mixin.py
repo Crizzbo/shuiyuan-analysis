@@ -9,7 +9,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
+from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine, load_market_sessions
 from financial_core.engines.holistic_market_synthesis_engine import (
     synthesize_holistic_market_thinking,
     withhold_conclusion,
@@ -328,7 +328,7 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
         jgb_val, jgb_st, jgb_dt = _pick_num("JGB10Y")
         sepa_ind = ind_by_id.get("SEPA_BREADTH") or {}
         sepa_disp = str(sepa_ind.get("display_value") or "待初筛")
-        sepa_sig = str(sepa_ind.get("signal_zh") or "两段式 SEPA 趋势筛选待运行")
+        sepa_sig = str(sepa_ind.get("signal_zh") or "全市场趋势初筛尚未运行")
         sepa_dt = str(sepa_ind.get("as_of") or vix_dt)
         sepa_st = str(sepa_ind.get("data_status") or "ARCHIVED_BASELINE")
 
@@ -363,9 +363,9 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
                 "status": tnx_band["label"] if tnx_band else "待同步",
                 "status_code": tnx_band["code"] if tnx_band else "NO_QUOTE",
                 "tone": tnx_band["tone"] if tnx_band else "info",
-                "detail": "全球长端资产定价锚点与 DCF 核心无风险折现率；收益率上行会对高估值长久期科技股形成倍数压制。",
+                "detail": "全球长期资产的定价基准，也是现金流折现估值里的无风险利率；收益率上行会压低高估值成长股的合理估值。",
                 "param_reflection": (
-                    f"10年期美债收益率处 {tnx_val:.2f}%（时点 {tnx_dt[:10] or '近期'}），作为 WACC 资本成本分母锚。"
+                    f"10年期美债收益率处 {tnx_val:.2f}%（时点 {tnx_dt[:10] or '近期'}），是计算资金机会成本的基准。"
                     if tnx_val is not None else "暂无美国财政部官方 10 年期收益率归档或盘面报价，等待同步。"
                 ),
                 "data_status": tnx_st,
@@ -373,7 +373,7 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             },
             {
                 "id": "DXY",
-                "name_zh": "美元指数 (DXY)",
+                "name_zh": "美元指数",
                 "value": f"{dxy_val:.2f}" if dxy_val is not None else "—",
                 "display_value": f"{dxy_val:.2f}" if dxy_val is not None else "—",
                 "role": "全球离岸流动性格局",
@@ -383,7 +383,7 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
                 "detail": "衡量美元对主要贸易伙伴货币走势；美元走强对非美资产与大宗商品带来汇兑与资金回流压力。",
                 "param_reflection": (
                     f"美元指数处于 {dxy_val:.2f}（时点 {dxy_dt[:10] or '近期'}），反映全球美元流动性松紧。"
-                    if dxy_val is not None else "当前 DXY 暂无可用公开报价，等待行情同步。"
+                    if dxy_val is not None else "美元指数暂无可用公开报价，等待行情同步。"
                 ),
                 "data_status": dxy_st,
                 **_fresh(dxy_st, dxy_dt, "US"),
@@ -391,16 +391,16 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             {
                 "id": "T10Y2Y",
                 "name_zh": "美债 10Y-2Y 利差",
-                "value": (f"{'+' if spread_bps >= 0 else ''}{spread_bps} bps") if spread_bps is not None else "—",
-                "display_value": (f"{'+' if spread_bps >= 0 else ''}{spread_bps} bps") if spread_bps is not None else "—",
+                "value": (f"{'+' if spread_bps >= 0 else ''}{spread_bps} 基点") if spread_bps is not None else "—",
+                "display_value": (f"{'+' if spread_bps >= 0 else ''}{spread_bps} 基点") if spread_bps is not None else "—",
                 "role": "收益率曲线倒挂状态",
                 "status": ("正斜率走阔" if spread_bps >= 0 else "倒挂警报") if spread_bps is not None else "待同步",
                 "status_code": ("NORMALIZING" if spread_bps >= 0 else "INVERTED") if spread_bps is not None else "NO_QUOTE",
                 "tone": ("good" if spread_bps >= 0 else "warning") if spread_bps is not None else "info",
                 "detail": "传统衰退预警利差；正向走阔反映长端通胀溢价重建与期限结构正常化。",
                 "param_reflection": (
-                    f"{'美国财政部官方' if str(spread_st).startswith('OFFICIAL') else '归档基准'}利差 {'+' if spread_bps >= 0 else ''}{spread_bps} bps（观察期 {spread_dt[:10] or '归档'}）。"
-                    if spread_bps is not None else "当前 US Treasury / FRED 美债利差尚无有效归档记录，等待宏观指标更新。"
+                    f"{'美国财政部官方' if str(spread_st).startswith('OFFICIAL') else '归档基准'}利差 {'+' if spread_bps >= 0 else ''}{spread_bps} 个基点（观察期 {spread_dt[:10] or '归档'}）。"
+                    if spread_bps is not None else "美债长短端利差尚无有效归档记录，等待宏观指标更新。"
                 ),
                 "data_status": spread_st,
                 **_fresh(spread_st, spread_dt, "US"),
@@ -415,14 +415,14 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
                 "status_code": ("REALIZED_VOL_PROXY" if n225_is_rv_proxy else ("MODERATE_RISK" if n225_val >= 22.0 else "NORMAL")) if n225_val is not None else "NO_QUOTE",
                 "tone": ("warning" if n225_val >= 25.0 else "accent") if n225_val is not None else "info",
                 "detail": (
-                    "Yahoo 公开源暂无日经隐含波动率 (^N225VI)，当前基于本地已归档 ^N225 近 21 个交易日对数收益率计算年化已实现波动率。"
+                    "公开行情暂无日经隐含波动率，这里改用已归档的日经 225 近 21 个交易日涨跌幅，计算实际年化波动率。"
                     if n225_is_rv_proxy else "衡量日本股票市场波动水平；指示东京市场对日元汇率与央行政策预期的情绪博弈。"
                 ),
                 "param_reflection": (
-                    f"^N225 21日年化实际波动率实算 {n225_val:.2f}%（截至 {n225_dt[:10] or '近期'}，非期权隐含 IV）。"
+                    f"日经 225 近 21 日实际年化波动率 {n225_val:.2f}%（截至 {n225_dt[:10] or '近期'}，不是期权隐含波动率）。"
                     if (n225_val is not None and n225_is_rv_proxy) else (
                         f"日经波动率位于 {n225_val:.2f}（时点 {n225_dt[:10] or '近期'}）。"
-                        if n225_val is not None else "Yahoo 公开接口暂不支持 ^N225VI 且本地 ^N225 日线不足 22 根，暂不填充默认值。"
+                        if n225_val is not None else "公开行情暂无日经隐含波动率，已归档的日经 225 日线也不足 22 天，暂不显示。"
                     )
                 ),
                 "data_status": n225_st,
@@ -439,91 +439,72 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
                 "tone": ("warning" if effr_val >= 4.0 else "accent") if effr_val is not None else "info",
                 "detail": "美联储隔夜无担保借贷基准中枢；决定全市场无风险收益率与银行同业流动性成本。",
                 "param_reflection": (
-                    f"FRED 最新 EFFR={effr_val:.2f}%（观察期 {effr_dt[:10] or '近期'}）。"
-                    if effr_val is not None else "当前 EFFR 暂无最新归档观测值，等待 FRED CSV 下轮拉取更新。"
+                    f"美联储经济数据库最新值 {effr_val:.2f}%（观察期 {effr_dt[:10] or '近期'}）。"
+                    if effr_val is not None else "有效联邦基金利率暂无最新归档值，等待下一次从美联储经济数据库更新。"
                 ),
                 "data_status": effr_st,
                 **_fresh(effr_st, effr_dt, "US"),
             },
             {
                 "id": "JGB10Y",
-                "name_zh": "日本 10Y 国债收益率",
+                "name_zh": "日本 10 年期国债收益率",
                 "value": f"{jgb_val:.2f}%" if jgb_val is not None else "—",
                 "display_value": f"{jgb_val:.2f}%" if jgb_val is not None else "—",
                 "role": "日元资产折现无风险锚",
                 "status": ("日债偏高区间" if jgb_val >= 2.0 else "正常利率区间") if jgb_val is not None else "待同步",
                 "status_code": ("ELEVATED_JGB" if jgb_val >= 2.0 else "NORMAL") if jgb_val is not None else "NO_QUOTE",
                 "tone": ("warning" if jgb_val >= 2.5 else "accent") if jgb_val is not None else "info",
-                "detail": "日本财务省 (MOF) 官方每日发布的 10 年期日本国债新发基准利率，作为日股 WACC 与 DCF 贴现率刚性锚定基准。",
+                "detail": "日本财务省每日发布的 10 年期日本国债基准利率，是日股资金机会成本和现金流折现估值的基准利率。",
                 "param_reflection": (
-                    f"日本财务省 (MOF) 官方最新 JGB 10Y={jgb_val:.3f}%（观察期 {jgb_dt[:10] or '近期'}）。"
-                    if jgb_val is not None else "尚未归档日本财务省最新 JGB 10Y 官方利率基准。"
+                    f"日本财务省最新 10 年期国债利率 {jgb_val:.3f}%（观察期 {jgb_dt[:10] or '近期'}）。"
+                    if jgb_val is not None else "尚未归档日本财务省最新的 10 年期国债利率。"
                 ),
                 "data_status": jgb_st,
                 **_fresh(jgb_st, jgb_dt, "JP"),
             },
             {
                 "id": "SEPA_BREADTH",
-                "name_zh": "SEPA 全市场宽度",
+                "name_zh": "全市场趋势宽度",
                 "value": sepa_disp,
                 "display_value": sepa_disp,
                 "role": "全盘第二阶段趋势买点",
                 "status": "多头形态扫描" if sepa_ind.get("signal") == "LIVE_SEPA_FUNNEL" else "待初筛",
                 "status_code": str(sepa_ind.get("signal") or "PENDING_OHLCV"),
                 "tone": "good" if sepa_ind.get("signal") == "LIVE_SEPA_FUNNEL" else "info",
-                "detail": "两段式 0-Token SEPA/VCP 初筛统计：穿透全市场万余家上市公司近一年 OHLCV 日线，识别第二阶段多头与成交量极致萎缩枢轴买点。",
+                "detail": "全市场趋势初筛统计：扫描万余家上市公司近一年的日线，找出处于上升阶段、成交量收缩到临近突破位的股票。",
                 "param_reflection": f"{sepa_sig}（更新时点 {sepa_dt[:10] or '近期'}）。",
                 "data_status": sepa_st,
                 **_fresh(sepa_st, sepa_dt, "US"),
             },
         ]
 
-    def _build_trading_sessions(self, readiness: Dict[str, Any]) -> Dict[str, Any]:
-        now_utc = datetime.now(timezone.utc)
-        us_st = ExchangeCalendarEngine.get_session_status("US", now_utc)
-        jp_st = ExchangeCalendarEngine.get_session_status("JP", now_utc)
-        us_day = us_st.target_trading_day
-        jp_day = jp_st.target_trading_day
-        latest_date = readiness.get("latest_date_str") or us_day
+    def _build_trading_sessions(self, readiness: Dict[str, Any], now_utc: Optional[datetime] = None) -> Dict[str, Any]:
+        """页头时段条：两个市场此刻的时段，全部取自交易所日历（时段名、叫法、色调同出 config/market_sessions.json）。"""
+        now_utc = now_utc or datetime.now(timezone.utc)
+        phases = load_market_sessions()["phases"]
 
-        phase_map = {
-            "REGULAR_TRADING": ("OPEN", True, "盘中交易中 (实时)", "good", "盘中"),
-            "PRE_MARKET": ("PRE_MARKET", False, "盘前时段", "accent", "盘前"),
-            "AFTER_HOURS": ("AFTER_HOURS", False, "盘后延长时段", "accent", "盘后"),
-            "CLOSED_HOLIDAY": ("CLOSED", False, "假期休市 (前收盘基准)", "info", "休市"),
-            "CLOSED_WEEKEND": ("CLOSED", False, "前收盘基准 (闭市)", "info", "闭市"),
-            "CLOSED_NIGHT": ("CLOSED", False, "前收盘基准 (闭市)", "info", "闭市"),
-        }
-        u_code, u_open, u_zh, u_tone, u_short = phase_map.get(
-            us_st.session_phase, ("CLOSED", False, "前收盘基准 (闭市)", "info", "闭市")
-        )
-        j_code, j_open, j_zh, j_tone, j_short = phase_map.get(
-            jp_st.session_phase, ("CLOSED", False, "前收盘基准 (闭市)", "info", "闭市")
-        )
+        def _market(market: str) -> Dict[str, Any]:
+            status = ExchangeCalendarEngine.get_session_status(market, now_utc)
+            return {
+                "market": market,
+                "name_zh": f"{ExchangeCalendarEngine.market_hours(market)['name_zh']}市场",
+                "session_status": status.session_phase,
+                "session_status_zh": status.session_label_zh,
+                "is_open": status.is_open_now,
+                "trading_day": status.target_trading_day,
+                "timezone": ExchangeCalendarEngine.market_hours(market)["timezone"],
+                "status_tone": phases[status.session_phase]["tone"],
+            }
 
+        us, jp = _market("US"), _market("JP")
         return {
-            "benchmark_date": latest_date,
-            "benchmark_note": f"美股参考 {us_day} ({u_short}) · 日股参考 {jp_day} ({j_short})",
-            "us": {
-                "market": "US",
-                "name_zh": "美股市场 (NYSE/NASDAQ)",
-                "session_status": u_code,
-                "session_status_zh": u_zh,
-                "is_open": u_open,
-                "trading_day": us_day,
-                "timezone": "America/New_York",
-                "status_tone": u_tone,
-            },
-            "jp": {
-                "market": "JP",
-                "name_zh": "日股市场 (TSE)",
-                "session_status": j_code,
-                "session_status_zh": j_zh,
-                "is_open": j_open,
-                "trading_day": jp_day,
-                "timezone": "Asia/Tokyo",
-                "status_tone": j_tone,
-            },
+            "benchmark_date": readiness.get("latest_date_str") or us["trading_day"],
+            "benchmark_note": (
+                f"美股参考 {us['trading_day']}（{us['session_status_zh']}） · "
+                f"日股参考 {jp['trading_day']}（{jp['session_status_zh']}）"
+            ),
+            "us": us,
+            "jp": jp,
         }
 
     def _build_market_regime(
@@ -630,11 +611,16 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
         cutoff_7d = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%d")
         recent_7d_p0 = 0
         recent_7d_p1 = 0
-        recent_rows = self._read_radar_events_and_cycles(severity="P0,P1", limit=100000)["events"]
-        for ev in recent_rows:
+        radar_all = self._read_radar_events_and_cycles(limit=100000)
+        # 只数坏消息和方向不明的（event_levels.count_directions）；没有这一项时所有 P0、P1 都算
+        counted_directions = load_regime_rules()["event_levels"].get("count_directions")
+        for ev in radar_all["events"]:
             ev_dt = str(ev.get("published_at_iso") or ev.get("collected_at") or "")[:10]
+            if counted_directions and str(ev.get("market_direction") or "uncertain") not in counted_directions:
+                continue
             if ev_dt >= cutoff_7d:
-                ev_sev = str(ev.get("severity") or "").upper()
+                # 大盘判断用事件本身的等级；自选股升级后的等级只用于列表标签，不影响大盘结论
+                ev_sev = str(ev.get("market_severity") or ev.get("severity") or "").upper()
                 if ev_sev == "P0":
                     recent_7d_p0 += 1
                 elif ev_sev == "P1":
@@ -644,6 +630,8 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             "severity_counts": sev,
             "recent_7d_p0_count": recent_7d_p0,
             "recent_7d_p1_count": recent_7d_p1,
+            # 消息库距最近一次采集过了几天；超过 event_levels.stale_after_days 时不计入大盘判断
+            "feed_age_days": self._event_feed_age_days(radar_all),
             "verification_counts": ev_data.get("verification_counts", {}),
             "top_events": ev_data.get("events", [])[:5],
         }
@@ -667,9 +655,9 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
         sepa_val = f"{sepa_total}" if isinstance(sepa_total, int) and sepa_total > 0 else "待核验"
         sepa_unit = "只" if isinstance(sepa_total, int) and sepa_total > 0 else ""
         sepa_sub = (
-            f"枢轴就绪 {qualified_meta.get('tier0_pivot_ready_count', 0)} 只 · 观察池 {qualified_meta.get('tier1_watchlist_count', 0)} 只"
+            f"临近突破 {qualified_meta.get('tier0_pivot_ready_count', 0)} 只 · 观察池 {qualified_meta.get('tier1_watchlist_count', 0)} 只"
             if isinstance(sepa_total, int) and sepa_total > 0
-            else "等待真实日线 OHLCV 批次"
+            else "等待日线数据归档"
         )
 
         sec_done = int((col_data.get("lifecycle_tiers") or {}).get("sec_official_files") or 0)
@@ -686,7 +674,7 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             },
             {
                 "id": "kpi_sepa_pivot",
-                "label": "SEPA 全市场初筛",
+                "label": "全市场趋势初筛",
                 "value": sepa_val,
                 "unit": sepa_unit,
                 "subtext": sepa_sub,

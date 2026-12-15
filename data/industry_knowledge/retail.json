@@ -10,15 +10,15 @@
     "description_zh": "涵盖大型会员制仓储商超、全品类电商自营平台、折扣量贩便利连锁及百货零售企业。"
   },
   "economic_structure": {
-    "typical_cogs_ratio": 0.76,
+    "typical_cogs_ratio": 0.57,
     "typical_markup_ratio": 1.12,
     "capex_intensity": "中等偏高",
     "operating_leverage_exposure": "中等经营杠杆",
-    "typical_gross_margin_range": [0.12, 0.28]
+    "typical_gross_margin_range": [0.33, 0.53]
   },
   "financial_guardrails": {
-    "dio_healthy_days": 35.0,
-    "dio_warning_days": 65.0,
+    "dio_healthy_days": 95.0,
+    "dio_warning_days": 177.0,
     "rd_capitalization_max_allowed": 0.05,
     "top_customer_concentration_redline": 0.05,
     "debt_covenant_buffer_minimum_ratio": 0.15
@@ -61,5 +61,28 @@
       "预付会员卡与储值购物卡未兑付沉淀资金 (Breakage Revenue) 确认为收入的会计估计激进度审查",
       "大额售后退换货准备与临期商品退厂折让的实际结算周期核验"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-14",
+    "fiscal_years": [2025, 2026],
+    "gross_margin": {
+      "verified": true,
+      "sample_n": 25,
+      "tickers": ["AMZN", "HD", "BABA", "TJX", "PDD", "LOW", "DASH", "ROST", "CVNA", "ORLY", "SE", "NKE", "EBAY", "AZO", "JD", "WSM", "CPNG", "ULTA", "TPR", "RL", "BBY", "GPC", "TSCO", "ONON", "DECK"],
+      "median_pct": 42.9,
+      "basis_zh": "同行 25 家 2025~2026 财年年报，毛利率中间一半"
+    },
+    "inventory": {
+      "verified": true,
+      "sample_n": 20,
+      "tickers": ["AMZN", "HD", "TJX", "LOW", "ROST", "CVNA", "ORLY", "SE", "NKE", "AZO", "JD", "WSM", "CPNG", "TPR", "RL", "BBY", "GPC", "TSCO", "ONON", "DECK"],
+      "basis_zh": "同行 20 家 2025~2026 财年年报，健康线取中位数，警戒线取最慢的十分之一"
+    },
+    "cogs_ratio": {
+      "verified": true,
+      "basis_zh": "同行 25 家 2025~2026 财年年报毛利率中位数换算"
+    },
+    "hand_set_zh": "加价率、研发资本化上限、大客户集中度红线、债务契约缓冲为经验值，未经财报核对"
   }
 }

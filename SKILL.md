@@ -434,7 +434,7 @@ python scripts/serve_radar_dashboard.py --port 8899 --open-browser
 
 | 脚本路径 | 业务核心功能 | 常用命令示例 |
 | :--- | :--- | :--- |
-| `scripts/run_screening_universe_batch.py` | 万家企业初筛批处理与流式调度管道 (断点续传/150分块) | `python scripts/run_screening_universe_batch.py --market ALL` |
+| `scripts/run_screening_universe_batch.py` | 万家企业初筛批处理与流式调度管道 (断点续传/150分块)；行情输入仍是模拟的，默认不运行，结果不进候选池 | `python scripts/run_screening_universe_batch.py --market ALL --allow-simulated`（仅测试流程） |
 | `scripts/export_qualified_screening_candidates.py` | 初筛准入候选池优选排序与导出 CLI (抽干比/收敛度) | `python scripts/export_qualified_screening_candidates.py --top 20` |
 | `scripts/collect_screening_universe_data.py` | 全盘万家初筛资产池数据契约与分块索引构建 | `python scripts/collect_screening_universe_data.py --status` |
 | `scripts/check_data_readiness.py` | 最新日期核心数据拉取完成度与时效底账巡检 | `python scripts/check_data_readiness.py` |

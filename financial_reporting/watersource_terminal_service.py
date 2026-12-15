@@ -139,6 +139,26 @@ class WatersourceTerminalService(
             "error": None,
         }
 
+    # =========================================================================
+    # 估值参数页：按行业查看参数与依据，页面修改存为本机修改
+    # =========================================================================
+
+    def get_valuation_params_catalog(self) -> Dict[str, Any]:
+        from financial_reporting.valuation_param_catalog import build_valuation_param_catalog
+
+        return self._envelope(build_valuation_param_catalog(), as_of=_utc_now_iso(),
+                              source="config/valuation_params.json + config/valuation_params.local.json", status="OK")
+
+    def update_valuation_param(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        from financial_reporting.valuation_param_catalog import apply_param_change, build_valuation_param_catalog
+
+        try:
+            change = apply_param_change(body or {})
+        except (ValueError, KeyError, TypeError) as exc:
+            return self.error_envelope("INVALID_VALUATION_PARAM", str(exc), status_code=400)
+        return 200, self._envelope({"change": change, "catalog": build_valuation_param_catalog()}, as_of=_utc_now_iso(),
+                                   source="config/valuation_params.local.json", status="OK")
+
     def error_envelope(self, code: str, message: str, status_code: int = 400) -> Tuple[int, Dict[str, Any]]:
         with self._lock:
             eff_run_id = self._active_run_id or self._last_run_id
@@ -267,6 +287,16 @@ class WatersourceTerminalService(
             status="USER_ASSUMPTIONS",
         )
 
+    @staticmethod
+    def _scheduler_automatic_enabled(scheduler: Any) -> Optional[bool]:
+        """自动调度总开关是否打开；没有调度器或读不到时返回 None（页面显示“未知”，不猜）."""
+        if scheduler is None or not hasattr(scheduler, "snapshot"):
+            return None
+        try:
+            return bool(scheduler.snapshot().get("automatic_enabled"))
+        except Exception:
+            return None
+
     def get_health(self, http_metrics: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         readiness = self._read_readiness_snapshot()
         ledger = PredictionLedger(db_path=self.data_dir / "ledger" / "predictions_ledger.sqlite3")
@@ -293,6 +323,8 @@ class WatersourceTerminalService(
             "open_positions_count": ws_health.get("open_positions", 0),
             "sse_subscribers": sse_clients,
             "scheduler_alive": bool(scheduler and getattr(scheduler, "thread", None) and scheduler.thread.is_alive()),
+            # 线程在跑不等于会定时执行：总开关关着（或以只手动方式启动）时任务只在手动点击时执行
+            "scheduler_automatic_enabled": self._scheduler_automatic_enabled(scheduler),
             # 线程存活不代表仍在工作：以最近调度心跳（服务或系统定时任务）判断定时采集是否停止
             "scheduler_heartbeat": scheduler.heartbeat_status() if scheduler is not None else None,
             "latest_data_ts": readiness.get("latest_timestamp_utc"),

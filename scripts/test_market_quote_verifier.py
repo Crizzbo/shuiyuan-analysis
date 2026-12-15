@@ -84,7 +84,10 @@ class TestMarketQuoteVerifier(unittest.TestCase):
                 self.verifier.verify_price_precision(bad_val)
 
     def test_03_inspect_session(self):
-        """【UT-QUOTE-03: 全球交易时段启发式识别与时区自动对齐 (盘前/盘中/盘后)】
+        """【UT-QUOTE-03: 交易时段识别 (盘前/盘中/盘后)，由交易所日历作答】
+
+        inspect_session 已标注废弃：此前按世界时小时数猜测，只对美股夏令时成立；现在由交易所日历作答，
+        归档流程不再调用它。下面夏令时的三条断言新旧实现结果相同，冬令时与日股两条是旧实现答错的情形。
 
         1. 测试功能与测试点:
            - 验证 inspect_session 依据 ISO 8601 UTC 时间戳精准推导美东时间 (EDT/EST) 交易时段。
@@ -110,6 +113,12 @@ class TestMarketQuoteVerifier(unittest.TestCase):
         self.assertEqual(self.verifier.inspect_session("2026-10-30T10:00:00Z"), "pre_market")
         # UTC 21:00 对应 EDT 17:00 (盘后)
         self.assertEqual(self.verifier.inspect_session("2026-10-30T21:00:00Z"), "after_hours")
+        # 冬令时：UTC 14:00 对应 EST 09:00，仍是盘前（旧实现按夏令时猜成盘中）
+        self.assertEqual(self.verifier.inspect_session("2026-12-15T14:00:00Z"), "pre_market")
+        # 日股：UTC 02:00 对应东京 11:00，盘中（旧实现一律按美股猜，答成前收盘基准）
+        self.assertEqual(self.verifier.inspect_session("2026-12-15T02:00:00Z", "JP"), "regular_trading")
+        # 休市日不在任何时段内
+        self.assertEqual(self.verifier.inspect_session("2026-12-25T15:00:00Z"), "previous_close_baseline")
 
     def test_04_archive_and_get_latest_quote(self):
         """【IT-QUOTE-04: 本地只追加二级快照持久化归档与单一事实来源权威读取】

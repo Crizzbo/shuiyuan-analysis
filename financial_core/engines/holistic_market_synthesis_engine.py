@@ -28,7 +28,11 @@ def _to_float(val: Any) -> Optional[float]:
         return None
     if isinstance(val, (int, float)):
         return float(val) if math.isfinite(float(val)) else None
-    s = str(val).strip().replace("%", "").replace(",", "").replace("+", "").replace("bps", "").strip()
+    # 利差卡片显示为“+52 基点”，研判按数字读，单位字样一并去掉
+    s = str(val).strip()
+    for unit in ("%", ",", "+", "bps", "个基点", "基点"):
+        s = s.replace(unit, "")
+    s = s.strip()
     if not s or s in ("—", "-", "N/A", "待同步"):
         return None
     try:
@@ -102,7 +106,13 @@ def _collect_readings(
     total_events = int(events.get("total_events") or 0)
     rumors = int((events.get("verification_counts") or {}).get("Unverified_Rumor", 0) or 0)
     levels = rules["event_levels"]
-    if total_events <= 0:
+    feed_age = events.get("feed_age_days")
+    stale_after = levels.get("stale_after_days")
+    feed_stale = (
+        isinstance(feed_age, (int, float)) and isinstance(stale_after, (int, float)) and stale_after > 0
+        and float(feed_age) > float(stale_after)
+    )
+    if total_events <= 0 or feed_stale:
         shock: Optional[float] = None
     elif p0 >= levels["p0_severe"]:
         shock = 2.0
@@ -134,6 +144,9 @@ def _collect_readings(
     notes = {
         "sepa_value_funnel": f"本次筛选覆盖 {scanned:,} 只，另有 {watchlist} 只在观察" if screened else "",
         "event_radar": (
+            f"消息库已有 {float(feed_age):.0f} 天没有更新，超过 {float(stale_after):g} 天，近期消息不计入判断；"
+            "在「事件情报」页点「采集最新消息」，或保持本机服务运行（消息采集每小时自动跑一次）后恢复"
+            if feed_stale else
             f"{window}最高级别消息 {p0} 条、次高级别 {p1} 条；消息库共 {total_events} 条，其中待核实传闻 {rumors} 条"
             if total_events > 0 else ""
         ),

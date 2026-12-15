@@ -210,7 +210,10 @@ class FinancialAnalysisGateway:
         cogs_r = float(getattr(prof, "typical_cogs_ratio", 0.60))
 
         key_drivers = cats_dims or list(getattr(prof, "key_drivers", ())) or ["核心供需格局", "终端渗透率与资本开支周期"]
+        # 主要成本不记在营业成本里的行业（银行、保险、资管、公用事业等）不给毛利率带与加价率
+        gm_not_applicable = self.taxonomy_bridge.gross_margin_not_applicable_reason(prof.industry_id)
         accounting_focus = list(chan_checks) + [
+            f"本行业不比毛利率：{gm_not_applicable}" if gm_not_applicable else
             f"典型毛利率带 {gm_rng[0] * 100:.0f}% ~ {gm_rng[1] * 100:.0f}% · Hall 微观加价率 {markup_r:.2f}x",
             f"存货周转 (DIO) 健康阈值 <= {dio_ok:.0f} 天 (预警 {dio_warn:.0f} 天)" if dio_warn > 0 else "轻存货或金融表内/契约型业务模型",
         ]
@@ -228,6 +231,7 @@ class FinancialAnalysisGateway:
             "capex_intensity": str(getattr(prof, "capex_intensity", "中等")),
             "operating_leverage_exposure": str(getattr(prof, "operating_leverage_exposure", "中等经营杠杆")),
             "typical_gross_margin_range_pct": [round(float(gm_rng[0]) * 100.0, 1), round(float(gm_rng[1]) * 100.0, 1)],
+            "gross_margin_not_applicable_zh": gm_not_applicable,
         }
         supply_chain_dynamics = {
             "upstream_bottlenecks": up_bots,

@@ -38,10 +38,13 @@ export function QuantMetricsSuiteCard({
     return acc
   }, {})
   const verifiedCount = allModels.filter((m) => m.status === 'CALCULATED_VERIFIED').length
+  // 算出了结果但有输入是代理变量或固定假设（不算已核验）
+  const estimatedCount = allModels.filter((m) => m.status === 'CALCULATED_ESTIMATED').length
   const partialCount = allModels.filter((m) => m.status === 'SINGLE_PERIOD_PARTIAL').length
   const nonCorpCount = allModels.filter((m) => m.status === 'NOT_APPLICABLE_NON_CORPORATE').length
   const outOfBoundsCount = allModels.filter((m) => m.status === 'OUTSIDE_BOUNDS').length
-  const calculatedTotal = verifiedCount + partialCount
+  const calculatedTotal = verifiedCount + estimatedCount + partialCount
+  const isCalculated = (status?: string) => status === 'CALCULATED_VERIFIED' || status === 'CALCULATED_ESTIMATED'
   const pendingCount = Math.max(0, allModels.length - calculatedTotal - outOfBoundsCount - nonCorpCount)
 
   const finAudit = analysis?.quantitative_probes?.financial_audit
@@ -56,7 +59,7 @@ export function QuantMetricsSuiteCard({
     calculatedTotal + nonCorpCount === allModels.length && allModels.length > 0
       ? {
           value: nonCorpCount > 0 ? `${calculatedTotal}/${allModels.length} 非企业适配` : partialCount > 0 ? `${calculatedTotal}/${allModels.length} 全部完算` : '全量收敛',
-          sub: `${verifiedCount} 实算 · ${partialCount > 0 ? `${partialCount} 单期估算 · ` : ''}${nonCorpCount > 0 ? `${nonCorpCount} 项免测` : '零边界异常'}`,
+          sub: `${verifiedCount} 实算 · ${estimatedCount > 0 ? `${estimatedCount} 按估算输入 · ` : ''}${partialCount > 0 ? `${partialCount} 单期估算 · ` : ''}${nonCorpCount > 0 ? `${nonCorpCount} 项免测` : '零边界异常'}`,
           color: 'text-emerald-700 dark:text-emerald-300',
         }
       : calculatedTotal > 0
@@ -194,7 +197,7 @@ export function QuantMetricsSuiteCard({
                   valColor: boundaryTile.color,
                   role: '模型稳定性',
                   detail: '内嵌无套利条件、极值收敛与参数合法性约束，缺失真实底稿的模型自动保持待补隔离，严禁虚构默认值。',
-                  param_reflection: `当前 ${verifiedCount} 项实算${partialCount > 0 ? `、${partialCount} 项单期估算` : ''}${nonCorpCount > 0 ? `、${nonCorpCount} 项非企业免测` : ''}${outOfBoundsCount > 0 ? `、${outOfBoundsCount} 项超收敛区间` : ''}，${pendingCount} 项因待补底稿/OHLCV 而诚实隔离。`,
+                  param_reflection: `当前 ${verifiedCount} 项实算${estimatedCount > 0 ? `、${estimatedCount} 项按估算输入计算` : ''}${partialCount > 0 ? `、${partialCount} 项单期估算` : ''}${nonCorpCount > 0 ? `、${nonCorpCount} 项非企业免测` : ''}${outOfBoundsCount > 0 ? `、${outOfBoundsCount} 项超收敛区间` : ''}，${pendingCount} 项因待补底稿/OHLCV 而诚实隔离。`,
                 },
                 {
                   id: 'balance',
@@ -270,7 +273,7 @@ export function QuantMetricsSuiteCard({
                       <span>估值定价与市场预期差</span>
                     </span>
                     <span className="text-xs font-mono text-[var(--text-secondary)]">
-                      {mDcf?.status === 'CALCULATED_VERIFIED' ? (mDcf.output_summary?.split('·')?.[0]?.trim() || 'DCF已实算') : isNonCorp ? '非企业免测' : '待补三表'}
+                      {isCalculated(mDcf?.status) ? (mDcf.output_summary?.split('·')?.[0]?.trim() || 'DCF已实算') : isNonCorp ? '非企业免测' : '待补三表'}
                     </span>
                   </div>
                   <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
@@ -287,7 +290,7 @@ export function QuantMetricsSuiteCard({
                       <span>资本效率与杜邦拆解</span>
                     </span>
                     <span className="text-xs font-mono text-[var(--text-secondary)]">
-                      {mDupont?.status === 'CALCULATED_VERIFIED' ? (mDupont.output_summary?.split('·')?.[0]?.trim() || 'ROE已核验') : mDupont?.status === 'NOT_APPLICABLE_NON_CORPORATE' ? '非企业免测' : '待补三表'}
+                      {isCalculated(mDupont?.status) ? (mDupont.output_summary?.split('·')?.[0]?.trim() || 'ROE已核验') : mDupont?.status === 'NOT_APPLICABLE_NON_CORPORATE' ? '非企业免测' : '待补三表'}
                     </span>
                   </div>
                   <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
@@ -321,7 +324,7 @@ export function QuantMetricsSuiteCard({
                       <span>自由现金流与盈利质量</span>
                     </span>
                     <span className="text-xs font-mono text-[var(--text-secondary)]">
-                      {mBuffett?.status === 'CALCULATED_VERIFIED' ? (mBuffett.output_summary?.split('·')?.[0]?.trim() || '盈余已实算') : mBuffett?.status === 'NOT_APPLICABLE_NON_CORPORATE' ? '非企业免测' : '待补三表'}
+                      {isCalculated(mBuffett?.status) ? (mBuffett.output_summary?.split('·')?.[0]?.trim() || '盈余已实算') : mBuffett?.status === 'NOT_APPLICABLE_NON_CORPORATE' ? '非企业免测' : '待补三表'}
                     </span>
                   </div>
                   <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
@@ -470,6 +473,8 @@ export function QuantMetricsSuiteCard({
                                   className={`flex items-center gap-0.5 text-xs px-1.5 py-0.2 rounded font-semibold border ${
                                     m.status === 'CALCULATED_VERIFIED'
                                       ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/35'
+                                      : m.status === 'CALCULATED_ESTIMATED'
+                                        ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-500/35'
                                       : m.status === 'SINGLE_PERIOD_PARTIAL'
                                         ? 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-500/35'
                                         : m.status === 'NOT_APPLICABLE_NON_CORPORATE'
@@ -483,6 +488,8 @@ export function QuantMetricsSuiteCard({
                                   <span>
                                     {m.status === 'CALCULATED_VERIFIED'
                                       ? '已核验'
+                                      : m.status === 'CALCULATED_ESTIMATED'
+                                        ? '按估算输入计算'
                                       : m.status === 'SINGLE_PERIOD_PARTIAL'
                                         ? '单期估算'
                                         : m.status === 'NOT_APPLICABLE_NON_CORPORATE'
@@ -507,6 +514,13 @@ export function QuantMetricsSuiteCard({
                                 {m.category.replace('群', '')}
                               </span>
                             </div>
+
+                            {/* 含估算输入时写明哪些输入是估算的 */}
+                            {m.estimated_inputs && m.estimated_inputs.length > 0 && (
+                              <div className="text-xs text-teal-700 dark:text-teal-300 leading-relaxed">
+                                估算输入：{m.estimated_inputs.join('；')}
+                              </div>
+                            )}
 
                             {/* 多参数结构化解读矩阵 */}
                             {params.length > 0 && (

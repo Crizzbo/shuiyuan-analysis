@@ -20,9 +20,51 @@ from financial_core.engines.data_lifecycle_engine import LifecyclePolicyConfig
 from financial_core.engines.prediction_contract import RATING_LABELS_ZH, build_review_scorecard, normalize_rating
 from financial_core.engines.prediction_ledger import PredictionLedger
 
+from financial_core.engines.data_hygiene import data_hygiene_flag
+from financial_core.engines.event_radar.event_dedupe import split_duplicate_rows
 from ._common import ROOT, _safe_read_json, _utc_now_iso, universe_counts
+from financial_reporting.collection_presentation import present_replenishment_item
+from .event_mixin import ledger_inventory
 
 
+def radar_event_stats(event_db: Path, excluded: Dict[str, Any]) -> Dict[str, Any]:
+    """消息库的条数与核实情况，与消息页同一口径：去掉已排除的记录；
+    开关 data_hygiene.dedupe_events_by_title_time 打开时，同一来源、同一时间、同一标题的重复入库只算一条。"""
+    stats: Dict[str, Any] = {
+        "total_events": 0, "confirmed_facts": 0, "corroborated_reports": 0,
+        "quarantined_rumors": 0, "official_certificates": 0, "quarantine_rate_pct": 0.0,
+    }
+    if not event_db.exists():
+        return stats
+    try:
+        with sqlite3.connect(f"file:{event_db.as_posix()}?mode=ro", uri=True) as conn:
+            conn.row_factory = sqlite3.Row
+            rows = [dict(r) for r in conn.execute("SELECT * FROM radar_events").fetchall()]
+    except Exception:
+        return stats
+    rows = [r for r in rows if excluded.get(r.get("event_id")) != r.get("raw_hash")]
+    if data_hygiene_flag("dedupe_events_by_title_time"):
+        rows, _ = split_duplicate_rows(rows)
+    v_map: Dict[str, int] = {}
+    for r in rows:
+        key = r.get("verification_status")
+        v_map[key] = v_map.get(key, 0) + 1
+    total = len(rows)
+    rumors = v_map.get("Unverified_Rumor", 0)
+    stats.update({
+        "total_events": total,
+        "confirmed_facts": v_map.get("Confirmed_Fact", 0),
+        "corroborated_reports": v_map.get("Corroborated_Report", 0),
+        "quarantined_rumors": rumors,
+        "official_certificates": sum(
+            1 for r in rows
+            if "Official" in str(r.get("credibility_tier") or "")
+            or "Regulatory" in str(r.get("credibility_tier") or "")
+            or r.get("evidence_sha256") is not None
+        ),
+        "quarantine_rate_pct": round(rumors / total * 100.0, 1) if total > 0 else 0.0,
+    })
+    return stats
 
 class _PipelineAuditMixin:
     """流水线运行日志、系统配置、合规审计与补数账本接口 Mixin."""
@@ -112,6 +154,8 @@ class _PipelineAuditMixin:
             {"method": "GET", "path": "/api/pipeline/runs", "purpose": "调度运行历史与雷达采集周期"},
             {"method": "GET", "path": "/api/logs", "purpose": "系统实时分级日志流检索"},
             {"method": "GET", "path": "/api/settings", "purpose": "只读系统配置、阈值与账本验签状态"},
+            {"method": "GET", "path": "/api/valuation-params", "purpose": "估值参数页：各行业参数取值、出处与检验依据"},
+            {"method": "POST", "path": "/api/valuation-params", "purpose": "估值参数页：修改或撤销参数（存为本机修改，版本号随之改变）"},
             {"method": "GET", "path": "/api/stream", "purpose": "SSE 实时状态与日志推流通道"},
         ]
 
@@ -120,34 +164,10 @@ class _PipelineAuditMixin:
         total_filings = len(filings_list)
         uc = universe_counts(self.data_dir)
 
-        radar_stats = {
-            "total_events": 0, "confirmed_facts": 0, "corroborated_reports": 0,
-            "quarantined_rumors": 0, "official_certificates": 0, "quarantine_rate_pct": 0.0,
-        }
-        event_db = self.data_dir / "ledger" / "event_radar.sqlite3"
-        if event_db.exists():
-            try:
-                with sqlite3.connect(event_db) as conn:
-                    c = conn.cursor()
-                    c.execute("SELECT verification_status, COUNT(*) FROM radar_events GROUP BY verification_status")
-                    v_map = dict(c.fetchall())
-                    t_ev = sum(v_map.values())
-                    conf = v_map.get("Confirmed_Fact", 0)
-                    corrob = v_map.get("Corroborated_Report", 0)
-                    quar = v_map.get("Unverified_Rumor", 0)
-                    c.execute("SELECT COUNT(*) FROM radar_events WHERE credibility_tier LIKE '%Official%' OR credibility_tier LIKE '%Regulatory%' OR evidence_sha256 IS NOT NULL")
-                    off_cert = c.fetchone()[0]
-                    q_rate = round((quar / t_ev * 100.0), 1) if t_ev > 0 else 0.0
-                    radar_stats = {
-                        "total_events": t_ev,
-                        "confirmed_facts": conf,
-                        "corroborated_reports": corrob,
-                        "quarantined_rumors": quar,
-                        "official_certificates": off_cert,
-                        "quarantine_rate_pct": q_rate,
-                    }
-            except Exception:
-                pass
+        radar_stats = radar_event_stats(
+            self.data_dir / "ledger" / "event_radar.sqlite3",
+            (getattr(self, "exclusions", None) or {}).get("radar_events", {}),
+        )
 
         raw_quotes_dir = self.data_dir / "google-finance" / "raw"
         total_snapshots = len(list(raw_quotes_dir.glob("*.json"))) if raw_quotes_dir.is_dir() else 0
@@ -161,8 +181,8 @@ class _PipelineAuditMixin:
         # 没有行情时新鲜率为空（未知），不再记成 100%
         fresh_rate = round((valid_count / len(latest_quotes) * 100.0), 1) if latest_quotes else None
 
-        chunks_dir = self.data_dir / "universe" / "chunks"
-        total_chunks = len(list(chunks_dir.glob("*.json"))) if chunks_dir.is_dir() else 100
+        # 初筛分块、宏观序列、事件信源、补数队列、知识库与采集中心同一来源（event_mixin._inventory_shared_counts）
+        shared = self._inventory_shared_counts(self._read_radar_events_and_cycles(limit=1))
 
         return self._envelope(
             {
@@ -221,8 +241,8 @@ class _PipelineAuditMixin:
                         "max_staleness_hours": 96.0,
                     },
                     "prediction_ledger": {
-                        "total_predictions": ledger_stats.get("total_predictions", 1759),
-                        "unique_tickers": ledger_stats.get("unique_tickers", 168),
+                        "total_predictions": ledger_stats.get("total_predictions"),
+                        "unique_tickers": ledger_stats.get("unique_tickers"),
                         "integrity_valid": ledger_valid,
                         "hash_chain_status": "INTACT_SHA256",
                     },
@@ -245,13 +265,13 @@ class _PipelineAuditMixin:
                                  "us_companies": uc["us_companies"], "label": "标的池索引底账", "unit": "只"},
                     "filings": {"total": total_filings, "covered_companies": uc["us_filings_covered"],
                                 "universe_companies": uc["us_companies"], "coverage_pct": uc["us_filings_coverage_pct"],
-                                "pending_replenishment": 0, "label": "官方财报原档", "unit": "份"},
+                                "pending_replenishment": shared["pending_replenishment"], "label": "官方财报原档", "unit": "份"},
                     "quotes": {"total": total_snapshots, "active_pool": len(latest_quotes), "precision_pass_rate_pct": fresh_rate, "label": "市场行情快照", "unit": "份"},
-                    "screening": {"total_chunks": total_chunks, "us_chunks": int(total_chunks * 0.7), "jp_chunks": int(total_chunks * 0.3), "results": total_chunks, "label": "全市场初筛切片", "unit": "组"},
-                    "macro": {"total_series": 10, "label": "宏观与基准利率", "unit": "组"},
-                    "events": {"channels": 15, "processed_hashes": radar_stats["total_events"], "p0_p1_triggers": radar_stats["confirmed_facts"], "label": "突发事件雷达信源", "unit": "通道"},
-                    "ledger": {"total": ledger_stats.get("total_predictions", 1759), "active": ledger_stats.get("status_distribution", {}).get("ACTIVE", 1750), "resolved": ledger_stats.get("status_distribution", {}).get("RESOLVED", 9), "unique_tickers": ledger_stats.get("unique_tickers", 168), "label": "不可篡改决策账本", "unit": "笔"},
-                    "knowledge": {"sectors": 11, "industries": 41, "models": 16, "metrics": 146, "label": "行业知识与模型库", "unit": "项"},
+                    "screening": {**shared["screening"], "label": "全市场初筛切片", "unit": "组"},
+                    "macro": {**shared["macro"], "label": "宏观与基准利率", "unit": "组"},
+                    "events": {**shared["events"], "label": "突发事件雷达信源", "unit": "通道"},
+                    "ledger": {**ledger_inventory(ledger_stats), "label": "不可篡改决策账本", "unit": "笔"},
+                    "knowledge": {**shared["knowledge"], "label": "行业知识与模型库", "unit": "项"},
                 },
                 "api_contract_endpoints": endpoints,
             },
@@ -580,7 +600,7 @@ class _PipelineAuditMixin:
         start = (pg - 1) * ps
         return self._envelope(
             {
-                "items": filtered[start : start + ps],
+                "items": [present_replenishment_item(t) for t in filtered[start : start + ps]],
                 "total": total,
                 "page": pg,
                 "page_size": ps,
@@ -713,7 +733,7 @@ class _PipelineAuditMixin:
                     facts_in = raw_json.get("raw_financials_table") if isinstance(raw_json, dict) and isinstance(raw_json.get("raw_financials_table"), dict) else raw_json
                     ingested = UnifiedDataCollectionGateway.ingest_company_financials(ticker, market, facts_in)
                 except Exception as exc:
-                    return self.error_envelope("FILING_IDENTITY_FAILED", f"JSON 财报三表平账核验未通过: {exc}", status_code=422)
+                    return self.error_envelope("FILING_IDENTITY_FAILED", f"财报文件读取或三张报表核对未通过：{exc}", status_code=422)
                 self.update_collection_item_status({"target": "replenishment", "ticker": ticker, "market": market, "status": "VERIFIED"})
                 return 200, self._envelope({"ticker": ticker, "status": "VERIFIED", "balance_sheet_status": ingested.get("balance_sheet_status")}, as_of=_utc_now_iso(), source=rel_path_raw, status="VERIFIED")
             return self.error_envelope("UNSUPPORTED_FORMAT", "仅支持导入 .pdf / .zip / .json 官方财报档案", status_code=400)

@@ -61,5 +61,25 @@
       "管道资产退役报废弃置负债 (Asset Retirement Obligations, ARO) 折现假设审慎性核查",
       "母公司与上市主体之间资产注入交易 (Dropdown Transactions) 的估值公允性与独立董事审批流程审查"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-14",
+    "fiscal_years": [2025],
+    "gross_margin": {
+      "verified": false,
+      "sample_n": 7,
+      "basis_zh": "未经财报核对（样本不足）"
+    },
+    "inventory": {
+      "verified": false,
+      "sample_n": 7,
+      "basis_zh": "未经财报核对（样本不足）"
+    },
+    "cogs_ratio": {
+      "verified": false,
+      "basis_zh": "未经财报核对，与毛利率参考区间保持一致"
+    },
+    "hand_set_zh": "加价率、研发资本化上限、大客户集中度红线、债务契约缓冲为经验值，未经财报核对"
   }
 }

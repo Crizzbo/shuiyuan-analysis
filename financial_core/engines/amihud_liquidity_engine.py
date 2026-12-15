@@ -17,8 +17,17 @@
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import json
 import math
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+_THRESHOLDS_PATH = Path(__file__).resolve().parents[2] / "config" / "liquidity_thresholds.json"
+
+
+def load_liquidity_thresholds(path: Path = _THRESHOLDS_PATH) -> Dict[str, Any]:
+    """按市场读取本币计价的流动性门槛（美股美元、日股日元），见 config/liquidity_thresholds.json。"""
+    return json.loads(path.read_text(encoding="utf-8"))["markets"]
 
 
 @dataclass(frozen=True)
@@ -42,14 +51,23 @@ class AmihudLiquidityEngine:
     def __init__(
         self,
         lookback_days: int = 20,
-        min_adv_us: float = 1_000_000.0,    # 美股日均成交金额门槛 ($1M)
-        min_adv_jp: float = 50_000_000.0,   # 日股日均成交金额门槛 (¥50M)
-        max_amihud_threshold: float = 5.0,  # Amihud 比率超过 5.0 视为极度不流动
+        min_adv_us: Optional[float] = None,           # 美股日均成交金额门槛（美元）；默认读配置
+        min_adv_jp: Optional[float] = None,           # 日股日均成交金额门槛（日元）；默认读配置
+        max_amihud_threshold: Optional[float] = None,  # 美股 Amihud 比率上限；日股按配置里的日元口径
     ) -> None:
         self.lookback = max(5, int(lookback_days))
-        self.min_adv_us = float(min_adv_us)
-        self.min_adv_jp = float(min_adv_jp)
-        self.max_amihud = float(max_amihud_threshold)
+        self.markets = load_liquidity_thresholds()
+        us, jp = self.markets["US"], self.markets["JP"]
+        self.min_adv_us = float(min_adv_us if min_adv_us is not None else us["min_avg_daily_turnover"])
+        self.min_adv_jp = float(min_adv_jp if min_adv_jp is not None else jp["min_avg_daily_turnover"])
+        self.max_amihud = float(max_amihud_threshold if max_amihud_threshold is not None else us["max_amihud"])
+        # 日股的 Amihud 上限按同一比例换成日元口径（每百万日元成交额的冲击约为每百万美元的 1/150）
+        self.max_amihud_jp = self.max_amihud * float(jp["max_amihud"]) / float(us["max_amihud"])
+
+    def usd_to_local(self, market: str = "US") -> float:
+        """该市场本币对 1 美元的换算系数（美股 1，日股约 150），来自配置。"""
+        cfg = self.markets.get("JP" if str(market).upper() == "JP" else "US", self.markets["US"])
+        return float(cfg.get("usd_to_local", 1.0))
 
     def evaluate_liquidity(
         self,
@@ -58,7 +76,12 @@ class AmihudLiquidityEngine:
         market: str = "US",
         intended_order_value: float = 50_000.0,
     ) -> AmihudLiquidityMetrics:
-        """评估标的的 Amihud 价格冲击比率、资金容量与动态滑点惩罚."""
+        """评估标的的 Amihud 价格冲击比率、资金容量与动态滑点惩罚.
+
+        成交额与门槛都用本币（美股美元、日股日元）；intended_order_value 按美元给出，日股换算成日元后再算冲击。
+        """
+        mkt_cfg = self.markets.get("JP" if market.upper() == "JP" else "US", self.markets["US"])
+        intended_order_value = float(intended_order_value) * float(mkt_cfg.get("usd_to_local", 1.0))
         if not bars:
             return AmihudLiquidityMetrics(
                 symbol=symbol,
@@ -121,33 +144,32 @@ class AmihudLiquidityEngine:
         adv = total_turnover / max(1, n - 1)
         adv_vol = total_vol / max(1, n - 1)
 
+        # 价差与冲击的经验公式按美元口径的 Amihud 标定：日股先换回美元口径
+        amihud_usd_basis = avg_amihud * float(mkt_cfg.get("usd_to_local", 1.0))
         # 估算买卖价差与冲击滑点
         # 经验模型: 隐含价差 ~= 10 bps + 5 * Amihud
-        est_spread_bps = max(2.0, min(300.0, 5.0 + 8.0 * math.sqrt(max(0.0, avg_amihud))))
+        est_spread_bps = max(2.0, min(300.0, 5.0 + 8.0 * math.sqrt(max(0.0, amihud_usd_basis))))
 
         # 计算特定挂单金额 (intended_order_value) 的非线性冲击惩罚 (Square-root Law)
         # 市场冲击定律: Impact ~= Y * sigma * sqrt(OrderSize / ADV)
         participation_rate = max(0.0, intended_order_value / max(1.0, adv))
-        impact_penalty_bps = min(400.0, 20.0 * math.sqrt(participation_rate) * (1.0 + avg_amihud * 0.2))
+        impact_penalty_bps = min(400.0, 20.0 * math.sqrt(participation_rate) * (1.0 + amihud_usd_basis * 0.2))
 
         # 资金容量建议：单笔买入不得超过 ADV 的 2.0%
         rec_max_order = round(adv * 0.02, 2)
 
         # 市场门槛核对
-        min_adv = self.min_adv_jp if market.upper() == "JP" else self.min_adv_us
-        is_trap = (adv < min_adv) or (avg_amihud > self.max_amihud)
+        is_jp = market.upper() == "JP"
+        min_adv = self.min_adv_jp if is_jp else self.min_adv_us
+        max_amihud = self.max_amihud_jp if is_jp else self.max_amihud
+        is_trap = (adv < min_adv) or (avg_amihud > max_amihud)
 
-        # 容量分级
-        if adv >= 100_000_000.0 and avg_amihud < 0.05:
-            tier = "MEGA_LIQUID"
-        elif adv >= 20_000_000.0 and avg_amihud < 0.2:
-            tier = "LARGE_CAP"
-        elif adv >= 3_000_000.0 and avg_amihud < 1.0:
-            tier = "MID_CAP"
-        elif not is_trap:
-            tier = "SMALL_CAP"
-        else:
-            tier = "ILLIQUID_TRAP"
+        # 容量分级：门槛按本币（config/liquidity_thresholds.json），日股不再拿日元成交额比美元门槛
+        tier = next(
+            (t["tier"] for t in mkt_cfg["tiers"]
+             if adv >= float(t["min_avg_daily_turnover"]) and avg_amihud < float(t["max_amihud"])),
+            "SMALL_CAP" if not is_trap else "ILLIQUID_TRAP",
+        )
 
         return AmihudLiquidityMetrics(
             symbol=symbol,

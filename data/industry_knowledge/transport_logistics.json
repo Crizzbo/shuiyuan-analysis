@@ -61,5 +61,26 @@
       "大型集装箱货轮售后回租 (Sale and Leaseback) 业务中隐藏的巨额表外刚性杠杆负债穿透",
       "集装箱超期滞箱费 (Demurrage & Detention) 与港口代理规费代收代付的跨期确认真实性核查"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-14",
+    "fiscal_years": [2025, 2026],
+    "gross_margin": {
+      "verified": false,
+      "not_applicable": true,
+      "sample_n": 2,
+      "basis_zh": "本行业不比毛利率：运输公司按人工、燃油、折旧等性质列示费用，多数年报不单列营业成本，毛利率不适用"
+    },
+    "inventory": {
+      "verified": false,
+      "sample_n": 0,
+      "basis_zh": "本行业不设存货周转基准"
+    },
+    "cogs_ratio": {
+      "verified": false,
+      "basis_zh": "未经财报核对，与毛利率参考区间保持一致"
+    },
+    "hand_set_zh": "加价率、研发资本化上限、大客户集中度红线、债务契约缓冲为经验值，未经财报核对"
   }
 }

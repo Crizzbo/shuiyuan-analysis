@@ -246,5 +246,53 @@ class TestValuationUsesCalibration(unittest.TestCase):
         self.assertIsNone(data["valuation_corridor"]["market_normalized_value"])  # 中性价已按长期常规，没有可回落的市场溢价
 
 
+class TestCalibrationReinvestmentCap(unittest.TestCase):
+    """市场反推与个股估值同一终值口径：设了永续期再投资上限的公司，反推时按试算折现率重算上限。"""
+
+    ARGS = {"cash_flow": 100.0, "growth_rates": [0.06] * 10, "terminal_growth": 0.025, "shares": 1.0,
+            "net_debt": 0.0, "scope": "FCFF", "nopat": 110.0}
+
+    def _stream_from_dcf(self, rate, roc):
+        kw = dict(self.ARGS, discount_rate=rate, terminal_discount_rate=rate)
+        if roc is not None:
+            kw["return_on_capital"] = roc
+        res = calculate("multistage_dcf", kw)["result"]
+        info = vcb._reinvestment_fields(res["terminal_reinvestment"], roc)
+        data = {
+            "valuation_model": "MULTISTAGE_FCFF_DCF",
+            "underlying_facts": {"filing_provenance": "SEC_EDGAR_COMPANYFACTS", "net_debt": 0.0,
+                                 "market_equity": res["enterprise_value"], "risk_free_rate": 0.04},
+            "valuation_corridor": {"base_fair_value": {"terminal_growth_pct": 2.5, "forecast": res["forecast"],
+                                                       "terminal_reinvestment": info}},
+        }
+        return res, data
+
+    def test_capped_stream_recovers_the_valuation_rate(self):
+        for roc in (None, 0.05, 0.20):
+            res, data = self._stream_from_dcf(0.08, roc)
+            self.assertLess(res["terminal_reinvestment"]["terminal_cash_flow_ratio"], 1.0)  # 上限确实起作用
+            stream, reason = mc.constituent_stream(data, frozenset({"SEC_EDGAR_COMPANYFACTS"}), apply_reinvestment_cap=True)
+            self.assertIsNone(reason)
+            # 反推出的折现率回到个股估值所用的 8%（四舍五入到分，误差很小）
+            self.assertAlmostEqual(solve_implied_return([stream], lower=0.03, upper=0.30), 0.08, places=4)
+
+    def test_switch_off_keeps_old_uncapped_stream(self):
+        res, data = self._stream_from_dcf(0.08, 0.20)
+        stream, _ = mc.constituent_stream(data, frozenset({"SEC_EDGAR_COMPANYFACTS"}))
+        self.assertIsNone(stream.final_year_nopat)
+        # 不设上限时终值偏高，反推出的回报高于个股估值所用的 8%
+        self.assertGreater(solve_implied_return([stream], lower=0.03, upper=0.30), 0.0805)
+
+    def test_ronic_uses_the_higher_of_rate_and_existing_return(self):
+        from financial_core.engines.market_calibration_math import terminal_cash_flow
+        s = CashFlowStream(cash_flows=(100.0,), terminal_growth=0.025, enterprise_value=0.0, final_year_nopat=100.0)
+        self.assertAlmostEqual(terminal_cash_flow(s, 0.10), 75.0)
+        s_roc = CashFlowStream(cash_flows=(100.0,), terminal_growth=0.025, enterprise_value=0.0,
+                               final_year_nopat=100.0, return_on_capital=0.25)
+        self.assertAlmostEqual(terminal_cash_flow(s_roc, 0.10), 90.0)
+        uncapped = CashFlowStream(cash_flows=(100.0,), terminal_growth=0.025, enterprise_value=0.0)
+        self.assertEqual(terminal_cash_flow(uncapped, 0.10), 100.0)
+
+
 if __name__ == "__main__":
     unittest.main()

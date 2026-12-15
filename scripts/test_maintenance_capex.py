@@ -38,7 +38,10 @@ class TestAddBackGrowthCapex(unittest.TestCase):
         self.assertEqual((fcf2, growth2), (fcf, growth))
 
     def test_skips(self):
-        cyclical = load_valuation_params()["cyclical"]["industries"][0]
+        params = load_valuation_params()
+        # 矿业等列在 maintenance_capex.cyclical_add_back_industries 的周期行业照常加回，这里取其余周期行业
+        add_back = params["maintenance_capex"].get("cyclical_add_back_industries") or []
+        cyclical = next(i for i in params["cyclical"]["industries"] if i not in add_back)
         cases = {
             "周期行业": {"industry_id": cyclical},
             "营业利润为负": {"operating_income": -1.0e9},

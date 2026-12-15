@@ -367,8 +367,9 @@ def format_company_facts_to_json(
     gross_margin = (facts.gross_profit / facts.revenue) if facts.revenue and facts.revenue > 0 else 0.0
     operating_margin = (facts.operating_income / facts.revenue) if facts.revenue and facts.revenue > 0 else 0.0
     net_margin = (facts.net_income / facts.revenue) if facts.revenue and facts.revenue > 0 else 0.0
-    fcf_conversion = (facts.free_cash_flow / facts.net_income) if facts.net_income and facts.net_income > 0 else 0.0
-    net_cash = facts.cash_and_equivalents - facts.total_debt
+    # 自由现金流、现金、有息负债未披露时为 None，相关比率同样记 None，不当成 0
+    fcf_conversion = (facts.free_cash_flow / facts.net_income) if (facts.free_cash_flow is not None and facts.net_income and facts.net_income > 0) else None
+    net_cash = (facts.cash_and_equivalents - facts.total_debt) if (facts.cash_and_equivalents is not None and facts.total_debt is not None) else None
 
     doc = {
         "metadata": {
@@ -479,7 +480,7 @@ def export_batch_financials_excel(
             round(f.revenue / 1e9, 2),
             round(f.net_income / 1e9, 2),
             round(f.operating_cash_flow / 1e9, 2),
-            round(f.free_cash_flow / 1e9, 2),
+            round(f.free_cash_flow / 1e9, 2) if f.free_cash_flow is not None else None,
             round(f.total_assets / 1e9, 2),
             round(f.total_liabilities / 1e9, 2),
             round(f.stockholders_equity / 1e9, 2),
@@ -533,8 +534,8 @@ def export_batch_financials_excel(
             round(f.total_assets / 1e9, 2),
             round(f.total_liabilities / 1e9, 2),
             round(f.stockholders_equity / 1e9, 2),
-            round(f.cash_and_equivalents / 1e9, 2),
-            round(f.total_debt / 1e9, 2),
+            round(f.cash_and_equivalents / 1e9, 2) if f.cash_and_equivalents is not None else None,
+            round(f.total_debt / 1e9, 2) if f.total_debt is not None else None,
             round(f.inventory / 1e9, 2),
             round(f.balance_sheet_diff, 2),
             "通过 (刚性平账)" if f.is_balanced else "未通过",
@@ -630,15 +631,15 @@ def export_batch_financials_excel(
 
     for idx, item in enumerate(aligned_facts_list, start=1):
         f = item["facts"]
-        fcf_conv = (f.free_cash_flow / f.net_income) if f.net_income and f.net_income > 0 else 0.0
+        fcf_conv = (f.free_cash_flow / f.net_income) if (f.free_cash_flow is not None and f.net_income and f.net_income > 0) else None
         row_vals = [
             f.ticker,
             item["company_name"],
             f"FY{f.fiscal_year}",
             round(f.operating_cash_flow / 1e9, 2),
-            round(f.capex / 1e9, 2),
-            round(f.free_cash_flow / 1e9, 2),
-            f"{fcf_conv * 100:.2f}%",
+            round(f.capex / 1e9, 2) if f.capex is not None else "未披露",
+            round(f.free_cash_flow / 1e9, 2) if f.free_cash_flow is not None else None,
+            f"{fcf_conv * 100:.2f}%" if fcf_conv is not None else "未披露",
         ]
         ws_cf.append(row_vals)
         curr_row = idx + 1

@@ -303,7 +303,7 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
             floor_v = None
             fair_v = None
             target_v = None
-            if not nf.adr_currency_blocked and market in ("US", "JP") and num_fcf is not None and num_shares is not None and num_fcf > 0 and num_shares > 0:
+            if not nf.adr_currency_blocked and not nf.adr_ratio_unregistered and market in ("US", "JP") and num_fcf is not None and num_shares is not None and num_fcf > 0 and num_shares > 0:
                 net_cash_ps = ((num_cash or 0.0) - (num_debt or 0.0)) / num_shares
                 fcf_ps = num_fcf / num_shares
                 mults = (16.0, 22.0, 28.0) if market == "JP" else (18.0, 25.0, 32.0)
@@ -429,7 +429,11 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
             float(actual_dio_val) if isinstance(actual_dio_val, (int, float)) else None,
             limit=8,
             cost_basis=(nf.normalized_table or {}).get("cost_of_revenue_basis"),
+            revenue_basis=(nf.normalized_table or {}).get("revenue_basis"),
         )
+        # 存货快慢与行业对标同一句结论（按本行业健康线与警戒线），公司页各处不再各说各的
+        if isinstance(inventory_probe, dict) and isinstance(company_vs_industry, dict) and company_vs_industry.get("dio_verdict"):
+            inventory_probe["dio_health"] = company_vs_industry["dio_verdict"]
         display_quote = quote_info or archive_quote_fallback or {
             "ticker": clean_ticker,
             "market": market,

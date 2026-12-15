@@ -46,7 +46,7 @@ class TestStep3XbrlAndModels(unittest.TestCase):
     def test_suite_25_models_xbrl_precision_and_reit_gate(self) -> None:
         res = run_all_25_financial_models("NVDA")
         self.assertEqual(res.get("engine_version"), SUITE_ENGINE_VERSION)
-        self.assertEqual(SUITE_ENGINE_VERSION, "2026.11.29-xbrl10")
+        self.assertEqual(SUITE_ENGINE_VERSION, "2026.12.13-interp1")
         models = {m["model_id"]: m for m in res.get("models", [])}
 
         # Non-REIT gate
@@ -59,7 +59,9 @@ class TestStep3XbrlAndModels(unittest.TestCase):
         # Clean NAV exact XBRL equity decomposition
         self.assertEqual(models["nav"]["details"]["nav_basis"], "XBRL_BALANCE_SHEET_EXACT")
         # Empirical Black-Litterman covariance matrix uses Ledoit-Wolf shrinkage
-        self.assertEqual(models["black_litterman"]["status"], "CALCULATED_VERIFIED")
+        # 基准权重与观点置信度为设定值，因此按估算输入计算，不标已核验
+        self.assertEqual(models["black_litterman"]["status"], "CALCULATED_ESTIMATED")
+        self.assertEqual(models["black_litterman"]["details"]["covariance_basis"], "LEDOIT_WOLF_EMPIRICAL_OHLCV")
         self.assertIn("shrinkage_intensity", models["black_litterman"]["details"])
         self.assertIn("covariance_basis", models["black_litterman"]["details"])
 

@@ -16,17 +16,6 @@ from typing import Optional, Tuple
 
 from .exchange_calendar_engine import ExchangeCalendarEngine
 
-try:
-    import zoneinfo
-
-    NYC_TZ = zoneinfo.ZoneInfo("America/New_York")
-    TYO_TZ = zoneinfo.ZoneInfo("Asia/Tokyo")
-    SHA_TZ = zoneinfo.ZoneInfo("Asia/Shanghai")
-except Exception:
-    NYC_TZ = None
-    TYO_TZ = None
-    SHA_TZ = None
-
 
 _JP_ALNUM_CODE = re.compile(r"\d[0-9A-Z]{3}")
 
@@ -70,6 +59,8 @@ class QuoteFreshnessGateway:
     """买方机构级行情时效性与交易时段门禁网关 (Google Python Style Guide 架构设计)."""
 
     MAX_STALENESS_HOURS: float = 24.0
+    # 报价来自最近一个已收盘交易日时允许的最长滞后：覆盖周末与连休（五天）
+    LATEST_SESSION_STALENESS_HOURS: float = 120.0
 
     # 按东京时段报价的非数字代码（日经指数、日经波动率、美元兑日元）
     JP_SESSION_SYMBOLS = frozenset({"^N225", "^N225VI", "USDJPY"})
@@ -127,13 +118,11 @@ class QuoteFreshnessGateway:
         market: str = "US",
         now_dt: Optional[datetime] = None,
     ) -> MarketSessionInfo:
-        """动态解析目标市场（美股 US / 日股 JP）最新交易日时段与有效基准时间戳.
+        """此刻该市场最近一个有行情的时刻，由交易所日历作答（节假日、提前收盘日都以日历为准）.
 
-        处理逻辑：
-        1. 动态获取当前时间并转入交易所当地时区；
-        2. 若当前为周末（周六/周日），自动回退至周五有效交易日收盘；
-        3. 若为工作日开盘前，自动以上一工作日收盘价作为基准；
-        4. 统一产出符合买方门禁契约的 ISO 时间戳与去工程符号化中文标签。
+        - 开市后到盘后结束前（盘中、午间休市、盘后）：就是此刻，交易日为当天；
+        - 其余时候（盘前、夜间、周末、休市日）：最近一个已收盘交易日的收盘时刻，状态为前收盘基准。
+        没有登记交易时段的市场没有收盘时刻可取，返回此刻并标为前收盘基准。
         """
         if now_dt is None:
             now_dt = datetime.now(timezone.utc)
@@ -141,98 +130,22 @@ class QuoteFreshnessGateway:
             now_dt = now_dt.replace(tzinfo=timezone.utc)
 
         current_sys_date = cls.get_current_system_date(now_dt)
-        orig_tz = "EDT" if market == "US" else ("JST" if market == "JP" else "UTC")
-        market_tz = cls._get_market_tz(market, orig_tz)
-        local_now = now_dt.astimezone(market_tz)
+        local_now = now_dt.astimezone(cls._get_market_tz(market))
 
-        weekday = local_now.weekday()  # 0=Monday, 4=Friday, 5=Saturday, 6=Sunday
-        local_hour = local_now.hour + local_now.minute / 60.0
-
-        if market == "US":
-            # 美股收盘时间为 16:00 EDT
-            if weekday == 5:  # 周六 -> 对应周五收盘
-                days_back = 1
-                trading_dt = local_now - timedelta(days=days_back)
-                trading_dt = trading_dt.replace(hour=16, minute=0, second=0, microsecond=0)
-                session_status = "previous_close_baseline"
-                session_zh = "前收盘基准"
-            elif weekday == 6:  # 周日 -> 对应周五收盘
-                days_back = 2
-                trading_dt = local_now - timedelta(days=days_back)
-                trading_dt = trading_dt.replace(hour=16, minute=0, second=0, microsecond=0)
-                session_status = "previous_close_baseline"
-                session_zh = "前收盘基准"
-            elif local_hour < 9.5:  # 工作日开盘前
-                days_back = 3 if weekday == 0 else 1
-                trading_dt = local_now - timedelta(days=days_back)
-                trading_dt = trading_dt.replace(hour=16, minute=0, second=0, microsecond=0)
-                session_status = "previous_close_baseline"
-                session_zh = "前收盘基准"
-            elif local_hour <= 16.0:  # 盘中
-                trading_dt = local_now
-                session_status = "regular_trading"
-                session_zh = "盘中现价"
-            elif local_hour <= 20.0:  # 盘后
-                trading_dt = local_now
-                session_status = "after_hours"
-                session_zh = "盘后基准"
-            else:  # 当日夜间
-                trading_dt = local_now.replace(hour=16, minute=0, second=0, microsecond=0)
-                session_status = "previous_close_baseline"
-                session_zh = "前收盘基准"
-
-            tz_str = "EDT" if (local_now.dst() and local_now.dst().total_seconds() != 0) else "EST"
-            trading_date_str = trading_dt.strftime("%Y-%m-%d")
-            time_label = f"{trading_date_str} {trading_dt.strftime('%H:%M')} {tz_str} {session_zh}"
-            iso_ts = trading_dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
-
-        elif market == "JP":
-            # 东京市场收盘时间为 15:30 JST
-            if weekday == 5:  # 周六 -> 对应周五收盘
-                days_back = 1
-                trading_dt = local_now - timedelta(days=days_back)
-                trading_dt = trading_dt.replace(hour=15, minute=30, second=0, microsecond=0)
-                session_status = "previous_close_baseline"
-                session_zh = "收盘基准"
-            elif weekday == 6:  # 周日 -> 对应周五收盘
-                days_back = 2
-                trading_dt = local_now - timedelta(days=days_back)
-                trading_dt = trading_dt.replace(hour=15, minute=30, second=0, microsecond=0)
-                session_status = "previous_close_baseline"
-                session_zh = "收盘基准"
-            elif local_hour < 9.0:  # 工作日开盘前
-                days_back = 3 if weekday == 0 else 1
-                trading_dt = local_now - timedelta(days=days_back)
-                trading_dt = trading_dt.replace(hour=15, minute=30, second=0, microsecond=0)
-                session_status = "previous_close_baseline"
-                session_zh = "收盘基准"
-            elif (9.0 <= local_hour <= 11.5) or (12.5 <= local_hour <= 15.5):
-                trading_dt = local_now
-                session_status = "regular_trading"
-                session_zh = "盘中现价"
-            elif 11.5 < local_hour < 12.5:
-                trading_dt = local_now
-                session_status = "lunch_break"
-                session_zh = "午间休市"
-            elif 15.5 < local_hour <= 17.0:
-                trading_dt = local_now
-                session_status = "after_hours"
-                session_zh = "盘后基准"
+        session_status = "previous_close_baseline"
+        trading_dt = local_now
+        if ExchangeCalendarEngine.has_market(market):
+            status = ExchangeCalendarEngine.get_session_status(market, now_dt)
+            if status.in_session_now:
+                # 当天开市后到盘后结束前：盘中、午间休市、盘后各按日历的时段名标注
+                session_status = status.session_phase.lower()
             else:
-                trading_dt = local_now.replace(hour=15, minute=30, second=0, microsecond=0)
-                session_status = "previous_close_baseline"
-                session_zh = "收盘基准"
+                trading_dt = ExchangeCalendarEngine.session_close(market, status.latest_session_day)
 
-            trading_date_str = trading_dt.strftime("%Y-%m-%d")
-            time_label = f"{trading_date_str} {trading_dt.strftime('%H:%M')} JST {session_zh}"
-            iso_ts = trading_dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
-
-        else:
-            trading_date_str = local_now.strftime("%Y-%m-%d")
-            time_label = f"{trading_date_str} {local_now.strftime('%H:%M')} UTC 基准"
-            iso_ts = local_now.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
-            session_status = "previous_close_baseline"
-            session_zh = "前收盘基准"
+        session_zh = cls._SESSION_STATUS_ZH[session_status]
+        trading_date_str = trading_dt.strftime("%Y-%m-%d")
+        time_label = f"{trading_date_str} {trading_dt.strftime('%H:%M')} {trading_dt.strftime('%Z')} {session_zh}"
+        iso_ts = trading_dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
         return MarketSessionInfo(
             market=market,
@@ -307,19 +220,19 @@ class QuoteFreshnessGateway:
             raise ValueError(f"时间戳未包含有效时区信息: {timestamp_str}")
         return dt_aware.astimezone(timezone.utc), "UTC"
 
+    # 报价状态的中文说法：核验结果与“最新交易时段”共用这一份
+    _SESSION_STATUS_ZH = {
+        "pre_market": "盘前最新",
+        "regular_trading": "盘中现价",
+        "lunch_break": "午间休市",
+        "after_hours": "盘后基准",
+        "previous_close_baseline": "前收盘基准",
+    }
+
     @classmethod
-    def _get_market_tz(cls, market: str, orig_tz: str) -> timezone:
-        """获取市场所在交易所当地时区 (私有辅助方法)."""
-        if market == "US":
-            if NYC_TZ:
-                return NYC_TZ
-            offset = -5 if orig_tz == "EST" else -4
-            return timezone(timedelta(hours=offset))
-        if market == "JP":
-            return TYO_TZ or timezone(timedelta(hours=9))
-        if market == "CN":
-            return SHA_TZ or timezone(timedelta(hours=8))
-        return timezone.utc
+    def _get_market_tz(cls, market: str):
+        """交易所当地时区，取自交易所日历；没有登记交易时段的市场按 UTC。"""
+        return ExchangeCalendarEngine.get_market_tz(market) if ExchangeCalendarEngine.has_market(market) else timezone.utc
 
     @classmethod
     def verify_quote(
@@ -360,7 +273,7 @@ class QuoteFreshnessGateway:
             now_dt = now_dt.replace(tzinfo=timezone.utc)
 
         try:
-            q_dt_utc, orig_tz = cls.parse_iso_or_tz_timestamp(quote_timestamp)
+            q_dt_utc, _ = cls.parse_iso_or_tz_timestamp(quote_timestamp)
         except Exception as err:
             return QuoteVerificationResult(
                 is_valid=False,
@@ -385,7 +298,7 @@ class QuoteFreshnessGateway:
 
         age_hours = max(0.0, age_seconds / 3600.0)
 
-        market_tz = cls._get_market_tz(market, orig_tz)
+        market_tz = cls._get_market_tz(market)
         q_local = q_dt_utc.astimezone(market_tz)
         now_local = now_dt.astimezone(market_tz)
         # 交易日以交易所当地日期为准，纽约盘后可能跨越 UTC 零点。
@@ -395,26 +308,21 @@ class QuoteFreshnessGateway:
             q_dt_utc=q_dt_utc,
             is_today=is_today,
             market=market,
-            orig_tz=orig_tz,
             now_dt_utc=now_dt,
         )
 
-        # 动态判定允许的最大滞后时间：
-        # 1. 仅当当前处于周末或周一开盘前，且行情来自于周五（最近交易日）时，允许放宽至 96 小时 (周五收盘到周一盘前)；
-        # 2. 若交易所日历认定行情当地日期 >= 当前权威最近已完成交易日（如感恩节/法定假日休市期间的前收盘），放宽至 120 小时；
-        # 3. 其它情况（如周中交易日或更早的历史报价），坚决执行 24 小时硬门禁。
+        # 允许的最长滞后，按交易所日历决定：
+        # 1. 报价来自最近一个已收盘交易日或更新（周末、长假期间的最近一次收盘都属此类）：放宽到 LATEST_SESSION_STALENESS_HOURS；
+        # 2. 其余情况（周中的隔日旧报价、更早的历史报价）：MAX_STALENESS_HOURS。
+        # 此前另有一条“周末或周一 9 点前、报价来自周五则 96 小时”的规则，它覆盖的情形都已包含在第 1 条里，已删除。
         if max_staleness_hours is not None:
             limit_hours = max_staleness_hours
         else:
-            is_weekend_session = (now_local.weekday() in (5, 6)) or (now_local.weekday() == 0 and now_local.hour < 9)
-            is_friday_quote = (q_local.weekday() == 4)
             limit_hours = cls.MAX_STALENESS_HOURS
-            if is_weekend_session and is_friday_quote:
-                limit_hours = 96.0
-            elif market.upper() in ("US", "JP"):
+            if ExchangeCalendarEngine.has_market(market):
                 target_day = ExchangeCalendarEngine.resolve_target_trading_day(market, now_dt)
                 if q_local.date() >= target_day:
-                    limit_hours = 120.0
+                    limit_hours = cls.LATEST_SESSION_STALENESS_HOURS
 
         if not math.isfinite(limit_hours) or limit_hours <= 0:
             raise ValueError("行情最大滞后时长必须为有限正数")
@@ -437,14 +345,7 @@ class QuoteFreshnessGateway:
         if session_status == "previous_close_baseline":
             is_today = False
 
-        status_zh_map = {
-            "pre_market": "盘前最新",
-            "regular_trading": "盘中现价",
-            "lunch_break": "午间休市",
-            "after_hours": "盘后基准",
-            "previous_close_baseline": "前收盘基准",
-        }
-        status_zh = status_zh_map.get(session_status, "前收盘基准")
+        status_zh = cls._SESSION_STATUS_ZH.get(session_status, cls._SESSION_STATUS_ZH["previous_close_baseline"])
         formatted_label = (
             f"{currency}{price:,.2f} [{quote_timestamp.strip()} {status_zh}]"
         )
@@ -458,71 +359,51 @@ class QuoteFreshnessGateway:
             message=f"时效核验通过 ({status_zh}, 采样于 {age_hours:.1f} 小时前)",
         )
 
+    # 某一时刻不在任何交易时段内（夜间、周末、休市日）。只在内部判断用，不作为报价状态对外输出
+    _SESSION_CLOSED = "closed"
+
+    @classmethod
+    def _clock_session(cls, moment: datetime, market: str) -> str:
+        """某一时刻处在哪个交易时段，由交易所日历作答；不在任何时段内返回 _SESSION_CLOSED。
+
+        时刻、节假日、提前收盘日都以日历为准（ExchangeCalendarEngine.get_session_status），这里不写时刻，
+        只把日历的时段名换成报价状态用的小写写法。
+        “已闭市”单独用一个值表示，不与报价状态“前收盘基准”共用：两者混用时，
+        收盘后的夜间会被当成“没有进入新时段”，当天的盘中报价就一直标成盘中。
+        """
+        if not ExchangeCalendarEngine.has_market(market):
+            return cls._SESSION_CLOSED
+        phase = ExchangeCalendarEngine.get_session_status(market, moment).session_phase
+        return cls._SESSION_CLOSED if phase.startswith("CLOSED") else phase.lower()
+
     @classmethod
     def _determine_session_status(
         cls,
         q_dt_utc: datetime,
         is_today: bool,
         market: str,
-        orig_tz: str,
         now_dt_utc: Optional[datetime] = None,
     ) -> str:
-        """判定目标市场的具体交易时段 (私有辅助方法)."""
+        """判定一笔报价现在应标注的时段状态 (私有辅助方法).
+
+        以下情况一律是前收盘基准：报价不是交易所当地今天的；采样时刻不在任何交易时段内（夜间、周末、休市日）；
+        报价所在的时段已经结束——现在处在另一个时段，或者已经闭市。
+        其余情况返回报价采样时所处的时段（盘前、盘中、午间休市、盘后）。
+        """
         if not is_today:
             return "previous_close_baseline"
 
-        market_tz = cls._get_market_tz(market, orig_tz)
+        market_tz = cls._get_market_tz(market)
         q_local = q_dt_utc.astimezone(market_tz)
 
-        if q_local.weekday() >= 5:
+        quote_session = cls._clock_session(q_local, market)
+        if quote_session == cls._SESSION_CLOSED:
             return "previous_close_baseline"
 
-        q_h = q_local.hour + q_local.minute / 60.0
         if now_dt_utc is not None:
             now_local = now_dt_utc.astimezone(market_tz)
-            now_h = now_local.hour + now_local.minute / 60.0
-            # 使用与采样时段相同的分类器，避免将盘前或早盘报价标为下一时段现价。
-            now_session = cls._determine_session_status(
-                now_dt_utc, True, market, orig_tz
-            )
-            quote_session = cls._determine_session_status(
-                q_dt_utc, True, market, orig_tz
-            )
-            if now_h > q_h and now_session not in (quote_session, "previous_close_baseline"):
+            # 报价所在的时段已经过去（进入下一时段或已闭市），旧时段的报价只能作为收盘基准
+            if now_local > q_local and cls._clock_session(now_local, market) != quote_session:
                 return "previous_close_baseline"
 
-        if market == "US":
-            close_clock = ExchangeCalendarEngine.regular_close_clock(market, q_local.date())
-            close_hour = close_clock // 100 + (close_clock % 100) / 60
-            if 4.0 <= q_h < 9.5:
-                return "pre_market"
-            if 9.5 <= q_h <= close_hour:
-                return "regular_trading"
-            if close_hour < q_h <= 20.0:
-                return "after_hours"
-            return "previous_close_baseline"
-
-        if market == "JP":
-            # 东京市场：9:00~11:30 早盘，11:30~12:30 午休，12:30~15:30 午盘，15:30~17:00 盘后
-            if 11.5 < q_h < 12.5:
-                return "lunch_break"
-            if 8.0 <= q_h < 9.0:
-                return "pre_market"
-            if (9.0 <= q_h <= 11.5) or (12.5 <= q_h <= 15.5):
-                return "regular_trading"
-            if 15.5 < q_h <= 17.0:
-                return "after_hours"
-            return "previous_close_baseline"
-
-        if market == "CN":
-            if 11.5 < q_h < 13.0:
-                return "lunch_break"
-            if 9.0 <= q_h < 9.5:
-                return "pre_market"
-            if (9.5 <= q_h <= 11.5) or (13.0 <= q_h <= 15.0):
-                return "regular_trading"
-            if 15.0 < q_h <= 15.5:
-                return "after_hours"
-            return "previous_close_baseline"
-
-        return "previous_close_baseline"
+        return quote_session

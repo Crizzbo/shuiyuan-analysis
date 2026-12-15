@@ -24,6 +24,12 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 from . import sec_xbrl_tags as _tags
 from .sec_edgar_collector import effective_tax_rate
 
+
+def _hygiene_flag(key: str) -> bool:
+    from .data_hygiene import data_hygiene_flag
+
+    return data_hygiene_flag(key)
+
 QUARTERLY_FORMS = ("10-Q", "10-Q/A")
 ANNUAL_FORMS = ("10-K", "10-K/A")
 BASIS_TTM = "TTM"
@@ -44,9 +50,13 @@ _FLOWS: Tuple[Tuple[str, Tuple[str, ...], bool], ...] = (
     ("interest_expense", _tags.INTEREST_EXPENSE_TAGS, True),
     ("income_tax_expense", _tags.TAX_EXPENSE_TAGS, False),
     ("pretax_income", _tags.PRETAX_INCOME_TAGS, False),
+    ("real_estate_sale_gain", _tags.REAL_ESTATE_SALE_GAIN_TAGS, False),
+    ("real_estate_impairment", _tags.REAL_ESTATE_IMPAIRMENT_TAGS, True),
+    ("acquired_intangible_amortization", _tags.ACQUIRED_INTANGIBLE_AMORTIZATION_TAGS, True),
 )
 # 季报缺数时按营收比例折算年报数的费用细项
-_SCALE_WITH_REVENUE = ("cost_of_revenue", "depreciation", "stock_based_compensation", "intangible_capex", "sga_expense")
+_SCALE_WITH_REVENUE = ("cost_of_revenue", "depreciation", "stock_based_compensation", "intangible_capex", "sga_expense",
+                       "acquired_intangible_amortization")
 
 Item = Dict[str, Any]
 
@@ -232,11 +242,29 @@ def build_trailing_twelve_months(companyfacts: Dict[str, Any], annual_table: Dic
     q_end, accn, sheet = found
     tol = int(rules["date_tolerance_days"])
 
-    pairs = {key: _flow_ttm(namespaces, tags, unit, annual_end, q_end, tol) for key, tags, _abs in _FLOWS}
+    # 营业成本：同一份年报申报多个成本科目时取总额那个（见 order_cost_tags_for_company）
+    flows = tuple((key, _tags.order_cost_tags_for_company(tags, namespaces) if key == "cost_of_revenue" else tags, take_abs)
+                  for key, tags, take_abs in _FLOWS)
+    if rules.get("depreciation_tag_sanity_check"):
+        dep_tags = _tags.order_depreciation_tags_for_company(
+            _tags.depreciation_tags(rules), namespaces, float(rules["depreciation_min_share_of_largest"]))
+        flows = tuple((key, dep_tags if key == "depreciation" else tags, take_abs) for key, tags, take_abs in flows)
+    pairs = {key: _flow_ttm(namespaces, tags, unit, annual_end, q_end, tol) for key, tags, _abs in flows}
     ttm = {key: pair[0] for key, pair in pairs.items()}
+    # 年报资本开支取自补充科目时，季报按同样的科目逐个合计（任一科目对不上就当没取到）
+    if annual_table.get("capex_basis"):
+        parts = [_flow_ttm(namespaces, (tag,), unit, annual_end, q_end, tol)[0] for tag in str(annual_table["capex_basis"]).split("+")]
+        ttm["capex"] = sum(abs(p) for p in parts) if parts and all(p is not None for p in parts) else None
     for key, _, take_abs in _FLOWS:
         if take_abs and ttm[key] is not None:
             ttm[key] = abs(ttm[key])
+    if annual_table.get("net_income_basis") == _tags.NET_INCOME_BASIS_COMMON_FALLBACK and ttm["net_income"] is None:
+        # 年报净利润取自“归属普通股股东净利润”：近一年也按同一科目
+        ttm["net_income"] = _flow_ttm(namespaces, _tags.NET_INCOME_COMMON_FALLBACK_TAGS, unit, annual_end, q_end, tol)[0]
+    if annual_table.get("net_income_basis") == _tags.NET_INCOME_BASIS_MINUS_MINORITY and ttm["net_income"] is not None:
+        # 年报净利润是合并数减少数股东损益：近一年也同样减去，少数股东损益季报对不上时沿用年报
+        minority_ttm, _ = _flow_ttm(namespaces, _tags.MINORITY_NET_INCOME_TAGS, unit, annual_end, q_end, tol)
+        ttm["net_income"] = ttm["net_income"] - minority_ttm if minority_ttm is not None else None
     if annual_table.get("operating_income_basis") == "PRETAX_PLUS_INTEREST":
         interest = ttm["interest_expense"] if ttm["interest_expense"] is not None else annual_table.get("interest_expense")
         ttm["operating_income"] = None if ttm["pretax_income"] is None else ttm["pretax_income"] + float(interest or 0.0)
@@ -269,12 +297,23 @@ def build_trailing_twelve_months(companyfacts: Dict[str, Any], annual_table: Dic
         notes.append(f"{len(scaled)} 项费用细项季报未单列，按营收比例折算年报数")
     if ttm["interest_expense"] is not None:
         table["interest_expense"] = ttm["interest_expense"]
+    # 出售房产收益、房产减值是一次性的，不按营收折算：季报能对齐就用最近四个季度，否则沿用年报数并注明
+    annual_only = []
+    for key in ("real_estate_sale_gain", "real_estate_impairment"):
+        if ttm[key] is not None:
+            table[key] = ttm[key]
+        elif annual_table.get(key) is not None:
+            annual_only.append(key)
+    if annual_only:
+        notes.append("出售房产收益或房产减值季报未单列，沿用年报数")
     rate = effective_tax_rate(ttm["income_tax_expense"], ttm["pretax_income"])
     if rate is not None:
         table.update(income_tax_expense=ttm["income_tax_expense"], pretax_income=ttm["pretax_income"], effective_tax_rate=rate)
     cogs = table.get("cost_of_revenue")
     table["gross_profit"] = (table["revenue"] - cogs) if cogs else float(annual_table.get("gross_profit") or 0.0) * ratio
-    table["free_cash_flow"] = table["operating_cash_flow"] - float(table.get("capex") or 0.0)
+    # 资本开支未披露时自由现金流同样未披露，不把整笔经营现金流当成自由现金流
+    capex_now = table.get("capex")
+    table["free_cash_flow"] = table["operating_cash_flow"] - float(capex_now) if capex_now is not None else None
 
     table.update(sheet, balance_sheet_balanced=True)
     cash = _same_tag_instant(namespaces, _tags.CASH_TAGS, unit, annual_end, annual_table.get("cash"), q_end)
@@ -284,6 +323,23 @@ def build_trailing_twelve_months(companyfacts: Dict[str, Any], annual_table: Dic
         at_quarter_end.append("cash")
     else:
         notes.append("季报现金无同口径科目，沿用年报")
+    if annual_table.get("short_term_investments") is not None:
+        sti = _same_tag_instant(namespaces, _tags.SHORT_TERM_INVESTMENT_TAGS, unit, annual_end,
+                                annual_table.get("short_term_investments"), q_end)
+        if sti is not None and 0.0 <= sti <= sheet["total_assets"]:
+            table["short_term_investments"] = sti
+            at_quarter_end.append("short_term_investments")
+        else:
+            notes.append("季报短期投资无同口径科目，沿用年报")
+    elif _hygiene_flag("quarter_short_term_investments_when_annual_missing"):
+        # 年报没取到短期投资（如英伟达 2026 财年年报的有价证券用公司自定义科目），季报用标准科目列示时按季末数计；
+        # 现金科目本身就是“现金及短期投资”合计时不另加
+        sti, _ = _instant(namespaces, _tags.SHORT_TERM_INVESTMENT_TAGS, unit, q_end, QUARTERLY_FORMS)
+        cash_incl, _ = _instant(namespaces, _tags.CASH_INCLUDING_SHORT_TERM_TAGS, unit, q_end, QUARTERLY_FORMS)
+        same_as_cash = cash_incl is not None and table.get("cash") is not None and abs(cash_incl - float(table["cash"])) < 1.0
+        if sti is not None and 0.0 < sti <= sheet["total_assets"] and not same_as_cash:
+            table["short_term_investments"] = sti
+            at_quarter_end.append("short_term_investments")
     # 有息负债：季末各组科目按与年报相同的方式得出合计。季末合计完整、或得出方式与年报相同时采用；
     # 季报列示得比年报少（合计可能偏低）时沿用年报，不混口径
     debt = _tags.compose_debt(lambda tag_group: _instant(namespaces, tag_group, unit, q_end, QUARTERLY_FORMS)[0])
@@ -297,6 +353,27 @@ def build_trailing_twelve_months(companyfacts: Dict[str, Any], annual_table: Dic
                 table.pop(key, None)
     elif float(annual_table.get("total_debt") or 0.0) > 0:
         notes.append("季报列示的有息负债科目不全，沿用年报")
+    # 母公司股东权益、少数股东权益、优先股：与年报同一科目取季末数，取不到沿用年报
+    claims_annual_only = []
+    for key, tags in (("parent_equity", _tags.PARENT_EQUITY_TAGS), ("minority_interest", _tags.MINORITY_INTEREST_TAGS),
+                      ("preferred_equity", _tags.PREFERRED_EQUITY_TAGS)):
+        if annual_table.get(key) is None:
+            continue
+        value = _same_tag_instant(namespaces, tags, unit, annual_end, annual_table.get(key), q_end)
+        if value is not None and 0.0 <= value <= sheet["total_assets"]:
+            table[key] = value
+        elif key == "parent_equity":
+            # 母公司股东权益要与季末总股东权益同一时点才能相减，取不到季末数就不用
+            table.pop(key, None)
+        else:
+            claims_annual_only.append(key)
+    if claims_annual_only:
+        notes.append("季报少数股东权益或优先股无同口径科目，沿用年报")
+    # 商誉：与年报同一科目取季末数，取不到沿用年报（只用于永续期新增投资回报率，不另加说明）
+    if annual_table.get("goodwill") is not None:
+        goodwill = _same_tag_instant(namespaces, _tags.GOODWILL_TAGS, unit, annual_end, annual_table.get("goodwill"), q_end)
+        if goodwill is not None and 0.0 <= goodwill <= sheet["total_assets"]:
+            table["goodwill"] = goodwill
     shares = _quarter_shares(namespaces, annual_end, annual_table.get("shares"), q_end)
     cover = _latest([facts.get("dei") or {}], "EntityCommonStockSharesOutstanding", "shares",
                     lambda i: i.get("accn") == accn and float(i.get("val") or 0) > 0)

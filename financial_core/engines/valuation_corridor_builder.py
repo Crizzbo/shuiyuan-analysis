@@ -15,6 +15,7 @@ from .base_rate_paths import (
     borrowed_dispersion_paths,
     cash_flow_growth_rates,
     conversion_path,
+    margin_tier_label,
     revenue_growth_path,
 )
 from .valuation_params import load_valuation_params, pick_by_membership
@@ -30,6 +31,7 @@ def add_back_growth_capex(
     industry_id: str,
     currency_symbol: str,
     diagnostics: List[str],
+    is_cyclical: Optional[bool] = None,
 ) -> Tuple[float, Optional[float]]:
     """扩张期资本开支：资本开支远超折旧时，超出折旧的部分视为扩张投入，估值只按折旧扣维持性开支.
 
@@ -40,8 +42,11 @@ def add_back_growth_capex(
     资本开支口径对它没有意义。返回 (调整后自由现金流, 加回金额或 None)。
     """
     rules = load_valuation_params()["maintenance_capex"]
+    cyclical = is_cyclical if is_cyclical is not None else industry_id in load_valuation_params()["cyclical"]["industries"]
+    # 周期行业一般不加回；cyclical_add_back_industries 里的行业（矿业，2026-12-14.19 起用户定）照常加回
+    cyclical_add_back = cyclical and industry_id in (rules.get("cyclical_add_back_industries") or [])
     if (capex is None or depreciation is None or depreciation <= 0 or (operating_income or 0.0) <= 0
-            or industry_id in load_valuation_params()["cyclical"]["industries"]
+            or (cyclical and not cyclical_add_back)
             or (net_income or 0.0) > 0 and fcf > net_income * rules["skip_when_fcf_over_net_income"]):
         return fcf, None
     spend = abs(capex)
@@ -52,6 +57,7 @@ def add_back_growth_capex(
         f"扩张期资本开支：资本开支 {currency_symbol}{spend / 1e9:.2f}B 是折旧摊销 {currency_symbol}{depreciation / 1e9:.2f}B 的 "
         f"{spend / depreciation:.1f} 倍，超出折旧的 {currency_symbol}{growth / 1e9:.2f}B 视为扩张投入，估值只按折旧扣维持性开支；"
         "若扩张投入带不来相应增长，估值会偏高"
+        + ("；矿业的新矿与扩产按扩张投入算，资源消耗部分已按折旧扣除" if cyclical_add_back else "")
     )
     return round(fcf + growth, 2), growth
 
@@ -67,12 +73,19 @@ def calibrate_owner_fcf(
     sbc: Optional[float],
     currency_symbol: str,
     diagnostics: List[str],
+    intangible_recurring: bool = False,
 ) -> Tuple[float, bool, bool]:
     """股东自由现金流校准，依次：扣无形资产投入 → 扣股权激励 → 单期营运资金扰动向净利润收敛.
 
     先扣股权激励再判断是否收敛（2026-12-06 起）：股权激励是已知的非现金成本，扣掉后仍远超净利润的部分才算营运资金扰动；
     收敛锚用的净利润里已含股权激励费用，所以收敛后不会再扣一次。
+    阈值见参数 owner_fcf；收敛倍数与扩张期资本开支规则共用 maintenance_capex.skip_when_fcf_over_net_income。
+    intangible_recurring：近几年每年都有、金额稳定的无形资产投入（如康卡斯特的软件开发），不看折旧与资本开支之比也扣
+    （owner_fcf.deduct_recurring_intangible_capex，由调用方按年报历史判断）。
     """
+    params = load_valuation_params()
+    rules = params["owner_fcf"]
+    converge_multiple = params["maintenance_capex"]["skip_when_fcf_over_net_income"]
     intangible_adjusted = False
     sbc_adjusted = False
     if adj_cash_flow is not None:
@@ -82,8 +95,9 @@ def calibrate_owner_fcf(
     if (
         intangible_capex is not None
         and intangible_capex > 0
-        and depreciation is not None
-        and depreciation > abs(capex or 0.0) * 3.5
+        and (intangible_recurring
+             or (depreciation is not None
+                 and depreciation > abs(capex or 0.0) * rules["intangible_trigger_depreciation_to_capex"]))
         and out_fcf > intangible_capex
     ):
         out_fcf = round(out_fcf - intangible_capex, 2)
@@ -92,17 +106,19 @@ def calibrate_owner_fcf(
             f"经济自由现金流校准：D&A 远超 PP&E 资本开支，已扣减经常性无形/用户资产新增支出 ({currency_symbol}{intangible_capex / 1e6:.1f}M)"
         )
 
-    if sbc is not None and sbc > 0 and out_fcf > 0 and sbc > out_fcf * 0.18:
+    if sbc is not None and sbc > 0 and out_fcf > 0 and sbc > out_fcf * rules["sbc_deduct_above_fcf_share"]:
         out_fcf = round(out_fcf - sbc, 2)
         sbc_adjusted = True
         diagnostics.append(
-            f"真实股东自由现金流 (Owner FCF) 校准：股权激励 (SBC {currency_symbol}{sbc / 1e6:.1f}M) 占报表 FCF 偏高，已全额扣减稀释成本"
+            f"真实股东自由现金流 (Owner FCF) 校准：股权激励 (SBC {currency_symbol}{sbc / 1e6:.1f}M) 是给员工的真实成本，已全额扣减"
         )
 
-    if net_inc > 0 and out_fcf > net_inc * 3.5 and (depreciation or 0.0) < out_fcf * 0.25:
+    if (net_inc > 0 and out_fcf > net_inc * converge_multiple
+            and (depreciation or 0.0) < out_fcf * rules["converge_depreciation_below_fcf_share"]):
         raw_orig = out_fcf
         out_fcf = round(
-            max(net_inc * 1.25 + max(0.0, (depreciation or 0.0) - abs(capex or 0.0)), net_inc * 2.0),
+            max(net_inc * rules["converge_net_income_multiple"] + max(0.0, (depreciation or 0.0) - abs(capex or 0.0)),
+                net_inc * rules["converge_net_income_floor_multiple"]),
             2,
         )
         diagnostics.append(
@@ -175,6 +191,11 @@ def build_growth_and_discount_scenarios(
     diagnostics: List[str],
     start_conversion: Optional[float] = None,
     mid_cycle_cash_flow: Optional[float] = None,
+    cap_conversion_at_start: bool = False,
+    is_cyclical: Optional[bool] = None,
+    terminal_growth_cap: Optional[float] = None,
+    current_weight_in_base: Optional[float] = None,
+    book_value_model: bool = False,
 ) -> Dict[str, Any]:
     """构建保守/基准/乐观三态增长曲线与折现参数（全部假设取自 config/valuation_params.json）.
 
@@ -199,7 +220,21 @@ def build_growth_and_discount_scenarios(
     asset_floor = round(risk_free_rate + spread, 4)
 
     base_term_g = adj_terminal_growth if adj_terminal_growth is not None else disc["terminal_growth"][market]
-    if adj_discount_rate is not None:
+    # 细分业务的永续增速上限（valuation_params.model_routing，如炼油）；用户手填永续增速时不覆盖
+    if adj_terminal_growth is None and terminal_growth_cap is not None and terminal_growth_cap < base_term_g:
+        diagnostics.append(
+            f"细分业务永续增速：按 {terminal_growth_cap * 100:.1f}% 计（市场默认 {base_term_g * 100:.1f}%），"
+            "长期需求不随经济同步增长"
+        )
+        base_term_g = terminal_growth_cap
+    if adj_discount_rate is not None and disc.get("user_rate_keeps_terminal_spread", True):
+        # 用户填的是预测期折现率；成熟期折现率按自动算出的两者差同幅移动（discount.user_rate_keeps_terminal_spread），
+        # 照填页面显示的折现率得到同一个估值
+        auto_r = max(base_term_g + gap, base_wacc)
+        auto_terminal_r = max(base_term_g + gap, base_terminal_wacc)
+        base_r = adj_discount_rate
+        base_terminal_r = round(max(base_term_g + gap, adj_discount_rate + (auto_terminal_r - auto_r)), 4)
+    elif adj_discount_rate is not None:
         base_r = adj_discount_rate
         base_terminal_r = adj_discount_rate
     else:
@@ -209,10 +244,13 @@ def build_growth_and_discount_scenarios(
     growth_basis = "CURATED_TIER_FALLBACK"
     use_base_rates = False
     cyc = params["cyclical"]
-    is_cyclical = industry_id in cyc["industries"]
+    # is_cyclical 由调用方按细分业务给出（valuation_profile）；未给时按行业周期名单
+    if is_cyclical is None:
+        is_cyclical = industry_id in cyc["industries"]
+    reported_rev_cagr = raw_rev_cagr  # 高杠杆判定用公司实际增速，不用周期行业改写后的假定增速
     if is_cyclical and raw_rev_cagr is not None:
         diagnostics.append(
-            f"周期行业不外推价格周期：近 3 年营收增速 {raw_rev_cagr * 100:.1f}% 主要随商品价格变动，"
+            f"周期行业不外推价格周期：近 3 年营收增速 {raw_rev_cagr * 100:.1f}% 主要随行业周期（商品价格或下游投资）起落，"
             f"增长路径改按营收大致持平（{cyc['assumed_trailing_cagr'] * 100:.1f}%）的同类公司查表"
         )
         raw_rev_cagr, raw_fcf_cagr = cyc["assumed_trailing_cagr"], None
@@ -281,24 +319,54 @@ def build_growth_and_discount_scenarios(
             base_term_g,
         )
 
-    is_extreme_lev = net_debt is not None and (
+    # 按账面净资产估值的银行、托管银行与券商：负债是经营原料，不按净负债判高杠杆（leverage.exempt_book_value_models）
+    lev_exempt = industry_id in lev["exempt_industries"] or (book_value_model and bool(lev.get("exempt_book_value_models", True)))
+    lev_growth = reported_rev_cagr if lev.get("moderate_uses_reported_growth", True) else raw_rev_cagr
+    is_extreme_lev = not lev_exempt and net_debt is not None and (
         net_debt > market_equity * lev["extreme_net_debt_to_market_cap"]
         or (op_inc and op_inc > 0 and net_debt / op_inc > lev["extreme_net_debt_to_operating_income"])
     )
-    is_mod_lev = net_debt is not None and net_debt > market_equity * lev["moderate_net_debt_to_market_cap"] and (
-        raw_rev_cagr is None or raw_rev_cagr < lev["moderate_max_revenue_cagr"]
+    is_mod_lev = not lev_exempt and net_debt is not None and net_debt > market_equity * lev["moderate_net_debt_to_market_cap"] and (
+        lev_growth is None or lev_growth < lev["moderate_max_revenue_cagr"]
     )
     if adj_discount_rate is None and (is_extreme_lev or is_mod_lev):
-        lev_spread = lev["extreme_spread"] if is_extreme_lev else lev["moderate_spread"]
-        base_r = round(max(base_r, risk_free_rate + lev_spread), 4)
-        base_terminal_r = round(max(base_terminal_r, risk_free_rate + lev_spread), 4)
-        base_term_g = min(base_term_g, lev["terminal_growth_cap"])
-        diagnostics.append(
-            f"高杠杆保守校准：净负债/市值比 {(float(net_debt or 0.0) / max(market_equity, 1.0)) * 100:.0f}% 偏高，下调永续增速并设定风险折现率 {base_r * 100:.1f}%"
-        )
+        lev_ratio_pct = (float(net_debt or 0.0) / max(market_equity, 1.0)) * 100
+        # 说明实际触发的那一项：只按净负债/营业利润触发时，市值比可能很低，不能写成“市值比偏高”
+        if is_extreme_lev and net_debt <= market_equity * lev["extreme_net_debt_to_market_cap"]:
+            lev_reason = f"净负债是营业利润的 {net_debt / op_inc:.1f} 倍（上限 {lev['extreme_net_debt_to_operating_income']:g} 倍）"
+        else:
+            lev_reason = f"净负债/市值比 {lev_ratio_pct:.0f}% 偏高"
+        if lev["discount_floor_enabled"]:
+            lev_spread = lev["extreme_spread"] if is_extreme_lev else lev["moderate_spread"]
+            base_r = round(max(base_r, risk_free_rate + lev_spread), 4)
+            base_terminal_r = round(max(base_terminal_r, risk_free_rate + lev_spread), 4)
+        if adj_terminal_growth is None:
+            # 用户手填的永续增速不再被杠杆上限改回（与细分业务上限一致）
+            base_term_g = min(base_term_g, lev["terminal_growth_cap"])
+        if lev["discount_floor_enabled"]:
+            diagnostics.append(
+                f"高杠杆保守校准：{lev_reason}，下调永续增速并设定风险折现率 {base_r * 100:.1f}%"
+            )
+        elif adj_terminal_growth is not None:
+            diagnostics.append(
+                f"高杠杆提示：{lev_reason}，永续增速按你填的 {base_term_g * 100:.1f}% 计算（默认会压到 "
+                f"{lev['terminal_growth_cap'] * 100:.1f}%）；杠杆风险已按偿债能力计入债务成本"
+            )
+        else:
+            diagnostics.append(
+                f"高杠杆保守校准：{lev_reason}，永续增速下调到 {base_term_g * 100:.1f}%；"
+                "杠杆风险已按偿债能力计入债务成本"
+            )
 
-    if base_term_g >= min(base_r, base_terminal_r):
-        base_term_g = round(min(base_r, base_terminal_r) - gap, 3)
+    # 永续增速与折现率至少差 min_gap_over_terminal_growth：用户手填的两项太接近时终值会被放大到不合理
+    if base_term_g > min(base_r, base_terminal_r) - gap + 1e-9:
+        capped = round(min(base_r, base_terminal_r) - gap, 4)
+        if adj_terminal_growth is not None or adj_discount_rate is not None:
+            diagnostics.append(
+                f"永续增速 {base_term_g * 100:.2f}% 与折现率 {min(base_r, base_terminal_r) * 100:.2f}% 相差不足 "
+                f"{gap * 100:.1f} 个百分点，按 {capped * 100:.2f}% 计算"
+            )
+        base_term_g = capped
 
     cons_term_g = opt_term_g = base_term_g
     cons_r = opt_r = base_r
@@ -311,27 +379,47 @@ def build_growth_and_discount_scenarios(
         normalized_r = round(max(base_r, min(cap, max(long_run_wacc, asset_floor))), 4)
         normalized_terminal_r = round(max(base_terminal_r, min(cap, max(base_term_g + gap, long_run_terminal_wacc, asset_floor))), 4)
     drivers: Dict[str, Any] = {}
+    fade_spread = 0.0
     if use_base_rates:
         terminal = {"conservative": cons_term_g, "base": base_term_g, "optimistic": opt_term_g}
-        revenue_quantile: Dict[str, Any] = dict(SCENARIO_QUANTILE)
-        decline = grow["declining_survivorship_discount"]
-        if raw_rev_cagr < decline["trailing_cagr_below"]:
-            revenue_quantile["base"] = decline["base_revenue_quantile_weights"]
+        rs = revenue_path_settings(industry_id, raw_rev_cagr, terminal, op_inc, rev, params)
+        revenue_quantile, margin, fade_spread, fade_end = rs["revenue_quantile"], rs["margin"], rs["fade_spread"], rs["fade_end"]
+        growth_shift, industry_shift, own_reference = rs["growth_shift"], rs["industry_shift"], rs["own_reference"]
         paths = {s: _base_rate_scenario(raw_rev_cagr, start_conversion, revenue_quantile[s], SCENARIO_QUANTILE[s],
-                                        terminal[s], params["forecast_years"])
+                                        terminal[s], params["forecast_years"], cap_conversion_at_start, margin,
+                                        fade_end[s], growth_shift + industry_shift, rs["fade_not_above_start"])
                  for s in SCENARIO_QUANTILE}
         cons_rates, base_rates, opt_rates = (paths[s]["cash_flow_growth"] for s in ("conservative", "base", "optimistic"))
         drivers = {s: {k: v for k, v in p.items() if k != "cash_flow_growth"} for s, p in paths.items()}
         base_path = drivers["base"]
         diagnostics.append(
-            f"增长路径按官方年报历史规律：近 3 年营收增速 {raw_rev_cagr * 100:.1f}% 的同类公司，之后 5 年营收增速中位 "
-            f"{base_path['revenue_growth'][0] * 100:.1f}%（保守 {drivers['conservative']['revenue_growth'][0] * 100:.1f}% / "
-            f"乐观 {drivers['optimistic']['revenue_growth'][0] * 100:.1f}%）"
+            f"增长路径按官方年报历史规律：近 3 年营收增速 {raw_rev_cagr * 100:.1f}% "
+            + (f"、营业利润率 {margin * 100:.1f}%（{margin_tier_label(margin)}档）" if margin is not None else "")
+            + f"的同类公司，之后 5 年营收增速中位 "
+            f"{(base_path['revenue_growth'][0] + growth_shift + industry_shift) * 100:.1f}%（保守 {(drivers['conservative']['revenue_growth'][0] + growth_shift + industry_shift) * 100:.1f}% / "
+            f"乐观 {(drivers['optimistic']['revenue_growth'][0] + growth_shift + industry_shift) * 100:.1f}%）"
             + (
                 f"；现金转化率由当年 {start_conversion:.2f} 逐年过渡到第 10 年 {base_path['fcf_conversion'][-1]:.2f}"
+                + ("（已按折旧加回扩张期资本开支，转化率只回落不回升，避免重复计入资本开支回落）" if cap_conversion_at_start else "")
                 if base_path["fcf_conversion"] else "；当年现金转化率不适用回归（自由现金流基数过低或营业利润率过低），现金流随营收增长"
             )
+            + (
+                f"；第 6–10 年营收增速过渡到 {fade_end['base'] * 100:.1f}%（永续增速加 {fade_spread * 100:.1f} 个百分点），第 11 年起按永续增速"
+                if fade_end["base"] is not None else ""
+            )
         )
+        if industry_shift:
+            diagnostics.append(
+                f"按行业修正历史规律：全市场规律用到本行业的公司时，之后 5 年实际营收增速系统性"
+                f"{'偏低' if industry_shift < 0 else '偏高'}，前 5 年营收增速三个情景各{'上调' if industry_shift < 0 else '下调'} "
+                f"{abs(industry_shift) * 100:.1f} 个百分点，中性情景为 {base_path['revenue_growth'][0] * 100:.1f}%"
+                f"（依据：SEC 年报逐行业留出检验，见估值参数页）"
+            )
+        if growth_shift > 0:
+            diagnostics.append(
+                f"成熟行业按自身增速：前 5 年营收增速从公司近 3 年增速 {raw_rev_cagr * 100:.1f}% 出发"
+                f"（同类公司中位 {own_reference * 100:.1f}%，不低于永续增速），三个情景各下调 {growth_shift * 100:.1f} 个百分点"
+            )
         if revenue_quantile["base"] is not SCENARIO_QUANTILE["base"]:
             diagnostics.append(
                 f"营收下滑公司的幸存者偏差折扣：历史样本不含下滑后退市的公司，“恢复”统计偏乐观；"
@@ -364,12 +452,59 @@ def build_growth_and_discount_scenarios(
         "normalized_discount_rate": normalized_r,
         "normalized_terminal_discount_rate": normalized_terminal_r,
         "growth_drivers": drivers,
+        "fade_end_over_terminal": fade_spread,
         "is_cyclical": is_cyclical,
         "cons_cash_flow": mid_cycle_cash_flow if (is_cyclical and mid_cycle_cash_flow) else None,
-        "cyclical_current_weight_in_base": cyc["current_weight_in_base"],
+        "cyclical_current_weight_in_base": (
+            current_weight_in_base if current_weight_in_base is not None else cyc["current_weight_in_base"]
+        ),
         "params_version": params["version"],
         "base_rates_version": base_rates_version() if use_base_rates else None,
     }
+
+
+def revenue_path_settings(industry_id: str, raw_rev_cagr: float, terminal: Dict[str, float], op_inc: Optional[float],
+                          rev: Optional[float], params: Dict[str, Any]) -> Dict[str, Any]:
+    """历史规律营收路径的各项设定（个股估值与综合分析页共用一份规则，见 growth 一节）。terminal：各情景永续增速."""
+    grow = params["growth"]
+    revenue_quantile: Dict[str, Any] = dict(SCENARIO_QUANTILE)
+    decline = grow["declining_survivorship_discount"]
+    if raw_rev_cagr < decline["trailing_cagr_below"]:
+        revenue_quantile["base"] = decline["base_revenue_quantile_weights"]
+    # 营收增速按营业利润率分档查表（growth.revenue_growth_by_margin，2026-12-14.21 起用户定）
+    margin = (op_inc / rev) if (grow.get("revenue_growth_by_margin") and rev and rev > 0 and op_inc is not None) else None
+    # 第 6–10 年过渡终点 = 永续增速 + fade_end_over_terminal（growth 一节；0 为旧做法：直接过渡到永续增速）
+    fade_spread = float(grow.get("fade_end_over_terminal") or 0.0)
+    fade_end = {s: (round(terminal[s] + fade_spread, 4) if fade_spread > 0 else None) for s in terminal}
+    # 按公司自身近 3 年营收增速出发（growth.own_trailing_growth，2026-12-14.27 起用户定）：成熟行业不按全市场规律向均值回升。
+    # 中性情景第 1–5 年增速 = 自身近 3 年增速（不高于同类中位、不低于永续增速），三个情景同幅下调，保留好坏差距
+    own = grow.get("own_trailing_growth") or {}
+    growth_shift = 0.0
+    own_reference = None
+    if industry_id in (own.get("industries") or []):
+        own_reference = revenue_growth_path(raw_rev_cagr, revenue_quantile["base"], terminal["base"],
+                                            params["forecast_years"], margin, fade_end["base"])[0]
+        anchor = max(min(raw_rev_cagr, own_reference), terminal["base"])
+        growth_shift = round(max(0.0, own_reference - anchor), 6)
+    # 按行业修正全市场规律（growth.industry_bias_correction，2026-12-14.28 起）：正数下调、负数上调；已按自身增速出发的行业不叠加
+    bias_cfg = grow.get("industry_bias_correction") or {}
+    industry_shift = 0.0
+    if bias_cfg.get("enabled") and own_reference is None:
+        industry_shift = float((bias_cfg.get("by_industry") or {}).get(industry_id) or 0.0)
+    return {"revenue_quantile": revenue_quantile, "margin": margin, "fade_spread": fade_spread, "fade_end": fade_end,
+            "growth_shift": growth_shift, "industry_shift": industry_shift, "own_reference": own_reference,
+            "fade_not_above_start": bool(grow.get("fade_end_not_above_explicit", True))}
+
+
+def base_revenue_growth_path(industry_id: str, raw_rev_cagr: float, terminal_growth: float, op_inc: Optional[float],
+                             rev: Optional[float], params: Dict[str, Any]) -> List[float]:
+    """中性情景的营收增速路径（不含现金转化率回归），规则与个股估值相同。综合分析页在个股页没有估值时用它."""
+    terminal = {s: terminal_growth for s in SCENARIO_QUANTILE}
+    rs = revenue_path_settings(industry_id, raw_rev_cagr, terminal, op_inc, rev, params)
+    path = revenue_growth_path(raw_rev_cagr, rs["revenue_quantile"]["base"], terminal_growth, params["forecast_years"],
+                               rs["margin"], rs["fade_end"]["base"], rs["growth_shift"] + rs["industry_shift"],
+                               rs["fade_not_above_start"])
+    return [round(g, 4) for g in path]
 
 
 def _base_rate_scenario(
@@ -379,13 +514,22 @@ def _base_rate_scenario(
     conversion_quantile: str,
     terminal_growth: float,
     horizon: int,
+    cap_conversion_at_start: bool = False,
+    operating_margin: Optional[float] = None,
+    fade_end: Optional[float] = None,
+    growth_shift: float = 0.0,
+    fade_not_above_start: bool = False,
 ) -> Dict[str, Any]:
     """一个情景的营收增速、现金转化率与合成后的现金流增速。
 
     转化率路径使某年现金流增速超出计算器允许范围（±95%）时，该情景不做转化率回归。
+    cap_conversion_at_start：已按折旧加回扩张期资本开支时，转化率路径不高于当年值（历史规律里的回升含资本开支回落，不重复计入）。
     """
-    revenue = revenue_growth_path(trailing_cagr, revenue_quantile, terminal_growth, horizon)
+    revenue = revenue_growth_path(trailing_cagr, revenue_quantile, terminal_growth, horizon, operating_margin, fade_end, growth_shift,
+                                  fade_not_above_start)
     conversions = conversion_path(start_conversion, conversion_quantile, horizon) if start_conversion is not None else None
+    if conversions is not None and cap_conversion_at_start:
+        conversions = [min(c, start_conversion) for c in conversions]
     growth = cash_flow_growth_rates(revenue, conversions, start_conversion)
     if conversions is not None and any(not -0.95 < g < 0.95 for g in growth):
         conversions, growth = None, cash_flow_growth_rates(revenue, None, None)
@@ -406,6 +550,23 @@ def _driver_fields(driver: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
+def _reinvestment_fields(info: Optional[Dict[str, Any]], return_on_capital: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    """中性情景终值现金流的再投资上限（金额同估值口径）；未启用时为 None。
+
+    existing_return_on_capital_pct 是公司现有投入资本回报率（没有时为 None），供市场反推按
+    各自的试算折现率重算上限。
+    """
+    if not info:
+        return None
+    return {
+        "final_year_nopat": round(float(info["final_year_nopat"]), 2),
+        "return_on_new_capital_pct": round(float(info["return_on_new_capital"]) * 100, 2),
+        "existing_return_on_capital_pct": round(float(return_on_capital) * 100, 2) if return_on_capital is not None else None,
+        "cash_flow_ceiling": round(float(info["cash_flow_ceiling"]), 2),
+        "terminal_cash_flow_ratio": round(float(info["terminal_cash_flow_ratio"]), 4),
+    }
+
+
 IMPLIED_GROWTH_BOUNDS = (-0.30, 0.80)  # 反推增速的搜索区间；超出即如实说明“低于/高于”
 
 
@@ -413,11 +574,12 @@ def _dcf_value(calc_fn: Callable[[str, Dict[str, Any]], Dict[str, Any]], growth:
     return float(calc_fn("multistage_dcf", {"growth_rates": growth, "scope": "FCFF", **kw})["result"]["value_per_share"])
 
 
-def _implied_path(g: float, terminal_growth: float, horizon: int) -> List[float]:
-    """前 5 年每年增长 g，第 6 年起直线过渡到永续增速（与历史规律路径同形）。"""
+def _implied_path(g: float, terminal_growth: float, horizon: int, fade_end: Optional[float] = None) -> List[float]:
+    """前 5 年每年增长 g，第 6 年起直线过渡到永续增速或 fade_end（与历史规律路径同形）。"""
     head = min(5, horizon)
     tail = horizon - head
-    return [g] * head + [g + (terminal_growth - g) * k / tail for k in range(1, tail + 1)]
+    target = terminal_growth if fade_end is None else fade_end
+    return [g] * head + [g + (target - g) * k / tail for k in range(1, tail + 1)]
 
 
 def solve_implied_growth(
@@ -426,6 +588,7 @@ def solve_implied_growth(
     cur_price: float,
     horizon: int,
     terminal_growth: float,
+    fade_end: Optional[float] = None,
     **dcf_kw: Any,
 ) -> Tuple[Optional[float], str]:
     """反推现价要求的未来 5 年现金流年均增速（折现率、永续增速与中性情景相同）。
@@ -435,7 +598,7 @@ def solve_implied_growth(
     lo, hi = IMPLIED_GROWTH_BOUNDS
 
     def value(g: float) -> float:
-        return _dcf_value(calc_fn, _implied_path(g, terminal_growth, horizon), terminal_growth=terminal_growth, **dcf_kw)
+        return _dcf_value(calc_fn, _implied_path(g, terminal_growth, horizon, fade_end), terminal_growth=terminal_growth, **dcf_kw)
 
     if cur_price >= value(hi):
         return None, "ABOVE_RANGE"
@@ -505,11 +668,22 @@ def execute_corridor_valuation(
     long_run_ke_dec: float,
     adj_discount_rate: Optional[float],
     scenarios: Dict[str, Any],
+    after_tax_interest: float = 0.0,
+    terminal_reinvestment: Optional[Dict[str, Optional[float]]] = None,
+    other_claims: float = 0.0,
+    residual_income_params: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """执行三态剩余收益 (银行/保险) 或多阶段 FCFF DCF 测算，组装估值走廊与安全边际评级.
 
     三态只改变经营结果（增长或 ROE 路径），折现率统一；另算一档“市场估值回落参考价”：
     经营按中性情景，折现改用长期常规回报下的资本成本（long_run_ke_dec / normalized_*），单独列示。
+
+    after_tax_interest：企业自由现金流口径下加回的税后利息。年报自由现金流（经营现金流 − 资本开支）
+    已扣利息，企业价值随后又整体扣净负债，不加回就会把债务算两遍。三个情景与反推增速同样加回。
+
+    terminal_reinvestment：{"nopat": 当年税后营业利润, "return_on_capital": 现有投入资本回报率或 None}。
+    传入时企业自由现金流折现的终值现金流不高于末年税后营业利润 ×（1 − 永续增速 ÷ 新增投资回报率）
+    （参数 terminal_reinvestment）；三个情景、回落参考价与反推增速同一规则。
     """
     base_r = scenarios["base_discount_rate"]
     cons_r = scenarios["cons_discount_rate"]
@@ -523,17 +697,24 @@ def execute_corridor_valuation(
     growth_basis = scenarios["growth_basis"]
 
     if use_residual_income:
-        ke = max(base_tg + 0.015, adj_discount_rate if adj_discount_rate is not None else ke_val_dec)
+        # 参数见 valuation_params.residual_income（model_routing 的规则可覆盖），数值与此前写死的相同
+        rip = residual_income_params or load_valuation_params()["residual_income"]
+        roe_lo, roe_hi = rip["trailing_roe_bounds"]
+        term_lo, term_hi = rip["terminal_roe_bounds"]
+        fade = rip["fade_per_year"]
+        min_gap = float(load_valuation_params()["discount"]["min_gap_over_terminal_growth"])
+        ke = max(base_tg + min_gap, adj_discount_rate if adj_discount_rate is not None else ke_val_dec)
         bvps = equity / shares
-        trailing_roe = max(-0.15, min(0.28, net_inc / equity)) if equity > 0 else 0.10
+        trailing_roe = max(roe_lo, min(roe_hi, net_inc / equity)) if equity > 0 else 0.10
         if growth_basis == "USER_CUSTOM" and base_g:
             padded = (base_g + [base_g[-1]] * 5)[:5]
             base_roes = [round(max(-0.15, min(0.45, r)), 4) for r in padded]
             base_term_roe = base_roes[-1]
         else:
-            base_term_roe = round(max(0.02, min(0.18, trailing_roe * 0.45 + ke * 0.50)), 4)
-            base_roes = [round(trailing_roe * (1.0 - 0.18 * s) + base_term_roe * (0.18 * s), 4) for s in range(5)]
-        retention = [0.65] * 5
+            base_term_roe = round(max(term_lo, min(term_hi, trailing_roe * rip["terminal_roe_trailing_weight"]
+                                                   + ke * rip["terminal_roe_ke_weight"])), 4)
+            base_roes = [round(trailing_roe * (1.0 - fade * s) + base_term_roe * (fade * s), 4) for s in range(5)]
+        retention = [rip["retention"]] * 5
 
         cons_r = ke  # 三态折现率统一，只变 ROE 路径
         cons_term_roe = round(max(0.01, base_term_roe * 0.72), 4)
@@ -572,35 +753,66 @@ def execute_corridor_valuation(
         })
         sc_cons_g, sc_base_g, sc_opt_g = cons_roes, base_roes, opt_roes
     else:
-        fcff_net_debt = float(net_debt or 0.0)
-        # 周期行业：保守用周期中位现金流，中性用当前与周期中位的加权，乐观用当前；非周期三者都是当前现金流
-        cons_cash_flow = scenarios.get("cons_cash_flow") or fcf
+        # 少数股东权益、优先股与净负债一起从企业价值里扣除（valuation_params.equity_claims）
+        fcff_net_debt = float(net_debt or 0.0) + float(other_claims or 0.0)
+        # 周期行业：保守用周期中位现金流，中性用当前与周期中位的加权，乐观用当前；非周期三者都是当前现金流。
+        # 低谷年份（周期中位高于当前，cyclical.two_sided 开启时才会传入）反过来：保守用当前，乐观用周期中位
+        ati = float(after_tax_interest or 0.0)
+        mid_cycle = scenarios.get("cons_cash_flow")
+        current_flow = round(fcf + ati, 2)
+        mid_flow = round((mid_cycle or fcf) + ati, 2)
+        if mid_cycle and mid_cycle > fcf:
+            cons_cash_flow, opt_cash_flow = current_flow, mid_flow
+        else:
+            cons_cash_flow, opt_cash_flow = mid_flow, current_flow
+        # 中性情景始终按“当前占 w、周期中位占 1 − w”加权
         w = scenarios.get("cyclical_current_weight_in_base", 1.0)
-        base_cash_flow = round(w * fcf + (1.0 - w) * cons_cash_flow, 2)
+        base_cash_flow = round(w * current_flow + (1.0 - w) * mid_flow, 2)
+        drivers_by_scenario = scenarios.get("growth_drivers") or {}
+
+        def reinvest_kw(scenario: Optional[str], horizon: int) -> Dict[str, Any]:
+            """永续期再投资上限的参数；scenario 为 None（反推增速）时税后营业利润随现金流路径增长。"""
+            if not terminal_reinvestment or terminal_reinvestment.get("nopat") is None:
+                return {}
+            kw: Dict[str, Any] = {"nopat": terminal_reinvestment["nopat"]}
+            if terminal_reinvestment.get("return_on_capital") is not None:
+                kw["return_on_capital"] = terminal_reinvestment["return_on_capital"]
+            revenue = (drivers_by_scenario.get(scenario) or {}).get("revenue_growth") if scenario else None
+            if revenue and len(revenue) == horizon:
+                kw["nopat_growth_rates"] = list(revenue)
+            return kw
+
         dcf_base = calc_fn("multistage_dcf", {
             "cash_flow": base_cash_flow, "growth_rates": base_g, "discount_rate": base_r,
             "terminal_discount_rate": scenarios["base_terminal_discount_rate"],
             "terminal_growth": base_tg, "shares": shares, "net_debt": fcff_net_debt, "scope": "FCFF",
+            **reinvest_kw("base", len(base_g)),
         })
         dcf_cons = calc_fn("multistage_dcf", {
             "cash_flow": cons_cash_flow, "growth_rates": cons_g, "discount_rate": cons_r,
             "terminal_discount_rate": scenarios["cons_terminal_discount_rate"],
             "terminal_growth": cons_tg, "shares": shares, "net_debt": fcff_net_debt, "scope": "FCFF",
+            **reinvest_kw("conservative", len(cons_g)),
         })
         dcf_opt = calc_fn("multistage_dcf", {
-            "cash_flow": fcf, "growth_rates": opt_g, "discount_rate": opt_r,
+            "cash_flow": opt_cash_flow, "growth_rates": opt_g, "discount_rate": opt_r,
             "terminal_discount_rate": scenarios["opt_terminal_discount_rate"],
             "terminal_growth": opt_tg, "shares": shares, "net_debt": fcff_net_debt, "scope": "FCFF",
+            **reinvest_kw("optimistic", len(opt_g)),
         })
         norm_r, norm_terminal_r = scenarios["normalized_discount_rate"], scenarios["normalized_terminal_discount_rate"]
         dcf_norm = None if norm_r is None else calc_fn("multistage_dcf", {
             "cash_flow": base_cash_flow, "growth_rates": base_g, "discount_rate": norm_r,
             "terminal_discount_rate": norm_terminal_r,
             "terminal_growth": base_tg, "shares": shares, "net_debt": fcff_net_debt, "scope": "FCFF",
+            **reinvest_kw("base", len(base_g)),
         })
         sc_cons_g, sc_base_g, sc_opt_g = cons_g, base_g, opt_g
 
     fair_val = max(0.0, round(float(dcf_base["result"]["value_per_share"]), 2))
+    # 每股价值算出负数（扣完负债、少数股东权益与优先股后不剩）时显示 0，并告诉调用方哪些情景是这样
+    below_zero = [name for name, res in (("base", dcf_base), ("conservative", dcf_cons), ("optimistic", dcf_opt))
+                  if float(res["result"]["value_per_share"]) < 0]
     floor_val = min(fair_val, max(0.0, round(float(dcf_cons["result"]["value_per_share"]), 2)))
     target_val = max(fair_val, max(0.0, round(float(dcf_opt["result"]["value_per_share"]), 2)))
     normalized_block = None
@@ -621,7 +833,10 @@ def execute_corridor_valuation(
         # 以中性情景的现金流为起点、同一折现口径反推：现价与三个情景价格都换算成“等效 5 年增速”
         solve_kw = dict(
             horizon=len(base_g), terminal_growth=base_tg, cash_flow=base_cash_flow, discount_rate=base_r,
-            terminal_discount_rate=scenarios["base_terminal_discount_rate"], shares=shares, net_debt=float(net_debt or 0.0),
+            fade_end=(round(base_tg + scenarios["fade_end_over_terminal"], 4) if scenarios.get("fade_end_over_terminal") else None),
+            terminal_discount_rate=scenarios["base_terminal_discount_rate"], shares=shares,
+            net_debt=float(net_debt or 0.0) + float(other_claims or 0.0),
+            **reinvest_kw(None, len(base_g)),
         )
         implied, status = solve_implied_growth(calc_fn, cur_price=cur_price, **solve_kw)
         values = {"conservative": floor_val, "base": fair_val, "optimistic": target_val}
@@ -684,6 +899,10 @@ def execute_corridor_valuation(
             "growth_rates_pct": [round(r * 100, 1) for r in sc_base_g],
             **_driver_fields(drivers.get("base")),
             "forecast": dcf_base["result"].get("forecast", []),
+            "terminal_reinvestment": _reinvestment_fields(
+                dcf_base["result"].get("terminal_reinvestment"),
+                (terminal_reinvestment or {}).get("return_on_capital"),
+            ),
             "label": "中性公允价",
             "scenario_status": "FAIR_VALUE_ANCHOR",
             "scenario_tag": "公允基准",
@@ -712,6 +931,7 @@ def execute_corridor_valuation(
     }
     return {
         "corridor_block": corridor_block,
+        "scenarios_below_zero": below_zero,
         "growth_basis": growth_basis,
         "base_discount_rate": base_r,
         "method_version": dcf_base.get("method_version"),

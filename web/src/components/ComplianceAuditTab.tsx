@@ -7,11 +7,14 @@ import type {
   LedgerEntriesData,
   SettingsData,
 } from '../types/api'
-import { api } from '../services/api'
+import { api, loadErrorOf } from '../services/api'
+import { schedulerChipText } from '../services/schedulerState'
 import { formatDeviceTime, formatMoney, formatNumber, formatPct } from '../utils/format'
 import { getErrorMessage, showToast } from '../utils/toast'
 import {
   InfoCircleIcon,
+  LoadErrorNotice,
+  PageHeader,
   RefreshIcon,
   ShieldCheckIcon,
   ZapIcon,
@@ -47,6 +50,10 @@ export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: Compli
   const [ledgerStatus, setLedgerStatus] = useState<'ALL' | 'ACTIVE' | 'RESOLVED'>('ALL')
   const [ledgerPage, setLedgerPage] = useState(1)
   const [ledgerLoading, setLedgerLoading] = useState(false)
+  const [ledgerError, setLedgerError] = useState<string | null>(null)
+  const [auditError, setAuditError] = useState<string | null>(null)
+  const [overviewError, setOverviewError] = useState<string | null>(null)
+  const [reloadTick, setReloadTick] = useState(0)
 
   const loadLedger = useCallback(
     async (signal?: AbortSignal) => {
@@ -65,8 +72,10 @@ export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: Compli
         if (!signal?.aborted && res.ok && res.data) {
           setLedgerData(res.data)
         }
+        if (!signal?.aborted) setLedgerError(loadErrorOf(res))
       } catch (err) {
         if (!signal?.aborted) {
+          setLedgerError(getErrorMessage(err))
           showToast({ type: 'error', title: '读取决策账本失败', message: getErrorMessage(err) })
         }
       } finally {
@@ -103,9 +112,11 @@ export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: Compli
         if (healthRes.ok && healthRes.data) {
           setHealthData(healthRes.data)
         }
+        setOverviewError(loadErrorOf(settingsRes))
       })
-      .catch(() => {
-        // 概览失败不阻塞主视图
+      .catch((err) => {
+        // 概览失败不阻塞主视图，但要提示
+        if (!controller.signal.aborted) setOverviewError(getErrorMessage(err))
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
@@ -119,9 +130,11 @@ export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: Compli
           setAuditReport(auditRes.data)
           setLastAuditTime(formatDeviceTime(auditRes.data.audited_at))
         }
+        setAuditError(loadErrorOf(auditRes))
       })
       .catch((err) => {
         if (!controller.signal.aborted) {
+          setAuditError(getErrorMessage(err))
           showToast({ type: 'error', title: '读取审计结果失败', message: getErrorMessage(err) })
         }
       })
@@ -130,7 +143,7 @@ export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: Compli
       })
 
     return () => controller.abort()
-  }, [refreshKey])
+  }, [refreshKey, reloadTick])
 
   const handleRunFullAudit = async () => {
     if (runningAudit) return
@@ -289,9 +302,11 @@ export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: Compli
   }
 
   const overallHealth = auditReport?.overall_health_score ?? null
-  const totalChecked = auditReport?.total_records_checked ?? 0
-  const corruptCount = auditReport?.total_corrupt_count ?? 0
-  const incompleteCount = auditReport?.total_incomplete_count ?? 0
+  // 审计结果没读到时三项数都显示“—”，不显示成 0（0 项会被看成“数据都干净”）
+  const totalChecked = auditReport?.total_records_checked ?? null
+  const corruptCount = auditReport?.total_corrupt_count ?? null
+  const incompleteCount = auditReport?.total_incomplete_count ?? null
+  const noAuditNote = auditError ? '审计结果没有读到' : '暂无审计结果'
   const ledger = settings?.prediction_ledger
   const lifecycle = settings?.lifecycle_policy
   const env = settings?.environment_discovery
@@ -309,29 +324,29 @@ export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: Compli
       value: formatAuditScore(overallHealth),
       note: auditReport
         ? `${dimensionList.length} 类数据，${ruleTotal} 条规则通过 ${rulePassed} 条${ruleUnchecked > 0 ? `，${ruleUnchecked} 条未查验` : ''}`
-        : '暂无审计结果',
+        : noAuditNote,
       valueCls: 'text-[var(--text-primary)]',
       title: '各类数据得分的平均。一条规则通过记满分、预警记一半、不通过不记分；没有数据可查的规则不参与计分',
     },
-    { label: '查验记录数', value: formatNumber(totalChecked), note: '各类数据合计', valueCls: 'text-sky-700 dark:text-sky-300' },
+    { label: '查验记录数', value: formatNumber(totalChecked), note: auditReport ? '各类数据合计' : noAuditNote, valueCls: 'text-sky-700 dark:text-sky-300' },
     {
       label: issueTypeMeta('CORRUPT').label,
-      value: `${formatNumber(corruptCount)} 项`,
-      note: corruptCount === 0 ? '没有发现' : '需要处理',
-      valueCls: corruptCount > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-[var(--text-primary)]',
+      value: corruptCount === null ? formatNumber(null) : `${formatNumber(corruptCount)} 项`,
+      note: corruptCount === null ? noAuditNote : corruptCount === 0 ? '没有发现' : '需要处理',
+      valueCls: corruptCount !== null && corruptCount > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-[var(--text-primary)]',
     },
     {
       label: issueTypeMeta('INCOMPLETE').label,
-      value: `${formatNumber(incompleteCount)} 项`,
-      note: '缺报价、缺日线、缺财报等',
-      valueCls: incompleteCount > 0 ? 'text-amber-700 dark:text-amber-300' : 'text-[var(--text-primary)]',
+      value: incompleteCount === null ? formatNumber(null) : `${formatNumber(incompleteCount)} 项`,
+      note: incompleteCount === null ? noAuditNote : '缺报价、缺日线、缺财报等',
+      valueCls: incompleteCount !== null && incompleteCount > 0 ? 'text-amber-700 dark:text-amber-300' : 'text-[var(--text-primary)]',
     },
     {
       label: '决策账本',
       value: ledger ? (ledger.integrity_valid ? '验签通过' : '验签未通过') : '—',
       note: ledger
         ? `${formatNumber(ledger.total_predictions)} 笔记录，其中可核实 ${formatNumber(ledger.verifiable_predictions)} 笔`
-        : '暂无账本统计',
+        : overviewError ? '账本统计没有读到' : '暂无账本统计',
       valueCls: ledger && !ledger.integrity_valid ? 'text-rose-600 dark:text-rose-400' : 'text-cyan-700 dark:text-cyan-300',
       title: '可核实：记账时附有行情出处、可回查当日基准价的记录。其余为早期记录，缺少出处，只保留不删除',
     },
@@ -350,7 +365,7 @@ export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: Compli
             ]
           : []),
         { text: `本地数据库${healthData.workspace_db_ok ? '正常' : '无法访问'}`, alert: !healthData.workspace_db_ok },
-        { text: `自动调度${healthData.scheduler_alive ? '运行中' : '未运行'}` },
+        { text: schedulerChipText(healthData) },
         ...(healthData.scheduler_heartbeat
           ? [
               {
@@ -366,64 +381,61 @@ export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: Compli
 
   return (
     <div className="p-4 md:p-6 max-w-[1600px] mx-auto space-y-6">
-      <div className="ice-panel rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4" data-testid="audit-header">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-xl font-black text-[var(--text-primary)] tracking-tight flex items-center gap-2">
-              <span className="p-1.5 rounded-lg bg-sky-100/80 dark:bg-sky-900/50 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-sky-500/30">
-                <ShieldCheckIcon className="w-5 h-5" />
+      <LoadErrorNotice message={auditError} subject="审计结果" hasStaleData={Boolean(auditReport)} onRetry={() => setReloadTick((n) => n + 1)} />
+      <LoadErrorNotice message={overviewError} subject="账本与运行概况" hasStaleData={Boolean(settings)} onRetry={() => setReloadTick((n) => n + 1)} />
+      <PageHeader
+        testId="audit-header"
+        icon={<ShieldCheckIcon />}
+        title="数据质量审计"
+        badges={
+          auditReport ? (
+            <span className={`text-xs px-2 py-0.5 rounded-full font-bold border ${overall.cls}`} data-testid="audit-overall-status">
+              {overall.label}
+            </span>
+          ) : undefined
+        }
+        description="检查各页面实际使用的数据：数值是否有效、是否过期、是否齐全、三表是否配平、决策账本是否被改动。"
+        actions={
+          <>
+            {lastAuditTime && <span className="text-xs text-[var(--text-muted)]">上次审计：{lastAuditTime}</span>}
+            <button
+              type="button"
+              disabled={runningAudit}
+              onClick={() => void handleRunFullAudit()}
+              className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white text-xs font-bold shadow-xs transition-all cursor-pointer disabled:opacity-60 flex items-center gap-1.5"
+            >
+              {runningAudit ? <RefreshIcon className="w-3.5 h-3.5 animate-spin" /> : <ZapIcon className="w-3.5 h-3.5" />}
+              <span>{runningAudit ? '审计中…' : '重新审计'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={verifyingLedger}
+              onClick={() => void handleVerifyLedger()}
+              className="px-3 py-1.5 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] hover:bg-sky-50 dark:hover:bg-sky-900/30 text-[var(--text-primary)] text-xs font-semibold shadow-2xs cursor-pointer disabled:opacity-60 flex items-center gap-1.5"
+            >
+              <ShieldCheckIcon className={`w-3.5 h-3.5 ${verifyingLedger ? 'animate-spin text-sky-500' : 'text-sky-600 dark:text-sky-400'}`} />
+              <span>{verifyingLedger ? '验签中…' : '账本验签'}</span>
+            </button>
+          </>
+        }
+      >
+        {serviceFacts.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="audit-service-facts">
+            {serviceFacts.map((fact) => (
+              <span
+                key={fact.text}
+                className={`px-2 py-0.5 rounded border ${
+                  fact.alert
+                    ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-semibold'
+                    : 'bg-[var(--bg-card)] border-[var(--border-color)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {fact.text}
               </span>
-              数据质量审计
-            </h1>
-            {auditReport && (
-              <span className={`text-xs px-2.5 py-0.5 rounded-full font-bold border ${overall.cls}`} data-testid="audit-overall-status">
-                {overall.label}
-              </span>
-            )}
+            ))}
           </div>
-          <p className="text-xs text-[var(--text-secondary)]">
-            检查各页面实际使用的数据：数值是否有效、是否过期、是否齐全、三表是否配平、决策账本是否被改动。
-          </p>
-          {serviceFacts.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 pt-1 text-xs" data-testid="audit-service-facts">
-              {serviceFacts.map((fact) => (
-                <span
-                  key={fact.text}
-                  className={`px-2 py-0.5 rounded border ${
-                    fact.alert
-                      ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-semibold'
-                      : 'bg-[var(--bg-card)] border-[var(--border-color)] text-[var(--text-secondary)]'
-                  }`}
-                >
-                  {fact.text}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          {lastAuditTime && <span className="text-xs text-[var(--text-muted)]">上次审计：{lastAuditTime}</span>}
-          <button
-            type="button"
-            disabled={runningAudit}
-            onClick={() => void handleRunFullAudit()}
-            className="px-4 py-2 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white text-xs font-bold shadow-md hover:shadow-lg transition-all cursor-pointer disabled:opacity-60 flex items-center gap-1.5"
-          >
-            {runningAudit ? <RefreshIcon className="w-3.5 h-3.5 animate-spin" /> : <ZapIcon className="w-3.5 h-3.5" />}
-            <span>{runningAudit ? '审计中…' : '重新审计'}</span>
-          </button>
-          <button
-            type="button"
-            disabled={verifyingLedger}
-            onClick={() => void handleVerifyLedger()}
-            className="px-3.5 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] hover:bg-sky-50 dark:hover:bg-sky-900/30 text-[var(--text-primary)] text-xs font-semibold shadow-2xs cursor-pointer disabled:opacity-60 flex items-center gap-1.5"
-          >
-            <ShieldCheckIcon className={`w-3.5 h-3.5 ${verifyingLedger ? 'animate-spin text-sky-500' : 'text-sky-600 dark:text-sky-400'}`} />
-            <span>{verifyingLedger ? '验签中…' : '账本验签'}</span>
-          </button>
-        </div>
-      </div>
+        )}
+      </PageHeader>
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3.5" data-testid="audit-summary">
         {summaryTiles.map((tile) => (
@@ -539,6 +551,7 @@ export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: Compli
           </div>
         </div>
 
+        <LoadErrorNotice message={ledgerError} subject="决策账本" hasStaleData={Boolean(ledgerData?.items?.length)} onRetry={() => void loadLedger()} />
         {ledgerData?.scorecard && <LedgerScorecardStrip scorecard={ledgerData.scorecard} />}
 
         <div className="overflow-x-auto rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)]">
@@ -563,7 +576,7 @@ export function ComplianceAuditTab({ refreshKey, onNavigateToAnalytics }: Compli
               ) : !ledgerData?.items || ledgerData.items.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-6 text-center text-[var(--text-muted)] font-sans">
-                    当前筛选条件下暂无存证记录
+                    {ledgerError && !ledgerData?.items?.length ? '决策账本没有读到，暂时无法显示' : '当前筛选条件下暂无存证记录'}
                   </td>
                 </tr>
               ) : (

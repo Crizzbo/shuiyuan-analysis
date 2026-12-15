@@ -19,6 +19,8 @@ import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 import xml.etree.ElementTree as ET
 
+from financial_core.engines.data_hygiene import data_hygiene_flag
+from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 from financial_core.engines.event_radar_engine import (
     EventRadarEngine,
     EventSeverity,
@@ -407,36 +409,21 @@ class EventRadarCollector:
             except Exception as e:
                 logger.warning("读取配置文件异常: %s", e)
 
+    # 美股各时段对应的巡检档位名（config/event_radar_sources.json 的 polling_intervals_minutes 用这些名字）
+    # 与配置缺失时的默认间隔（分钟）；其余时段（夜间、周末、休市日）一律按闭市档
+    _SESSION_POLLING = {
+        "PRE_MARKET": ("pre_market", 5),
+        "REGULAR_TRADING": ("regular_market", 15),
+        "AFTER_HOURS": ("after_hours", 30),
+    }
+    _CLOSED_POLLING = ("market_closed", 60)
+
     def determine_trading_session(self, ref_time: Optional[datetime] = None) -> Tuple[str, int]:
-        """依据美东时间与交易日历确定当前交易时段与自适应巡检频次 (分钟)."""
-        now_utc = ref_time or datetime.now(timezone.utc)
-        # 美东时间 (EDT 通常为 UTC-4，EST 为 UTC-5，此处按 UTC-4 近似)
-        edt_hour = (now_utc.hour - 4) % 24
-        edt_minute = now_utc.minute
-        weekday = now_utc.weekday()  # 0=Monday, 6=Sunday
-
+        """美股此刻所处的交易时段与对应的巡检间隔 (分钟)；时段由交易所日历作答（含夏令时、节假日、提前收盘日）."""
+        phase = ExchangeCalendarEngine.get_session_status("US", ref_time or datetime.now(timezone.utc)).session_phase
+        session_name, default_minutes = self._SESSION_POLLING.get(phase, self._CLOSED_POLLING)
         intervals = self.config.get("scheduler", {}).get("polling_intervals_minutes", {})
-        pre_m = intervals.get("pre_market", 5)
-        reg_m = intervals.get("regular_market", 15)
-        post_m = intervals.get("after_hours", 30)
-        closed_m = intervals.get("market_closed", 60)
-
-        # 周六、周日休市
-        if weekday >= 5:
-            return "market_closed", closed_m
-
-        current_minutes = edt_hour * 60 + edt_minute
-        # 盘前 Pre-Market: 04:00 - 09:30 (240 - 570 分钟)
-        if 240 <= current_minutes < 570:
-            return "pre_market", pre_m
-        # 盘中 Regular Trading: 09:30 - 16:00 (570 - 960 分钟)
-        elif 570 <= current_minutes < 960:
-            return "regular_market", reg_m
-        # 盘后 After-Hours: 16:00 - 20:00 (960 - 1200 分钟)
-        elif 960 <= current_minutes < 1200:
-            return "after_hours", post_m
-        else:
-            return "market_closed", closed_m
+        return session_name, intervals.get(session_name, default_minutes)
 
     def run_collection_cycle(
         self,
@@ -485,6 +472,7 @@ class EventRadarCollector:
         triggered_events: List[Dict[str, Any]] = []
 
         # 3. 逐条流式穿透四级漏斗
+        dedupe_by_title_time = data_hygiene_flag("dedupe_events_by_title_time")
         for raw_dict in items_to_scan:
             item = RawNewsItem(
                 id=str(raw_dict.get("id", "")),
@@ -497,6 +485,11 @@ class EventRadarCollector:
 
             # 漏斗第 1 级：SHA-256 唯一指纹幂等排重 (0 Token)
             if self.progress_mgr.is_hash_processed(item.raw_hash):
+                continue
+            # 同一篇文章经不同采集路径进来时正文摘要不同、指纹不同；同来源同发布时间同标题的已入库就跳过
+            if (dedupe_by_title_time
+                    and self.db_mgr.find_title_time_duplicate(item.title, item.published_at, item.source)):
+                self.progress_mgr.record_processed_hash(item.raw_hash)
                 continue
 
             # 漏斗第 2 级：物理去噪与实体词典命中初筛 (0 Token)

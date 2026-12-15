@@ -81,7 +81,7 @@ class TestIndustryKnowledgeContract(unittest.TestCase):
         一、测试功能与测试点:
             验证 IndustryKnowledgeManager 能将 semiconductors.json 精确解析为
             强类型 `IndustryKnowledgeProfile` 对象，且数值边界符合半导体行业特征:
-            1. 存货周转天数警戒线 dio_warning_days == 160.0 天;
+            1. 存货健康线与警戒线与 semiconductors.json 一致（2026-12-14 起由同行年报生成，见 scripts/refresh_industry_benchmarks.py）;
             2. 研发资本化率上限 rd_capitalization_max_allowed == 0.05 (5%);
             3. 大客户集中度红线 top_customer_concentration_redline == 0.25 (25%);
             4. 典型加价率 typical_markup_ratio == 1.35。
@@ -101,8 +101,11 @@ class TestIndustryKnowledgeContract(unittest.TestCase):
         self.assertIsInstance(profile, IndustryKnowledgeProfile)
         self.assertEqual(profile.industry_id, "semiconductors")
         self.assertEqual(profile.industry_name_zh, "前沿半导体与芯片硬件")
-        self.assertEqual(profile.dio_healthy_days, 95.0)
-        self.assertEqual(profile.dio_warning_days, 160.0)
+        rails = json.loads((Path(__file__).resolve().parents[1] / "data" / "industry_knowledge" / "semiconductors.json")
+                           .read_text(encoding="utf-8"))["financial_guardrails"]
+        self.assertEqual(profile.dio_healthy_days, rails["dio_healthy_days"])
+        self.assertEqual(profile.dio_warning_days, rails["dio_warning_days"])
+        self.assertLess(profile.dio_healthy_days, profile.dio_warning_days)
         self.assertEqual(profile.rd_capitalization_max_allowed, 0.05)
         self.assertEqual(profile.top_customer_concentration_redline, 0.25)
         self.assertEqual(profile.typical_markup_ratio, 1.35)

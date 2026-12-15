@@ -1,0 +1,45 @@
+{
+  "schema_version": "1.0.0",
+  "observed_at": "2026-12-14T00:00:00Z",
+  "archive_kind": "manual_browser_visible_excerpt",
+  "说明": "AI 浏览器打开 SEC 官方年报 XBRL 报表页（R*.htm）逐行抄录的可见数字，用于 config/captive_finance_debt.json（金融子公司借款与金融资产净投入）。金额单位百万美元。",
+  "sources": [
+    {
+      "cik": "0001467858",
+      "ticker": "GM",
+      "company_name": "General Motors Company",
+      "form": "10-K",
+      "accession": "0001467858-26-000013",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/1467858/000146785826000013/R5.htm",
+      "locator": "2025 财年 10-K，XBRL 报表页 R5「CONSOLIDATED BALANCE SHEETS」分部列示（Automotive / GM Financial），Dec. 31, 2025 与 Dec. 31, 2024 列",
+      "excerpts": [
+        "Automotive | Short-term debt and current portion of long-term debt (Note 13) | 656 | 2,141",
+        "Automotive | Long-term debt (Note 13) | 15,591 | 13,327",
+        "GM Financial | GM Financial receivables, net (current) | 45,266 | 46,362",
+        "GM Financial | GM Financial receivables, net (non-current) | 44,384 | 46,474",
+        "GM Financial | Short-term debt and current portion of long-term debt (Note 13) | 35,012 | 37,291",
+        "GM Financial | Long-term debt (Note 13) | $ 79,018 | $ 76,973",
+        "Cash and cash equivalents (Note 4) | $ 20,945 | $ 19,872"
+      ]
+    },
+    {
+      "cik": "0001467858",
+      "ticker": "GM",
+      "company_name": "General Motors Company",
+      "form": "10-K",
+      "accession": "0001467858-26-000013",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/1467858/000146785826000013/R7.htm",
+      "locator": "2025 财年 10-K，XBRL 报表页 R7「CONSOLIDATED STATEMENTS OF CASH FLOWS」，12 Months Ended Dec. 31, 2025 / 2024 / 2023 列",
+      "excerpts": [
+        "Net cash provided by (used in) operating activities | 26,867 | 20,129 | 20,930",
+        "Depreciation and impairment of Equipment on operating leases, net | 4,942 | 4,844 | 4,904",
+        "Expenditures for property | (9,303) | (10,830) | (10,970)",
+        "Purchases of finance receivables | (36,745) | (36,348) | (35,379)",
+        "Principal collections and recoveries on finance receivables | 35,109 | 31,784 | 28,346",
+        "Proceeds from sale of finance receivables (Note 5) | 2,005 | 0 | 0",
+        "Purchases of leased vehicles | (15,793) | (15,279) | (13,640)",
+        "Proceeds from termination of leased vehicles | 10,095 | 10,892 | 13,033"
+      ]
+    }
+  ]
+}

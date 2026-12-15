@@ -10,15 +10,15 @@
     "description_zh": "涵盖智能手机终端、PC平板、AI 算力服务器、800G/1.6T 高速光模块及精密电子制造企业。"
   },
   "economic_structure": {
-    "typical_cogs_ratio": 0.72,
+    "typical_cogs_ratio": 0.55,
     "typical_markup_ratio": 1.20,
     "capex_intensity": "中等偏高",
     "operating_leverage_exposure": "中等经营杠杆",
-    "typical_gross_margin_range": [0.15, 0.45]
+    "typical_gross_margin_range": [0.36, 0.63]
   },
   "financial_guardrails": {
-    "dio_healthy_days": 40.0,
-    "dio_warning_days": 80.0,
+    "dio_healthy_days": 86.0,
+    "dio_warning_days": 205.0,
     "rd_capitalization_max_allowed": 0.05,
     "top_customer_concentration_redline": 0.45,
     "debt_covenant_buffer_minimum_ratio": 0.15
@@ -61,5 +61,28 @@
       "渠道新品开售 1 个月内现货市场渠道批价大幅低于官方建议零售价破发折价",
       "应收账款周转天数异常拉长反映大客户单方延长供应链付款信用账期"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-14",
+    "fiscal_years": [2025, 2026],
+    "gross_margin": {
+      "verified": true,
+      "sample_n": 24,
+      "tickers": ["AAPL", "CSCO", "DELL", "ANET", "SNDK", "APH", "STX", "WDC", "SONY", "GLW", "LITE", "MSI", "KEYS", "TEL", "CIEN", "COHR", "GRMN", "P", "NTAP", "FLEX", "ROP", "JBL", "HPQ", "TDY"],
+      "median_pct": 44.9,
+      "basis_zh": "同行 24 家 2025~2026 财年年报，毛利率中间一半"
+    },
+    "inventory": {
+      "verified": true,
+      "sample_n": 24,
+      "tickers": ["AAPL", "CSCO", "DELL", "ANET", "SNDK", "APH", "STX", "WDC", "SONY", "GLW", "LITE", "MSI", "KEYS", "TEL", "CIEN", "COHR", "GRMN", "P", "NTAP", "FLEX", "ROP", "JBL", "HPQ", "TDY"],
+      "basis_zh": "同行 24 家 2025~2026 财年年报，健康线取中位数，警戒线取最慢的十分之一"
+    },
+    "cogs_ratio": {
+      "verified": true,
+      "basis_zh": "同行 24 家 2025~2026 财年年报毛利率中位数换算"
+    },
+    "hand_set_zh": "加价率、研发资本化上限、大客户集中度红线、债务契约缓冲为经验值，未经财报核对"
   }
 }

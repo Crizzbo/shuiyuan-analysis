@@ -117,6 +117,8 @@ def industry_gross_margin(pack: FactPack, rule: ReadingRule, rules: RuleBook) ->
     ind = pack.industry
     if not ind.mapped or ind.gross_margin_range is None:
         return not_applicable(rule, "这家公司还没有归入具体行业，没有可对照的行业毛利率区间")
+    if ind.gross_margin_not_applicable_reason:
+        return not_applicable(rule, f"本行业不比毛利率：{ind.gross_margin_not_applicable_reason}")
     low, high = ind.gross_margin_range
     reference = f"{ind.name}典型毛利率 {percent(low, 0)}～{percent(high, 0)}"
     cur, _, lacking, used = _take(pack, rules, ("revenue", "gross_profit"))
@@ -287,12 +289,21 @@ def net_cash(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Reading:
     cur, lacking, used, debt_basis = _position(pack, rules, ("cash", "total_debt"))
     if lacking:
         return missing(rule, lacking)
+    # 短期投资取自与现金同一期的报表（季末数齐全时用季末，否则用年报），取不到就只计现金并写明
+    snap = pack.statements.latest
+    same_period = snap.items if (snap is not None and all(k in snap.items for k in ("cash", "total_debt"))) else pack.statements.current
+    sti = same_period.get("short_term_investments")
+    liquid = cur["cash"]
+    if sti is not None:
+        liquid += float(sti)
+        used.append(InputUsed(rules.statement_items["short_term_investments"], float(sti), "money", used[0].as_of, used[0].source))
     # 合计的口径在财报摘录处统一得出；合计可能不完整时，摘录会给出得出方式，这里照登记的说明写明
-    caveats = ["只计现金及现金等价物，短期理财与有价证券未计入", rules.labels["debt_basis_notes"].get(debt_basis, "")]
-    value = cur["cash"] - cur["total_debt"]
+    caveats = ["" if sti is not None else "财报未单列短期投资，只计现金及现金等价物",
+               rules.labels["debt_basis_notes"].get(debt_basis, "")]
+    value = liquid - cur["total_debt"]
     verdict, text = (Verdict.GOOD, "账上现金多于有息负债") if value >= 0 else (Verdict.NEUTRAL, "有息负债多于账上现金")
     return computed(pack, rule, value, verdict, text, inputs=used, caveats=caveats, as_of=used[0].as_of,
-                    explanation="现金及现金等价物减有息负债，取最近一期资产负债表")
+                    explanation="现金及现金等价物加短期投资，减有息负债，取最近一期资产负债表")
 
 
 @register("recent_disclosures")

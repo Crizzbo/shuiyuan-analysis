@@ -103,6 +103,31 @@ interface ScenarioCardTheme {
 const SHARED_DISCOUNT_NOTE = '三种情景折现率相同，只改变经营结果。'
 
 
+/**
+ * 非现金流折现模式的情景说明：REIT 三情景只差资本化率（FFO 增速只是展示用），
+ * 剩余收益三情景股权成本相同、只差 ROE 路径。返回 null 时走现金流折现的说明文字。
+ */
+function modeScenarioRationale(
+  key: ScenarioCardTheme['key'],
+  sc: ValuationScenarioItem,
+  mode: string | undefined,
+  marketImplied: boolean,
+): string | null {
+  if (mode === 'REIT_FFO') {
+    const lead = key === 'conservative_floor' ? '按偏严的' : key === 'optimistic_target' ? '按偏松的' : '按基准'
+    return `${lead}资本化率 ${sc.discount_rate_pct}% 倒推 P/FFO 倍数，再乘每股 FFO。三种情景只差资本化率，FFO 增速同为 ${sc.terminal_growth_pct}%。`
+  }
+  if (mode === 'RESIDUAL_INCOME') {
+    const roes = `${sc.growth_rates_pct.join('%, ')}%`
+    if (key === 'base_fair_value') {
+      return `股权成本 ${sc.discount_rate_pct}% ${marketImplied ? '按当日市场整体隐含回报计算' : '按长期常规风险溢价计算'}，前 ${sc.growth_rates_pct.length} 年 ROE 为 ${roes}，之后向长期水平收敛，永续增速 ${sc.terminal_growth_pct}%。`
+    }
+    const tone = key === 'conservative_floor' ? '偏弱' : '偏强'
+    return `ROE 按${tone}路径推演，前 ${sc.growth_rates_pct.length} 年为 ${roes}；股权成本 ${sc.discount_rate_pct}%、永续增速 ${sc.terminal_growth_pct}%。三种情景股权成本相同，只改变 ROE。`
+  }
+  return null
+}
+
 const SCENARIO_THEMES: readonly ScenarioCardTheme[] = [
   {
     key: 'conservative_floor',
@@ -343,6 +368,7 @@ export function DcfValuationCorridorCard({
   }
 
   const isResidualIncome = activeValuation.valuation_mode === 'RESIDUAL_INCOME'
+  const isReitFfo = activeValuation.valuation_mode === 'REIT_FFO'
   const forecastHorizon = corridor.base_fair_value.growth_rates_pct.length || 5
   const marketImplied = wacc?.erp_basis === 'MARKET_IMPLIED'
   // 三表不是认可的官方来源（人工整理资料）：明示并弱化三情景价格；该估值不进日报推荐、不记入预测账本
@@ -372,7 +398,7 @@ export function DcfValuationCorridorCard({
             <ValuationSourceBadge analysis={analysis} isOverride={activeValuation !== analysis.automated_valuation} />
           </h3>
           <p className="text-xs text-[var(--text-muted)] mt-0.5">
-            基于 {filingVerified ? `${analysis.market === 'JP' ? 'JPX/EDINET' : 'SEC EDGAR'} 官方三表现金流` : '人工整理的三表资料'}、WACC 资本成本与{' '}
+            基于 {filingVerified ? `${analysis.market === 'JP' ? 'JPX/EDINET' : 'SEC EDGAR'} 官方三表现金流` : '人工整理的三表资料'}、{isReitFfo ? '资本化率' : isResidualIncome ? '股权成本' : 'WACC 资本成本'}与{' '}
             {activeValuation.underlying_facts.risk_free_rate_label ||
               (analysis.market === 'JP' ? '日本财务省 10Y 日债基准' : '10Y 美债利率基准')}
           </p>
@@ -456,15 +482,17 @@ export function DcfValuationCorridorCard({
                       <p className="text-xs text-[var(--text-secondary)] leading-relaxed">{scenario.description}</p>
                       <div className="mt-2 p-2 rounded-lg bg-[var(--bg-card)]/80 border border-[var(--border-color)]/60 text-xs text-[var(--text-secondary)] leading-relaxed">
                         <span className="font-semibold text-[var(--text-primary)]">【核心参数反映情况】：</span>
-                        {theme.rationale(scenario, marketImplied)}
+                        {modeScenarioRationale(theme.key, scenario, activeValuation.valuation_mode, marketImplied) ?? theme.rationale(scenario, marketImplied)}
                       </div>
                       <div className="mt-2.5 pt-1.5 border-t border-[var(--border-color)]/40 text-xs text-[var(--text-muted)] font-mono space-y-0.5">
                         <div>
-                          {isResidualIncome ? 'Ke' : '折现率'}: {scenario.discount_rate_pct}% | 永续: {scenario.terminal_growth_pct}%
+                          {isReitFfo ? '资本化率' : isResidualIncome ? 'Ke' : '折现率'}: {scenario.discount_rate_pct}% | {isReitFfo ? 'FFO 增速' : '永续'}: {scenario.terminal_growth_pct}%
                         </div>
-                        <div>
-                          前 {scenario.growth_rates_pct.length} 年预测: {scenario.growth_rates_pct.join('%, ')}%
-                        </div>
+                        {!isReitFfo && (
+                          <div>
+                            前 {scenario.growth_rates_pct.length} 年{isResidualIncome ? ' ROE' : '预测'}: {scenario.growth_rates_pct.join('%, ')}%
+                          </div>
+                        )}
                       </div>
                     </InfoTooltip>
                   </div>
@@ -475,12 +503,14 @@ export function DcfValuationCorridorCard({
               </div>
 
               <div className="mt-3 pt-2.5 border-t border-[var(--border-color)] text-xs text-[var(--text-secondary)] space-y-0.5">
-                <div>{isResidualIncome ? 'Ke 股权成本' : '折现率'}：{scenario.discount_rate_pct}%</div>
+                <div>{isReitFfo ? '资本化率' : isResidualIncome ? 'Ke 股权成本' : '折现率'}：{scenario.discount_rate_pct}%</div>
                 {scenario.terminal_discount_rate_pct != null && (
                   <div>成熟期折现率：{scenario.terminal_discount_rate_pct}%</div>
                 )}
-                <div>永续增长率：{scenario.terminal_growth_pct}%</div>
-                <div>{isResidualIncome ? '预测 ROE' : '预测增长'}：{scenario.growth_rates_pct.join('%, ')}%</div>
+                <div>{isReitFfo ? 'FFO 增速' : '永续增长率'}：{scenario.terminal_growth_pct}%</div>
+                {!isReitFfo && (
+                  <div>{isResidualIncome ? '预测 ROE' : '预测增长'}：{scenario.growth_rates_pct.join('%, ')}%</div>
+                )}
                 {theme.key === 'base_fair_value' && scenario.forecast && scenario.forecast.length > 0 && (
                   <details className="mt-1.5 text-xs">
                     <summary className="cursor-pointer text-sky-700 dark:text-sky-300 hover:text-sky-900 dark:hover:text-sky-100 font-medium">
@@ -535,17 +565,20 @@ export function DcfValuationCorridorCard({
           <form onSubmit={(e) => onApplySensitivity(e)} className="mt-3.5 p-4 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)] space-y-3.5">
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3 text-xs">
               <label className="flex flex-col gap-1">
-                <span className="text-[var(--text-secondary)] font-medium">基准折现率 WACC (%)</span>
+                <span className="text-[var(--text-secondary)] font-medium">{isReitFfo ? '基准资本化率 (%)' : isResidualIncome ? '股权成本 Ke (%)' : '基准折现率 WACC (%)'}</span>
                 <input type="number" step="0.1" min="3" max="25" value={customDiscountRate} onChange={(e) => setCustomDiscountRate(Number(e.target.value))} className="rounded border border-[var(--border-color)] bg-[var(--surface-color)] px-2.5 py-1 text-xs text-[var(--text-primary)]" />
               </label>
               <label className="flex flex-col gap-1">
-                <span className="text-[var(--text-secondary)] font-medium">永续增长率 (%)</span>
+                <span className="text-[var(--text-secondary)] font-medium">{isReitFfo ? 'FFO 增速 (%)' : '永续增长率 (%)'}</span>
                 <input type="number" step="0.1" min="0.5" max="5" value={customTerminalGrowth} onChange={(e) => setCustomTerminalGrowth(Number(e.target.value))} className="rounded border border-[var(--border-color)] bg-[var(--surface-color)] px-2.5 py-1 text-xs text-[var(--text-primary)]" />
               </label>
-              <label className="flex flex-col gap-1">
-                <span className="text-[var(--text-secondary)] font-medium">前 {forecastHorizon} 年逐年增长率 (%)</span>
-                <input type="text" value={customGrowthRates} onChange={(e) => setCustomGrowthRates(e.target.value)} placeholder="例如: 18, 14, 10, 8, 6" className="rounded border border-[var(--border-color)] bg-[var(--surface-color)] px-2.5 py-1 text-xs text-[var(--text-primary)]" />
-              </label>
+              {/* REIT 模型不用逐年序列，输入框不显示，免得改了没反应 */}
+              {!isReitFfo && (
+                <label className="flex flex-col gap-1">
+                  <span className="text-[var(--text-secondary)] font-medium">前 {forecastHorizon} 年{isResidualIncome ? '逐年 ROE' : '逐年增长率'} (%)</span>
+                  <input type="text" value={customGrowthRates} onChange={(e) => setCustomGrowthRates(e.target.value)} placeholder={isResidualIncome ? '例如: 12, 11.5, 11, 10.5, 10' : '例如: 18, 14, 10, 8, 6'} className="rounded border border-[var(--border-color)] bg-[var(--surface-color)] px-2.5 py-1 text-xs text-[var(--text-primary)]" />
+                </label>
+              )}
               <label className="flex flex-col gap-1">
                 <span className="text-[var(--text-secondary)] font-medium">标的 Beta 系数</span>
                 <input type="number" step="0.01" min="0.5" max="3" value={customBeta} onChange={(e) => setCustomBeta(Number(e.target.value))} className="rounded border border-[var(--border-color)] bg-[var(--surface-color)] px-2.5 py-1 text-xs text-[var(--text-primary)]" />
@@ -611,7 +644,7 @@ export function DcfValuationCorridorCard({
                 <span className="font-mono">{wacc.equity_risk_premium_pct}%</span>
               </div>
             )}
-            {wacc?.long_run_wacc_pct != null && (
+            {wacc?.long_run_wacc_pct != null && !isResidualIncome && !isReitFfo && (
               <div className="flex items-center justify-between">
                 <span className="text-[var(--text-secondary)]">长期常规资本成本（保守底价用）</span>
                 <span className="font-mono">{wacc.long_run_wacc_pct}%</span>

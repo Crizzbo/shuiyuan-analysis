@@ -1,0 +1,28 @@
+{
+  "version": "2026-12-14.1",
+  "说明": "成交额流动性门槛，按市场各用本币。日股门槛由美股门槛按 1 美元约 150 日元换算后写在这里，汇率大幅变化时一起调整。Amihud 比率按每百万本币成交额计算，所以日股的比率门槛同样除以 150。下单金额按美元给出，日股乘以 usd_to_local 换成日元。",
+  "markets": {
+    "US": {
+      "currency": "USD",
+      "usd_to_local": 1.0,
+      "min_avg_daily_turnover": 1000000.0,
+      "max_amihud": 5.0,
+      "tiers": [
+        {"tier": "MEGA_LIQUID", "min_avg_daily_turnover": 100000000.0, "max_amihud": 0.05},
+        {"tier": "LARGE_CAP", "min_avg_daily_turnover": 20000000.0, "max_amihud": 0.2},
+        {"tier": "MID_CAP", "min_avg_daily_turnover": 3000000.0, "max_amihud": 1.0}
+      ]
+    },
+    "JP": {
+      "currency": "JPY",
+      "usd_to_local": 150.0,
+      "min_avg_daily_turnover": 150000000.0,
+      "max_amihud": 0.0333,
+      "tiers": [
+        {"tier": "MEGA_LIQUID", "min_avg_daily_turnover": 15000000000.0, "max_amihud": 0.000333},
+        {"tier": "LARGE_CAP", "min_avg_daily_turnover": 3000000000.0, "max_amihud": 0.00133},
+        {"tier": "MID_CAP", "min_avg_daily_turnover": 450000000.0, "max_amihud": 0.00667}
+      ]
+    }
+  }
+}

@@ -90,9 +90,9 @@ const UNIFIED_PIPELINES: UnifiedPipelineDef[] = [
   {
     id: 'SCREENING_PIPELINE',
     name: '趋势宽度扫描与主升浪高胜率买点初筛',
-    tag: 'SEPA&VCP 选股池',
+    tag: '趋势选股池',
     iconKey: 'chart',
-    description: '基于历史交易日 K 线与量价结构，全自动甄选处于机构主力建仓拉升的第二阶段主升浪、且波动收窄 (VCP) 临近突破的高胜率个股。',
+    description: '按历史日线的价格与成交量，筛出处于上升阶段、波动逐步收窄、临近突破位的股票。',
     primaryTaskId: 'STOCK_SCREENING',
     subTaskIds: ['US_DAILY', 'JP_DAILY', 'STOCK_SCREENING'],
     recommendedSchedule: '美股 08:00 / 日股 07:30 / 盘后更新',
@@ -102,7 +102,7 @@ const UNIFIED_PIPELINES: UnifiedPipelineDef[] = [
     name: '官方财报防伪审查与买方深度估值引擎',
     tag: '安全边际与内在价值',
     iconKey: 'shield',
-    description: '核验官方原始财务报表勾稽平衡，排查财务粉饰风险 (Beneish M-Score)，自动运行多阶段 DCF 与反向折现估值走廊，确立买入安全边际。',
+    description: '核对官方财报三张报表是否平衡，排查财务造假风险，按现金流折现估算合理价值区间和买入安全边际。',
     primaryTaskId: 'FINANCE_CALC',
     subTaskIds: ['FINANCE_CALC', 'LOCAL_AUDIT', 'INCREMENTAL_COLLECT', 'STOCK_DOSSIER_COLLECT'],
     recommendedSchedule: '每日开盘前核算 · 动态微调',
@@ -114,12 +114,12 @@ const TASK_USER_FACING_MAP: Record<string, { title: string; desc: string }> = {
   FULL_UNIVERSE_COLLECT: { title: '美日全市场万家标的行情同步', desc: '全量同步近 1.5 万家上市公司最新收盘底账' },
   US_CLOSE: { title: '美股全盘收盘价与估值校准', desc: '收盘价公布后采集美股全名录收盘价，再更新市场校准与重点个股估值' },
   JP_CLOSE: { title: '日股全盘收盘价与估值校准', desc: '东证收盘价公布后采集全名录收盘价，再更新市场校准与重点个股估值' },
-  US_DAILY: { title: '美股收盘日线抽取与时序平账', desc: '抽取并校验美股全量历史 OHLCV 日 K 线' },
-  JP_DAILY: { title: '日股收盘日线抽取与时序平账', desc: '抽取并校验日股全量历史 OHLCV 日 K 线' },
+  US_DAILY: { title: '美股收盘日线抽取与时序平账', desc: '取回并核对美股全部历史日线' },
+  JP_DAILY: { title: '日股收盘日线抽取与时序平账', desc: '取回并核对日股全部历史日线' },
   OFFICIAL_NEWS: { title: '官方公告与突发投资情报提炼', desc: '解析 SEC、东证与美联储披露中的微观商业实质' },
-  STOCK_SCREENING: { title: '全市场主升浪形态与买点发现', desc: '扫描 SEPA 趋势模板与 VCP 收缩临界候选' },
+  STOCK_SCREENING: { title: '全市场主升浪形态与买点发现', desc: '扫描趋势形态与波动收窄、临近突破的候选股' },
   INDICATOR_UPDATE: { title: '宏观基准利率与市场宽度走廊', desc: '测算美债收益率、利差与全市场均线分布' },
-  FINANCE_CALC: { title: '官方三表财务指标与24大量化模型', desc: '核算多阶段DCF、杜邦拆解与资本成本WACC' },
+  FINANCE_CALC: { title: '官方三表财务指标与24大量化模型', desc: '按现金流折现估值，拆解净资产收益率，计算资金机会成本' },
   LOCAL_AUDIT: { title: '本地财报刚性平账与决策账本验签', desc: '执行资产负债表平衡检验与历史预测存证' },
   INCREMENTAL_COLLECT: { title: '官方监管缺失财报定向补数', desc: '扫描缺失 10-K 或日线的标的并建立补数队列' },
   STOCK_DOSSIER_COLLECT: { title: '指定重点标的全维度深度研报生产', desc: '一键拉取并生成指定标的深度档案' },
@@ -436,7 +436,7 @@ export function ProductionTaskMatrix({
                             type="button"
                             onClick={() => onNavigateToLogsRun(run.run_id)}
                             className="text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
-                            title="跳转到系统日志检索该 Run ID 详细输出"
+                            title="到系统日志查看这次运行的详细记录"
                           >
                             Run ID: {run.run_id.slice(0, 8)} (看日志 &gt;)
                           </button>

@@ -1,17 +1,17 @@
 # -*- coding: utf-8 -*-
-"""24 大专业量化金融模型多参数结构化解读与业务推演引擎 (model_parameter_interpreter.py).
+"""25 项模型的参数解读入口 (model_parameter_interpreter.py).
 
-严格遵循《AGENTS.md》与《CLAUDE.md》：
-1. 彻底杜绝单个孤立数值或机械打分，提供全方位多参数结构化解读；
-2. 每个模型必须包含：
-   - 顶层商业决策与投资逻辑总结 (executive_takeaway)；
-   - 关键输入事实、过程指标与结果边界的多参数解读矩阵 (parameter_interpretations，每模型 4~6 项关键参数)；
-   - 每个参数包含：参数名称、键名、当前数值、行业/市场安全基准区间、状态评级、经济学含义与传导机制、买方决策启示。
-3. 严格去工程符号化：界面与自然语言展示贴近真实商业与投资直觉。
-4. 严格边界防御与纯本地 0-Token 物理计算。
+每个模型给出：
+- 总结 (executive_takeaway)：只用模型实际输出的数值，结论随数值变化；
+- 参数解读 (parameter_interpretations)：参数名称、键名、当前数值、参考区间、状态级别、含义与启示。
+状态级别取 safe / info / warning / critical（与前端一致），判断分界统一写在
+config/model_interpretation_thresholds.json。缺失的读数显示“—”、状态为 info，不补默认数字、不下结论。
+模型输入含估算值时（details.estimated_inputs），在总结末尾说明并追加一行“估算输入”。
 """
 
 from typing import Any, Dict, List, Optional
+
+from ._model_interpretation_common import estimated_inputs_of, estimated_inputs_row
 
 
 def get_model_interpretation(
@@ -31,6 +31,12 @@ def get_model_interpretation(
             "parameter_interpretations": [],
             "core_param_reflection": "非企业实体免测隔离：请切换至上方的 ETF 成分股穿透、费率摩擦或贵金属 TIPS 实际利率定价面板。",
         }
+    if d_in.get("status") == "NOT_APPLICABLE_NON_REIT":
+        return {
+            "executive_takeaway": f"标的 {ticker} 不是不动产信托，FFO/AFFO 桥接不适用，未作测算。",
+            "parameter_interpretations": [],
+            "core_param_reflection": "不适用：仅对不动产信托计算。",
+        }
     if d_in.get("requires_filing_data") or d_in.get("requires_ohlcv_data") or d_in.get("requires_macro_rate"):
         missing = d_in.get("missing_reasons") or ["官方三表或日线序列归档"]
         missing_str = "、".join(str(x) for x in missing[:4])
@@ -47,6 +53,14 @@ def get_model_interpretation(
         d_in["_facts"] = facts
     builder = _INTERPRETATION_REGISTRY.get(model_id, _default_interpreter)
     res = builder(d_in, ticker)
+    estimated = estimated_inputs_of(d_in)
+    if estimated:
+        res["executive_takeaway"] = (
+            f"{res.get('executive_takeaway', '')}部分输入为估算（{'；'.join(estimated)}），结果仅供参考。"
+        )
+        res["parameter_interpretations"] = list(res.get("parameter_interpretations") or []) + [
+            estimated_inputs_row(estimated)
+        ]
     if "core_param_reflection" not in res:
         params = res.get("parameter_interpretations", [])
         if params:
@@ -58,7 +72,7 @@ def get_model_interpretation(
                 reflections.append(f"{p_name} ({p_val})：{p_intuition}")
             res["core_param_reflection"] = "；".join(reflections)
         else:
-            res["core_param_reflection"] = "各项数理参数均基于已核实财报与报价计算得出。"
+            res["core_param_reflection"] = "暂无参数明细。"
     return res
 
 

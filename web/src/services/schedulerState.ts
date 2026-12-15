@@ -1,4 +1,4 @@
-import type { TaskSchedulerInfo } from '../types/api'
+import type { HealthData, TaskSchedulerInfo } from '../types/api'
 
 // 调度现状的文字说明。采集中心的任务看板与首页的任务条都用这一份，不各写一套。
 
@@ -15,6 +15,14 @@ export function schedulerNotes(info?: TaskSchedulerInfo | null): string[] {
     EXECUTOR_NOTE[info.executor || ''],
     info.automatic_enabled ? '' : '自动调度总开关当前是关的，各项任务的定时设置暂不生效，任务只在手动点击时执行。',
   ].filter(Boolean)
+}
+
+/** 审计页服务状态里的一句：线程在跑不等于会定时执行，要和采集中心的“自动调度已开/已关”说法一致。 */
+export function schedulerChipText(health: Pick<HealthData, 'scheduler_alive' | 'scheduler_automatic_enabled'>): string {
+  if (!health.scheduler_alive) return '调度没有运行，任务不会执行'
+  if (health.scheduler_automatic_enabled === true) return '自动调度已开'
+  if (health.scheduler_automatic_enabled === false) return '自动调度已关，任务只在手动点击时执行'
+  return '调度在运行，自动调度开关状态未知'
 }
 
 /** 一句话现状：自动调度开没开、有几项任务在执行或排队。 */

@@ -1,0 +1,92 @@
+{
+  "version": "2026-12-13.1",
+  "说明": "25 项模型参数解读的判断分界（financial_reporting/_model_interpretation_common.py 读取并校验，解读文字与状态级别都按这里的分界判断）。比率一律写小数（0.05 即 5%），倍数与得分写原值。改动请升级 version。",
+  "merton_default": {
+    "distance_to_default": {"very_safe_above": 5.0, "safe_above": 3.0, "watch_above": 1.5},
+    "expected_default_freq": {"low_below": 0.0005, "elevated_below": 0.01},
+    "implied_asset_vol": {"typical_low": 0.20, "typical_high": 0.45}
+  },
+  "altman_z_score": {
+    "manufacturing": {"safe_above": 2.99, "distress_below": 1.81},
+    "non_manufacturing": {"safe_above": 2.60, "distress_below": 1.10},
+    "x1_working_capital_ratio": {"reference": 0.20},
+    "x2_retained_earnings_ratio": {"reference": 0.30},
+    "x3_ebit_to_assets": {"reference": 0.15},
+    "x4_market_equity_to_liabilities": {"reference": 2.0, "low_below": 1.0}
+  },
+  "beneish_m_score": {
+    "m_score": {"warning_above": -1.78},
+    "dsri": {"warning_above": 1.20},
+    "gmi": {"warning_above": 1.05},
+    "sgai": {"warning_above": 1.15},
+    "tata": {"warning_at_or_above": 0.05}
+  },
+  "amihud_liquidity": {
+    "amihud_ratio": {"very_liquid_below": 0.05, "liquid_below": 0.2, "moderate_below": 1.0},
+    "impact_penalty_bps": {"low_below": 5.0, "high_above": 25.0}
+  },
+  "garch_volatility": {
+    "unconditional_vol": {"typical_low": 0.20, "typical_high": 0.40},
+    "persistence": {"normal_low": 0.85, "normal_high": 0.98, "explosive_at_or_above": 1.0},
+    "forecast_to_long_run_ratio": {"elevated_above": 1.2, "subdued_below": 0.8}
+  },
+  "kalman_filter": {
+    "zscore": {"normal_abs_below": 1.5}
+  },
+  "black_litterman": {
+    "active_tilt": {"normal_abs_below": 0.25},
+    "weight_cap": 0.60
+  },
+  "american_option_tree": {
+    "early_exercise_premium_ratio_pct": {"notable_above": 1.0}
+  },
+  "volatility_surface_svi": {
+    "skew_25d": {"flat_below": 0.02, "normal_high": 0.10, "stressed_above": 0.12}
+  },
+  "monte_carlo_var": {
+    "prob_undervalued_pct": {"high_above": 70.0, "low_below": 30.0}
+  },
+  "sepa_vcp": {
+    "stop_loss_pct": {"typical_low": 0.06, "typical_high": 0.08}
+  },
+  "three_statement_identity": {
+    "equity_ratio": {"reference": 0.35}
+  },
+  "buffett_owner_earnings": {
+    "earnings_quality_ratio": {"good_at_or_above": 0.80, "weak_below": 0.50}
+  },
+  "multistage_dcf": {
+    "discount_rate": {"typical_low": 0.055, "typical_high": 0.13},
+    "terminal_growth": {"typical_high": 0.03}
+  },
+  "reverse_dcf": {
+    "implied_growth": {"demanding_above": 0.20}
+  },
+  "wacc": {
+    "beta": {"typical_low": 0.8, "high_above": 1.35},
+    "cost_of_equity": {"typical_low": 0.07, "typical_high": 0.14}
+  },
+  "fixed_dcf": {
+    "growth_rate": {"typical_low": 0.03, "typical_high": 0.20}
+  },
+  "multiple_valuation": {
+    "target_multiple": {"high_above": 30.0}
+  },
+  "reit_bridge": {
+    "affo_to_ffo": {"reference": 0.80}
+  },
+  "cashflow_irr": {
+    "spread_over_wacc": {"clear_above": 0.03}
+  },
+  "dupont_ratio": {
+    "roe": {"reference": 0.12},
+    "net_margin": {"reference": 0.10},
+    "asset_turnover": {"reference": 0.5},
+    "equity_multiplier": {"high_above": 2.5}
+  },
+  "portfolio_performance": {
+    "sharpe": {"good_above": 1.0, "strong_above": 2.0},
+    "sortino": {"good_above": 2.0},
+    "max_drawdown": {"deep_below": -0.25, "severe_below": -0.50}
+  }
+}

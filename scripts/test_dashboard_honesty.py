@@ -97,9 +97,12 @@ class TestScreeningFunnelAndRegimeFacts(unittest.TestCase):
 
         def fake(**kwargs):
             radar = original(**kwargs)
-            if kwargs.get("severity") == "P0,P1":
-                radar = {**radar, "events": [{"severity": "P1", "published_at_iso": today}] * 20}
-            return {**radar, "total_events": max(int(radar.get("total_events") or 0), 20)}
+            # 近七天计数在整个消息库里数（不带等级筛选），按事件本身等级 market_severity 计
+            if kwargs.get("severity") is None and int(kwargs.get("limit") or 0) >= 100000:
+                radar = {**radar, "events": [{"severity": "P0", "market_severity": "P1", "published_at_iso": today}] * 20}
+            # 消息库当天有采集，不算过期
+            return {**radar, "cycles": [{"cycle_timestamp": today}],
+                    "total_events": max(int(radar.get("total_events") or 0), 20)}
 
         self.svc._read_radar_events_and_cycles = fake
         synthesis = self.svc._build_dashboard_summary_uncached(state_key="test")["data"]["holistic_synthesis"]
@@ -221,7 +224,10 @@ class TestNoDirectionWithoutAChange(unittest.TestCase):
     def test_page_handles_missing_direction(self) -> None:
         text = (PROJECT_ROOT / "web/src/components/dashboard/MacroCompassCard.tsx").read_text(encoding="utf-8")
         self.assertNotIn("is_up ?? true", text)
-        self.assertIn("idx.is_up == null", text)
+        # 方向统一由 directionFromFlag 判断：没有涨跌读数（is_up 为空）时返回 null，不着涨跌色
+        self.assertIn("directionFromFlag(idx.is_up", text)
+        fmt = (PROJECT_ROOT / "web/src/utils/format.ts").read_text(encoding="utf-8")
+        self.assertRegex(fmt, r"export function directionFromFlag[\s\S]{0,400}isUp === null")
 
 
 if __name__ == "__main__":

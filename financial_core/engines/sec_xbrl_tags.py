@@ -3,7 +3,7 @@
 从 sec_edgar_collector 剥离的权威 XBRL 标签优先级字典，按报表精确程度降序排列。
 """
 
-from typing import Callable, NamedTuple, Optional, Tuple
+from typing import Any, Callable, Dict, NamedTuple, Optional, Sequence, Tuple
 
 REVENUE_TAGS: Tuple[str, ...] = (
     "Revenues",
@@ -47,6 +47,21 @@ COGS_BASIS_EXCL_DA = "EXCLUDING_DEPRECIATION_AND_AMORTIZATION"
 # 公司只列示毛利、不单列营业成本时，营业成本按恒等式“营业收入 − 毛利”得出（同一报告期、同一币种）
 GROSS_PROFIT_TAGS: Tuple[str, ...] = ("GrossProfit",)
 COGS_BASIS_FROM_GROSS_PROFIT = "REVENUE_MINUS_GROSS_PROFIT"
+# 出租型公司（如公寓房地产信托）的租金收入单列在租赁准则科目下，不在客户合同收入里
+CONTRACT_REVENUE_TAGS: Tuple[str, ...] = (
+    "RevenueFromContractWithCustomerExcludingAssessedTax",
+    "RevenueFromContractWithCustomerIncludingAssessedTax",
+)
+LESSOR_LEASE_INCOME_TAGS: Tuple[str, ...] = (
+    "OperatingLeaseLeaseIncome",
+    "OperatingLeasesIncomeStatementLeaseRevenue",
+)
+REVENUE_BASIS_CONTRACT_PLUS_LEASE = "CONTRACT_REVENUE_PLUS_LEASE_INCOME"
+# 本年营业成本科目停用、改报“营业成本与费用”：往年两科目同数时才视为同一行接着用（各公司含义不一，有的是全部经营费用）
+OPERATING_COSTS_SAME_LINE_TAGS: Tuple[str, ...] = ("OperatingCostsAndExpenses",)
+COGS_BASIS_SAME_LINE_OPERATING_COSTS = "SAME_LINE_REPORTED_AS_OPERATING_COSTS"
+# SEC 汇总数据只有分段成本时：营业成本取年报利润表页面摘录的分段成本合计（见 sec_filing_cost_excerpts）
+COGS_BASIS_FILING_STATEMENT_EXCERPT = "FILING_STATEMENT_EXCERPT_SEGMENT_SUM"
 
 OP_INCOME_TAGS: Tuple[str, ...] = (
     "OperatingIncomeLoss",
@@ -77,6 +92,66 @@ CAPEX_TAGS: Tuple[str, ...] = (
     "PurchaseOfPropertyPlantAndEquipmentAndIntangibleAssets",
 )
 
+# 资本开支的补充科目：上面的主科目在当期都没有数时才用，输出里注明用的是哪些科目。
+# 先看分项科目：同一份年报里这些是现金流量表上不同的行（如油气资产 + 其他固定资产），同一天有数的相加；
+# 分项都没有，再用“购建减处置”的净额科目。
+CAPEX_COMPONENT_TAGS: Tuple[str, ...] = (
+    "PaymentsToAcquireOilAndGasPropertyAndEquipment",
+    "PaymentsToAcquireOtherPropertyPlantAndEquipment",
+    "PaymentsForCapitalImprovements",
+    "PaymentsToAcquireOtherProductiveAssets",
+    "PaymentsForSoftware",
+)
+# 分项都没有时，按顺序取第一个有数的单项科目（油气开发投入、国际准则下含无形资产的购建），最后才用净额科目
+CAPEX_SINGLE_TAGS: Tuple[str, ...] = (
+    "PaymentsToAcquireMachineryAndEquipment",
+    "PaymentsToAcquireOilAndGasProperty",
+    "PaymentsToExploreAndDevelopOilAndGasProperties",
+    "PurchaseOfPropertyPlantAndEquipmentIntangibleAssetsOtherThanGoodwillInvestmentPropertyAndOtherNoncurrentAssets",
+    "PaymentsForProceedsFromProductiveAssets",
+)
+
+
+# 现金流量表的资本开支用公司自定义科目（SEC 汇总数据里没有）时，最后才用分部披露的“长期资产增加额”合计。
+# 2021 年以来 639 组两者都有的年报里，87% 与现金流量表资本开支相差不到 5%，中位数相同；
+# 它按权责发生制统计（含已购未付），个别公司偏高。开关见 config/valuation_params.json financial_basis.capex_from_segment_additions
+CAPEX_SEGMENT_ADDITIONS_TAG = "SegmentExpenditureAdditionToLongLivedAssets"
+
+
+def fallback_capex(value_of: Callable[[Tuple[str, ...]], Optional[float]],
+                   use_segment_additions: bool = False,
+                   extra_tags: Sequence[str] = ()) -> Tuple[Optional[float], Optional[str]]:
+    """主科目没有数时的资本开支：value_of(科目组) 返回同一报表日的数或 None。返回（金额，所用科目）。
+    extra_tags（config financial_basis.capex_extra_fallback_tags）排在最后，按顺序取第一个有正数的。"""
+    parts = [(tag, value_of((tag,))) for tag in CAPEX_COMPONENT_TAGS]
+    parts = [(tag, abs(v)) for tag, v in parts if v is not None]
+    if parts:
+        return sum(v for _, v in parts), "+".join(tag for tag, _ in parts)
+    for tag in CAPEX_SINGLE_TAGS:
+        v = value_of((tag,))
+        if v is not None:
+            return abs(v), tag
+    if use_segment_additions:
+        v = value_of((CAPEX_SEGMENT_ADDITIONS_TAG,))
+        if v is not None and v > 0:
+            return abs(v), CAPEX_SEGMENT_ADDITIONS_TAG
+    for tag in extra_tags:
+        v = value_of((tag,))
+        if v is not None and abs(v) > 0:
+            return abs(v), tag
+    return None, None
+
+
+def capex_extra_fallback_tags(fin_basis: Dict[str, Any]) -> Tuple[str, ...]:
+    """config financial_basis.capex_extra_fallback_tags（空表为旧做法）."""
+    return tuple(str(t) for t in (fin_basis.get("capex_extra_fallback_tags") or ()))
+
+
+def depreciation_tags(fin_basis: Dict[str, Any]) -> Tuple[str, ...]:
+    """折旧科目：固定顺序之后接 config financial_basis.depreciation_extra_tags（国际准则公司用的科目；空表为旧做法）."""
+    extra = tuple(str(t) for t in (fin_basis.get("depreciation_extra_tags") or ()) if t not in DEPRECIATION_TAGS)
+    return DEPRECIATION_TAGS + extra
+
 INTANGIBLE_CAPEX_TAGS: Tuple[str, ...] = (
     "PaymentsToAcquireIntangibleAssets",
     "PaymentsToAcquireIntangibleAssetsClassifiedAsInvestingActivities",
@@ -91,6 +166,17 @@ CASH_TAGS: Tuple[str, ...] = (
     "CashAndCashEquivalents",
     "Cash",
 )
+
+# 可随时变现的短期投资：与现金一起抵减有息负债。按顺序取第一个当期有数的科目，不跨科目相加（后两项常是第一项的细分）
+SHORT_TERM_INVESTMENT_TAGS: Tuple[str, ...] = (
+    "ShortTermInvestments",
+    "MarketableSecuritiesCurrent",
+    "AvailableForSaleSecuritiesDebtSecuritiesCurrent",
+    # 英伟达 2026 财年年报起改用此科目（此前为 MarketableSecuritiesCurrent），漏读时净现金少算 300 多亿
+    "DebtSecuritiesCurrent",
+)
+# 现金科目本身已含短期投资时（取到的就是这个科目的数），不再另加短期投资
+CASH_INCLUDING_SHORT_TERM_TAGS: Tuple[str, ...] = ("CashAndShortTermInvestments",)
 
 SHARES_TAGS: Tuple[str, ...] = (
     "WeightedAverageNumberOfDilutedSharesOutstanding",
@@ -123,6 +209,7 @@ PRETAX_INCOME_TAGS: Tuple[str, ...] = (
 
 INTEREST_EXPENSE_TAGS: Tuple[str, ...] = (
     "InterestExpense",
+    "InterestExpenseNonoperating",  # 2023 年后不少公司（AT&T、英伟达）改用这个科目列示利息费用
     "InterestExpenseDebt",
     "InterestAndDebtExpense",
 )
@@ -190,6 +277,7 @@ DEBT_BASIS_NONCURRENT_ONLY = "NONCURRENT_ONLY"                  # 只列示一�
 DEBT_BASIS_CURRENT_ONLY = "CURRENT_ONLY"                        # 只列示一年内到期部分
 DEBT_BASIS_SINGLE_INSTRUMENT = "SINGLE_INSTRUMENT"              # 只按单项债务工具列示，合计可能偏低
 DEBT_BASIS_NOT_REPORTED = "NOT_REPORTED"                        # 财报没有任何有息负债科目
+DEBT_BASIS_NONE_EVIDENT = "NONE_EVIDENT"                        # 没有有息负债科目，也没有利息费用：按没有有息负债计
 # 合计覆盖了全部有息负债的得出方式；其余方式的合计可能偏低，页面按规则表登记的说明提示
 DEBT_COMPLETE_BASES = (DEBT_BASIS_REPORTED_TOTAL, DEBT_BASIS_CURRENT_PLUS_NONCURRENT, DEBT_BASIS_LONG_PLUS_SHORT)
 DEBT_SPLIT_TOLERANCE = 0.02  # 期限拆分两项相加与合计的差在此比例以内才给出拆分（差额多为未摊销的发行费用与折价）
@@ -279,6 +367,62 @@ DEPRECIATION_TAGS: Tuple[str, ...] = (
     "DepreciationDepletionAndAmortization",
     "DepreciationAndAmortization",
     "Depreciation",
+    # 沃尔玛等现金流量表只报“折旧摊销及弃置义务增值”合计；增值部分很小，缺前三项时用它，不再当作没有折旧
+    "DepreciationAmortizationAndAccretionNet",
+)
+
+# 少数股东权益与优先股：估值时从企业价值里扣除，剩余收益模型的账面净资产只算普通股东部分（2026-12-14.17 起）
+# 归属母公司股东的净利润；年报只申报合并净利润（ProfitLoss，含少数股东）时，减去少数股东损益
+PARENT_NET_INCOME_TAGS: Tuple[str, ...] = ("NetIncomeLoss", "ProfitLossAttributableToOwnersOfParent")
+CONSOLIDATED_NET_INCOME_TAGS: Tuple[str, ...] = ("ProfitLoss",)
+MINORITY_NET_INCOME_TAGS: Tuple[str, ...] = (
+    "NetIncomeLossAttributableToNoncontrollingInterest",
+    "ProfitLossAttributableToNoncontrollingInterest",
+)
+NET_INCOME_BASIS_MINUS_MINORITY = "CONSOLIDATED_MINUS_MINORITY"
+# 年报净利润的兜底科目：上面的净利润科目在年报里都没有数时才用（BKNG 2011 年起年报只报“归属普通股股东净利润”，
+# 通常的净利润科目只出现在委托书的高管薪酬表里），输出里注明口径
+NET_INCOME_COMMON_FALLBACK_TAGS: Tuple[str, ...] = ("NetIncomeLossAvailableToCommonStockholdersBasic",)
+NET_INCOME_BASIS_COMMON_FALLBACK = "AVAILABLE_TO_COMMON_STOCKHOLDERS"
+PARENT_EQUITY_TAGS: Tuple[str, ...] = (
+    "StockholdersEquity",
+)
+MINORITY_INTEREST_TAGS: Tuple[str, ...] = (
+    "MinorityInterest",
+)
+# 优先股股息（年度流量；归属普通股的净利润 = 净利润 − 优先股股息）
+PREFERRED_DIVIDEND_TAGS: Tuple[str, ...] = (
+    "PreferredStockDividendsAndOtherAdjustments",
+    "DividendsPreferredStock",
+    "DividendsPreferredStockCash",
+    "PreferredStockDividendsIncomeStatementImpact",
+)
+PREFERRED_EQUITY_TAGS: Tuple[str, ...] = (
+    "PreferredStockValue",
+    "PreferredStockIncludingAdditionalPaidInCapital",
+    "PreferredStockValueOutstanding",
+)
+
+# 房地产信托的运营现金流（FFO，美国房地产信托协会口径）= 净利润 + 房产折旧摊销 − 出售房产收益 + 房产减值。
+# 出售收益按顺序取第一个有数的科目（信托公司处置的基本都是房产）；减值只认房产减值科目
+REAL_ESTATE_SALE_GAIN_TAGS: Tuple[str, ...] = (
+    "GainsLossesOnSalesOfInvestmentRealEstate",
+    "GainLossOnSaleOfProperties",
+    "GainLossOnDispositionOfAssets",
+    "GainLossOnDispositionOfAssets1",
+    "GainLossOnSaleOfPropertyPlantEquipment",
+)
+REAL_ESTATE_IMPAIRMENT_TAGS: Tuple[str, ...] = (
+    "ImpairmentOfRealEstate",
+)
+
+# 有限寿命无形资产摊销（主要是收购带来的客户关系、技术等）：永续期再投资上限可选加回（valuation_params.terminal_reinvestment）
+ACQUIRED_INTANGIBLE_AMORTIZATION_TAGS: Tuple[str, ...] = (
+    "AmortizationOfIntangibleAssets",
+    "FiniteLivedIntangibleAssetsAmortizationExpense",
+)
+GOODWILL_TAGS: Tuple[str, ...] = (
+    "Goodwill",
 )
 
 AR_TAGS: Tuple[str, ...] = (
@@ -341,3 +485,67 @@ LIABILITIES_AND_EQUITY_TAGS: Tuple[str, ...] = (
     "TotalEquityAndLiabilities",
     "LiabilitiesAndEquity",
 )
+
+
+def order_cost_tags_for_company(tags: Tuple[str, ...], namespaces) -> Tuple[str, ...]:
+    """同一份年报里同时申报了多个营业成本科目时，按最新年报全年数从大到小排在前面。
+
+    营业成本总额必然不小于其中任何一个分项：卡特彼勒同一份 10-K 里 CostOfGoodsAndServicesSold 只有 4900 万
+    （某一分部的小项），CostOfRevenue 才是 447 亿的总额，按固定顺序取第一个会算出 99.9% 的毛利率与 13 万天的库存周转。
+    只在两个以上科目落在同一个最新年报截止日时调整，其余情况保持原顺序。
+    """
+    latest = _latest_annual_by_tag(tags, namespaces)
+    if len(latest) < 2:
+        return tuple(tags)
+    newest_end = max(k[0] for k, _ in latest.values())
+    tied = [t for t in tags if t in latest and latest[t][0][0] == newest_end]
+    if len(tied) < 2:
+        return tuple(tags)
+    ranked = sorted(tied, key=lambda t: -latest[t][1])
+    return tuple(ranked) + tuple(t for t in tags if t not in ranked)
+
+
+def order_depreciation_tags_for_company(tags: Tuple[str, ...], namespaces, min_share_of_largest: float) -> Tuple[str, ...]:
+    """折旧摊销科目合理性检查：最新年报里排在前面的科目远小于同期另一个折旧科目时，改用大的那个。
+
+    折旧摊销合计不会小于其中任何一项。瓦莱罗 2025 年报 DepreciationAndAmortization 只申报了 6,300 万
+    （某一小项），同一年 Depreciation 23 亿、DepreciationAmortizationAndAccretionNet 31.6 亿，
+    按固定顺序取第一个会把维持性资本开支几乎算成扩张投入。只在排在前面的科目不到最大者的
+    min_share_of_largest 时调整，相差不大的保持原顺序（避免把含弃置义务增值的合计数换进来）。
+    """
+    latest = _latest_annual_by_tag(tags, namespaces)
+    if len(latest) < 2:
+        return tuple(tags)
+    newest_end = max(k[0] for k, _ in latest.values())
+    tied = [t for t in tags if t in latest and latest[t][0][0] == newest_end]
+    if len(tied) < 2:
+        return tuple(tags)
+    largest = max(tied, key=lambda t: latest[t][1])
+    if largest == tied[0] or latest[tied[0]][1] >= latest[largest][1] * min_share_of_largest:
+        return tuple(tags)
+    return (largest,) + tuple(t for t in tags if t != largest)
+
+
+def _latest_annual_by_tag(tags: Tuple[str, ...], namespaces) -> dict:
+    """各科目最新一份全年年报数：{科目: ((截止日, 提交日), 数值)}。"""
+    from datetime import date
+
+    latest = {}
+    for tag in tags:
+        for ns in namespaces or []:
+            for unit_rows in ((ns or {}).get(tag) or {}).get("units", {}).values():
+                for it in unit_rows:
+                    if it.get("form") not in ("10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A"):
+                        continue
+                    if not it.get("start") or not it.get("end") or not isinstance(it.get("val"), (int, float)):
+                        continue
+                    try:
+                        days = (date.fromisoformat(str(it["end"])[:10]) - date.fromisoformat(str(it["start"])[:10])).days
+                    except ValueError:
+                        continue
+                    if days < 300:
+                        continue
+                    key = (str(it["end"])[:10], str(it.get("filed", "")))
+                    if tag not in latest or key > latest[tag][0]:
+                        latest[tag] = (key, float(it["val"]))
+    return latest

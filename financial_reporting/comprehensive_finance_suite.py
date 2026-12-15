@@ -23,14 +23,16 @@ import sys
 import time
 from typing import Any, Dict, List, Optional
 
+from financial_core.engines.cost_of_debt import resolve_cost_of_debt
 from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
+from financial_core.engines.valuation_params import load_valuation_params
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 
-SUITE_ENGINE_VERSION = "2026.11.29-xbrl10"
+SUITE_ENGINE_VERSION = "2026.12.13-interp1"
 
 
 def _utc_now_iso() -> str:
@@ -113,7 +115,8 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
         resolve_empirical_risk_profile,
         resolve_verified_archive_quote_fallback,
     )
-    from financial_reporting.valuation_anchor import capital_inputs, corridor_anchor
+    from financial_reporting.valuation_anchor import capital_inputs, corridor_anchor, residual_income_anchor
+    from financial_core.engines.valuation_profile import resolve_valuation_profile
     from financial_reporting.watersource_terminal_service import WatersourceTerminalService
 
     clean_ticker = (ticker or "NVDA").strip().upper()
@@ -183,6 +186,11 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
     assets, equity, liabilities = nf.total_assets, nf.stockholders_equity, nf.total_liabilities
     cash, debt, shares = nf.cash, nf.total_debt, nf.diluted_shares
     raw_table = nf.normalized_table
+    # 银行、保险、托管与券商：年报多不单列资本开支，与个股估值页同样按经营现金流列示（这些公司按剩余收益估值，不用这个数）
+    suite_vp = load_valuation_params()
+    if (fcf is None and ocf is not None and suite_vp["financial_basis"].get("suite_financials_use_operating_cash_flow", True)
+            and industry_id and resolve_valuation_profile(clean_ticker, industry_id)["financial_balance_sheet"]):
+        fcf = ocf
 
     missing_reasons: List[str] = []
     if not is_valid_ticker:
@@ -198,10 +206,13 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
 
     if nf.adr_currency_blocked:
         missing_reasons.append(f"SEC 20-F/40-F 财报原币种 [{nf.adr_currency_blocked}] 与交易币种 [{expected_currency}] 不一致，已拦截混合测算")
+    if nf.adr_ratio_unregistered:
+        missing_reasons.append("境外公司在美上市证券与普通股的换股比例未登记，已拦截按股测算")
 
     has_real_filings = (
         is_valid_ticker
         and not nf.adr_currency_blocked
+        and not nf.adr_ratio_unregistered
         and rev is not None and op_inc is not None and net_inc is not None and fcf is not None
         and assets is not None and assets > 0 and equity is not None and liabilities is not None
         and cash is not None and debt is not None and shares is not None and shares > 0
@@ -222,9 +233,20 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
     is_non_corp = AssetClassClassifier.is_non_corporate_instrument(clean_ticker, identity["official_name"] or comp_name_resolved)
     emp_risk = resolve_empirical_risk_profile(svc, clean_ticker, market, preloaded_bars=ohlcv_bars)
     # 贝塔与风险溢价与个股估值同一取值规则（行业收缩贝塔；中性用市场隐含风险溢价）
+    # 税率区间、法定税率、永续增速与折现率最小间隔与个股估值同一来源（config/valuation_params.json）
+    vp = load_valuation_params()
+    vp_market = "JP" if is_jp else "US"
+    tax_lo, tax_hi = vp["cost_of_capital"]["effective_tax_rate_bounds"]
+    raw_eff_tax = nf.effective_tax_rate
+    tax_rate = (round(max(tax_lo, min(tax_hi, raw_eff_tax)), 4) if raw_eff_tax is not None
+                else vp["cost_of_capital"]["statutory_tax_rate"][vp_market])
+    tax_basis = "XBRL_EFFECTIVE" if raw_eff_tax is not None else "STATUTORY_FALLBACK"
+    pre_market_cap = (price or 0.0) * (shares or 0.0)
     choice = resolve_cost_of_capital_choice(
         svc, ticker=clean_ticker, market=market, industry_id=industry_id, quote=quote, raw_vix=raw_vix,
         preloaded_bars=ohlcv_bars,
+        debt_to_equity=max(0.0, debt or 0.0) / pre_market_cap if pre_market_cap > 0 else None,
+        tax_rate=tax_rate,
     )
     beta, beta_basis, macro_erp = choice.beta, choice.beta_basis, choice.base_erp
     # 个股页展示的那一份估值（当日快照优先）：有则无风险利率、贝塔与资本成本全部取自它，与估值区间同一口径
@@ -238,10 +260,8 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
             beta = float(page_capital["beta"])
     realized_vol_pct = emp_risk.get("realized_vol_60d_pct")
 
-    raw_eff_tax = nf.effective_tax_rate
-    tax_rate = round(max(0.05, min(0.45, raw_eff_tax)), 4) if raw_eff_tax is not None else (0.30 if is_jp else 0.21)
-    tax_basis = "XBRL_EFFECTIVE" if raw_eff_tax is not None else "STATUTORY_FALLBACK"
-    terminal_growth = 0.015 if is_jp else 0.025
+    terminal_growth = vp["discount"]["terminal_growth"][vp_market]
+    min_gap = vp["discount"]["min_gap_over_terminal_growth"]
 
     raw_rev_cagr = nf.revenue_cagr_3y
     raw_fcf_cagr = nf.fcf_cagr_3y
@@ -253,21 +273,21 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
     elif raw_fcf_cagr is not None:
         blended_cagr = raw_fcf_cagr
 
-    if blended_cagr is not None:
+    if vp["growth"].get("suite_fallback_from_base_rates") and not is_jp and raw_rev_cagr is not None:
+        # 个股页没有现金流折现估值时：与个股估值同一份历史规律表（中性情景营收路径，不含现金转化率回归），不另用一套分档
+        from financial_core.engines.valuation_corridor_builder import base_revenue_growth_path
+        growth_rates = base_revenue_growth_path(industry_id, raw_rev_cagr, terminal_growth, op_inc, rev, vp)
+        growth_basis = "OFFICIAL_BASE_RATES"
+    elif blended_cagr is not None:
         g1 = round(max(0.02, min(0.28, blended_cagr)), 4)
         g2 = round(max(terminal_growth + 0.005, g1 * 0.78 + terminal_growth * 0.22), 4)
         g3 = round(max(terminal_growth + 0.005, g1 * 0.58 + terminal_growth * 0.42), 4)
         growth_rates = [g1, g2, g3]
         growth_basis = "XBRL_HISTORICAL_CAGR"
-    elif clean_ticker in ("NVDA", "AMD", "PLTR", "TSLA"):
-        growth_rates = [0.18, 0.14, 0.10]
-        growth_basis = "CURATED_TIER_FALLBACK"
-    elif clean_ticker in ("AAPL", "MSFT", "GOOGL", "META", "AVGO", "TSM", "8035", "6857"):
-        growth_rates = [0.12, 0.09, 0.06]
-        growth_basis = "CURATED_TIER_FALLBACK"
     else:
-        growth_rates = [0.08, 0.06, 0.04]
-        growth_basis = "CURATED_TIER_FALLBACK"
+        # 没有历史增速时不按代码分档给默认增速；个股页有现金流折现估值时下面会改用它的增长路径
+        growth_rates = []
+        growth_basis = "NO_HISTORICAL_GROWTH"
 
     scale = 1e6 if (has_real_filings and shares > 1e6 and abs(rev) > 1e6) else 1.0
     rev_m = (rev / scale) if rev is not None else 0.0
@@ -330,12 +350,13 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
     elif has_real_filings and has_real_price and rf_rate is not None and market_cap_m > 0:
         try:
             mr = round(rf_rate + macro_erp, 5)
-            if interest_exp_m is not None and interest_exp_m >= 0 and debt_m > 0:
-                implied_kd = interest_exp_m / debt_m
-                kd = round(max(rf_rate + 0.005, min(rf_rate + 0.08, implied_kd)), 5)
-                cost_of_debt_basis = "XBRL_INTEREST_IMPLIED"
-            else:
-                kd = round(max(rf_rate + 0.010, 0.025 if is_jp else 0.050), 5)
+            # 与估值页同一口径：报表利息率与按利息覆盖倍数查得的信用利差取较高者（financial_core/engines/cost_of_debt.py）
+            kd_res = resolve_cost_of_debt(
+                risk_free_rate=rf_rate, market="JP" if is_jp else "US", industry_id=industry_id,
+                interest_expense=interest_exp_m, debt=debt_m, operating_income=op_inc_m if op_inc is not None else None,
+            )
+            kd = kd_res.rate
+            cost_of_debt_basis = kd_res.basis
             w_res = calculate("wacc", {
                 "market_equity": market_cap_m,
                 "market_debt": max(0.0, debt_m),
@@ -351,11 +372,18 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
                 "cost_of_debt_basis": cost_of_debt_basis,
                 "growth_basis": growth_basis,
             }
-            base_wacc = round(max(terminal_growth + 0.015, float(w_res["value"])), 4)
+            base_wacc = round(max(terminal_growth + min_gap, float(w_res["value"])), 4)
         except Exception:
             base_wacc = None
 
     corridor_dcf_anchor = corridor_anchor(display_valuation, scale)
+    corridor_ri_anchor = residual_income_anchor(display_valuation)
+    # 个股页有现金流折现估值时，增长路径、永续增速与折现率全部取自它：25 项指标里的各个现金流模型与估值区间同一套
+    if corridor_dcf_anchor:
+        growth_rates = list(corridor_dcf_anchor["growth_rates"])
+        growth_basis = (wacc_detail.get("growth_basis") if page_capital else None) or "VALUATION_CORRIDOR"
+        terminal_growth = corridor_dcf_anchor["terminal_growth"]
+        base_wacc = corridor_dcf_anchor["discount_rate"]
 
     return {
         "ticker": clean_ticker,
@@ -366,6 +394,7 @@ def _extract_company_real_inputs(ticker: str, svc: Optional[Any] = None) -> Dict
         "has_real_price": has_real_price,
         "quote_basis": quote_basis_fingerprint(quotes_map, clean_ticker),
         "has_real_filings": has_real_filings,
+        "corridor_ri_anchor": corridor_ri_anchor,
         "has_real_ohlcv": has_real_ohlcv,
         "missing_reasons": missing_reasons,
         "price": price,
@@ -491,8 +520,16 @@ def run_all_25_financial_models(ticker: str = "NVDA", svc: Optional[Any] = None)
             m["parameter_interpretations"] = interp.get("parameter_interpretations", [])
             m["core_param_reflection"] = interp.get("core_param_reflection", "")
 
+    # 已核验 = 输入全部为实测值；按估算输入计算 = 算出了结果但有输入是代理变量或固定假设
     verified_count = sum(1 for m in models_results if m.get("status") == "CALCULATED_VERIFIED")
-    suite_status = "CALCULATED_VERIFIED" if verified_count >= 20 else ("PARTIAL_PENDING_FILINGS" if verified_count > 0 else "INSUFFICIENT_DATA")
+    estimated_count = sum(1 for m in models_results if m.get("status") == "CALCULATED_ESTIMATED")
+    calculated_count = verified_count + estimated_count
+    if verified_count >= 20:
+        suite_status = "CALCULATED_VERIFIED"
+    elif calculated_count >= 20:
+        suite_status = "CALCULATED_ESTIMATED"
+    else:
+        suite_status = "PARTIAL_PENDING_FILINGS" if calculated_count > 0 else "INSUFFICIENT_DATA"
     suite_summary = {
         "engine_version": SUITE_ENGINE_VERSION,
         "suite_status": suite_status,
@@ -502,6 +539,8 @@ def run_all_25_financial_models(ticker: str = "NVDA", svc: Optional[Any] = None)
         "total_models": len(models_results),
         "executed_count": len(models_results),
         "verified_count": verified_count,
+        "estimated_count": estimated_count,
+        "calculated_count": calculated_count,
         "total_execution_ms": total_time_ms,
         "categories_covered": [
             "估值走廊模型群",

@@ -117,12 +117,12 @@ class _QuotesMacroMixin:
             }
 
         if "jgb_10y" in macro:
-            official("jp_jgb_10y_yield", "日本 10Y 国债收益率 (MOF)", macro["jgb_10y"], macro["jgb_10y"].value,
+            official("jp_jgb_10y_yield", "日本 10 年期国债收益率", macro["jgb_10y"], macro["jgb_10y"].value,
                      "jgbcme.csv", "OFFICIAL_MOF_DAILY")
 
         if "pcr_total" in macro:
             pcr = macro["pcr_total"]
-            official("cboe_put_call_ratio", "Cboe 全市场期权看跌/看涨比 (PCR)", pcr, pcr.value,
+            official("cboe_put_call_ratio", "芝加哥期权交易所全市场看跌/看涨比", pcr, pcr.value,
                      "cboe/market_statistics/daily", "CBOE_OFFICIAL_DAILY")
             items["cboe_put_call_ratio"].update({
                 "raw_unit": "ratio",
@@ -279,7 +279,7 @@ class _QuotesMacroMixin:
 
         sepa_indicator = {
             "id": "SEPA_BREADTH",
-            "name_zh": "SEPA 全市场第二阶段宽度",
+            "name_zh": "全市场上升阶段股票占比",
             "value": sepa_pivots if sepa_ready else None,
             "display_value": f"枢轴 {sepa_pivots} / 观察 {sepa_watch}" if sepa_ready else "待正式初筛",
             "unit": "家",
@@ -287,7 +287,7 @@ class _QuotesMacroMixin:
             "signal_zh": f"已扫描 {sepa_scanned:,} 只归档日线，入围 {sepa_total} 只" if sepa_ready else "等待全市场日线、相对强度与形态输入",
             "data_status": "ARCHIVED_BASELINE" if sepa_ready else "EMPTY",
             "as_of": sepa_updated[:10] if sepa_ready and sepa_updated else "",
-            "source": "两段式 0-Token SEPA/VCP 初筛引擎" if sepa_ready else "正式初筛运行记录",
+            "source": "全市场趋势初筛" if sepa_ready else "正式初筛运行记录",
         }
         indicators = [
             {
@@ -340,7 +340,7 @@ class _QuotesMacroMixin:
             },
             {
                 "id": "DXY",
-                "name_zh": "美元指数 (DXY)",
+                "name_zh": "美元指数",
                 "value": dxy_q.get("price"),
                 "display_value": f"{dxy_q.get('price'):.2f}" if dxy_q.get("price") is not None else "N/A",
                 "unit": "点",
@@ -397,12 +397,12 @@ class _QuotesMacroMixin:
             pcr_eq = cboe_pcr.get("equity_pcr")
             indicators.append({
                 "id": "CBOE_PCR",
-                "name_zh": "Cboe 期权看跌/看涨比 (PCR)",
+                "name_zh": "芝加哥期权交易所看跌/看涨比",
                 "value": pcr_v,
                 "display_value": f"{pcr_v:.2f}" + (f" (Eq {float(pcr_eq):.2f})" if pcr_eq is not None else ""),
                 "unit": "x",
                 "signal": "HEDGING_ELEVATED" if pcr_v > 1.0 else ("BULLISH_FLOW" if pcr_v < 0.7 else "BALANCED"),
-                "signal_zh": f"Cboe 官方日结 ({cboe_pcr.get('period_end', '')})",
+                "signal_zh": f"芝加哥期权交易所日结（{cboe_pcr.get('period_end', '')}）",
                 "data_status": "CBOE_OFFICIAL_DAILY",
                 "as_of": cboe_pcr.get("period_end", ""),
                 "source": "Cboe Daily Market Statistics",
@@ -460,10 +460,10 @@ class _QuotesMacroMixin:
                             "display_value": f"{effr_v:.2f}%",
                             "unit": "%",
                             "signal": "ARCHIVED_MACRO",
-                            "signal_zh": f"FRED 官方归档 ({effr_rev.get('period_end', '历史')})",
+                            "signal_zh": f"美联储经济数据库归档（{effr_rev.get('period_end', '历史')}）",
                             "data_status": "ARCHIVED_BASELINE",
                             "as_of": str(effr_rev.get("period_end") or "2025-12-31"),
-                            "source": "FRED 官方经济数据归档",
+                            "source": "美联储经济数据库归档",
                         })
                     except (TypeError, ValueError):
                         pass
@@ -481,7 +481,7 @@ class _QuotesMacroMixin:
                     "signal_zh": "日本财务省官方主权无风险锚",
                     "data_status": "ARCHIVED_BASELINE",
                     "as_of": jgb_dt,
-                    "source": "日本财务省 (MOF) 官方归档",
+                    "source": "日本财务省官方归档",
                 })
                 existing_ids.add("JGB10Y")
 

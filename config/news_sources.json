@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-13.1",
+  "version": "2026-12-14.1",
   "说明": "消息来源登记表。一条消息是谁说的、能不能当事实用，全系统只查这一张表：采集摘要、事件页、个股页、晨报都从这里取。sources 按顺序匹配，写得更具体的放前面；match 的写法是“主机名”或“主机名/路径开头”，主机名按整段域名比对（sec.gov 能匹配 www.sec.gov，不会匹配 notsec.gov）。查不到的来源归入“来源未登记”，不当事实用。改动请升级 version。",
   "kinds": [
     {"id": "regulatory_filing", "label": "监管披露", "counts_as_fact": true, "verification": "Confirmed_Fact",
@@ -51,6 +51,15 @@
      "subject_ticker": "AAPL", "subject_name": "苹果"},
     {"match": "feeds.a.dj.com", "kind": "media_report", "publisher": "华尔街日报", "region": "US"}
   ],
+  "market_direction_说明": "2026-12-14.1 起（用户定）：每条消息另标一个对大盘的方向，供首页“近期消息冲击”只数坏消息和方向不明的重大消息。8-K 按披露事项的 stance：alert 记坏消息，watch 记方向不明，neutral 记例行；10-K、10-Q 与央行按日程发布的公告、纪要记例行；出口管制规则记坏消息；其余消息按标题词判断，坏消息词优先于好消息词，都不命中记方向不明。例行公告标题里出现坏消息词（如紧急、违约）仍记坏消息。这是按词判断，读不出正文里的意外，不代替人工判断",
+  "market_direction": {
+    "negative_title_patterns": ["\\bemergency\\b", "\\bunscheduled\\b", "\\bdefaults?\\b", "\\bbankrupt(?:cy)?\\b", "\\bdowngrades?d?\\b", "\\bsanctions?\\b", "\\bban(?:s|ned)?\\b", "\\bplunges?\\b", "\\bcrash(?:es)?\\b", "\\bcollapses?\\b", "\\bwarns?\\b", "\\bprofit warning\\b", "\\brecalls?\\b", "\\binvestigation\\b", "\\bsubpoena\\b", "\\bstrikes?\\b", "\\bexplosion\\b", "\\bhalts?\\b", "\\bsuspend(?:s|ed)?\\b", "\\bcuts? guidance\\b", "\\blowers? guidance\\b", "\\bmisses\\b", "\\blayoffs?\\b", "\\btariffs?\\b", "\\bexport controls?\\b", "\\bentity list\\b", "紧急", "违约", "破产", "下调", "制裁", "禁令", "暴跌", "召回", "调查", "罢工", "爆炸", "停产", "关税", "出口管制", "裁员"],
+    "positive_title_patterns": ["\\bbeats?\\b", "\\braises? guidance\\b", "\\bupgrades?d?\\b", "\\brecord (?:revenue|profit|earnings)\\b", "\\bapprov(?:al|ed|es)\\b", "\\bwins?\\b", "\\bsurges?\\b", "\\brall(?:y|ies)\\b", "超预期", "上调", "获批", "创新高"],
+    "bis_rule_title_patterns": ["\\bentity list\\b", "\\bexport administration regulations\\b", "\\bexport controls?\\b", "\\badditions? (?:of|to)\\b", "\\brevisions? to\\b", "\\bcontrols? on\\b", "\\binterim final rule\\b", "\\bfinal rule\\b"],
+    "bis_routine_title_patterns": ["\\binformation collection\\b", "\\bpaperwork\\b", "\\bcomment request\\b", "\\bsubmission for omb review\\b", "\\btechnical advisory committee\\b", "\\bmeetings?\\b", "\\bsunshine act\\b", "\\bdenial of export privileges\\b", "\\border renewing\\b"],
+    "tighten_p1": true,
+    "tighten_p1_说明": "为 true 时：出口管制公报只有规则类（实体清单、出口管理条例修订等）记重要关注，表格收集、征求意见、咨询委员会开会等例行公报降为行业动态；美联储“纪要”只有议息会议（FOMC）纪要记重要关注，其他纪要降为行业动态；日本央行官员讲话即使标题提到货币政策也按讲话记行业动态。设为 false 恢复旧做法"
+  },
   "sec_8k_items_说明": "美股临时报告（8-K）的披露事项。importance 决定它在事件页排多前；stance 决定个股页怎么看它：alert 要立即核对，watch 需关注，neutral 属例行事项。",
   "sec_8k_items": {
     "1.01": {"name": "签署重大实质性协议", "importance": "P1", "segment": "重大商业协议与合同", "stance": "neutral"},
@@ -77,7 +86,7 @@
     "5.06": {"name": "空壳公司状态变更", "importance": "P2", "segment": "壳公司与资产注入", "stance": "neutral"},
     "5.07": {"name": "股东大会提案投票表决结果", "importance": "P2", "segment": "股东大会决议", "stance": "neutral"},
     "5.08": {"name": "股东提名董事事项公告", "importance": "P2", "segment": "董事会提名与治理", "stance": "neutral"},
-    "7.01": {"name": "公平披露规则 (Reg FD) 口径业务沟通交流", "importance": "P2", "segment": "投资者关系与Reg FD", "stance": "neutral"},
+    "7.01": {"name": "按公平披露规则对外沟通", "importance": "P2", "segment": "投资者关系与公平披露", "stance": "neutral"},
     "8.01": {"name": "董事会认定的其他重大临时事项", "importance": "P2", "segment": "其他重大临时公告", "stance": "neutral"},
     "9.01": {"name": "财务报表及相关展件补充披露", "importance": "P2", "segment": "财务报表展件", "stance": "neutral"}
   }

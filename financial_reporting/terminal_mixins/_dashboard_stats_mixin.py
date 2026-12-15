@@ -15,7 +15,15 @@ from financial_core.engines.prediction_ledger import PredictionLedger
 from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from finance_tools.governance_and_pipeline.company_names import display_name
 from finance_tools.governance_and_pipeline.macro_snapshot import ARCHIVE_DB_REL, load_macro_snapshot
-from financial_reporting.market_breadth_reading import high_low_reading, load_breadth_params, ma_tier_readings
+from financial_reporting.market_regime_rules import load_regime_rules, reading_band
+from financial_reporting.market_breadth_reading import (
+    high_low_reading,
+    is_breadth_equity,
+    is_current_bar,
+    latest_session_dates,
+    load_breadth_params,
+    ma_tier_readings,
+)
 
 from ._common import (
     ROOT,
@@ -189,8 +197,22 @@ class _DashboardStatsMixin:
         all_returns: List[float] = []
         seen_tickers: set[str] = set()
 
+        # 只统计股票与基金；用日线归档里多数股票停在的那一天当“今天”，更早停更的不算
+        mkt_of = QuoteFreshnessGateway.market_of_ticker
+        last_bar_dates = {
+            tk: (bars[-1].get("date") or "")[:10]
+            for tk, (tier, bars) in ohlcv_index.items()
+            if tier == "daily_archive" and bars and is_breadth_equity(tk)
+        }
+        session_ref = latest_session_dates(last_bar_dates, mkt_of)
+
+        def _current(tk: str) -> bool:
+            clean = tk.removesuffix(".T")
+            day = last_bar_dates.get(tk) or last_bar_dates.get(clean)
+            return is_current_bar(clean, day, session_ref, mkt_of)
+
         for tk, q in quotes_map.items():
-            if not q.get("is_valid"):
+            if not q.get("is_valid") or not is_breadth_equity(tk):
                 continue
             p = q.get("price")
             prev_c = q.get("previous_close")
@@ -201,7 +223,7 @@ class _DashboardStatsMixin:
                 ret = round(((p - prev_c) / prev_c) * 100.0, 2)
             else:
                 entry = ohlcv_index.get(tk) or ohlcv_index.get(tk.removesuffix(".T"))
-                if entry and len(entry[1]) >= 2 and entry[1][-2]["close"] > 0:
+                if entry and len(entry[1]) >= 2 and entry[1][-2]["close"] > 0 and _current(tk):
                     ret = round(((entry[1][-1]["close"] - entry[1][-2]["close"]) / entry[1][-2]["close"]) * 100.0, 2)
                 else:
                     continue
@@ -218,7 +240,7 @@ class _DashboardStatsMixin:
         for tk, (tier, bars) in ohlcv_index.items():
             if tk in seen_tickers or tier != "daily_archive" or len(bars) < 2:
                 continue
-            if tk.startswith("^") or tk.endswith(".T") or tk in ("DGS10", "EFFR", "USDJPY"):
+            if tk.endswith(".T") or not is_breadth_equity(tk) or not _current(tk):
                 continue
             c_prev, c_last = bars[-2]["close"], bars[-1]["close"]
             if c_prev <= 0 or not (0.4 <= (c_last / c_prev) <= 2.5):
@@ -234,7 +256,8 @@ class _DashboardStatsMixin:
         def _calc_breadth(rets: List[float], base_total: int = 10450) -> Dict[str, Any]:
             if not rets:
                 return {
-                    "advancers": 0, "decliners": 0, "unchanged": 0, "total": base_total,
+                    # 没有样本：统计家数为 0，全市场家数另放 universe_total，不把它写成“统计了 N 家”
+                    "advancers": 0, "decliners": 0, "unchanged": 0, "total": 0, "universe_total": base_total,
                     # 没有样本就如实标“暂无样本”，不再默认成“涨跌各半、多空均衡”
                     "ad_ratio": None, "advancers_pct": 0.0, "decliners_pct": 0.0,
                     "regime": "暂无样本 · 等待行情", "median_return_pct": "暂无",
@@ -248,7 +271,8 @@ class _DashboardStatsMixin:
             dec_p = round((dec / tot) * 100.0, 1)
             med = sorted(rets)[len(rets) // 2]
             med_str = f"+{med:.2f}%" if med >= 0 else f"{med:.2f}%"
-            regime = "多头主导 · 结构性分化扩散" if ad_r >= 1.5 else ("空头防御 · 震荡整理" if ad_r <= 0.7 else "多空均衡 · 结构轮动")
+            # 涨跌家数比的分档与大盘综合研判同一组分界（config/market_regime_rules.json 的 us_ad）
+            regime = str(reading_band(load_regime_rules(), "us_ad", ad_r)["label"])
             return {
                 "advancers": adv,
                 "decliners": dec,
@@ -286,7 +310,7 @@ class _DashboardStatsMixin:
         new_highs_52w = 0
         new_lows_52w = 0
         for tk, (tier, bars) in ohlcv_index.items():
-            if tier != "daily_archive" or tk.startswith("^") or tk.endswith(".T") or tk in ("DGS10", "EFFR", "USDJPY"):
+            if tier != "daily_archive" or tk.endswith(".T") or not is_breadth_equity(tk) or not _current(tk):
                 continue
             s_flag = summary_flags.get(tk)
             if s_flag and isinstance(s_flag.get("ma_flags"), dict):
@@ -401,13 +425,24 @@ class _DashboardStatsMixin:
         })
         all_items = getattr(self, "_universe_cache", None) or []
         scanned_meta = int(qualified_meta.get("scanned_universe_count") or 0)
-        tot_screened = max(scanned_meta, len(all_items) if all_items else archived_equity_total)
-        stage2_total = len(watchlists) + len(pivots)
-        stage1_count = max(int(ma_above.get(200, 0)), stage2_total)
-        stage2_count = stage2_total
-        rs80_count = sum(1 for row in (watchlists + pivots) if (row.get("rs_rank") or 0) >= 80)
-        stage3_count = min(stage2_count, max(len(pivots), rs80_count))
-        stage4_count = len(pivots)
+        # 漏斗各层只取同一次筛选的结果（筛选结果里的 funnel），不再拿全市场均线统计、名单长度拼凑
+        funnel_meta = qualified_meta.get("funnel") if isinstance(qualified_meta.get("funnel"), dict) else None
+        from financial_core.engines.market_adaptive_params import SepaAdaptiveParams
+        rs_threshold = float((funnel_meta or {}).get("rs_threshold") or SepaAdaptiveParams().num_min_rs_rank)
+        qualified_rows = watchlists + pivots
+        if funnel_meta:
+            tot_screened = int(funnel_meta.get("scanned") or 0)
+            stage1_count: Optional[int] = int(funnel_meta.get("above_ma200") or 0)
+            stage2_count = int(funnel_meta.get("trend_template") or 0)
+            stage3_count = int(funnel_meta.get("rs_pass") or 0)
+            stage4_count = int(funnel_meta.get("pivot_ready") or 0)
+        else:
+            # 旧版筛选结果没有分层计数：能从名单算的照算，站上 200 日线这一层没有同批数据就不给数
+            tot_screened = scanned_meta or (len(all_items) if all_items else archived_equity_total)
+            stage1_count = None
+            stage2_count = len(qualified_rows)
+            stage3_count = sum(1 for row in qualified_rows if (row.get("rs_rank") or 0) >= rs_threshold)
+            stage4_count = sum(1 for row in pivots if (row.get("rs_rank") or 0) >= rs_threshold)
 
         top_candidates = []
         ordered_pivots = [c for c in pivots if c.get("asset_category", "Growth_Equity") == "Growth_Equity"] + [
@@ -459,7 +494,7 @@ class _DashboardStatsMixin:
                 "chg_pct": ("—" if c_ret is None else (f"+{c_ret:.2f}%" if c_ret >= 0 else f"{c_ret:.2f}%")),
                 "vcp_contraction_stages": vcp_stages,
                 "pivot_price": piv_str,
-                "catalyst_driver": f"{vcp_raw or 'VCP收敛'} · 距高 -{pull_pct:.1f}% · 地量 {dry_pct:.0f}%",
+                "catalyst_driver": f"{f'波动收窄 {vcp_stages} 次' if vcp_stages else '波动收窄'} · 距一年高点 -{pull_pct:.1f}% · 成交量缩至均量的 {dry_pct:.0f}%",
             })
 
         # 动态情绪四联卡 (仅使用真实可观测数据：真实 OHLCV 量能倍率；未接入源如实披露)
@@ -479,7 +514,7 @@ class _DashboardStatsMixin:
         real_vol_ratios: List[float] = []
         for sym_k, sf in summary_flags.items():
             clean_s = sym_k[:-2] if sym_k.endswith(".T") else sym_k
-            if clean_s in seen_vol_syms or clean_s.startswith("^") or clean_s in ("DGS10", "EFFR", "USDJPY"):
+            if clean_s in seen_vol_syms or not is_breadth_equity(clean_s) or not _current(clean_s):
                 continue
             vr = sf.get("vol_ratio")
             if isinstance(vr, (int, float)) and math.isfinite(vr) and vr > 0:
@@ -488,16 +523,16 @@ class _DashboardStatsMixin:
 
         vol_exp_ratio = round(sum(real_vol_ratios) / len(real_vol_ratios), 2) if len(real_vol_ratios) >= 5 else None
         if vol_exp_ratio is None:
-            vol_verdict = "待补全OHLCV成交量"
+            vol_verdict = "待补齐日线成交量"
             vol_status = "PENDING_VOLUME"
         elif vol_exp_ratio >= 1.15:
-            vol_verdict = "温和放量进攻 (基于真实OHLCV)"
+            vol_verdict = "温和放量（按已归档日线计算）"
             vol_status = "EXPANSION_HEALTHY"
         elif vol_exp_ratio <= 0.85:
-            vol_verdict = "缩量整固蓄势 (基于真实OHLCV)"
+            vol_verdict = "缩量整理（按已归档日线计算）"
             vol_status = "CONTRACTION_BASE"
         else:
-            vol_verdict = "量能均衡平稳 (基于真实OHLCV)"
+            vol_verdict = "量能平稳（按已归档日线计算）"
             vol_status = "BALANCED_VOLUME"
 
         macro = load_macro_snapshot(self.root / ARCHIVE_DB_REL)
@@ -513,24 +548,24 @@ class _DashboardStatsMixin:
                 if pcr_val >= 1.0
                 else ("看涨期权主导交易 (偏积极)" if pcr_val < 0.70 else "多空对冲均衡运行")
             )
-            pcr_status_zh = "Cboe 日度实测"
+            pcr_status_zh = "交易所每日公布"
             eq_txt = f"个股 {float(pcr_eq):.2f}" if isinstance(pcr_eq, (int, float)) else ""
             idx_txt = f"指数 {float(pcr_idx):.2f}" if isinstance(pcr_idx, (int, float)) else ""
             sep_txt = " / ".join(x for x in (eq_txt, idx_txt) if x)
             pcr_sub = f"{sep_txt} ({pcr_dt})" if sep_txt else f"交易日 {pcr_dt}"
             pcr_color = "text-amber-500" if pcr_val >= 1.0 else ("text-emerald-500" if pcr_val < 0.70 else "text-[#3987e5]")
             pcr_detail = (
-                f"直接抓取 Cboe Global Markets 每日市场统计真实期权成交量 (交易日 {pcr_dt}，Total PCR {pcr_val:.2f}"
+                f"取自芝加哥期权交易所每日公布的期权成交统计（交易日 {pcr_dt}，全市场 {pcr_val:.2f}"
                 + (f"，{sep_txt}" if sep_txt else "")
-                + ")，绝不以 VIX 线性近似拟合。"
+                + "），不用恐慌指数推算的近似值。"
             )
         else:
             pcr_status = "PENDING_SOURCE"
-            pcr_signal = "待接入期权链/CBOE PCR 源"
+            pcr_signal = "未接入期权数据"
             pcr_status_zh = "待接入源"
-            pcr_sub = "未接入 CBOE/期权链源"
+            pcr_sub = "未接入期权数据"
             pcr_color = "text-slate-500"
-            pcr_detail = "本终端严格拒绝使用 VIX 线性近似充当期权成交看跌/看涨比，需接入真实 CBOE 或交易所期权汇总源后展示。"
+            pcr_detail = "需要交易所的期权看跌/看涨成交汇总数据，系统未接入，不用近似值代替。"
         inflow_str = "—"
 
         return {
@@ -554,6 +589,7 @@ class _DashboardStatsMixin:
                 "stage_2_trend_aligned": stage2_count,
                 "stage_3_near_high": stage3_count,
                 "stage_4_vcp_candidates": stage4_count,
+                "rs_threshold": rs_threshold,
                 "top_candidates": top_candidates,
             },
             "capital_and_sentiment": {
@@ -586,7 +622,7 @@ class _DashboardStatsMixin:
                     },
                     {
                         "id": "pcr",
-                        "title": "期权看跌/看涨比 (PCR)",
+                        "title": "期权看跌/看涨比",
                         "value": f"{pcr_val:.2f}" if pcr_val is not None else "—",
                         "status": pcr_status,
                         "status_zh": pcr_status_zh,
@@ -600,20 +636,20 @@ class _DashboardStatsMixin:
                         "value": "—",
                         "status": "PENDING_SOURCE",
                         "status_zh": "待接入源",
-                        "sub": "未接入大单资金流源",
+                        "sub": "未接入席位资金数据",
                         "val_color": "text-slate-500",
-                        "detail": "交易所主力逐笔/大宗资金流向需独立 Level-2 席位数据源支持，目前不展示线性近似数字。",
+                        "detail": "机构大单与场外资金的净流向需要逐笔成交的席位数据，系统未接入，不用近似值代替。",
                     },
                     {
                         "id": "volume",
                         "title": "全盘真实量能倍率",
                         "value": f"{vol_exp_ratio:.2f}x" if vol_exp_ratio is not None else "—",
                         "status": vol_status,
-                        "status_zh": "真实 OHLCV" if vol_exp_ratio is not None else "待归档",
+                        "status_zh": "已归档日线" if vol_exp_ratio is not None else "待归档",
                         "sub": vol_verdict,
                         "val_color": "text-[var(--text-primary)]" if vol_exp_ratio is not None else "text-slate-500",
                         "detail": (
-                            f"基于本地已归档 {len(real_vol_ratios)} 只全 OHLCV 日线标的的最新成交量相对前 50 日均量真实均值。"
+                            f"用已归档日线的 {len(real_vol_ratios)} 只股票计算：最新成交量与前 50 个交易日平均成交量之比的平均值。"
                             if vol_exp_ratio is not None else "本地完整日线成交量归档样本不足 5 只，暂不推算全盘量能倍率。"
                         ),
                     },

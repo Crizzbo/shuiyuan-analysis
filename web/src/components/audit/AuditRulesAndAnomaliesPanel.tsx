@@ -101,13 +101,13 @@ export function AuditRulesAndAnomaliesPanel({
                 const status = ruleStatusMeta(rule.status)
                 return (
                   <tr key={rule.rule_id} className="hover:bg-sky-50/40 dark:hover:bg-sky-900/20 transition-colors">
-                    <td className="py-2 px-3 font-semibold text-[var(--text-primary)]">{rule.name_zh}</td>
+                    <td className="py-2 px-3 font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]">{rule.name_zh}</td>
                     <td className="py-2 px-3 text-xs font-sans">
                       <span className="px-2 py-0.5 rounded bg-[var(--surface-color)] border border-[var(--border-color)] text-[var(--text-secondary)] font-medium">
                         {dimensionNames[rule.dimension] ?? rule.dimension}
                       </span>
                     </td>
-                    <td className="py-2 px-3 text-xs text-[var(--text-secondary)]">{rule.standard}</td>
+                    <td className="py-2 px-3 text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]">{rule.standard}</td>
                     <td className="py-2 px-3 text-center">
                       <span className={`text-xs px-2 py-0.5 rounded font-bold border whitespace-nowrap ${status.cls}`}>
                         {status.label}
@@ -125,7 +125,7 @@ export function AuditRulesAndAnomaliesPanel({
                         </span>
                       )}
                     </td>
-                    <td className="py-2 px-3 text-xs text-[var(--text-secondary)] max-w-md">
+                    <td className="py-2 px-3 text-xs text-[var(--text-secondary)] max-w-md [overflow-wrap:anywhere]">
                       {rule.details}
                     </td>
                   </tr>

@@ -1,0 +1,155 @@
+{
+  "schema_version": "1.0.0",
+  "observed_at": "2026-12-14T00:00:00Z",
+  "archive_kind": "web_fetch_pdf_excerpt",
+  "说明": "美国房地产信托协会（Nareit）月报 REITWatch 2026 年 11 月号（价格日 2026-10-30）的公司表与板块平均。每行的股价 ÷ 2026 年 FFO 预测与表中市价/FFO 相差不到 0.5% 才收录（FFO 预测在表里只印两位小数）。网页抓取只读到报告前 12 万字，医疗、仓储、数据中心、通信塔等板块的公司表没读到，所以样本是写字楼、工业、零售、住宅四类里本系统已下载年报的 12 家。FFO 预测是市场一致预期，不是公司实际数。",
+  "source": {
+    "publisher": "Nareit",
+    "title": "REITWatch November 2026",
+    "source_url": "https://www.reit.com/sites/default/files/reitwatch/RW2611.pdf",
+    "price_date": "2026-10-30",
+    "columns": [
+      "ticker",
+      "name",
+      "property_sector",
+      "price_usd",
+      "ffo_per_share_2026e",
+      "ffo_per_share_2027e",
+      "price_to_ffo_2026e",
+      "price_to_ffo_2027e"
+    ]
+  },
+  "companies": [
+    {
+      "ticker": "BXP",
+      "name": "BXP Inc",
+      "property_sector": "office",
+      "price_usd": 62.8,
+      "ffo_per_share_2026e": 7.03,
+      "ffo_per_share_2027e": 7.14,
+      "price_to_ffo_2026e": 8.93,
+      "price_to_ffo_2027e": 8.79
+    },
+    {
+      "ticker": "CPT",
+      "name": "Camden Property",
+      "property_sector": "apartments",
+      "price_usd": 100.69,
+      "ffo_per_share_2026e": 6.77,
+      "ffo_per_share_2027e": 6.85,
+      "price_to_ffo_2026e": 14.88,
+      "price_to_ffo_2027e": 14.69
+    },
+    {
+      "ticker": "ESS",
+      "name": "Essex Prop Trust",
+      "property_sector": "apartments",
+      "price_usd": 264.18,
+      "ffo_per_share_2026e": 16.19,
+      "ffo_per_share_2027e": 16.69,
+      "price_to_ffo_2026e": 16.32,
+      "price_to_ffo_2027e": 15.83
+    },
+    {
+      "ticker": "FRT",
+      "name": "Federal Realty Invs",
+      "property_sector": "shopping_centers",
+      "price_usd": 110.19,
+      "ffo_per_share_2026e": 7.55,
+      "ffo_per_share_2027e": 7.95,
+      "price_to_ffo_2026e": 14.59,
+      "price_to_ffo_2027e": 13.87
+    },
+    {
+      "ticker": "INVH",
+      "name": "Invitation Homes",
+      "property_sector": "single_family",
+      "price_usd": 26.56,
+      "ffo_per_share_2026e": 1.96,
+      "ffo_per_share_2027e": 2.03,
+      "price_to_ffo_2026e": 13.53,
+      "price_to_ffo_2027e": 13.06
+    },
+    {
+      "ticker": "KIM",
+      "name": "Kimco Realty Cp",
+      "property_sector": "shopping_centers",
+      "price_usd": 24.52,
+      "ffo_per_share_2026e": 1.84,
+      "ffo_per_share_2027e": 1.92,
+      "price_to_ffo_2026e": 13.34,
+      "price_to_ffo_2027e": 12.75
+    },
+    {
+      "ticker": "MAA",
+      "name": "Mid-America Apartment Comm",
+      "property_sector": "apartments",
+      "price_usd": 117.21,
+      "ffo_per_share_2026e": 8.49,
+      "ffo_per_share_2027e": 8.54,
+      "price_to_ffo_2026e": 13.81,
+      "price_to_ffo_2027e": 13.73
+    },
+    {
+      "ticker": "O",
+      "name": "Realty Income",
+      "property_sector": "free_standing",
+      "price_usd": 56.93,
+      "ffo_per_share_2026e": 4.35,
+      "ffo_per_share_2027e": 4.53,
+      "price_to_ffo_2026e": 13.08,
+      "price_to_ffo_2027e": 12.57
+    },
+    {
+      "ticker": "PLD",
+      "name": "Prologis",
+      "property_sector": "industrial",
+      "price_usd": 127.98,
+      "ffo_per_share_2026e": 6.28,
+      "ffo_per_share_2027e": 6.62,
+      "price_to_ffo_2026e": 20.38,
+      "price_to_ffo_2027e": 19.33
+    },
+    {
+      "ticker": "REG",
+      "name": "Regency Centers",
+      "property_sector": "shopping_centers",
+      "price_usd": 74.59,
+      "ffo_per_share_2026e": 4.87,
+      "ffo_per_share_2027e": 5.09,
+      "price_to_ffo_2026e": 15.33,
+      "price_to_ffo_2027e": 14.66
+    },
+    {
+      "ticker": "SPG",
+      "name": "Simon Property Group",
+      "property_sector": "regional_malls",
+      "price_usd": 217.75,
+      "ffo_per_share_2026e": 13.11,
+      "ffo_per_share_2027e": 13.76,
+      "price_to_ffo_2026e": 16.61,
+      "price_to_ffo_2027e": 15.82
+    },
+    {
+      "ticker": "UDR",
+      "name": "UDR, Inc.",
+      "property_sector": "apartments",
+      "price_usd": 35.52,
+      "ffo_per_share_2026e": 2.53,
+      "ffo_per_share_2027e": 2.58,
+      "price_to_ffo_2026e": 14.02,
+      "price_to_ffo_2027e": 13.78
+    }
+  ],
+  "sector_averages_price_to_ffo_2026e": {
+    "office": 8.35,
+    "industrial": 14.47,
+    "shopping_centers": 13.95,
+    "regional_malls": 13.02,
+    "free_standing": 12.78,
+    "apartments": 22.61,
+    "manufactured_homes": 16.59,
+    "single_family": 8.26,
+    "diversified": 8.78
+  }
+}

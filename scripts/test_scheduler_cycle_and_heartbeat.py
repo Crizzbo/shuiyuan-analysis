@@ -168,6 +168,19 @@ class TestScheduledCycleEntry(unittest.TestCase):
         self.assertEqual(beat["mode"], "service")
         self.assertFalse(beat["stale"])
 
+    def test_health_reports_whether_automatic_schedule_is_on(self):
+        """线程在跑但总开关关着（只手动启动）时，健康信息要如实说定时不生效"""
+        from financial_reporting.watersource_terminal_service import WatersourceTerminalService
+
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
+            svc = WatersourceTerminalService()
+            svc.scheduler = TerminalScheduler(directory, None, False, handlers={t: _ok for t in TASKS})
+            self.assertIs(svc.get_health()["data"]["scheduler_automatic_enabled"], False)
+            svc.scheduler = _scheduler(directory)
+            self.assertIs(svc.get_health()["data"]["scheduler_automatic_enabled"], True)
+            svc.scheduler = None
+            self.assertIsNone(svc.get_health()["data"]["scheduler_automatic_enabled"])
+
 
 if __name__ == "__main__":
     unittest.main()
