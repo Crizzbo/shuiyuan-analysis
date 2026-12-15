@@ -516,6 +516,16 @@ class TestSchedulerWindowAndTimezones(unittest.TestCase):
         self.assertTrue(due("JP", "2027-01-04T07:30"))     # 年初第一个交易日
         self.assertFalse(due("JP", "2026-12-31T08:00"))    # 年末休业日
 
+    def test_task_description_states_the_same_window(self):
+        # 任务清单里给人看的排程说明是一句话，写着窗口的起止时刻；它要与实际窗口一致
+        from financial_reporting.task_registry import load_task_registry
+        from scripts._scheduler_config import MARKET_SESSIONS
+        registry = load_task_registry()
+        for market, (_zone, start, end) in MARKET_SESSIONS.items():
+            with self.subTest(market=market):
+                window = f"{start // 100:02d}:{start % 100:02d}–{end // 100:02d}:{end % 100:02d}"
+                self.assertIn(window, registry.get(f"{market}_DAILY").schedule)
+
     def test_every_market_names_its_timezone(self):
         for market, hours in load_market_sessions()["markets"].items():
             with self.subTest(market=market):
