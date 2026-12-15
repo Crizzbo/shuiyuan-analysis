@@ -87,7 +87,8 @@ export interface MarketQuoteItem {
   session_type?: string
   staleness_status?: string
   is_valid: boolean
-  data_status: 'FRESH' | 'PREVIOUS_CLOSE' | 'STALE_BLOCKED' | 'NOT_CONFIGURED' | string
+  // 通过时效核验的报价按所处时段取值：盘前、盘中（FRESH）、午间休市、盘后、前收盘基准；显示文字以后端给的 freshness 为准
+  data_status: 'PRE_MARKET' | 'FRESH' | 'LUNCH_BREAK' | 'AFTER_HOURS' | 'PREVIOUS_CLOSE' | 'STALE_BLOCKED' | 'NOT_CONFIGURED' | string
   freshness?: QuoteFreshness | null
   source?: string
   source_file?: string

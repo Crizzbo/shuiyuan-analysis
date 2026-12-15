@@ -26,6 +26,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from financial_reporting.quote_freshness_label import load_freshness_labels
 from financial_reporting.watersource_terminal_service import WatersourceTerminalService
 from scripts.serve_watersource_terminal import (
     WatersourceRequestHandler,
@@ -188,10 +189,12 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
 
         usdjpy = next((x for x in jp_list if x["ticker"] == "USDJPY"), None)
         self.assertIsNotNone(usdjpy)
-        self.assertIn(usdjpy["data_status"], ("FRESH", "STALE_BLOCKED", "NO_QUOTE", "PREVIOUS_CLOSE"))
+        # 通过时效核验的报价，状态取自规则表里各交易时段对应的值（盘前、盘中、午间休市、盘后、前收盘基准）
+        valid_statuses = set(load_freshness_labels()["session_statuses"].values())
+        self.assertIn(usdjpy["data_status"], valid_statuses | {"STALE_BLOCKED", "NO_QUOTE"})
         if usdjpy["data_status"] == "STALE_BLOCKED":
             self.assertFalse(usdjpy["is_valid"])
-        elif usdjpy["data_status"] in ("FRESH", "PREVIOUS_CLOSE"):
+        elif usdjpy["data_status"] in valid_statuses:
             self.assertTrue(usdjpy["is_valid"])
 
         rut = next((x for x in us_list if x["ticker"] == "RUT"), None)

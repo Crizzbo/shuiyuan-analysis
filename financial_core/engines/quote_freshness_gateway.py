@@ -458,6 +458,54 @@ class QuoteFreshnessGateway:
             message=f"时效核验通过 ({status_zh}, 采样于 {age_hours:.1f} 小时前)",
         )
 
+    # 某一时刻不在任何交易时段内（夜间、凌晨）。只在内部判断用，不作为报价状态对外输出
+    _SESSION_CLOSED = "closed"
+
+    @classmethod
+    def _clock_session(cls, local_dt: datetime, market: str) -> str:
+        """某一时刻（交易所当地时间）处在哪个交易时段；不在任何时段内返回 _SESSION_CLOSED。
+
+        “已闭市”单独用一个值表示，不与报价状态“前收盘基准”共用：两者混用时，
+        收盘后的夜间会被当成“没有进入新时段”，当天的盘中报价就一直标成盘中。
+        """
+        h = local_dt.hour + local_dt.minute / 60.0
+
+        if market == "US":
+            close_clock = ExchangeCalendarEngine.regular_close_clock(market, local_dt.date())
+            close_hour = close_clock // 100 + (close_clock % 100) / 60
+            if 4.0 <= h < 9.5:
+                return "pre_market"
+            if 9.5 <= h <= close_hour:
+                return "regular_trading"
+            if close_hour < h <= 20.0:
+                return "after_hours"
+            return cls._SESSION_CLOSED
+
+        if market == "JP":
+            # 东京市场：9:00~11:30 早盘，11:30~12:30 午休，12:30~15:30 午盘，15:30~17:00 盘后
+            if 11.5 < h < 12.5:
+                return "lunch_break"
+            if 8.0 <= h < 9.0:
+                return "pre_market"
+            if (9.0 <= h <= 11.5) or (12.5 <= h <= 15.5):
+                return "regular_trading"
+            if 15.5 < h <= 17.0:
+                return "after_hours"
+            return cls._SESSION_CLOSED
+
+        if market == "CN":
+            if 11.5 < h < 13.0:
+                return "lunch_break"
+            if 9.0 <= h < 9.5:
+                return "pre_market"
+            if (9.5 <= h <= 11.5) or (13.0 <= h <= 15.0):
+                return "regular_trading"
+            if 15.0 < h <= 15.5:
+                return "after_hours"
+            return cls._SESSION_CLOSED
+
+        return cls._SESSION_CLOSED
+
     @classmethod
     def _determine_session_status(
         cls,
@@ -467,7 +515,12 @@ class QuoteFreshnessGateway:
         orig_tz: str,
         now_dt_utc: Optional[datetime] = None,
     ) -> str:
-        """判定目标市场的具体交易时段 (私有辅助方法)."""
+        """判定一笔报价现在应标注的时段状态 (私有辅助方法).
+
+        以下情况一律是前收盘基准：报价不是交易所当地今天的；报价落在周末；采样时刻不在任何交易时段内；
+        报价所在的时段已经结束——现在处在另一个时段，或者已经闭市。
+        其余情况返回报价采样时所处的时段（盘前、盘中、午间休市、盘后）。
+        """
         if not is_today:
             return "previous_close_baseline"
 
@@ -477,52 +530,14 @@ class QuoteFreshnessGateway:
         if q_local.weekday() >= 5:
             return "previous_close_baseline"
 
-        q_h = q_local.hour + q_local.minute / 60.0
+        quote_session = cls._clock_session(q_local, market)
+        if quote_session == cls._SESSION_CLOSED:
+            return "previous_close_baseline"
+
         if now_dt_utc is not None:
             now_local = now_dt_utc.astimezone(market_tz)
-            now_h = now_local.hour + now_local.minute / 60.0
-            # 使用与采样时段相同的分类器，避免将盘前或早盘报价标为下一时段现价。
-            now_session = cls._determine_session_status(
-                now_dt_utc, True, market, orig_tz
-            )
-            quote_session = cls._determine_session_status(
-                q_dt_utc, True, market, orig_tz
-            )
-            if now_h > q_h and now_session not in (quote_session, "previous_close_baseline"):
+            # 报价所在的时段已经过去（进入下一时段或已闭市），旧时段的报价只能作为收盘基准
+            if now_local > q_local and cls._clock_session(now_local, market) != quote_session:
                 return "previous_close_baseline"
 
-        if market == "US":
-            close_clock = ExchangeCalendarEngine.regular_close_clock(market, q_local.date())
-            close_hour = close_clock // 100 + (close_clock % 100) / 60
-            if 4.0 <= q_h < 9.5:
-                return "pre_market"
-            if 9.5 <= q_h <= close_hour:
-                return "regular_trading"
-            if close_hour < q_h <= 20.0:
-                return "after_hours"
-            return "previous_close_baseline"
-
-        if market == "JP":
-            # 东京市场：9:00~11:30 早盘，11:30~12:30 午休，12:30~15:30 午盘，15:30~17:00 盘后
-            if 11.5 < q_h < 12.5:
-                return "lunch_break"
-            if 8.0 <= q_h < 9.0:
-                return "pre_market"
-            if (9.0 <= q_h <= 11.5) or (12.5 <= q_h <= 15.5):
-                return "regular_trading"
-            if 15.5 < q_h <= 17.0:
-                return "after_hours"
-            return "previous_close_baseline"
-
-        if market == "CN":
-            if 11.5 < q_h < 13.0:
-                return "lunch_break"
-            if 9.0 <= q_h < 9.5:
-                return "pre_market"
-            if (9.5 <= q_h <= 11.5) or (13.0 <= q_h <= 15.0):
-                return "regular_trading"
-            if 15.0 < q_h <= 15.5:
-                return "after_hours"
-            return "previous_close_baseline"
-
-        return "previous_close_baseline"
+        return quote_session
