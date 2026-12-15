@@ -13,6 +13,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine, load_market_sessions
+from finance_tools.governance_and_pipeline.data_readiness_tracker import DataReadinessTracker
 from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from financial_reporting.quote_freshness_label import load_freshness_labels
 from financial_reporting.terminal_mixins.dashboard_mixin import TerminalDashboardMixin
@@ -224,6 +225,152 @@ class TestOneSourceOfNames(unittest.TestCase):
         code = "\n".join(line.split("#")[0] for line in source.split('"""')[-1].splitlines())
         # 100 是把“时:分”换成整数时用的乘数，不是时刻；除此之外不应出现三四位数字
         self.assertNotRegex(code, r"\b(?!100\b)\d{3,4}\b")
+
+
+class TestLatestSession(unittest.TestCase):
+    """“此刻最近一个有行情的时刻”由日历推出：休市日、提前收盘日、节后开盘前都取对交易日。"""
+
+    @staticmethod
+    def _latest(market: str, text: str):
+        return QuoteFreshnessGateway.resolve_latest_market_session(market, _local(market, text))
+
+    def test_holiday_points_to_the_last_completed_day(self):
+        # 此前只认周末：圣诞节白天答“盘中、交易日 12-25”。12-24 是提前收盘日，收盘时刻 13:00
+        info = self._latest("US", "2026-12-25T10:00")
+        self.assertEqual((info.trading_date, info.session_status), ("2026-12-24", "previous_close_baseline"))
+        self.assertEqual(info.timestamp_iso, "2026-12-24T18:00:00Z")
+        info = self._latest("JP", "2026-12-31T10:00")
+        self.assertEqual((info.trading_date, info.session_status), ("2026-12-30", "previous_close_baseline"))
+        self.assertEqual(info.timestamp_iso, "2026-12-30T06:30:00Z")
+
+    def test_morning_after_a_holiday_skips_the_holiday(self):
+        # 此前按“周一退三天、其余退一天”：节后开盘前会把休市日当成应有交易日
+        for market, moment, expected in (
+            ("US", "2026-11-27T08:00", "2026-11-25"),   # 感恩节次日
+            ("US", "2026-04-06T08:00", "2026-04-02"),   # 耶稣受难日后的周一
+            ("JP", "2027-01-04T07:30", "2026-12-30"),   # 新年首个交易日开盘前
+            ("JP", "2026-11-24T08:30", "2026-11-20"),   # 勤労感謝の日（周一）之后
+        ):
+            with self.subTest(market=market, moment=moment):
+                self.assertEqual(self._latest(market, moment).trading_date, expected)
+
+    def test_early_close_day_is_after_hours_once_closed(self):
+        # 此前收盘时刻写死 16:00：提前收盘日 13:00 之后仍答“盘中”
+        info = self._latest("US", "2026-12-24T14:00")
+        self.assertEqual((info.trading_date, info.session_status), ("2026-12-24", "after_hours"))
+
+    def test_regular_day(self):
+        for market, moment, expected in (
+            ("US", "2026-12-15T03:00", ("2026-12-14", "previous_close_baseline")),
+            ("US", "2026-12-15T08:00", ("2026-12-14", "previous_close_baseline")),  # 盘前仍以上一收盘为基准
+            ("US", "2026-12-15T10:00", ("2026-12-15", "regular_trading")),
+            ("US", "2026-12-15T17:00", ("2026-12-15", "after_hours")),
+            ("US", "2026-12-15T21:00", ("2026-12-15", "previous_close_baseline")),
+            ("US", "2026-12-19T10:00", ("2026-12-18", "previous_close_baseline")),  # 周六
+            ("US", "2026-12-21T08:00", ("2026-12-18", "previous_close_baseline")),  # 周一开盘前
+            ("JP", "2026-12-15T12:00", ("2026-12-15", "lunch_break")),
+            ("JP", "2026-12-15T16:00", ("2026-12-15", "after_hours")),
+            ("JP", "2026-12-15T18:00", ("2026-12-15", "previous_close_baseline")),
+        ):
+            with self.subTest(market=market, moment=moment):
+                info = self._latest(market, moment)
+                self.assertEqual((info.trading_date, info.session_status), expected)
+
+    def test_baseline_timestamp_is_that_days_close(self):
+        self.assertEqual(self._latest("US", "2026-12-15T21:00").timestamp_iso, "2026-12-15T21:00:00Z")   # 16:00 EST
+        self.assertEqual(self._latest("US", "2026-07-01T08:00").timestamp_iso, "2026-06-30T20:00:00Z")   # 16:00 EDT
+        self.assertEqual(self._latest("JP", "2026-12-15T18:00").timestamp_iso, "2026-12-15T06:30:00Z")   # 15:30 JST
+        self.assertIn("前收盘基准", self._latest("JP", "2026-12-15T18:00").formatted_label)
+
+    def test_calendar_answer_carries_both_days(self):
+        status = ExchangeCalendarEngine.get_session_status("US", _local("US", "2026-12-15T10:00"))
+        self.assertEqual((status.target_trading_day, status.latest_session_day, status.in_session_now),
+                         ("2026-12-14", "2026-12-15", True))
+        status = ExchangeCalendarEngine.get_session_status("US", _local("US", "2026-12-25T10:00"))
+        self.assertEqual((status.target_trading_day, status.latest_session_day, status.in_session_now),
+                         ("2026-12-24", "2026-12-24", False))
+
+    def test_session_close_follows_early_close(self):
+        self.assertEqual(ExchangeCalendarEngine.session_close("US", "2026-12-24").strftime("%H:%M %Z"), "13:00 EST")
+        self.assertEqual(ExchangeCalendarEngine.session_close("US", "2026-07-01").strftime("%H:%M %Z"), "16:00 EDT")
+        self.assertEqual(ExchangeCalendarEngine.session_close("JP", "2026-12-15").strftime("%H:%M %Z"), "15:30 JST")
+
+    def test_latest_session_code_holds_no_clock_times(self):
+        # 不再自己按钟点、星期几推算：这些都由日历作答
+        source = inspect.getsource(QuoteFreshnessGateway.resolve_latest_market_session)
+        code = "\n".join(line.split("#")[0] for line in source.split('"""')[-1].splitlines())
+        self.assertNotRegex(code, r"hour|minute|weekday|days_back")
+
+
+class TestReadinessOnClosedDays(unittest.TestCase):
+    """完备度的“此刻应有的最新交易日”：休市日不应把所有股票判成落后。"""
+
+    def test_holiday_does_not_mark_everything_as_lagging(self):
+        # 圣诞节 10:00 美东；股票的最新报价是 12-24 的收盘（13:00 EST = 18:00Z）
+        newest = {"AAPL": datetime(2026, 12, 24, 18, 0, tzinfo=timezone.utc),
+                  "NVDA": datetime(2026, 12, 23, 21, 0, tzinfo=timezone.utc)}
+        us = DataReadinessTracker._summarize_markets(newest, _local("US", "2026-12-25T10:00"))["US"]
+        self.assertEqual(us["expected_trading_date"], "2026-12-24")
+        self.assertTrue(us["is_current"])
+        self.assertEqual((us["completed"], us["lagging"]), (["AAPL"], ["NVDA"]))
+
+    def test_morning_after_holiday_expects_the_last_trading_day(self):
+        newest = {"7203": datetime(2026, 12, 30, 6, 30, tzinfo=timezone.utc)}
+        jp = DataReadinessTracker._summarize_markets(newest, _local("JP", "2027-01-04T07:30"))["JP"]
+        self.assertEqual(jp["expected_trading_date"], "2026-12-30")
+        self.assertEqual(jp["lagging"], [])
+
+
+class TestBriefingQuoteTimes(unittest.TestCase):
+    """每日研报的行情时间由日历给出：盘中取此刻，其余取最近一个交易日的收盘时刻。"""
+
+    @staticmethod
+    def _times(report_date: str, now_local_ny: str) -> dict:
+        from scripts.run_daily_briefing_and_deep_dossiers_pipeline import briefing_quote_times
+        return briefing_quote_times(report_date, _local("US", now_local_ny).astimezone(timezone.utc))
+
+    def test_during_us_trading_the_quote_time_is_now(self):
+        # 此前美股一律写成当天“16:00 EST”：盘中时那是未来时刻，会被时效门禁当作未来行情拦下
+        times = self._times("2026-12-15", "2026-12-15T10:00")
+        self.assertEqual(times["us_label_status"], "2026-12-15 10:00 EST 盘中")
+        self.assertEqual(times["jp_label_status"], "2026-12-15 15:30 JST 收盘基准")
+
+    def test_outside_trading_the_quote_time_is_the_close(self):
+        times = self._times("2026-12-15", "2026-12-15T17:30")          # 美股盘后
+        self.assertEqual(times["us_label_status"], "2026-12-15 16:00 EST 收盘基准")
+        times = self._times("2026-12-25", "2026-12-25T10:00")          # 圣诞节：上一交易日 13:00 提前收盘
+        self.assertEqual(times["us_label_status"], "2026-12-24 13:00 EST 收盘基准")
+
+    def test_jp_lunch_break(self):
+        times = self._times("2026-12-16", "2026-12-15T22:00")          # 东京 12-16 12:00
+        self.assertEqual(times["jp_label_status"], "2026-12-16 12:00 JST 午间休市")
+
+    def test_past_report_day_uses_that_days_closes(self):
+        times = self._times("2026-07-01", "2026-12-15T10:00")          # 夏令时：此前写死“16:00 EST”与 21:00 UTC
+        self.assertEqual(times["current_time_iso"], "2026-07-01T20:00:00Z")
+        self.assertEqual(times["us_quote_ts"], "2026-07-01 16:00 EDT")
+        self.assertEqual(times["jp_quote_ts"], "2026-07-01 15:30 JST")
+        times = self._times("2026-12-24", "2026-12-28T10:00")          # 提前收盘日
+        self.assertEqual(times["us_quote_ts"], "2026-12-24 13:00 EST")
+
+    def test_every_time_passes_the_freshness_gate(self):
+        for report_date, now in (("2026-12-15", "2026-12-15T10:00"), ("2026-12-15", "2026-12-15T17:30"),
+                                 ("2026-12-16", "2026-12-15T22:00"), ("2026-12-25", "2026-12-25T10:00"),
+                                 ("2026-07-01", "2026-12-15T10:00"), ("2026-12-24", "2026-12-28T10:00")):
+            times = self._times(report_date, now)
+            for market in ("US", "JP"):
+                with self.subTest(report_date=report_date, now=now, market=market):
+                    result = QuoteFreshnessGateway.verify_quote(
+                        100.0, "$", times[f"{market.lower()}_quote_ts"], market=market,
+                        current_time_iso=times["current_time_iso"],
+                    )
+                    self.assertTrue(result.is_valid, result.message)
+
+    def test_briefing_code_holds_no_clock_times(self):
+        from scripts import run_daily_briefing_and_deep_dossiers_pipeline as pipeline
+        source = inspect.getsource(pipeline.briefing_quote_times) + inspect.getsource(pipeline.main)
+        for literal in ("16:00", "15:30", "11:30", ".hour", "T21:00"):
+            self.assertNotIn(literal, source)
 
 
 if __name__ == "__main__":

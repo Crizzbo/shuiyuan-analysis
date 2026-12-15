@@ -89,7 +89,9 @@ def _nth_weekday(year: int, month: int, weekday: int, n: int) -> date:
 class TradingDayStatus:
     """交易日与时段状态。"""
     market: str
-    target_trading_day: str          # 权威目标行情交易日 YYYY-MM-DD
+    target_trading_day: str          # 最近一个已收盘的交易日 YYYY-MM-DD (权威目标行情交易日)
+    latest_session_day: str          # 最近一个有行情的交易日：开市后到盘后结束前为当天，其余时候同 target_trading_day
+    in_session_now: bool             # 此刻是否处在当天开市后到盘后结束前 (盘中、午间休市、盘后)
     is_today_trading_day: bool       # 当地日期今日是否开盘
     is_open_now: bool                # 当前时点是否处于盘中正常交易时段
     session_phase: str               # config/market_sessions.json 的 phases 之一：PRE_MARKET, REGULAR_TRADING, LUNCH_BREAK, AFTER_HOURS, CLOSED_NIGHT, CLOSED_WEEKEND, CLOSED_HOLIDAY
@@ -295,6 +297,13 @@ class ExchangeCalendarEngine:
         return _clock(hours["close"])
 
     @classmethod
+    def session_close(cls, market: str, day: Union[date, datetime, str]) -> datetime:
+        """该交易日的常规收盘时刻 (交易所当地时间，带时区；提前收盘日按当日实际收盘时刻)。"""
+        d = _to_date(day)
+        clock = cls.regular_close_clock(market, d)
+        return datetime(d.year, d.month, d.day, clock // 100, clock % 100, tzinfo=cls.get_market_tz(market))
+
+    @classmethod
     def _is_early_close_day(cls, market: str, day: date) -> bool:
         """美股按年重复的提前收盘日：感恩节次日、7 月 3 日、12 月 24 日 (当天须为交易日)。
 
@@ -392,10 +401,15 @@ class ExchangeCalendarEngine:
         else:
             phase = "AFTER_HOURS"
 
+        # 开市后到盘后结束前，当天已经有行情；盘前、夜间、周末、休市日，最近有行情的是上一个已收盘交易日
+        in_session = phase in ("REGULAR_TRADING", "LUNCH_BREAK", "AFTER_HOURS")
+
         local_str = local_now.strftime("%Y-%m-%d %H:%M") + f" {tz_name}"
         return TradingDayStatus(
             market=market_upper,
             target_trading_day=target_day.isoformat(),
+            latest_session_day=(today if in_session else target_day).isoformat(),
+            in_session_now=in_session,
             is_today_trading_day=today_is_trading,
             is_open_now=phase == "REGULAR_TRADING",
             session_phase=phase,

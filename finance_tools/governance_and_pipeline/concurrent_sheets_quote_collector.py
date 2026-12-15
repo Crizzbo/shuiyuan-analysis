@@ -443,14 +443,9 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
     @staticmethod
     def session_close_utc(market: str, day_iso: str) -> datetime:
         """该交易日常规收盘时刻（UTC，按交易所日历含提前收盘日）。"""
-        from datetime import date as _date
-
         from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 
-        day = _date.fromisoformat(day_iso)
-        hhmm = ExchangeCalendarEngine.regular_close_clock(market, day)
-        tz = ExchangeCalendarEngine.get_market_tz(market)
-        return datetime(day.year, day.month, day.day, hhmm // 100, hhmm % 100, tzinfo=tz).astimezone(timezone.utc)
+        return ExchangeCalendarEngine.session_close(market, day_iso).astimezone(timezone.utc)
 
     def _fetch_via_yahoo_spark_batch(
         self,

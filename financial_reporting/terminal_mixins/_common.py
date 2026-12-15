@@ -332,11 +332,7 @@ def resolve_verified_archive_quote_fallback(
         return None
     if (target_day - session_day).days > 4:
         return None
-    close_clock = ExchangeCalendarEngine.regular_close_clock(market, session_day)
-    close_iso = datetime.combine(
-        session_day, time(close_clock // 100, close_clock % 100),
-        ExchangeCalendarEngine.get_market_tz(market),
-    ).isoformat()
+    close_iso = ExchangeCalendarEngine.session_close(market, session_day).isoformat()
     verified = UnifiedDataCollectionGateway.verify_and_prepare_quote(
         clean_ticker, market, bar_close, close_iso, currency=currency, max_staleness_hours=96.0
     )
