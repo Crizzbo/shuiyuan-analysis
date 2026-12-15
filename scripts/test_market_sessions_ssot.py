@@ -373,5 +373,121 @@ class TestBriefingQuoteTimes(unittest.TestCase):
             self.assertNotIn(literal, source)
 
 
+class TestDialogueGatewaySessions(unittest.TestCase):
+    """对话入口的报价核验：时段由日历判断，不再自带钟点表和节假日名单。"""
+
+    @staticmethod
+    def _snapshot(ticker: str, market: str, quote_local: str, now_local: str):
+        from skill_gateway.freshness import QuoteFreshnessVerifier
+        return QuoteFreshnessVerifier.verify_and_build_snapshot(
+            ticker=ticker, price=100.0, quote_timestamp_str=_local(market, quote_local).isoformat(),
+            market_session="regular_trading", market_hint=market, clock_override=_local(market, now_local),
+        )
+
+    def test_thanksgiving_is_closed(self):
+        # 自带的节假日名单只有四个固定日期，没有感恩节：此前这一天 10:00 的报价算实时行情
+        snap = self._snapshot("NVDA", "US", "2026-11-26T10:00", "2026-11-26T10:05")
+        self.assertEqual((snap.freshness_grade, snap.is_live), ("PREVIOUS_CLOSE", False))
+        self.assertIn("假期休市", snap.session_notice)
+
+    def test_live_quote_inside_the_same_session(self):
+        snap = self._snapshot("NVDA", "US", "2026-12-15T10:00", "2026-12-15T10:05")
+        self.assertEqual((snap.freshness_grade, snap.market_session), ("LIVE_REALTIME", "regular_trading"))
+        snap = self._snapshot("NVDA", "US", "2026-12-15T10:00", "2026-12-15T11:00")
+        self.assertEqual(snap.freshness_grade, "DELAYED_QUOTE")
+
+    def test_close_price_seen_after_the_close_is_the_baseline(self):
+        # 收盘整点的报价属于盘中；收盘后看到的是当日收盘价，不是“延迟了几百分钟的盘中行情”
+        for ticker, market, quote, now in (
+            ("NVDA", "US", "2026-12-15T16:00", "2026-12-15T16:10"),
+            ("NVDA", "US", "2026-12-15T16:00", "2026-12-15T21:00"),
+            ("7203", "JP", "2026-12-15T15:30", "2026-12-15T15:45"),
+            ("NVDA", "US", "2026-12-24T13:00", "2026-12-24T13:20"),   # 提前收盘日
+        ):
+            with self.subTest(market=market, quote=quote, now=now):
+                snap = self._snapshot(ticker, market, quote, now)
+                self.assertEqual((snap.freshness_grade, snap.is_live), ("PREVIOUS_CLOSE", False))
+                self.assertIn("前收盘基准", snap.display_badge)
+
+    def test_lunch_break_is_not_a_trading_session(self):
+        snap = self._snapshot("7203", "JP", "2026-12-15T11:25", "2026-12-15T11:45")
+        self.assertEqual(snap.freshness_grade, "PREVIOUS_CLOSE")
+
+    def test_winter_pre_market(self):
+        snap = self._snapshot("NVDA", "US", "2026-12-15T08:00", "2026-12-15T08:05")
+        self.assertEqual((snap.freshness_grade, snap.market_session), ("LIVE_REALTIME", "pre_market"))
+
+    def test_dialogue_gateway_holds_no_clock_times(self):
+        from skill_gateway.freshness import QuoteFreshnessVerifier
+        source = inspect.getsource(QuoteFreshnessVerifier.get_actual_market_session)
+        code = "\n".join(line.split("#")[0] for line in source.split('"""')[-1].splitlines())
+        self.assertNotRegex(code, r"\d")
+        self.assertFalse(hasattr(QuoteFreshnessVerifier, "MARKET_TIMEZONES"))
+
+
+class TestNewsPollingSessions(unittest.TestCase):
+    """消息巡检的频率档位：时段由日历判断，冬令时不再差一小时。"""
+
+    @staticmethod
+    def _session(now_local_ny: str, config=None):
+        from finance_tools.events_and_verification.event_radar_collector import EventRadarCollector
+        collector = EventRadarCollector.__new__(EventRadarCollector)
+        collector.config = config or {}
+        return collector.determine_trading_session(_local("US", now_local_ny).astimezone(timezone.utc))
+
+    def test_winter_hours(self):
+        # 此前时差写死夏令时：冬令时 15:30 被当成盘后、08:45 被当成盘中
+        self.assertEqual(self._session("2026-12-15T15:30"), ("regular_market", 15))
+        self.assertEqual(self._session("2026-12-15T08:45"), ("pre_market", 5))
+        self.assertEqual(self._session("2026-12-15T19:30"), ("after_hours", 30))
+        self.assertEqual(self._session("2026-12-15T03:30"), ("market_closed", 60))
+
+    def test_summer_hours(self):
+        self.assertEqual(self._session("2026-07-01T15:30"), ("regular_market", 15))
+        self.assertEqual(self._session("2026-07-01T08:45"), ("pre_market", 5))
+
+    def test_holiday_weekend_and_early_close(self):
+        self.assertEqual(self._session("2026-12-25T10:00")[0], "market_closed")
+        self.assertEqual(self._session("2026-12-19T10:00")[0], "market_closed")
+        self.assertEqual(self._session("2026-12-24T14:00")[0], "after_hours")   # 13:00 已提前收盘
+
+    def test_interval_comes_from_config(self):
+        config = {"scheduler": {"polling_intervals_minutes": {"regular_market": 7}}}
+        self.assertEqual(self._session("2026-12-15T10:00", config), ("regular_market", 7))
+
+    def test_polling_code_holds_no_clock_times(self):
+        from finance_tools.events_and_verification.event_radar_collector import EventRadarCollector
+        source = inspect.getsource(EventRadarCollector.determine_trading_session)
+        # 不再自己取小时、分钟、星期几来推算（配置键名 polling_intervals_minutes 不算）
+        self.assertNotRegex(source, r"\.hour|\.minute\b|weekday|edt_")
+
+
+class TestArchiveDoesNotGuessSessions(unittest.TestCase):
+    """行情归档不再按世界时小时数猜时段来改滞后门槛：允许的最长滞后由门禁按日历决定。"""
+
+    def test_archive_leaves_the_staleness_limit_to_the_gateway(self):
+        from finance_tools.governance_and_pipeline.market_quote_verifier import MarketQuoteVerifier
+        source = inspect.getsource(MarketQuoteVerifier.archive_verified_quote)
+        for word in ("inspect_session", "max_staleness_hours", "is_weekend"):
+            self.assertNotIn(word, source)
+
+    def test_gateway_allows_the_last_close_across_a_long_holiday(self):
+        # 日股 12-30 收盘价在 2027-01-04 开盘前（约 112 小时后）仍是最近一个交易日的收盘
+        result = QuoteFreshnessGateway.verify_quote(
+            1000.0, "¥", "2026-12-30T06:30:00Z", market="JP",
+            current_time_iso=_local("JP", "2027-01-04T08:00").astimezone(timezone.utc).isoformat(),
+        )
+        self.assertTrue(result.is_valid, result.message)
+        self.assertEqual(result.session_status, "previous_close_baseline")
+
+    def test_gateway_still_blocks_an_older_close(self):
+        # 更早一个交易日（12-29）的收盘价在同一时刻已不是最近的收盘，按 24 小时门槛拦下
+        result = QuoteFreshnessGateway.verify_quote(
+            1000.0, "¥", "2026-12-29T06:30:00Z", market="JP",
+            current_time_iso=_local("JP", "2027-01-04T08:00").astimezone(timezone.utc).isoformat(),
+        )
+        self.assertFalse(result.is_valid)
+
+
 if __name__ == "__main__":
     unittest.main()

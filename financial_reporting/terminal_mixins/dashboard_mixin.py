@@ -483,11 +483,11 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
         now_utc = now_utc or datetime.now(timezone.utc)
         phases = load_market_sessions()["phases"]
 
-        def _market(market: str, name_zh: str) -> Dict[str, Any]:
+        def _market(market: str) -> Dict[str, Any]:
             status = ExchangeCalendarEngine.get_session_status(market, now_utc)
             return {
                 "market": market,
-                "name_zh": name_zh,
+                "name_zh": f"{ExchangeCalendarEngine.market_hours(market)['name_zh']}市场",
                 "session_status": status.session_phase,
                 "session_status_zh": status.session_label_zh,
                 "is_open": status.is_open_now,
@@ -496,7 +496,7 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
                 "status_tone": phases[status.session_phase]["tone"],
             }
 
-        us, jp = _market("US", "美股市场"), _market("JP", "日股市场")
+        us, jp = _market("US"), _market("JP")
         return {
             "benchmark_date": readiness.get("latest_date_str") or us["trading_day"],
             "benchmark_note": (
