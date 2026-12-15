@@ -570,5 +570,43 @@ class TestStalenessLimitFollowsTheCalendar(unittest.TestCase):
         self.assertNotRegex(source, r"\.hour\b|\.minute\b|weekday")
 
 
+class TestClockLiteralGuard(unittest.TestCase):
+    """架构巡检第五项：日历之外出现钟点写法即报出。"""
+
+    @staticmethod
+    def _gate():
+        import importlib
+        import os
+        from unittest.mock import patch
+        # 巡检脚本被直接运行时会换用项目自带的解释器重跑；作为模块引入时跳过这一步
+        with patch.dict(os.environ, {"_VENV_BOOTSTRAPPED": "1"}):
+            return importlib.import_module("scripts.verify_architecture_integrity")
+
+    def test_project_holds_session_times_in_one_place(self):
+        self.assertEqual(self._gate().check_session_times_single_source(), [])
+
+    def test_guard_catches_a_private_clock_table(self):
+        from scripts.test_support.fixtures import project_temp
+        gate = self._gate()
+        root = project_temp(self, "clock_guard_")
+        for top in gate.CLOCK_SCAN_DIRS:
+            (root / top).mkdir()
+        samples = {
+            "financial_core/a.py": "if 570 <= minutes < 960:\n    pass\n",
+            "finance_tools/b.py": "if now.hour >= 16:\n    pass\n",
+            "financial_reporting/c.py": "clock = local.hour * 100 + local.minute\n",
+            "skill_gateway/d.py": "close = moment.replace(hour=16, minute=0)\n",
+            "data_ingestion/e.py": "CLOSE = time(15, 30)\n",
+            "scripts/f.py": "open_clock = 930\n",
+        }
+        clean = {
+            "financial_core/ok.py": "hours = 24.0\nif delay_hours > 24:\n    pass\n# if now.hour >= 16: 注释里的写法不算\n",
+            "scripts/test_x.py": "if now.hour >= 16:\n    pass\n",    # 测试文件不扫
+        }
+        for rel, text in {**samples, **clean}.items():
+            (root / rel).write_text(text, encoding="utf-8")
+        self.assertEqual(sorted(gate.find_clock_literals(root)), sorted(samples))
+
+
 if __name__ == "__main__":
     unittest.main()
