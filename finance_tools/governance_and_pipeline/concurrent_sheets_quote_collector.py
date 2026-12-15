@@ -50,6 +50,7 @@ from finance_tools.governance_and_pipeline.market_quote_verifier import (
     VerifiedQuote,
     is_production_data_root,
 )
+from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from finance_tools.governance_and_pipeline.company_names import display_name
 from finance_tools.governance_and_pipeline.universe_definitions import (
@@ -401,21 +402,8 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
                     return dt_utc.isoformat().replace("+00:00", "Z")
                 except Exception:
                     pass
-            try:
-                from zoneinfo import ZoneInfo
-                if market == "US":
-                    tz_obj = ZoneInfo("America/New_York")
-                elif market == "JP":
-                    tz_obj = ZoneInfo("Asia/Tokyo")
-                else:
-                    tz_obj = timezone.utc
-            except Exception:
-                if market == "US":
-                    tz_obj = timezone(timedelta(hours=-5))
-                elif market == "JP":
-                    tz_obj = timezone(timedelta(hours=9))
-                else:
-                    tz_obj = timezone.utc
+            # 没有写明时区的表格时间按交易所当地时间解读；时区取自交易所日历，未登记的市场按 UTC
+            tz_obj = ExchangeCalendarEngine.get_market_tz(market) if ExchangeCalendarEngine.has_market(market) else timezone.utc
             dt_local = datetime(
                 int(date_std[:4]), int(date_std[5:7]), int(date_std[8:10]),
                 hour, int(m_str), int(s_str), tzinfo=tz_obj,
@@ -443,8 +431,6 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
     @staticmethod
     def session_close_utc(market: str, day_iso: str) -> datetime:
         """该交易日常规收盘时刻（UTC，按交易所日历含提前收盘日）。"""
-        from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
-
         return ExchangeCalendarEngine.session_close(market, day_iso).astimezone(timezone.utc)
 
     def _fetch_via_yahoo_spark_batch(

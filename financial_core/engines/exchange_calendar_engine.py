@@ -297,6 +297,11 @@ class ExchangeCalendarEngine:
         return _clock(hours["close"])
 
     @classmethod
+    def regular_open_clock(cls, market: str) -> int:
+        """返回常规开盘时刻 (整数，如 930)。"""
+        return _clock(cls.market_hours(market)["open"])
+
+    @classmethod
     def session_close(cls, market: str, day: Union[date, datetime, str]) -> datetime:
         """该交易日的常规收盘时刻 (交易所当地时间，带时区；提前收盘日按当日实际收盘时刻)。"""
         d = _to_date(day)
@@ -339,7 +344,7 @@ class ExchangeCalendarEngine:
         today = local_now.date()
         clock = local_now.hour * 100 + local_now.minute
 
-        open_clock = _clock(cls.market_hours(market_upper)["open"])
+        open_clock = cls.regular_open_clock(market_upper)
         close_clock = cls.regular_close_clock(market_upper, today)
 
         today_is_trading = cls.is_trading_day(market_upper, today)

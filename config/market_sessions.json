@@ -1,11 +1,12 @@
 {
-  "version": "2026-12-15.2",
+  "version": "2026-12-16.1",
   "说明": "各市场交易时段时刻与时段叫法的唯一来源，由交易所日历（financial_core/engines/exchange_calendar_engine.py）读取。“现在是什么时段”一律问日历的 get_session_status，其他代码不写时刻。时刻为交易所当地时间。节假日与提前收盘日的日期规则在日历引擎里，官网出处见 references/exchange_calendar_evidence.json。",
   "markets_说明": "open、close、lunch、early_close 是交易所规定的常规交易时段；pre_open 到 open 标为盘前，close 到 post_close 标为盘后，这两个窗口是本系统给行情标注划的范围，各自的依据写在“依据”里。收盘整点算盘中；午间休市不含两端的整点。",
   "markets": {
     "US": {
       "name_zh": "美股",
       "timezone": "America/New_York",
+      "timezone_zh": "美东时间",
       "pre_open": "04:00",
       "open": "09:30",
       "close": "16:00",
@@ -16,6 +17,7 @@
     "JP": {
       "name_zh": "日股",
       "timezone": "Asia/Tokyo",
+      "timezone_zh": "东京时间",
       "pre_open": "08:00",
       "open": "09:00",
       "lunch": ["11:30", "12:30"],
@@ -26,6 +28,7 @@
     "CN": {
       "name_zh": "A 股",
       "timezone": "Asia/Shanghai",
+      "timezone_zh": "北京时间",
       "pre_open": "09:00",
       "open": "09:30",
       "lunch": ["11:30", "13:00"],

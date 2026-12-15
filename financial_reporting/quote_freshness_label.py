@@ -13,7 +13,8 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 from typing import Any, Dict, Optional
-from zoneinfo import ZoneInfo
+
+from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 
 ROOT = Path(__file__).resolve().parents[1]
 LABELS_PATH = ROOT / "config" / "quote_freshness_labels.json"
@@ -43,10 +44,9 @@ def _market_local(timestamp: Optional[str], market: str, labels: Dict[str, Any])
         parsed = datetime.fromisoformat(str(timestamp).strip().replace("Z", "+00:00"))
     except ValueError:
         return None
-    zone = labels["market_timezones"].get(market)
-    if parsed.tzinfo is None or zone is None:
+    if parsed.tzinfo is None or not ExchangeCalendarEngine.has_market(market):
         return parsed
-    return parsed.astimezone(ZoneInfo(zone["tz"]))
+    return parsed.astimezone(ExchangeCalendarEngine.get_market_tz(market))
 
 
 def freshness_label(data_status: Optional[str], timestamp: Optional[str], market: str,
@@ -57,8 +57,8 @@ def freshness_label(data_status: Optional[str], timestamp: Optional[str], market
     local = _market_local(timestamp, str(market or "").upper(), labels) if rule.get("with_date", True) else None
     as_of_date = local.date().isoformat() if local else None
     if local and rule.get("with_time"):
-        zone = labels["market_timezones"].get(str(market or "").upper(), {})
-        text = f"{rule['label_zh']} · {local:%Y-%m-%d %H:%M} {zone.get('label_zh', '')}".rstrip()
+        zone_zh = ExchangeCalendarEngine.market_hours(market)["timezone_zh"] if ExchangeCalendarEngine.has_market(market) else ""
+        text = f"{rule['label_zh']} · {local:%Y-%m-%d %H:%M} {zone_zh}".rstrip()
     elif as_of_date:
         text = f"{rule['label_zh']} · {as_of_date}"
     else:

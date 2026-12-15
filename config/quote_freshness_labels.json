@@ -1,10 +1,7 @@
 {
-  "version": "2026-12-15.1",
+  "version": "2026-12-16.1",
   "说明": "行情时效标签的唯一规则（financial_reporting/quote_freshness_label.py 读取）。页面只显示后端按本表生成的标签，不自带映射。不认识的状态一律显示“时效未知”，不再默认成“前收盘基准”；行情过期显示“行情已过期”，不再混称“前收盘基准”。日期按该市场当地时间换算；with_date 为 false 的状态（没有行情可言）不附日期。改动请升级 version。",
-  "market_timezones": {
-    "US": {"tz": "America/New_York", "label_zh": "美东时间"},
-    "JP": {"tz": "Asia/Tokyo", "label_zh": "东京时间"}
-  },
+  "market_timezones_说明": "市场时区与时区的中文叫法取自 config/market_sessions.json（经交易所日历读取），本表不再另存。",
   "session_statuses_说明": "报价通过时效核验后，按它所处的交易时段换成行情状态（quote_data_status 读取）。时段名由行情时效门禁给出；报价所在的时段已经结束（进入下一时段或已闭市）时，门禁给的就是 previous_close_baseline。",
   "session_statuses": {
     "regular_trading": "FRESH",

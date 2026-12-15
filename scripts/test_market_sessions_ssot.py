@@ -489,5 +489,86 @@ class TestArchiveDoesNotGuessSessions(unittest.TestCase):
         self.assertFalse(result.is_valid)
 
 
+class TestSchedulerWindowAndTimezones(unittest.TestCase):
+    """调度器的开盘前采集窗口、行情标签与表格采集器用的时区，都取自交易所日历。"""
+
+    def test_collection_window_ends_at_the_open(self):
+        from scripts._scheduler_config import DAILY_COLLECT_WINDOW_START, MARKET_SESSIONS
+        self.assertEqual(set(MARKET_SESSIONS), set(DAILY_COLLECT_WINDOW_START))
+        for market, (zone, start, end) in MARKET_SESSIONS.items():
+            with self.subTest(market=market):
+                self.assertEqual(end, ExchangeCalendarEngine.regular_open_clock(market))
+                self.assertEqual(str(zone), ExchangeCalendarEngine.market_hours(market)["timezone"])
+                self.assertEqual(start, DAILY_COLLECT_WINDOW_START[market])
+                self.assertLess(start, end)
+
+    def test_daily_collection_is_due_only_before_the_open_on_trading_days(self):
+        from scripts._scheduler_config import due_slots
+
+        def due(market: str, local_text: str) -> bool:
+            return f"{market}_DAILY" in dict(due_slots(_local(market, local_text)))
+
+        self.assertTrue(due("US", "2026-12-15T08:00"))
+        self.assertTrue(due("US", "2026-12-15T09:29"))
+        self.assertFalse(due("US", "2026-12-15T07:59"))
+        self.assertFalse(due("US", "2026-12-15T09:30"))    # 开盘即止
+        self.assertFalse(due("US", "2026-12-25T08:30"))    # 圣诞节
+        self.assertTrue(due("JP", "2027-01-04T07:30"))     # 年初第一个交易日
+        self.assertFalse(due("JP", "2026-12-31T08:00"))    # 年末休业日
+
+    def test_every_market_names_its_timezone(self):
+        for market, hours in load_market_sessions()["markets"].items():
+            with self.subTest(market=market):
+                self.assertTrue(hours["name_zh"] and hours["timezone_zh"])
+                ZoneInfo(hours["timezone"])
+
+    def test_quote_label_timezone_comes_from_the_calendar(self):
+        from financial_reporting.quote_freshness_label import freshness_label
+        labels = load_freshness_labels()
+        self.assertNotIn("market_timezones", labels)
+        self.assertEqual(freshness_label("FRESH", "2026-12-15T15:00:00Z", "US", labels)["text_zh"],
+                         "盘中 · 2026-12-15 10:00 美东时间")
+        self.assertEqual(freshness_label("FRESH", "2026-12-15T01:00:00Z", "JP", labels)["text_zh"],
+                         "盘中 · 2026-12-15 10:00 东京时间")
+
+    def test_sheet_time_without_zone_is_read_as_exchange_local_time(self):
+        from finance_tools.governance_and_pipeline import concurrent_sheets_quote_collector as collector
+        source = inspect.getsource(collector)
+        self.assertNotIn("timedelta(hours=-5)", source)    # 此前时区库不可用时退回固定的冬令时时差
+        self.assertNotIn('ZoneInfo("', source)
+
+
+class TestStalenessLimitFollowsTheCalendar(unittest.TestCase):
+    """允许的最长滞后只按日历决定：来自最近一个已收盘交易日的报价放宽，其余 24 小时。"""
+
+    @staticmethod
+    def _check(market: str, quote_local: str, now_local: str):
+        return QuoteFreshnessGateway.verify_quote(
+            100.0, "$" if market == "US" else "¥",
+            _local(market, quote_local).astimezone(timezone.utc).isoformat(), market=market,
+            current_time_iso=_local(market, now_local).astimezone(timezone.utc).isoformat(),
+        )
+
+    def test_last_close_stays_valid_over_weekends_and_holidays(self):
+        for market, quote, now in (
+            ("US", "2026-12-11T16:00", "2026-12-12T12:00"),    # 周五收盘价，周六看
+            ("US", "2026-12-11T16:00", "2026-12-14T08:30"),    # 周五收盘价，周一开盘前看
+            ("US", "2026-11-25T16:00", "2026-11-26T12:00"),    # 感恩节看周三收盘价
+            ("JP", "2026-12-30T15:30", "2027-01-03T12:00"),    # 年末年始连休
+        ):
+            with self.subTest(market=market, quote=quote, now=now):
+                result = self._check(market, quote, now)
+                self.assertTrue(result.is_valid, result.message)
+                self.assertEqual(result.session_status, "previous_close_baseline")
+
+    def test_quote_older_than_the_last_close_is_blocked(self):
+        self.assertFalse(self._check("US", "2026-12-10T16:00", "2026-12-12T12:00").is_valid)   # 周四收盘价，周六看
+        self.assertFalse(self._check("US", "2026-12-14T16:00", "2026-12-16T10:00").is_valid)   # 周中隔了一个交易日
+
+    def test_limit_rule_reads_no_clock(self):
+        source = inspect.getsource(QuoteFreshnessGateway.verify_quote)
+        self.assertNotRegex(source, r"\.hour\b|\.minute\b|weekday")
+
+
 if __name__ == "__main__":
     unittest.main()

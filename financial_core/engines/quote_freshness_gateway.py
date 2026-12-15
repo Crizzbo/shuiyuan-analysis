@@ -59,6 +59,8 @@ class QuoteFreshnessGateway:
     """买方机构级行情时效性与交易时段门禁网关 (Google Python Style Guide 架构设计)."""
 
     MAX_STALENESS_HOURS: float = 24.0
+    # 报价来自最近一个已收盘交易日时允许的最长滞后：覆盖周末与连休（五天）
+    LATEST_SESSION_STALENESS_HOURS: float = 120.0
 
     # 按东京时段报价的非数字代码（日经指数、日经波动率、美元兑日元）
     JP_SESSION_SYMBOLS = frozenset({"^N225", "^N225VI", "USDJPY"})
@@ -309,22 +311,18 @@ class QuoteFreshnessGateway:
             now_dt_utc=now_dt,
         )
 
-        # 动态判定允许的最大滞后时间：
-        # 1. 仅当当前处于周末或周一开盘前，且行情来自于周五（最近交易日）时，允许放宽至 96 小时 (周五收盘到周一盘前)；
-        # 2. 若交易所日历认定行情当地日期 >= 当前权威最近已完成交易日（如感恩节/法定假日休市期间的前收盘），放宽至 120 小时；
-        # 3. 其它情况（如周中交易日或更早的历史报价），坚决执行 24 小时硬门禁。
+        # 允许的最长滞后，按交易所日历决定：
+        # 1. 报价来自最近一个已收盘交易日或更新（周末、长假期间的最近一次收盘都属此类）：放宽到 LATEST_SESSION_STALENESS_HOURS；
+        # 2. 其余情况（周中的隔日旧报价、更早的历史报价）：MAX_STALENESS_HOURS。
+        # 此前另有一条“周末或周一 9 点前、报价来自周五则 96 小时”的规则，它覆盖的情形都已包含在第 1 条里，已删除。
         if max_staleness_hours is not None:
             limit_hours = max_staleness_hours
         else:
-            is_weekend_session = (now_local.weekday() in (5, 6)) or (now_local.weekday() == 0 and now_local.hour < 9)
-            is_friday_quote = (q_local.weekday() == 4)
             limit_hours = cls.MAX_STALENESS_HOURS
-            if is_weekend_session and is_friday_quote:
-                limit_hours = 96.0
-            elif market.upper() in ("US", "JP"):
+            if ExchangeCalendarEngine.has_market(market):
                 target_day = ExchangeCalendarEngine.resolve_target_trading_day(market, now_dt)
                 if q_local.date() >= target_day:
-                    limit_hours = 120.0
+                    limit_hours = cls.LATEST_SESSION_STALENESS_HOURS
 
         if not math.isfinite(limit_hours) or limit_hours <= 0:
             raise ValueError("行情最大滞后时长必须为有限正数")
