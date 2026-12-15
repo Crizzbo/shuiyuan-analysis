@@ -144,14 +144,16 @@ class ExchangeCalendarEngine:
 
     @classmethod
     def get_jp_holidays(cls, year: int) -> Dict[date, str]:
-        """获取东证 (JPX) 全年全天休市日 (含年末年始与振替休日)."""
+        """获取东证 (JPX) 全年全天休市日 (含年末年始与振替休日).
+
+        分两类登记：国民祝日（逢周日顺延出振替休日）与交易所自己的年末年始休业日
+        （1/2、1/3、12/31，不是国民祝日，逢周日不顺延）。出处见
+        references/exchange_calendar_evidence.json。
+        """
         holidays: Dict[date, str] = {}
 
-        # 1. 年末年始休业日 (12/31 ~ 1/3)
+        # 1. 元日（国民祝日）。同属年末年始的 1/2、1/3、12/31 是交易所休业日，放在振替休日算完之后登记
         holidays[date(year, 1, 1)] = "元日"
-        holidays[date(year, 1, 2)] = "正月三が日"
-        holidays[date(year, 1, 3)] = "正月三が日"
-        holidays[date(year, 12, 31)] = "大晦日 (年末年始休業)"
 
         # 2. 成人の日: 1月第2个周一
         holidays[_nth_weekday(year, 1, 0, 2)] = "成人の日"
@@ -212,6 +214,11 @@ class ExchangeCalendarEngine:
                     sub_date += timedelta(days=1)
                 observed[sub_date] = f"{h_name} 振替休日"
         holidays.update(observed)
+
+        # 年末年始休业日：交易所自己的休业安排，只按日期登记，不参与上面的顺延
+        # （2027-01-03 是周日，但 2027-01-04 照常开市）
+        for closure_day in (date(year, 1, 2), date(year, 1, 3), date(year, 12, 31)):
+            holidays.setdefault(closure_day, "年末年始休業日")
 
         return holidays
 
