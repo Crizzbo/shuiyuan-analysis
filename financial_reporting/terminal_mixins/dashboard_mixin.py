@@ -9,7 +9,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
+from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine, load_market_sessions
 from financial_core.engines.holistic_market_synthesis_engine import (
     synthesize_holistic_market_thinking,
     withhold_conclusion,
@@ -478,52 +478,33 @@ class TerminalDashboardMixin(_DashboardStatsMixin):
             },
         ]
 
-    def _build_trading_sessions(self, readiness: Dict[str, Any]) -> Dict[str, Any]:
-        now_utc = datetime.now(timezone.utc)
-        us_st = ExchangeCalendarEngine.get_session_status("US", now_utc)
-        jp_st = ExchangeCalendarEngine.get_session_status("JP", now_utc)
-        us_day = us_st.target_trading_day
-        jp_day = jp_st.target_trading_day
-        latest_date = readiness.get("latest_date_str") or us_day
+    def _build_trading_sessions(self, readiness: Dict[str, Any], now_utc: Optional[datetime] = None) -> Dict[str, Any]:
+        """页头时段条：两个市场此刻的时段，全部取自交易所日历（时段名、叫法、色调同出 config/market_sessions.json）。"""
+        now_utc = now_utc or datetime.now(timezone.utc)
+        phases = load_market_sessions()["phases"]
 
-        phase_map = {
-            "REGULAR_TRADING": ("OPEN", True, "盘中交易中 (实时)", "good", "盘中"),
-            "PRE_MARKET": ("PRE_MARKET", False, "盘前时段", "accent", "盘前"),
-            "AFTER_HOURS": ("AFTER_HOURS", False, "盘后延长时段", "accent", "盘后"),
-            "CLOSED_HOLIDAY": ("CLOSED", False, "假期休市 (前收盘基准)", "info", "休市"),
-            "CLOSED_WEEKEND": ("CLOSED", False, "前收盘基准 (闭市)", "info", "闭市"),
-            "CLOSED_NIGHT": ("CLOSED", False, "前收盘基准 (闭市)", "info", "闭市"),
-        }
-        u_code, u_open, u_zh, u_tone, u_short = phase_map.get(
-            us_st.session_phase, ("CLOSED", False, "前收盘基准 (闭市)", "info", "闭市")
-        )
-        j_code, j_open, j_zh, j_tone, j_short = phase_map.get(
-            jp_st.session_phase, ("CLOSED", False, "前收盘基准 (闭市)", "info", "闭市")
-        )
+        def _market(market: str, name_zh: str) -> Dict[str, Any]:
+            status = ExchangeCalendarEngine.get_session_status(market, now_utc)
+            return {
+                "market": market,
+                "name_zh": name_zh,
+                "session_status": status.session_phase,
+                "session_status_zh": status.session_label_zh,
+                "is_open": status.is_open_now,
+                "trading_day": status.target_trading_day,
+                "timezone": ExchangeCalendarEngine.market_hours(market)["timezone"],
+                "status_tone": phases[status.session_phase]["tone"],
+            }
 
+        us, jp = _market("US", "美股市场"), _market("JP", "日股市场")
         return {
-            "benchmark_date": latest_date,
-            "benchmark_note": f"美股参考 {us_day} ({u_short}) · 日股参考 {jp_day} ({j_short})",
-            "us": {
-                "market": "US",
-                "name_zh": "美股市场",
-                "session_status": u_code,
-                "session_status_zh": u_zh,
-                "is_open": u_open,
-                "trading_day": us_day,
-                "timezone": "America/New_York",
-                "status_tone": u_tone,
-            },
-            "jp": {
-                "market": "JP",
-                "name_zh": "日股市场",
-                "session_status": j_code,
-                "session_status_zh": j_zh,
-                "is_open": j_open,
-                "trading_day": jp_day,
-                "timezone": "Asia/Tokyo",
-                "status_tone": j_tone,
-            },
+            "benchmark_date": readiness.get("latest_date_str") or us["trading_day"],
+            "benchmark_note": (
+                f"美股参考 {us['trading_day']}（{us['session_status_zh']}） · "
+                f"日股参考 {jp['trading_day']}（{jp['session_status_zh']}）"
+            ),
+            "us": us,
+            "jp": jp,
         }
 
     def _build_market_regime(

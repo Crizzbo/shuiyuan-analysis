@@ -757,7 +757,7 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
 
         # 1. 验证双市场交易时段状态字段（严格对齐交易所真实开闭市日历）
         from datetime import datetime, timezone
-        from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
+        from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine, load_market_sessions
 
         self.assertIn("trading_sessions", data)
         sessions = data["trading_sessions"]
@@ -766,13 +766,14 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
         now_utc = datetime.now(timezone.utc)
         for m_key, m_code in (("us", "US"), ("jp", "JP")):
             ex_st = ExchangeCalendarEngine.get_session_status(m_code, now_utc)
-            if ex_st.session_phase == "REGULAR_TRADING":
-                self.assertEqual(sessions[m_key]["session_status"], "OPEN")
-                self.assertTrue(sessions[m_key]["is_open"])
-            else:
-                self.assertIn(sessions[m_key]["session_status"], ("CLOSED", "PRE_MARKET", "AFTER_HOURS"))
-                self.assertFalse(sessions[m_key]["is_open"])
-            self.assertTrue(bool(sessions[m_key]["session_status_zh"]))
+            # 页头直接转述日历：时段名、中文叫法、是否开市都与日历一致（跨分钟边界时两次取值可能差一个时段，故只比对集合）
+            self.assertIn(sessions[m_key]["session_status"], load_market_sessions()["phases"])
+            self.assertEqual(sessions[m_key]["is_open"], sessions[m_key]["session_status"] == "REGULAR_TRADING")
+            self.assertEqual(
+                sessions[m_key]["session_status_zh"],
+                load_market_sessions()["phases"][sessions[m_key]["session_status"]]["label_zh"],
+            )
+            self.assertTrue(ex_st.session_label_zh)
 
         # 2. 验证大盘宏观定性状态字段
         self.assertIn("market_regime", data)

@@ -458,53 +458,22 @@ class QuoteFreshnessGateway:
             message=f"时效核验通过 ({status_zh}, 采样于 {age_hours:.1f} 小时前)",
         )
 
-    # 某一时刻不在任何交易时段内（夜间、凌晨）。只在内部判断用，不作为报价状态对外输出
+    # 某一时刻不在任何交易时段内（夜间、周末、休市日）。只在内部判断用，不作为报价状态对外输出
     _SESSION_CLOSED = "closed"
 
     @classmethod
-    def _clock_session(cls, local_dt: datetime, market: str) -> str:
-        """某一时刻（交易所当地时间）处在哪个交易时段；不在任何时段内返回 _SESSION_CLOSED。
+    def _clock_session(cls, moment: datetime, market: str) -> str:
+        """某一时刻处在哪个交易时段，由交易所日历作答；不在任何时段内返回 _SESSION_CLOSED。
 
+        时刻、节假日、提前收盘日都以日历为准（ExchangeCalendarEngine.get_session_status），这里不写时刻，
+        只把日历的时段名换成报价状态用的小写写法。
         “已闭市”单独用一个值表示，不与报价状态“前收盘基准”共用：两者混用时，
         收盘后的夜间会被当成“没有进入新时段”，当天的盘中报价就一直标成盘中。
         """
-        h = local_dt.hour + local_dt.minute / 60.0
-
-        if market == "US":
-            close_clock = ExchangeCalendarEngine.regular_close_clock(market, local_dt.date())
-            close_hour = close_clock // 100 + (close_clock % 100) / 60
-            if 4.0 <= h < 9.5:
-                return "pre_market"
-            if 9.5 <= h <= close_hour:
-                return "regular_trading"
-            if close_hour < h <= 20.0:
-                return "after_hours"
+        if not ExchangeCalendarEngine.has_market(market):
             return cls._SESSION_CLOSED
-
-        if market == "JP":
-            # 东京市场：9:00~11:30 早盘，11:30~12:30 午休，12:30~15:30 午盘，15:30~17:00 盘后
-            if 11.5 < h < 12.5:
-                return "lunch_break"
-            if 8.0 <= h < 9.0:
-                return "pre_market"
-            if (9.0 <= h <= 11.5) or (12.5 <= h <= 15.5):
-                return "regular_trading"
-            if 15.5 < h <= 17.0:
-                return "after_hours"
-            return cls._SESSION_CLOSED
-
-        if market == "CN":
-            if 11.5 < h < 13.0:
-                return "lunch_break"
-            if 9.0 <= h < 9.5:
-                return "pre_market"
-            if (9.5 <= h <= 11.5) or (13.0 <= h <= 15.0):
-                return "regular_trading"
-            if 15.0 < h <= 15.5:
-                return "after_hours"
-            return cls._SESSION_CLOSED
-
-        return cls._SESSION_CLOSED
+        phase = ExchangeCalendarEngine.get_session_status(market, moment).session_phase
+        return cls._SESSION_CLOSED if phase.startswith("CLOSED") else phase.lower()
 
     @classmethod
     def _determine_session_status(
@@ -517,7 +486,7 @@ class QuoteFreshnessGateway:
     ) -> str:
         """判定一笔报价现在应标注的时段状态 (私有辅助方法).
 
-        以下情况一律是前收盘基准：报价不是交易所当地今天的；报价落在周末；采样时刻不在任何交易时段内；
+        以下情况一律是前收盘基准：报价不是交易所当地今天的；采样时刻不在任何交易时段内（夜间、周末、休市日）；
         报价所在的时段已经结束——现在处在另一个时段，或者已经闭市。
         其余情况返回报价采样时所处的时段（盘前、盘中、午间休市、盘后）。
         """
@@ -526,9 +495,6 @@ class QuoteFreshnessGateway:
 
         market_tz = cls._get_market_tz(market, orig_tz)
         q_local = q_dt_utc.astimezone(market_tz)
-
-        if q_local.weekday() >= 5:
-            return "previous_close_baseline"
 
         quote_session = cls._clock_session(q_local, market)
         if quote_session == cls._SESSION_CLOSED:

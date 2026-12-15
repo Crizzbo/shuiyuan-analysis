@@ -3,7 +3,7 @@
   "observed_at": "2026-12-15",
   "archive_kind": "manual_browser_visible_excerpt",
   "not_full_original_document": true,
-  "说明": "交易所日历（financial_core/engines/exchange_calendar_engine.py）的官方依据：东京证券交易所与纽约证券交易所官网页面的浏览器可见摘录，2026-12-15 由内置浏览器访问核实。holidays 以年份为键，值为“日期: 官网名称”；early_closes 为官网列出的提前收盘日。scripts/test_exchange_calendar_official.py 逐日对照日历引擎与本文件。官网只公布到所列年份，其余年份由引擎按规则推算，未经官网核对。",
+  "说明": "交易所日历（financial_core/engines/exchange_calendar_engine.py）与时段时刻表（config/market_sessions.json）的官方依据：东京证券交易所与纽约证券交易所官网页面的浏览器可见摘录，2026-12-15 由内置浏览器访问核实。holidays 以年份为键，值为“日期: 官网名称”；early_closes 为官网列出的提前收盘日。scripts/test_exchange_calendar_official.py 逐日对照日历引擎与本文件。官网只公布到所列年份，其余年份由引擎按规则推算，未经官网核对。",
   "sources": {
     "jpx_business_calendar": {
       "market": "JP",
@@ -73,7 +73,7 @@
       },
       "notes": [
         "页面列出的休业日规则：周六、周日、国民祝日及休日、1 月 1 日至 1 月 3 日、12 月 31 日。",
-        "页面没有“盘后”时段。系统里日股 15:30 之后到 17:00 的盘后标注窗口是本系统的约定，不是交易所规定。"
+        "页面没有“盘后”时段。config/market_sessions.json 里日股 15:30 之后到 17:00 的盘后标注窗口是本系统的约定，不是交易所规定。"
       ]
     },
     "nyse_holidays_and_hours": {
@@ -83,7 +83,7 @@
       "notes": [
         "页面脚注：2028-01-01 是周六，当年不设元旦休市日。",
         "页面脚注：提前收盘日 13:00 收盘（期权 13:15）。",
-        "页面只确认常规交易时段。系统里美股 04:00 起的盘前、到 20:00 的盘后标注窗口是本系统沿用的约定，本次没有对照官网页面。"
+        "页面只确认常规交易时段。config/market_sessions.json 里美股 04:00 起的盘前、到 20:00 的盘后标注窗口是本系统沿用的约定，本次没有对照官网页面。"
       ],
       "sessions": {
         "core_trading_session": "9:30-16:00 ET"

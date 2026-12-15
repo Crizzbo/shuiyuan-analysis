@@ -4,18 +4,37 @@
 1. 覆盖美股 (NYSE / NASDAQ) 与日股 (JPX / 东证) 官方交易日历与法定节假日体系；
 2. 支持开盘日前置核验、周末休市、法定节假日与振替休日判定；
 3. 解耦定时任务计划执行时间与目标行情交易日 (Target Trading Day)：
-   - 盘前窗口 (如美股 08:00、日股 07:30)：自动前推至上一个已收盘完成的交易日；
-   - 盘后窗口 (如美股 16:00、日股 15:30 之后)：若当日为交易日则归档当日，休市则前推；
+   - 开盘前执行 (如美股 08:00、日股 07:30 的定时任务)：自动前推至上一个已收盘完成的交易日；
+   - 收盘后执行 (如美股 16:00、日股 15:30 之后)：若当日为交易日则归档当日，休市则前推；
    - 跨周末与节假日：自动对齐最近有效闭市交易日。
+4. “现在是什么时段”只在这里作答 (get_session_status)：各市场的开盘、收盘、午休、盘前盘后时刻
+   与时段叫法写在 config/market_sessions.json，其他代码不写时刻。
 """
 
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
+import json
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 import zoneinfo
 
-NEW_YORK_TZ = zoneinfo.ZoneInfo("America/New_York")
-TOKYO_TZ = zoneinfo.ZoneInfo("Asia/Tokyo")
+_SESSIONS_PATH = Path(__file__).resolve().parents[2] / "config" / "market_sessions.json"
+
+
+@lru_cache(maxsize=1)
+def load_market_sessions() -> Dict[str, Any]:
+    """各市场交易时段时刻与时段叫法的唯一来源 (config/market_sessions.json)。"""
+    return json.loads(_SESSIONS_PATH.read_text(encoding="utf-8"))
+
+
+def _clock(hhmm: str) -> int:
+    """把配置里的 "09:30" 换成便于比较的整数 930。"""
+    return int(hhmm[:2]) * 100 + int(hhmm[3:])
+
+
+NEW_YORK_TZ = zoneinfo.ZoneInfo(load_market_sessions()["markets"]["US"]["timezone"])
+TOKYO_TZ = zoneinfo.ZoneInfo(load_market_sessions()["markets"]["JP"]["timezone"])
 
 
 def _to_date(val: Union[date, datetime, str]) -> date:
@@ -73,8 +92,8 @@ class TradingDayStatus:
     target_trading_day: str          # 权威目标行情交易日 YYYY-MM-DD
     is_today_trading_day: bool       # 当地日期今日是否开盘
     is_open_now: bool                # 当前时点是否处于盘中正常交易时段
-    session_phase: str               # PRE_MARKET, REGULAR_TRADING, AFTER_HOURS, CLOSED_WEEKEND, CLOSED_HOLIDAY, CLOSED_NIGHT
-    session_label_zh: str            # 去工程符号化的自然中文时段说明
+    session_phase: str               # config/market_sessions.json 的 phases 之一：PRE_MARKET, REGULAR_TRADING, LUNCH_BREAK, AFTER_HOURS, CLOSED_NIGHT, CLOSED_WEEKEND, CLOSED_HOLIDAY
+    session_label_zh: str            # 该时段的中文叫法 (同一配置的 phases[...].label_zh)
     local_time_str: str              # 交易所当地时间字符串
     tz_name: str                     # 时区代码 (如 EDT, EST, JST)
 
@@ -92,8 +111,21 @@ class ExchangeCalendarEngine:
     }
 
     @classmethod
+    def market_hours(cls, market: str) -> Dict[str, Any]:
+        """该市场的时区与时段时刻 (config/market_sessions.json)。没有登记的市场没有时段可言。"""
+        hours = load_market_sessions()["markets"].get(market.upper())
+        if hours is None:
+            raise ValueError(f"config/market_sessions.json 没有登记市场 {market!r} 的交易时段")
+        return hours
+
+    @classmethod
+    def has_market(cls, market: str) -> bool:
+        """该市场是否登记了交易时段。"""
+        return market.upper() in load_market_sessions()["markets"]
+
+    @classmethod
     def get_market_tz(cls, market: str) -> zoneinfo.ZoneInfo:
-        return NEW_YORK_TZ if market.upper() == "US" else TOKYO_TZ
+        return zoneinfo.ZoneInfo(cls.market_hours(market)["timezone"])
 
     @classmethod
     def get_us_holidays(cls, year: int) -> Dict[date, str]:
@@ -256,13 +288,22 @@ class ExchangeCalendarEngine:
 
     @classmethod
     def regular_close_clock(cls, market: str, day: date) -> int:
-        """返回常规收盘时刻，纳入已知的美股按年重复提前收盘日。"""
+        """返回该交易日的常规收盘时刻 (整数，如 1600)；提前收盘日取配置里的提前收盘时刻。"""
+        hours = cls.market_hours(market)
+        if "early_close" in hours and cls._is_early_close_day(market, day):
+            return _clock(hours["early_close"])
+        return _clock(hours["close"])
+
+    @classmethod
+    def _is_early_close_day(cls, market: str, day: date) -> bool:
+        """美股按年重复的提前收盘日：感恩节次日、7 月 3 日、12 月 24 日 (当天须为交易日)。
+
+        与纽约证券交易所官网 2026 至 2028 年的提前收盘日一致，见 references/exchange_calendar_evidence.json。
+        """
         if market.upper() != "US":
-            return 1530
+            return False
         thanksgiving_friday = _nth_weekday(day.year, 11, 3, 4) + timedelta(days=1)
-        if (day == thanksgiving_friday or (day.month, day.day) in ((7, 3), (12, 24))) and cls.is_trading_day(market, day):
-            return 1300
-        return 1600
+        return (day == thanksgiving_friday or (day.month, day.day) in ((7, 3), (12, 24))) and cls.is_trading_day(market, day)
 
     @classmethod
     def resolve_target_trading_day(
@@ -272,10 +313,10 @@ class ExchangeCalendarEngine:
     ) -> date:
         """买方核心算法：根据执行时点推导权威目标行情交易日 (Target Trading Day).
 
-        业务直觉逻辑：
-        1. 开盘前 (如美股 08:00、日股 07:30)：今日尚未开盘，目标日必然是上一已完成交易日；
-        2. 盘中 (美股 09:30-16:00、日股 09:00-15:30)：当日尚未终局定盘，上一已完成交易日仍是前一交易日；
-        3. 盘后已收盘 (美股 >=16:00、日股 >=15:30)：若今日为交易日，目标日即为今日；若今日休市则前推；
+        业务直觉逻辑 (开盘、收盘时刻取自 config/market_sessions.json，提前收盘日按当日实际收盘时刻)：
+        1. 开盘前：今日尚未开盘，目标日必然是上一已完成交易日；
+        2. 盘中：当日尚未终局定盘，上一已完成交易日仍是前一交易日；
+        3. 已到收盘时刻：若今日为交易日，目标日即为今日；若今日休市则前推；
         4. 周末或法定节假日：当日无交易，前推至最近已完成交易日。
         """
         market_upper = market.upper()
@@ -289,9 +330,7 @@ class ExchangeCalendarEngine:
         today = local_now.date()
         clock = local_now.hour * 100 + local_now.minute
 
-        # 美股时段划分：09:30 开盘，16:00 收盘
-        # 日股时段划分：09:00 开盘，15:30 收盘 (东证新规 2024年11月起)
-        open_clock = 930 if market_upper == "US" else 900
+        open_clock = _clock(cls.market_hours(market_upper)["open"])
         close_clock = cls.regular_close_clock(market_upper, today)
 
         today_is_trading = cls.is_trading_day(market_upper, today)
@@ -301,7 +340,7 @@ class ExchangeCalendarEngine:
             return cls.get_previous_trading_day(market_upper, today)
 
         if clock < open_clock:
-            # 开盘前 (例如日股 07:30，美股 08:00)
+            # 开盘前
             return cls.get_previous_trading_day(market_upper, today)
         elif clock < close_clock:
             # 盘中交易时间：全天四价尚未结算定型，上一完成交易日仍为前一交易日
@@ -316,7 +355,11 @@ class ExchangeCalendarEngine:
         market: str,
         now_dt: Optional[datetime] = None,
     ) -> TradingDayStatus:
-        """获取当前市场交易时段状态对象。"""
+        """某一时刻该市场处在什么时段：全系统“现在是什么时段”的唯一作答处。
+
+        先看当天是不是交易日 (周末、节假日)，再按 config/market_sessions.json 的时刻划分盘前、盘中、
+        午间休市、盘后与闭市；提前收盘日按当日实际收盘时刻。收盘整点算盘中，午间休市不含两端整点。
+        """
         market_upper = market.upper()
         tz = cls.get_market_tz(market_upper)
         if now_dt is None:
@@ -331,55 +374,32 @@ class ExchangeCalendarEngine:
         target_day = cls.resolve_target_trading_day(market_upper, now_dt)
         today_is_trading = cls.is_trading_day(market_upper, today)
 
-        open_clock = 930 if market_upper == "US" else 900
-        close_clock = cls.regular_close_clock(market_upper, today)
-        pre_clock = 800 if market_upper == "US" else 730
-        after_clock = 2000 if market_upper == "US" else 1700
+        hours = cls.market_hours(market_upper)
+        lunch = [_clock(x) for x in hours.get("lunch", ())]
 
         tz_name = local_now.strftime("%Z")
 
         if not today_is_trading:
-            if today.weekday() >= 5:
-                phase = "CLOSED_WEEKEND"
-                label_zh = "周末休市"
-            else:
-                phase = "CLOSED_HOLIDAY"
-                label_zh = "法定休市日"
-            is_open = False
+            phase = "CLOSED_WEEKEND" if today.weekday() >= 5 else "CLOSED_HOLIDAY"
+        elif clock < _clock(hours["pre_open"]) or clock > _clock(hours["post_close"]):
+            phase = "CLOSED_NIGHT"
+        elif clock < _clock(hours["open"]):
+            phase = "PRE_MARKET"
+        elif lunch and lunch[0] < clock < lunch[1]:
+            phase = "LUNCH_BREAK"
+        elif clock <= cls.regular_close_clock(market_upper, today):
+            phase = "REGULAR_TRADING"
         else:
-            if clock < pre_clock:
-                phase = "CLOSED_NIGHT"
-                label_zh = "早间未开盘"
-                is_open = False
-            elif clock < open_clock:
-                phase = "PRE_MARKET"
-                label_zh = "盘前采集时段"
-                is_open = False
-            elif market_upper == "JP" and 1130 < clock < 1230:
-                phase = "LUNCH_BREAK"
-                label_zh = "午间休市"
-                is_open = False
-            elif clock <= close_clock:
-                phase = "REGULAR_TRADING"
-                label_zh = "盘中交易时段"
-                is_open = True
-            elif clock <= after_clock:
-                phase = "AFTER_HOURS"
-                label_zh = "盘后结算时段"
-                is_open = False
-            else:
-                phase = "CLOSED_NIGHT"
-                label_zh = "夜间休市"
-                is_open = False
+            phase = "AFTER_HOURS"
 
         local_str = local_now.strftime("%Y-%m-%d %H:%M") + f" {tz_name}"
         return TradingDayStatus(
             market=market_upper,
             target_trading_day=target_day.isoformat(),
             is_today_trading_day=today_is_trading,
-            is_open_now=is_open,
+            is_open_now=phase == "REGULAR_TRADING",
             session_phase=phase,
-            session_label_zh=label_zh,
+            session_label_zh=load_market_sessions()["phases"][phase]["label_zh"],
             local_time_str=local_str,
             tz_name=tz_name,
         )
