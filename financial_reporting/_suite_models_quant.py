@@ -11,6 +11,32 @@ from financial_reporting.valuation_anchor import anchor_flat_growth, anchor_net_
 # 流动性模型估算价格冲击所用的单笔订单金额（交易币种）；与引擎缺省值一致，写明以便页面说明
 AMIHUD_IMPACT_ORDER_VALUE = 50_000.0
 
+# 资产配置模型采用实测协方差至少需要的共同交易日数；不足时改用固定的经验协方差，并在结果里写明
+BL_MIN_COMMON_DAYS = 30
+
+
+def black_litterman_daily_returns(svc: Any, tickers: List[str], own_ticker: str,
+                                  own_bars: List[Dict[str, Any]]) -> List[Dict[str, float]]:
+    """资产配置模型各标的的日收益率（日期 → 收益率），顺序与 tickers 一致。
+
+    标的本身用已经读入的日线；对照标的读同一口径的完整日线归档（_load_single_ticker_ohlcv）。
+    不读“日线索引”：索引对日常归档只留最近 30 个收盘价（供走势线用），最多凑出 29 个共同交易日，
+    达不到 BL_MIN_COMMON_DAYS，实测协方差就一直不会被采用。
+    """
+    series: List[Dict[str, float]] = []
+    for tk in tickers:
+        bars = (own_bars if tk == own_ticker else ((svc._load_single_ticker_ohlcv(tk) or (None, []))[1])) or []
+        returns: Dict[str, float] = {}
+        for i in range(1, len(bars)):
+            c0, c1 = float(bars[i - 1]["close"]), float(bars[i]["close"])
+            dt = str(bars[i].get("date") or "")[:10]
+            if c0 > 0 and c1 > 0 and dt:
+                r = (c1 - c0) / c0
+                if -0.5 < r < 0.8:  # 单日涨跌超出这个范围的视为数据异常，不计入
+                    returns[dt] = r
+        series.append(returns)
+    return series
+
 def compute_quant_and_timing_models(
     facts: Dict[str, Any],
     real_bars: List[Dict[str, Any]],
@@ -221,23 +247,11 @@ def compute_quant_and_timing_models(
         # 从真实日线 OHLCV 计算对齐收益率矩阵与 Ledoit-Wolf 收缩协方差矩阵
         from financial_reporting.watersource_terminal_service import WatersourceTerminalService
         bl_svc = svc or WatersourceTerminalService()
-        ohlcv_idx = bl_svc._load_ohlcv_archive_index()
-        ret_series: List[Dict[str, float]] = []
-        for btk in bl_tickers:
-            bars_t = (real_bars if btk == clean_ticker else ((ohlcv_idx.get(btk) or (None, []))[1])) or []
-            rmap: Dict[str, float] = {}
-            for i in range(1, len(bars_t)):
-                c0, c1 = float(bars_t[i - 1]["close"]), float(bars_t[i]["close"])
-                dt = str(bars_t[i].get("date") or "")[:10]
-                if c0 > 0 and c1 > 0 and dt:
-                    r = (c1 - c0) / c0
-                    if -0.5 < r < 0.8:
-                        rmap[dt] = r
-            ret_series.append(rmap)
+        ret_series = black_litterman_daily_returns(bl_svc, bl_tickers, clean_ticker, real_bars)
 
         common_dates = sorted(set(ret_series[0]).intersection(ret_series[1], ret_series[2]))
         cov_basis = "LEDOIT_WOLF_EMPIRICAL_OHLCV"
-        if len(common_dates) >= 30:
+        if len(common_dates) >= BL_MIN_COMMON_DAYS:
             aligned_mat = [[ret_series[col][d] * math.sqrt(252.0) for col in range(3)] for d in common_dates[-252:]]
             shrink_res = bl_engine.compute_ledoit_wolf_shrinkage(aligned_mat)
             cov_mat = shrink_res.shrunk_covariance
