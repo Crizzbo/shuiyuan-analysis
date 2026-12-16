@@ -20,7 +20,6 @@ import os
 from pathlib import Path
 import re
 import shutil
-import subprocess
 import sys
 import time
 from typing import Optional, List, Dict, Any, Tuple
@@ -46,6 +45,7 @@ from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngi
 from financial_core.engines.retrospective_review_engine import HistoricalPredictionSnapshot
 from data_ingestion.core import project_path
 from finance_tools.governance_and_pipeline.data_readiness_tracker import VALID_QUOTE_SOURCES, is_excluded_quote
+from scripts.convert_html_to_pdf import convert_html_to_pdf as compile_html_to_pdf
 from scripts.env_discovery import get_gdrive_executable, get_edge_executable
 from scripts.run_batch_dossier_pipeline import upload_report_pdf
 
@@ -99,32 +99,6 @@ def validate_briefing_schema(data: dict) -> None:
     r_date = str(hdr.get("report_date", ""))
     if not re.fullmatch(r"^\d{4}-\d{2}-\d{2}$", r_date):
         raise jsonschema.ValidationError(f"非法报告日期格式: {r_date}，必须严格为 YYYY-MM-DD，严防路径片段穿越", validator="pattern")
-
-
-def compile_html_to_pdf(html_path: Path, pdf_path: Path, browser_path: str) -> bool:
-    """使用无头浏览器编译高质量矢量 PDF (无页眉页脚、无截断、纯净暗色背景)."""
-    start_time = time.time()
-    if pdf_path.exists():
-        try:
-            pdf_path.unlink()
-        except Exception:
-            pass
-    cmd = [
-        browser_path,
-        "--headless=new",
-        "--disable-gpu",
-        "--no-sandbox",
-        "--disable-dev-shm-usage",
-        "--run-all-compositor-stages-before-draw",
-        f"--print-to-pdf={str(pdf_path.resolve())}",
-        "--no-pdf-header-footer",
-        str(html_path.resolve()),
-    ]
-    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", timeout=60)
-    if res.returncode != 0 or not pdf_path.is_file():
-        return False
-    # 严格断言 PDF 为本次调用新生成且具备有效体积
-    return pdf_path.stat().st_mtime >= start_time - 1.0 and pdf_path.stat().st_size > 1000
 
 
 def render_briefing_html(data: dict) -> str:
