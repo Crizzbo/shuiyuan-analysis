@@ -185,7 +185,8 @@ def pdf_must_be_created_by_current_run(work):
     html.write_text("<html>audit</html>", encoding="utf-8")
     pdf.write_bytes(b"%PDF-1.4\n" + b"older run" * 200)
     # 外部进程报告退出码 0，本次实际没有生成文件。
-    with patch.object(cloud_daily_pipeline.subprocess, "run", return_value=CompletedProcess([], 0)):
+    with patch("scripts.convert_html_to_pdf.subprocess.run", return_value=CompletedProcess([], 0)), \
+            patch("scripts.convert_html_to_pdf.RENDER_TIMEOUT_SECONDS", 0):  # 不等待不会出现的文件
         ok = cloud_daily_pipeline.compile_html_to_pdf(html, pdf, "unused")
     return require(not ok, "渲染器未生成新文件，旧 PDF 仍被记录为本次成功")
 
