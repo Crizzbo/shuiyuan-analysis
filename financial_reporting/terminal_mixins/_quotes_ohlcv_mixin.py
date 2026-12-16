@@ -491,7 +491,8 @@ class _QuotesOhlcvMixin:
                 if prev is None or ts_prefix >= prev[0]:
                     item = dict(q_obj)
                     item["_file_ts_prefix"] = ts_prefix
-                    item["_file_name"] = fp.name
+                    # 出处存项目内相对路径，与收盘汇总同一写法；日报入账按它找归档文件
+                    item["_file_name"] = fp.relative_to(self.data_dir.parent).as_posix()
                     item["_source"] = source_name
                     item["_acquired_at"] = acquired_at
                     latest_by_ticker[ticker] = (ts_prefix, item, acquired_at)

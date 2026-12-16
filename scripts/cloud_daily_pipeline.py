@@ -45,7 +45,7 @@ from financial_core.engines.prediction_ledger import PredictionLedger
 from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 from financial_core.engines.retrospective_review_engine import HistoricalPredictionSnapshot
 from data_ingestion.core import project_path
-from finance_tools.governance_and_pipeline.data_readiness_tracker import is_excluded_quote
+from finance_tools.governance_and_pipeline.data_readiness_tracker import VALID_QUOTE_SOURCES, is_excluded_quote
 from scripts.env_discovery import get_gdrive_executable, get_edge_executable
 from scripts.run_batch_dossier_pipeline import upload_report_pdf
 
@@ -432,7 +432,7 @@ def _verify_card(card: dict, market: str, now: str) -> float:
     else:
         quote = payload.get("quotes", {}).get(ticker)
         trusted = (isinstance(quote, dict) and quote.get("is_valid") is True
-                   and payload.get("source") in ("google_finance_verified_quote", "verified_market_quote_ingestion")
+                   and payload.get("source") in VALID_QUOTE_SOURCES
                    and not is_excluded_quote(path, payload))
     if (not trusted or quote.get("ticker") != ticker or quote.get("currency") != currency
             or quote.get("market", market) != market):
