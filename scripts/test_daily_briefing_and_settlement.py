@@ -6,12 +6,15 @@
 全部离线：账本、行情文件、事件库写入项目 .cache 临时目录，不读写 data/。
 """
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
 from pathlib import Path
 import sqlite3
 import sys
+from threading import Barrier
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -156,6 +159,34 @@ class TestWriteOnceAndPublish(unittest.TestCase):
         self.assertFalse(dbi.write_once(path, {"a": 2}))
         self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"a": 1})
 
+    def test_failed_preparation_leaves_no_published_input(self):
+        root = project_temp(self, "briefing-write-failure-")
+        path = root / "US_briefing_input.json"
+        with self.assertRaises(TypeError):
+            dbi.write_once(path, {"complete": True, "bad": object()})
+        self.assertFalse(path.exists())
+        with patch.object(dbi.os, "fsync", side_effect=OSError("模拟写入中断")):
+            with self.assertRaises(OSError):
+                dbi.write_once(path, {"complete": True})
+        self.assertEqual(list(root.iterdir()), [])
+        self.assertTrue(dbi.write_once(path, {"complete": True}))
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"complete": True})
+
+    def test_concurrent_publishers_keep_first_complete_input(self):
+        root = project_temp(self, "briefing-concurrent-")
+        path = root / "US_briefing_input.json"
+        ready = Barrier(4)
+
+        def write(index):
+            ready.wait(timeout=5)
+            return dbi.write_once(path, {"publisher": index})
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            written = list(pool.map(write, range(4)))
+        self.assertEqual(written.count(True), 1)
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"publisher": written.index(True)})
+        self.assertEqual(list(root.iterdir()), [path])
+
     def test_publish_reuses_existing_input_without_reading_quotes(self):
         data_dir = project_temp(self, "briefing-pub-")
         built = build([snap("AAA", 100.0, 140.0)])
@@ -175,6 +206,47 @@ class TestWriteOnceAndPublish(unittest.TestCase):
                                          now=datetime(2026, 12, 4, 8, 0, tzinfo=timezone.utc))
         self.assertEqual(calls, [("US", DAY, DAY)])
         self.assertEqual((out["input_created"], out["cards"], out["ledger_entries"]), (False, ["AAA"], 1))
+
+    def test_publish_recovers_truncated_legacy_input_and_reuses_recovery(self):
+        data_dir = project_temp(self, "briefing-recovery-")
+        original = data_dir / "briefings" / DAY / "US_briefing_input.json"
+        original.parent.mkdir(parents=True)
+        truncated = b'{"header": {"market": "US",'
+        original.write_bytes(truncated)
+        payload = build([snap("AAA", 100.0, 140.0), snap("BBB", 100.0, 150.0, provenance="BROWSER")])
+        payload["screening_valuations"] = [{"ticker": "CCC"}]
+        recovery = original.parent / ".recovered" / original.name
+
+        class Quotes:
+            reads = 0
+
+            def _read_latest_raw_quotes(self):
+                self.reads += 1
+                return {}, ""
+
+        calls = []
+
+        def run(_market, _day, *, input_dir, current_time_iso):
+            calls.append(input_dir)
+            self.assertEqual(json.loads(recovery.read_text(encoding="utf-8")), payload)
+            return {"status": "SUCCESS", "ledger_entries": [], "artifacts_generated": []}
+
+        service = Quotes()
+        with patch.object(dbi, "build_briefing_input", return_value=payload) as build_input:
+            first, repeated = [
+                dbi.publish_daily_briefing(
+                    "US", DAY, svc=service, data_dir=data_dir, run_pipeline=run,
+                    now=datetime(2026, 12, 4, 8, tzinfo=timezone.utc), archive_db=data_dir / "no-archive.sqlite3",
+                )
+                for _ in range(2)
+            ]
+        build_input.assert_called_once()
+        self.assertEqual(service.reads, 1)
+        self.assertEqual(calls, [recovery.parent, recovery.parent])
+        self.assertEqual((first["input_created"], repeated["input_created"]), (True, False))
+        self.assertEqual(original.read_bytes(), truncated)
+        self.assertEqual(sp.screening_origin_loader(data_dir / "briefings")("US", DAY), {"CCC"})
+        self.assertEqual(sp.unverified_filing_loader(data_dir / "briefings")("US", DAY), {"BBB"})
 
 
 def close_file(directory, market, day, closes):

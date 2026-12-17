@@ -9,7 +9,7 @@
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
-from financial_core.engines.valuation_params import load_valuation_params
+from .valuation_params import load_valuation_params
 
 
 @dataclass(frozen=True)

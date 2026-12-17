@@ -198,10 +198,15 @@ class TestDataLifecycleEngine(unittest.TestCase):
             "data_max/normalized/prices.parquet",
             "some_backup.tar.gz",
             "CIK0000320193.json",
+            "./.cache/local-investment-memo.json",
+            "data_sources/batch99_verified_dossiers_data.py",
         ]
         res_bad = self.engine.check_paths_for_data_leak(bad_paths)
         self.assertFalse(res_bad.is_clean)
-        self.assertEqual(len(res_bad.violating_paths), 5)
+        self.assertEqual(
+            set(res_bad.violating_paths),
+            {path.removeprefix("./") for path in bad_paths[len(clean_paths):]},
+        )
 
     def test_facade_transparency(self):
         """【测试五：中继门面与底层核心类全等透明性断言】"""

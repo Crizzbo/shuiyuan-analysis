@@ -83,11 +83,11 @@ def american_option_no_dividend_convergence(_):
 
 
 @check("L05", "ledger", "P0", "financial_core/engines/prediction_ledger.py", "UT-13")
-def hash_covers_material_event_fields(_):
+def hash_covers_material_event_fields(work):
     from dataclasses import replace
     from financial_core.engines.prediction_ledger import PredictionLedger
     from .common import prediction
-    snapshot = prediction()
+    snapshot = prediction(work)
     base = PredictionLedger._compute_hash("0" * 64, snapshot)
     fields = {"pessimistic_event": "不同的下行触发器", "optimistic_event": "不同的上行触发器",
               "tactical_action": "不同的交易行动"}
@@ -129,9 +129,13 @@ def tokyo_lunch(_):
 
 @check("Q03", "quote", "P1", "financial_core/engines/quote_freshness_gateway.py", 'UT-02')
 def exchange_day(_):
-    result = quote("2026-10-16 19:59 EDT", "2026-10-17T00:01:00Z")
-    return require(result.is_valid and result.is_fresh_today and result.session_status == "after_hours",
-                   f"纽约同一交易日跨 UTC 零点得到 {result.session_status}, fresh={result.is_fresh_today}")
+    # 冬令时 UTC 零点是纽约 19:00，仍在盘后；夏令时零点正是盘后结束的 20:00，报价应转为前收盘基准。
+    result = quote("2026-12-04 18:59 EST", "2026-12-05T00:01:00Z")
+    require(result.is_valid and result.is_fresh_today and result.session_status == "after_hours",
+            f"纽约同一交易日跨 UTC 零点得到 {result.session_status}, fresh={result.is_fresh_today}")
+    ended = quote("2026-10-16 19:59 EDT", "2026-10-17T00:01:00Z")
+    return require(ended.is_valid and not ended.is_fresh_today and ended.session_status == "previous_close_baseline",
+                   f"盘后结束后的报价仍标为 {ended.session_status}, fresh={ended.is_fresh_today}")
 
 
 

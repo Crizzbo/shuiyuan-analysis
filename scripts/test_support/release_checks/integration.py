@@ -135,7 +135,7 @@ def unknown_valuation_model_is_blocked(_):
 def outcome_cannot_precede_prediction(work):
     from financial_core.engines.retrospective_review_engine import ActualMarketOutcome
     ledger = new_ledger(work)
-    snapshot = prediction()
+    snapshot = prediction(work)
     ledger.record_prediction(snapshot)
     outcome = ActualMarketOutcome(outcome_date="2026-10-15", current_price=100,
                                   quote_timestamp="2026-10-15T20:00:00Z",
@@ -201,7 +201,7 @@ def stale_daily_publish(work):
 @check("R03", "report", "P0", "scripts/cloud_daily_pipeline.py", 'IT-05')
 def invalid_ledger_blocks_publish(work):
     ledger = new_ledger(work)
-    ledger.record_prediction(prediction())
+    ledger.record_prediction(prediction(work))
     with closing(sqlite3.connect(ledger.db_path)) as db, db:
         db.execute("UPDATE predictions SET baseline_price = 999")
     require(not ledger.verify_integrity().is_valid, "篡改样本应触发真实哈希错误")

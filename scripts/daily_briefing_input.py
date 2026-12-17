@@ -12,7 +12,7 @@
 - 市场整体估值：当日市场校准 data/snapshots/market_calibration/；
 - 要闻：事件雷达中已核实、且来自本市场官方机构的事件；趋势状态：全市场初筛结果。
 规则参数见 config/daily_briefing_params.json。生成的输入文件同一交易日只写一次（data/ 只追加），
-重跑时直接复用，保证账本入账内容不变。
+重跑时直接复用。旧版未写完的输入保留原位，恢复件只追加到同日的 .recovered 目录。
 """
 
 from __future__ import annotations
@@ -21,9 +21,11 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 import json
+import os
 from pathlib import Path
 import sqlite3
 import sys
+from tempfile import TemporaryDirectory
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -635,14 +637,39 @@ def build_briefing_input(
     return data
 
 
-def write_once(path: Path, payload: Dict[str, Any]) -> bool:
-    """同一交易日的日报输入只写一次；已存在返回 False（重跑沿用，保证入账内容不变）。"""
-    path.parent.mkdir(parents=True, exist_ok=True)
+def resolve_briefing_input_path(path: Path) -> Path:
+    """有效原件固定沿用，旧版损坏原件由同日追加的恢复件接替。"""
     try:
-        with path.open("x", encoding="utf-8", newline="\n") as stream:
-            json.dump(payload, stream, ensure_ascii=False, indent=2)
-    except FileExistsError:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return path
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        payload = None
+    if isinstance(payload, dict):
+        return path
+    return path.parent / ".recovered" / path.name
+
+
+def write_once(path: Path, payload: Dict[str, Any]) -> bool:
+    """先写完并同步临时文件，再原子创建目标，保留并发写入者的第一份完整输入。"""
+    if path.exists():
         return False
+    serialized = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False).encode("utf-8")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".briefing-", dir=path.parent) as directory:
+        staged = Path(directory) / path.name
+        with staged.open("wb") as stream:
+            stream.write(serialized)
+            stream.flush()
+            os.fsync(stream.fileno())
+        try:
+            # Windows 重命名拒绝已有目标；POSIX 以硬链接原子创建同一文件的新名称。
+            if os.name == "nt":
+                staged.rename(path)
+            else:
+                os.link(staged, path)
+        except FileExistsError:
+            return False
     return True
 
 
@@ -667,7 +694,7 @@ def publish_daily_briefing(
         from scripts.cloud_daily_pipeline import run_pipeline
     now = now or datetime.now(timezone.utc)
     params = load_params()
-    path = Path(data_dir) / "briefings" / day / f"{market}_briefing_input.json"
+    path = resolve_briefing_input_path(Path(data_dir) / "briefings" / day / f"{market}_briefing_input.json")
     created = False
     if not path.is_file():
         quotes, _as_of = svc._read_latest_raw_quotes()

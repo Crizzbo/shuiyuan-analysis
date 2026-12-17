@@ -80,14 +80,14 @@ def archive_series_loader(db_path: Path = ARCHIVE_DB) -> Callable[[str, str], Li
 
 def unverified_filing_loader(briefings_dir: Path = BRIEFINGS_DIR) -> Callable[[str, str], frozenset]:
     """(市场, 预测日期) -> 当日日报输入里注明财报不是官方来源的代码集合；没有日报输入时为空集。"""
-    from scripts.daily_briefing_input import UNVERIFIED_FILING_REASON
+    from scripts.daily_briefing_input import UNVERIFIED_FILING_REASON, resolve_briefing_input_path
 
     cache: Dict[tuple, frozenset] = {}
 
     def load(market: str, day: str) -> frozenset:
         key = (market, day)
         if key not in cache:
-            path = Path(briefings_dir) / day / f"{market}_briefing_input.json"
+            path = resolve_briefing_input_path(Path(briefings_dir) / day / f"{market}_briefing_input.json")
             reasons = json.loads(path.read_text(encoding="utf-8"))["generation"]["card_exclusions"] if path.is_file() else {}
             cache[key] = frozenset(t for t, why in reasons.items() if str(why).startswith(UNVERIFIED_FILING_REASON))
         return cache[key]
@@ -97,12 +97,14 @@ def unverified_filing_loader(briefings_dir: Path = BRIEFINGS_DIR) -> Callable[[s
 
 def screening_origin_loader(briefings_dir: Path = BRIEFINGS_DIR) -> Callable[[str, str], frozenset]:
     """(市场, 预测日期) -> 当日日报输入里记为初筛入选（screening_valuations）的代码集合；复盘时单独统计。"""
+    from scripts.daily_briefing_input import resolve_briefing_input_path
+
     cache: Dict[tuple, frozenset] = {}
 
     def load(market: str, day: str) -> frozenset:
         key = (market, day)
         if key not in cache:
-            path = Path(briefings_dir) / day / f"{market}_briefing_input.json"
+            path = resolve_briefing_input_path(Path(briefings_dir) / day / f"{market}_briefing_input.json")
             rows = json.loads(path.read_text(encoding="utf-8")).get("screening_valuations") or [] if path.is_file() else []
             cache[key] = frozenset(str(r["ticker"]) for r in rows)
         return cache[key]

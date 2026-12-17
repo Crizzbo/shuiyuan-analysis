@@ -2,7 +2,7 @@
 """收盘后流水线：全名录收盘价采集 → 市场校准 → 核心名单估值快照 → 并入日线归档 → 当日初筛与入选公司估值 → 每日研报与预测入账 → 到期对账。
 
 由定时任务 US_CLOSE / JP_CLOSE 调用：收盘 30 分钟后起每个整点尝试一次，直到当日完成。
-- 完成 = 市场校准已生成（运行状态 SUCCESS）；调度器据此不再为该交易日排队；
+- 完成 = 市场校准已生成、日报要求的产物已交付且到期对账已运行（运行状态 SUCCESS）；
 - 收盘价尚未公布或被限流：本次不校准，下个整点重试；
 - 收盘汇总已完整、只差校准与快照：跳过采集，直接校准；
 - 个别股票未生成快照（缺有效行情等数据问题，重试无益）：仍算完成，在结果中列出；
@@ -10,7 +10,7 @@
 - 日线并入后先跑当日全市场初筛（由调度器注入），再按 scripts/screening_intake.py 为入选公司生成估值快照、
   缺官方财报的登记补数清单；两步失败都不影响运行状态，日报照常生成，只是少一节“初筛入选·估值体检”；
 - 每日研报（scripts/daily_briefing_input.py）与到期对账（scripts/settle_predictions.py）在校准完成后进行，
-  失败时本次记为部分完成、下个整点重试；日报输入同一交易日只生成一次，重试沿用，入账内容不变；
+  日报交付待完成或对账失败时记为部分完成；日报输入、已核验 PDF 和成功上传回执可重用；
 - 最后按当日校准重算该市场列表页估值索引（financial_reporting/screener_valuation_indexer.py），
   失败不影响运行状态，旧规则记录在列表页不出数，留到下次收盘后重算。
 所有结果只追加写入 data/，不覆盖历史文件。
@@ -158,11 +158,12 @@ def run_close_pipeline(
         progress(f"{market} {day} 生成每日研报并记入预测账本")
         extra = {"intake": intake} if intake and intake.get("selected") else {}
         briefing = publish_briefing(market, day, svc=svc, data_dir=data_dir, now=now, **extra)
+        result["briefing"] = briefing
         progress(f"{market} 预测账本到期对账")
         settlement = settle(market)
     except Exception as exc:  # 定时任务边界：如实记录失败原因，下个整点重试
         return "PARTIAL_SUCCESS", {**result, "message": f"{message}；日报或对账失败（{type(exc).__name__}: {exc}），下个整点重试"}
-    result.update(briefing=briefing, settlement=settlement)
+    result["settlement"] = settlement
     progress(f"{market} 重算列表页估值索引")
     try:
         index = refresh_index(svc, market=market)
@@ -171,10 +172,12 @@ def run_close_pipeline(
         index = {"error": f"{type(exc).__name__}: {exc}"}
         index_msg = f"列表页估值索引重算失败（{index['error']}），下次收盘后再算"
     result["valuation_index"] = index
-    return "SUCCESS", {
+    delivery_complete = briefing["status"] == "SUCCESS"
+    return ("SUCCESS" if delivery_complete else "PARTIAL_SUCCESS"), {
         **result,
         "message": (
             f"{message}；日报推荐 {len(briefing['cards'])} 只、入账 {briefing['ledger_entries']} 条；{settlement_message(settlement)}；{index_msg}"
+            + ("" if delivery_complete else "；日报交付待完成，下个整点重试")
         ),
     }
 

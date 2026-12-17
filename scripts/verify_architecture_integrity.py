@@ -158,7 +158,7 @@ def check_facade_and_ledger_health() -> list[str]:
 
 
 def check_git_quarantine_and_boundary_discipline() -> list[str]:
-    """检查工程隔离与防泄漏守卫（严格落实 pstack principle-boundary-discipline 与非跟踪铁律）。"""
+    """核对 pstack 忽略规则及索引。业务数据由发布防泄露守卫另行核验。"""
     issues = []
     gitignore_path = ROOT / ".gitignore"
     if not gitignore_path.is_file():
@@ -288,7 +288,7 @@ if __name__ == "__main__":
         for issue in import_issues:
             print(f"     • {issue}")
     else:
-        print("  [通过] 29 个关键模块独立导入 100% 成功，零循环依赖!")
+        print("  [通过] 已列出的关键模块导入成功。")
 
     print("\n[3/5] 检查金融分析系统门面与预测底账审计链...")
     health_issues = check_facade_and_ledger_health()
@@ -306,7 +306,7 @@ if __name__ == "__main__":
         for issue in quarantine_issues:
             print(f"     • {issue}")
     else:
-        print("  [通过] Git 边界隔离与 pstack 零追踪防御 100% 合规!")
+        print("  [通过] pstack 忽略规则及索引检查。业务数据隔离见 verify_no_data_leak_guard.py。")
 
     print("\n[5/5] 检查交易时段的时刻只写在交易所日历一处...")
     session_issues = check_session_times_single_source()

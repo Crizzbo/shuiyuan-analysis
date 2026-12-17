@@ -7,6 +7,7 @@ __pycache__/
 # 数据层极致减法与云端隔离边界 (Cloud Tools Only, Never Push Data)
 # GitHub 云端只放处理冷热数据的工具、脚本与算法契约；任何本地冷/温/热数据实体全量隔离
 data/
+data_sources/
 data/hot/
 data/warm/
 data/cold/
