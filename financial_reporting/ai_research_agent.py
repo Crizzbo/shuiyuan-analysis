@@ -269,7 +269,7 @@ class AIEngineAdapter:
     """AI 推理引擎适配器 (支持 Live 实时调用与离线确定性回放)."""
 
     # 研判档位规则版本：fact_based_verdict 或回放取档方式改动时更新；列表页估值索引里旧版本算出的档位不再展示
-    VERDICT_RULES_VERSION = "2026-12-07"
+    VERDICT_RULES_VERSION = "2026-12-17"
 
     @staticmethod
     def _resolve_industry_profile(
@@ -349,6 +349,10 @@ class AIEngineAdapter:
         else:
             rating = "谨慎防守"
             stance = f"{basis} · 亏损/现金流承压防守"
+        strain = (audited_facts or {}).get("debt_strain")
+        if strain:  # 偿债吃紧（financial_core/engines/debt_strain.py）：不给买入类档位，更低的档位不上调
+            rating = "中性观察" if rating == "审慎增持" else rating
+            stance = f"{basis} · {strain['note_zh']}"
         return {
             "rating": rating,
             "stance": stance,

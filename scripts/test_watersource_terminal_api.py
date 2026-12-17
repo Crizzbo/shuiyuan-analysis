@@ -1361,8 +1361,9 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
         self.assertEqual(code_8035, 200)
         rdcf_8035 = (res_8035["data"].get("quantitative_probes") or {}).get("reverse_dcf_probe") or {}
         if rdcf_8035.get("status") == "CONVERGED":
+            # 这句话现在只讲增速、不写金额：不得出现美元符号，且要说清现价要求的增速
             self.assertNotIn("$", rdcf_8035.get("summary_zh", ""))
-            self.assertIn("¥", rdcf_8035.get("summary_zh", ""))
+            self.assertIn("现价要求", rdcf_8035.get("summary_zh", ""))
         elif rdcf_8035:
             self.assertEqual(rdcf_8035.get("status"), "REQUIRES_JP_RF_BASELINE")
 
@@ -1519,8 +1520,12 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
 
         c_ma, d_ma = self._http_json("/api/finance/models?ticker=ALL")
         self.assertEqual(c_ma, 200)
-        self.assertIn(d_ma["data"].get("suite_status"), ("CALCULATED_VERIFIED", "CALCULATED_ESTIMATED"))
         self.assertGreaterEqual(int(d_ma["data"].get("calculated_count", 0)), 18)
+        # 保险公司按净资产估值：剩余收益与资本成本照算，现金流折现类模型不适用，不另算一套公允价值
+        all_status = {m["model_id"]: m["status"] for m in d_ma["data"]["models"]}
+        self.assertTrue(all_status["wacc"].startswith("CALCULATED"))
+        for cash_flow_model in ("multistage_dcf", "fixed_dcf", "reverse_dcf"):
+            self.assertEqual(all_status[cash_flow_model], "REQUIRES_FILING_DATA", cash_flow_model)
 
         c_ms, d_ms = self._http_json("/api/finance/models?ticker=SONY")
         self.assertEqual(c_ms, 200)
@@ -1549,7 +1554,8 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
         peers = d_vtrs["data"].get("industry_peers") or []
         self.assertGreater(len(peers), 0)
         self.assertEqual(peers[0]["market"], "US")
-        self.assertIn("JNJ", {p["ticker"] for p in peers})
+        # 同行先取规模最接近的一半：强生市值是 Viatris 的二十多倍，不该排进来；也不能把自己列为同行
+        self.assertTrue({"JNJ", "VTRS"}.isdisjoint(p["ticker"] for p in peers[: len(peers) // 2]))
         self.assertEqual(gw.analyze_industry("SGRY").industry_id, "health_services")
 
         # 验证 Tier-2 空壳档不误入通用假模板，且新入库 SEC 突破股 SGRY/AMRX 融合真实三表与行业供应链约束
@@ -1606,12 +1612,15 @@ class TestWatersourceTerminalAPI(unittest.TestCase):
 
         c_ddi, d_ddi = self._http_json("/api/finance/auto-calculate?ticker=DDI")
         self.assertEqual(c_ddi, 422)
-        self.assertEqual(d_ddi["error"]["code"], "VALUATION_ADR_SHARE_MISMATCH")
+        # 换股比例没登记时先于股本核对拦下，同样不给估值
+        self.assertIn(d_ddi["error"]["code"], ("VALUATION_ADR_RATIO_UNREGISTERED", "VALUATION_ADR_SHARE_MISMATCH"))
 
         c_adt, d_adt = self._http_json("/api/finance/auto-calculate?ticker=ADT")
         self.assertEqual(c_adt, 200)
         self.assertTrue(d_adt["data"]["valuation_multiples"]["intangible_capex_adjusted"])
-        self.assertLess(float(d_adt["data"]["valuation_corridor"]["base_fair_value"]["value_per_share"]), 25.0)
+        # 用户资产购置支出与股权激励都从现金流里扣掉；合理价随季报与资本成本变化，不写死金额
+        adt_facts = d_adt["data"]["underlying_facts"]
+        self.assertLess(adt_facts["free_cash_flow"], adt_facts["reported_free_cash_flow"] - 3e8)
         self.assertGreater(float(d_adt["data"]["valuation_multiples"]["ev_to_ebit"]), 0.0)
 
         c_v2, d_v2 = self._http_json("/api/analytics/company?ticker=VTRS")

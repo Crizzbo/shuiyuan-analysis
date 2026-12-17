@@ -4,7 +4,7 @@ import type { CandidatesData } from '../../types/api'
 import type { AnalyticsFilterPreset } from '../../App'
 import { getErrorMessage, showToast } from '../../utils/toast'
 import { mosText, trendText } from '../../utils/marketTone'
-import { LoadErrorNotice, ValuationIndexPill } from '../common'
+import { DebtStrainPill, LoadErrorNotice, ValuationIndexPill } from '../common'
 import { formatMoney, formatMultiple, formatPct } from '../../utils/format'
 import { valuationIndexNote, valuationIndexState } from '../../utils/valuationIndex'
 
@@ -250,6 +250,7 @@ export function SepaValueBreakoutBoard({
                             枢轴就绪
                           </span>
                         )}
+                        <DebtStrainPill strain={item.debt_strain} className="text-xs" />
                         <span className="text-xs text-[var(--text-secondary)] truncate max-w-[165px]">
                           {item.company_name}
                         </span>
@@ -274,7 +275,7 @@ export function SepaValueBreakoutBoard({
                         : formatMoney(item.fair_value, item.market)}
                       {indexState === 'UNVERIFIED' && <div><ValuationIndexPill item={item} className="text-xs" /></div>}
                     </td>
-                    <td className={`py-2 px-2 text-right font-mono font-bold ${indexState === 'OK' ? mosText(mos) : 'text-[var(--text-muted)]'}`}>
+                    <td className={`py-2 px-2 text-right font-mono font-bold ${indexState === 'OK' && !item.debt_strain ? mosText(mos) : 'text-[var(--text-muted)]'}`}>
                       {formatPct(mos, { digits: 1, signed: true })}
                     </td>
                     <td className="py-2 px-2 text-right font-mono text-[var(--text-secondary)]">

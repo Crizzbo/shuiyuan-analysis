@@ -156,7 +156,8 @@ const TradeExecutionPlannerBody: React.FC<{
               const floorV = cor.conservative_floor.value_per_share
               const mosV = cor.margin_of_safety_pct
               const techOk = lv.is_within_buy_range || plan.buy_signal === 'Pivot_Triggered'
-              const valOk = mosV >= 10
+              const strain = valuation.underlying_facts?.debt_strain
+              const valOk = mosV >= 10 && !strain
               return (
                 <>
                   <div className="flex flex-wrap items-center gap-2">
@@ -171,7 +172,9 @@ const TradeExecutionPlannerBody: React.FC<{
                     >
                       {techOk && valOk
                         ? '双共振可执行 (低估 × 买区)'
-                        : valOk
+                        : strain
+                          ? '偿债吃紧，不按低估买入'
+                          : valOk
                           ? '低估待右侧信号'
                           : techOk
                             ? '趋势破位但估值偏高'

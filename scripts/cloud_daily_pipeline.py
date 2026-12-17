@@ -383,7 +383,7 @@ def render_briefing_html(data: dict) -> str:
 """
 
 
-VERDICT_COLOR = {"BUY": "#34d399", "HOLD": "#fbbf24", "REDUCE": "#f87171", "RELATIVE": "#a78bfa",
+VERDICT_COLOR = {"BUY": "#34d399", "HOLD": "#fbbf24", "REDUCE": "#f87171", "RELATIVE": "#a78bfa", "DEBT_STRAINED": "#fb923c",
                  "NO_VALUATION": "#94a3b8", "NEEDS_FILING": "#94a3b8"}
 
 

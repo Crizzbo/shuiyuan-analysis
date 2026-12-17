@@ -9,6 +9,7 @@ import math
 from typing import Any, Dict, List, Optional, Tuple
 
 from .filing_mapper import OfficialFilingMapper
+from .debt_strain import apply_debt_strain
 from .valuation_params import valuation_params_version
 
 
@@ -518,6 +519,7 @@ def assemble_valuation_payload(
     relative_valuation_note: Optional[str] = None,
 ) -> Dict[str, Any]:
     """统一组装多模型估值输出信封载荷，消除 DCF / REIT / 相对估值分支间字典构建重复."""
+    strain = underlying_facts.get("debt_strain")
     payload: Dict[str, Any] = {
         "ticker": ticker,
         "company_name": company_name,
@@ -532,11 +534,11 @@ def assemble_valuation_payload(
         "current_price": cur_price,
         "quote_timestamp": quote_timestamp,
         "underlying_facts": underlying_facts,
-        "valuation_corridor": valuation_corridor,
+        "valuation_corridor": apply_debt_strain(valuation_corridor, strain),
         "capital_cost_wacc": capital_cost_wacc,
         "profitability_ratios": profitability_ratios,
         "valuation_multiples": valuation_multiples,
-        "valuation_diagnostics": valuation_diagnostics,
+        "valuation_diagnostics": [*valuation_diagnostics, strain["note_zh"]] if strain else valuation_diagnostics,
         "valuation_params_version": valuation_params_version(),  # 本次估值所用假设参数版本（三种估值路径共用）
         "calculation_provenance": {
             "method_version": method_version,

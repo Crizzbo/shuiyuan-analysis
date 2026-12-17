@@ -789,6 +789,7 @@ class _QuotesOhlcvMixin:
                 not is_non_corp
                 and vrec.get("valuation_status") == "OK"
                 and vrec.get("filing_verified") is True  # 财报未经官方来源核实的估值不触发价值买区
+                and not vrec.get("debt_strain")  # 偿债吃紧的公司不触发价值买区
                 and mos_pct is not None
                 and mos_pct >= 15.0
             )
@@ -872,6 +873,7 @@ class _QuotesOhlcvMixin:
                 "filing_verified": vrec.get("filing_verified"),
                 "period_end": vrec.get("period_end"),
                 "valuation_buy_zone": val_buy_zone,
+                "debt_strain": vrec.get("debt_strain"),
                 "alert_above": a_above_val,
                 "alert_below": a_below_val,
                 "alert_triggered": alert_triggered,

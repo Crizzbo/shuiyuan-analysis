@@ -423,12 +423,16 @@ export function DcfValuationCorridorCard({
             <div className="font-bold text-xs text-[var(--text-primary)]">估值研判与投资逻辑</div>
             <span
               className={`text-xs px-2 py-0.2 rounded-full font-mono font-bold ${
-                mos >= 0
+                facts?.debt_strain
+                  ? 'bg-orange-50 dark:bg-orange-950/60 text-orange-800 dark:text-orange-300 border border-orange-300 dark:border-orange-800'
+                  : mos >= 0
                   ? 'bg-blue-50 dark:bg-sky-950/50 text-blue-600 dark:text-sky-300 border border-blue-200 dark:border-sky-500/35'
                   : 'bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-300 border border-rose-200 dark:border-rose-500/35'
               }`}
             >
-              {mos >= 20
+              {facts?.debt_strain
+                ? '【估值研判：偿债吃紧 · 合理价只供参考】'
+                : mos >= 20
                 ? '【估值研判：具备较高安全边际】'
                 : mos >= 0
                   ? '【估值研判：处于公允价值中枢区间】'

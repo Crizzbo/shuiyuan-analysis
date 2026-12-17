@@ -78,11 +78,15 @@ class TestStep3XbrlAndModels(unittest.TestCase):
         suite_m15 = {m["model_id"]: m for m in run_all_25_financial_models("NVDA")["models"]}["beneish_m_score"]["details"]
         self.assertAlmostEqual(f_probe["m_score"], suite_m15["m_score"], places=2)
 
-        # Newly archived SEC filings (CAVA, BRKB)
-        for tk in ("CAVA", "BRKB"):
+        # 造假筛查要用连续两期的十二个科目：CAVA 上一期没有有息负债、伯克希尔不单列流动资产等，
+        # 缺一项就不打分，并逐项写明缺什么（不再用默认值凑出分数）
+        for tk, lacking in (("CAVA", "上一期有息负债"), ("BRKB", "流动资产")):
             ca = svc.get_company_analysis(tk)["data"]
+            self.assertTrue(ca["quantitative_probes"]["financial_audit"]["has_audited_statement"], msg=tk)
             probe = ca["quantitative_probes"]["forensics_m_score_probe"]
-            self.assertEqual(probe["status"], "COMPUTED_VERIFIED", msg=f"{tk} failed")
+            self.assertEqual((probe["status"], probe["data_completeness"]), ("NOT_APPLICABLE", "MISSING_ITEMS"), msg=tk)
+            self.assertIn(lacking, probe["note"], msg=tk)
+            self.assertNotIn("m_score", probe, msg=tk)
 
         # Verified ETFs (SSGA + SEC NPORT + Nomura 1306)
         for etf in ("DIA", "XLK", "XLE", "XBI", "IWM", "IEF", "HYG", "1306"):

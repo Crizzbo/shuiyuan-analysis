@@ -2,7 +2,7 @@ import type { FormEvent } from 'react'
 import type { CandidatesData } from '../../types/api'
 import { Pagination } from '../Pagination'
 import { mosBadge, trendBadge } from '../../utils/marketTone'
-import { ValuationIndexPill } from '../common'
+import { DebtStrainPill, ValuationIndexPill } from '../common'
 import { valuationIndexNote, valuationIndexState } from '../../utils/valuationIndex'
 import { changeToneClass, formatMoney, formatMultiple, formatNumber, formatPct } from '../../utils/format'
 
@@ -413,10 +413,11 @@ export function CandidateListSidebar({
                       </span>
                     )}
                     <ValuationIndexPill item={item} />
+                    <DebtStrainPill strain={item.debt_strain} />
                     {item.margin_of_safety_pct != null && (
                       <span
                         className={`px-1.5 py-0.2 rounded font-bold border ${
-                          valuationIndexState(item) === 'UNVERIFIED'
+                          valuationIndexState(item) === 'UNVERIFIED' || item.debt_strain
                             ? 'bg-slate-50 dark:bg-slate-800/70 text-[var(--text-muted)] border-[var(--border-color)] opacity-70'
                             : item.margin_of_safety_pct > 0
                             ? mosBadge(item.margin_of_safety_pct)

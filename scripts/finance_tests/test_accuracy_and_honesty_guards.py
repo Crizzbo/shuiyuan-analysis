@@ -229,11 +229,12 @@ class TestAccuracyAndHonestyGuards(unittest.TestCase):
         stats = self.svc.get_market_statistics()
         funnel = stats["sepa_funnel"]
         self.assertGreater(funnel["total_screened"], 1000)
-        self.assertGreaterEqual(funnel["total_screened"], funnel["stage_1_base_building"])
-        self.assertGreaterEqual(funnel["stage_1_base_building"], funnel["stage_2_trend_aligned"])
-        self.assertGreaterEqual(funnel["stage_2_trend_aligned"], funnel["stage_3_near_high"])
-        self.assertGreaterEqual(funnel["stage_3_near_high"], funnel["stage_4_vcp_candidates"])
-        self.assertGreater(funnel["stage_4_vcp_candidates"], 0)
+        # 筛选结果没给出的级别为 None（不编成 0），跳过；最后一级当天可以一只都没有
+        stages = [funnel[k] for k in ("total_screened", "stage_1_base_building", "stage_2_trend_aligned",
+                                      "stage_3_near_high", "stage_4_vcp_candidates") if funnel[k] is not None]
+        self.assertGreaterEqual(len(stages), 4)
+        self.assertEqual(stages, sorted(stages, reverse=True))
+        self.assertGreaterEqual(stages[-1], 0)
 
         wl = self.svc.get_watchlist_monitor(["NVDA", "SMH", "GLD", "SCHD"])["data"]["items"]
         by_tk = {row["ticker"]: row for row in wl}

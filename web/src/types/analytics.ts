@@ -1,6 +1,7 @@
 import type { MarketQuoteItem } from './common'
 import type { CompanyKnowledgeContext } from './intelligence'
 import type { TraderPositionContext } from './trader'
+import type { DebtStrain } from '../utils/valuationIndex'
 
 export interface CandidateItem {
   ticker: string
@@ -61,6 +62,7 @@ export interface CandidateItem {
   latest_quarter_frame?: string | null
   latest_quarter_yoy_pct?: number | null
   latest_quarter_op_margin_pct?: number | null
+  debt_strain?: DebtStrain | null
   fundamental_rating?: string | null
   fundamental_stance?: string | null
 }
@@ -702,6 +704,7 @@ export interface AutomatedValuationData {
     /** 三表来源标记与是否为认可的官方来源（人工整理资料为 UNVERIFIED / false） */
     filing_provenance?: string
     filing_verified?: boolean
+    debt_strain?: DebtStrain | null
     period_end: string
     free_cash_flow: number
     free_cash_flow_formatted: string

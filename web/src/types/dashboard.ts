@@ -7,6 +7,7 @@ import type {
   SepaBreadthData,
 } from './common'
 import type { LogItem, PipelineStatusData } from './collection'
+import type { DebtStrain } from '../utils/valuationIndex'
 
 export interface TaskSchedulerTask {
   id: string
@@ -483,6 +484,7 @@ export interface WatchlistMonitorItem {
   filing_verified?: boolean | null
   period_end?: string | null
   valuation_buy_zone?: boolean
+  debt_strain?: DebtStrain | null
   alert_above?: number | null
   alert_below?: number | null
   alert_triggered?: boolean

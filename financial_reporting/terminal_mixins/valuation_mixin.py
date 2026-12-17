@@ -21,6 +21,7 @@ from financial_core.engines.reit_and_relative_valuation import (
 )
 from financial_core.engines.base_rate_paths import nopat_conversion
 from financial_core.engines.cost_of_debt import resolve_cost_of_debt
+from financial_core.engines.debt_strain import assess_debt_strain
 from financial_core.engines.data_hygiene import data_hygiene_flag
 from financial_core.engines.valuation_params import is_official_filing, load_valuation_params
 from financial_core.engines.valuation_profile import resolve_valuation_profile
@@ -823,6 +824,11 @@ class TerminalValuationMixin:
             "risk_free_rate_label": rate_source_label,
             "market_equity": market_equity,
             "market_debt": market_debt,
+            # 偿债吃紧（None 表示不吃紧或缺数）：三种估值方式、列表页、公司页与日报共用这一份结论
+            "debt_strain": assess_debt_strain(
+                operating_income=op_inc, interest_expense=raw_int_exp, net_debt=net_debt, market_equity=market_equity,
+                book_value_model=bool(val_profile["residual_income"]) and not adjustments.get("force_dcf"),
+            ),
         }
         wacc_block = {
             "wacc_pct": round(wacc_val_dec * 100.0, 2),

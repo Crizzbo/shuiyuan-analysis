@@ -10,6 +10,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
+from financial_core.engines.debt_strain import STRAIN_LABEL_ZH, STRAIN_VERDICT_GRADE
 from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 from financial_core.engines.prediction_ledger import PredictionLedger
 from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
@@ -163,6 +164,8 @@ class _DashboardStatsMixin:
                         "verdict_zh": (
                             "估值透支"
                             if gr == "OVERVALUED"
+                            else STRAIN_LABEL_ZH
+                            if gr == STRAIN_VERDICT_GRADE
                             else ("具备安全边际" if gr in ("DEEPLY_UNDERVALUED", "FAIR_TO_UNDERVALUED", "UNDERVALUED") else "估值合理")
                         ),
                         "valuation_verdict": c_data.get("valuation_verdict"),

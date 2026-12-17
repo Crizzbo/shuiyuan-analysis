@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { api } from '../../services/api'
 import type { TradePositionItem, TraderWorkspaceSummary, WatchlistMonitorItem } from '../../types/api'
 import { getErrorMessage, showToast } from '../../utils/toast'
-import { ConfirmButton, FreshnessBadge, Sparkline, ValuationIndexPill } from '../common'
+import { ConfirmButton, DebtStrainPill, FreshnessBadge, Sparkline, ValuationIndexPill } from '../common'
 import { currencySymbol, formatMoney, formatNumber, formatPct, changeToneClass } from '../../utils/format'
 import { valuationIndexNote, valuationIndexState } from '../../utils/valuationIndex'
 import { mosBadge } from '../../utils/marketTone'
@@ -423,11 +423,12 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                           {row.alert_zh}
                         </span>
                         <ValuationIndexPill item={row} className="text-xs" />
+                        <DebtStrainPill strain={row.debt_strain} className="text-xs" />
                         {row.margin_of_safety_pct != null && Number.isFinite(row.margin_of_safety_pct) && (
                           <span
                             title={`估值基准 ${formatMoney(row.fair_value, row.market)} · 投入资本回报率 ${formatPct(row.roic_pct)} · ${valuationIndexNote(row)}`}
                             className={`text-xs font-mono px-1 py-0.2 rounded border ${
-                              valuationIndexState(row) !== 'UNVERIFIED' && (row.margin_of_safety_pct >= 15 || row.margin_of_safety_pct < -15)
+                              valuationIndexState(row) !== 'UNVERIFIED' && !row.debt_strain && (row.margin_of_safety_pct >= 15 || row.margin_of_safety_pct < -15)
                                 ? mosBadge(row.margin_of_safety_pct)
                                   : 'bg-slate-50 dark:bg-slate-800/70 text-[var(--text-muted)] border-[var(--border-color)]'
                             }`}

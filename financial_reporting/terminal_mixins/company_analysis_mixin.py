@@ -257,7 +257,11 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
             gw=gw,
         )
 
+        auto_val_res, auto_valuation_issue, valuation_source = self.resolve_display_valuation(
+            clean_ticker, quotes_map=quotes_map, as_of_iso=as_of_iso, market=market
+        )
         audited_facts_for_ai = {
+            "debt_strain": ((auto_val_res or {}).get("underlying_facts") or {}).get("debt_strain"),
             "revenue": num_rev,
             "gross_profit": num_gp,
             "operating_income": num_ebit,
@@ -372,9 +376,6 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
             sec_rec=sec_rec,
             as_of_iso=as_of_iso,
             gw=gw,
-        )
-        auto_val_res, auto_valuation_issue, valuation_source = self.resolve_display_valuation(
-            clean_ticker, quotes_map=quotes_map, as_of_iso=as_of_iso, market=market
         )
         reverse_dcf_probe, inventory_probe = build_reverse_dcf_and_dio_probes(
             market=market,
