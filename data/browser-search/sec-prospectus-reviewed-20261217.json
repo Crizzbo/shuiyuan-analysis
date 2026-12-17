@@ -1,0 +1,212 @@
+{
+ "schema_version": "1.0.0",
+ "observed_at": "2026-12-17T10:10:00Z",
+ "archive_kind": "manual_browser_visible_excerpt",
+ "说明": "AI 浏览器打开 SEC 官网的招股书与 8-K 原文抄录的可见数字。SEC 标准化财务数据里目前没有这家公司的任何财报科目（只有缴费信息），首份年报提交后才会有。金额单位百万美元。companies 供公司页展示，不进入估值；sources 是逐条原文。",
+ "companies": {
+  "ANT": {
+   "company_name": "Anthropic, PBC",
+   "currency": "USD",
+   "unit_zh": "百万美元",
+   "period_end": "2026-09-30",
+   "filed": "2026-11-19",
+   "source_label_zh": "招股书（2026-11-19 提交，数据截至 2026-09-30）",
+   "source_url": "https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm",
+   "columns": [
+    "2024 年",
+    "2025 年",
+    "2025 年前三季",
+    "2026 年前三季"
+   ],
+   "rows": [
+    {
+     "key": "revenue",
+     "label_zh": "营业收入",
+     "values": [
+      386,
+      4585,
+      2545,
+      33242
+     ]
+    },
+    {
+     "key": "compute",
+     "label_zh": "算力与基础设施成本",
+     "values": [
+      2522,
+      7326,
+      4381,
+      18808
+     ]
+    },
+    {
+     "key": "operating_income",
+     "label_zh": "营业利润",
+     "values": [
+      -2980,
+      -8060,
+      -5224,
+      -1260
+     ]
+    },
+    {
+     "key": "net_income",
+     "label_zh": "净利润",
+     "values": [
+      -8309,
+      -41965,
+      -25107,
+      -104039
+     ]
+    },
+    {
+     "key": "operating_cash_flow",
+     "label_zh": "经营现金流",
+     "values": [
+      -5692,
+      -2637,
+      -2024,
+      6569
+     ]
+    },
+    {
+     "key": "capex",
+     "label_zh": "购置设备与租赁设备预付款",
+     "values": [
+      15,
+      185,
+      162,
+      2880
+     ]
+    },
+    {
+     "key": "cash",
+     "label_zh": "期末现金与短期投资",
+     "values": [
+      3141,
+      20277,
+      null,
+      131845
+     ]
+    }
+   ],
+   "notes_zh": [
+    "2024、2025 年数字经审计，各年前三季未经审计。",
+    "2026 年前三季净亏损里有 943 亿美元是可转债等随公司估值上涨产生的账面变动，没有付出现金。",
+    "表中期末现金不含 2026 年 11 月上市募集的资金。上市后 A 类与 N 类普通股共约 133.7 亿股；期权、限制性股票和剩余可转债等全部算成股票约 183 亿股。",
+    "已签约的采购与租赁承诺约 9,009 亿美元，基本都是算力，其中约 707 亿美元在 2026 年 9 月 30 日之后的 12 个月内到期。"
+   ],
+   "valuation_note_zh": "刚上市，目前只有招股书。上市前的股本、优先股和可转债结构不能直接用来算每股价值，等首份年报（2027 年 3 月底前提交）导入后再估值。",
+   "disclosure_zh": "摘录由 Claude 完成，Claude 由这家公司开发，存在利益关系；请以原文为准。"
+  }
+ },
+ "sources": [
+  {
+   "cik": "0002130357",
+   "ticker": "ANT",
+   "company_name": "Anthropic, PBC",
+   "form": "424B4",
+   "accession": "0001628280-26-074944",
+   "source_url": "https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm",
+   "locator": "Summary Consolidated Financial and Other Data，年度 2023 / 2024 / 2025，前三季 2025 / 2026",
+   "excerpts": [
+    "Revenue | $41 | $386 | $4,585 | $2,545 | $33,242",
+    "Compute and infrastructure | 433 | 2,522 | 7,326 | 4,381 | 18,808",
+    "Personnel(1) | 95 | 454 | 1,839 | 1,027 | 4,863",
+    "Bartz settlement | — | — | 1,500 | 1,500 | —",
+    "Sales, marketing, and partnerships | 2 | 43 | 568 | 322 | 5,529",
+    "Other operating and administrative | 62 | 347 | 1,412 | 539 | 5,302",
+    "Total operating expenses | 592 | 3,366 | 12,645 | 7,769 | 34,502",
+    "Operating loss | (551) | (2,980) | (8,060) | (5,224) | (1,260)",
+    "Interest income | 69 | 106 | 431 | 239 | 2,359",
+    "Change in fair value of convertible notes, derivative liabilities, and SAFEs | (1,045) | (5,434) | (34,308) | (20,107) | (94,324)",
+    "Net loss(2) | $(1,531) | $(8,309) | $(41,965) | $(25,107) | $(104,039)"
+   ]
+  },
+  {
+   "cik": "0002130357",
+   "ticker": "ANT",
+   "company_name": "Anthropic, PBC",
+   "form": "424B4",
+   "accession": "0001628280-26-074944",
+   "source_url": "https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm",
+   "locator": "单季利润表，2025 年一季度至 2026 年三季度",
+   "excerpts": [
+    "Revenue | $376 | $787 | $1,382 | $2,040 | $4,731 | $11,555 | $16,956",
+    "Compute and infrastructure | 944 | 1,390 | 2,047 | 2,945 | 3,387 | 5,558 | 9,863",
+    "Operating income (loss) | (935) | (1,200) | (3,089) | (2,836) | (1,667) | 974 | (567)"
+   ]
+  },
+  {
+   "cik": "0002130357",
+   "ticker": "ANT",
+   "company_name": "Anthropic, PBC",
+   "form": "424B4",
+   "accession": "0001628280-26-074944",
+   "source_url": "https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm",
+   "locator": "合并资产负债表，2024-12-31 / 2025-12-31 / 2026-09-30（未经审计）",
+   "excerpts": [
+    "Cash and cash equivalents | $3,141 | $17,388 | $95,562",
+    "Short-term investments | — | 2,889 | 36,283",
+    "Total assets | $7,752 | $24,661 | $154,320",
+    "Convertible notes payable | 14,116 | 41,677 | 130,502",
+    "Total liabilities | 14,679 | 45,397 | 146,683"
+   ]
+  },
+  {
+   "cik": "0002130357",
+   "ticker": "ANT",
+   "company_name": "Anthropic, PBC",
+   "form": "424B4",
+   "accession": "0001628280-26-074944",
+   "source_url": "https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm",
+   "locator": "合并现金流量表，年度 2023 / 2024 / 2025，前三季 2025 / 2026",
+   "excerpts": [
+    "Net cash provided by (used in) operating activities | (1,627) | (5,692) | (2,637) | (2,024) | 6,569",
+    "Purchases of property and equipment | (2) | (15) | (131) | (111) | (925)",
+    "Prepayments for leased assets and equipment | — | — | (54) | (51) | (1,955)",
+    "Stock-based compensation expense | 29 | 192 | 1,158 | 584 | 3,255"
+   ]
+  },
+  {
+   "cik": "0002130357",
+   "ticker": "ANT",
+   "company_name": "Anthropic, PBC",
+   "form": "424B4",
+   "accession": "0001628280-26-074944",
+   "source_url": "https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm",
+   "locator": "The Offering：发行后股本与全面摊薄表（不含超额配售 1.47 亿股）",
+   "excerpts": [
+    "13,219,642,276 shares (or 13,366,642,276 shares if the underwriters exercise their option",
+    "Total7,585,256,1497,766,496,616—1,712,133,8111,073,701,2972"
+   ]
+  },
+  {
+   "cik": "0002130357",
+   "ticker": "ANT",
+   "company_name": "Anthropic, PBC",
+   "form": "424B4",
+   "accession": "0001628280-26-074944",
+   "source_url": "https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm",
+   "locator": "Our Approach to Compute：算力承诺",
+   "excerpts": [
+    "aggregate committed spend of approximately $900.9 billion",
+    "approximately $451.6 billion expected to be incurred before December 31, 2030",
+    "Approximately $70.7 billion of these commitments are due in the 12 months following September 30, 2026"
+   ]
+  },
+  {
+   "cik": "0002130357",
+   "ticker": "ANT",
+   "company_name": "Anthropic, PBC",
+   "form": "8-K",
+   "accession": "0001628280-26-075973",
+   "source_url": "https://www.sec.gov/Archives/edgar/data/2130357/000162828026075973/ant-20261119.htm",
+   "locator": "Item 8.01：首次公开发行完成",
+   "excerpts": [
+    "completed its IPO of 1,127,000,000 shares of Class A Common Stock",
+    "the exercise in full by the underwriters of their option to purchase from the Company an additional 147,000,000 shares"
+   ]
+  }
+ ]
+}
