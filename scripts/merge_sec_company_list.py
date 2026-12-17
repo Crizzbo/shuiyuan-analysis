@@ -9,7 +9,8 @@
   还没有交易所的申报公司都不补；
 - 只增不删：改了代码的公司，旧代码保留（历史行情与研究都挂在旧代码上），新代码排在旧代码之前，成为主代码；
 - 名册的先后就是公司规模名次，新代码的位置取 SEC 名单里前后邻居在本地的中间位置。
-名单文件里附带的官方行业代码写入本地行业登记底账（该底账不入库，没有时跳过）。
+名单文件附带本次补进公司的官方行业代码，只登记到它们的主代码上，原有代码的行业不受影响
+（行业登记底账不入库，没有时跳过）。
 """
 
 from __future__ import annotations
@@ -72,13 +73,16 @@ def merge_new_companies(local: List[Dict[str, Any]], sec: List[List[Any]]) -> Tu
     return merged, added
 
 
-def fill_industry_ledger(ledger: Dict[str, Any], rows: List[Dict[str, Any]], details: Dict[str, Dict[str, Any]]) -> int:
-    """按 CIK 把官方行业代码登记给名册里还没有登记的代码；已有的不动。"""
-    records, count = ledger["records"], 0
-    for row in rows:
-        info = details.get(str(row["cik_str"]))
-        if info and info["sic"] and row["ticker"] not in records:
-            records[row["ticker"]] = {"cik": str(row["cik_str"]).zfill(10), **info}
+def fill_industry_ledger(ledger: Dict[str, Any], sec: List[List[Any]], details: Dict[str, Dict[str, Any]]) -> int:
+    """把名单附带的官方行业代码登记到各公司的主代码；已登记的不动。"""
+    records, count, seen = ledger["records"], 0, set()
+    for cik, _name, code, _exchange in sec:
+        info = details.get(str(cik))
+        if cik in seen or not info:
+            continue
+        seen.add(cik)
+        if info["sic"] and code not in records:
+            records[code] = {"cik": str(cik).zfill(10), **info}
             count += 1
     ledger["count"] = len(records)
     return count
@@ -107,7 +111,7 @@ def main(argv=None) -> int:
 
     ledger_path = project_path(INDUSTRY_LEDGER)
     ledger = json.loads(ledger_path.read_text(encoding="utf-8")) if ledger_path.is_file() else None
-    filled = fill_industry_ledger(ledger, merged, source["details"]) if ledger else 0
+    filled = fill_industry_ledger(ledger, source["data"], source["details"]) if ledger else 0
     print(f"行业登记新增 {filled} 条" if ledger else "本地没有行业登记底账，跳过")
     if args.apply and added:
         _replace(list_path, json.dumps({str(i): r for i, r in enumerate(merged)}, ensure_ascii=False, separators=(",", ":")))

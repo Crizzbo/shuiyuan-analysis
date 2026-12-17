@@ -61,8 +61,9 @@ class MergeTests(unittest.TestCase):
         ledger = {"count": 1, "records": {"BIG": {"cik": "0000000001", "sic": "1000"}}}
         kept = copy.deepcopy(ledger["records"]["BIG"])
         info = {"sic": "2834", "sic_desc": "Pharmaceutical Preparations", "exchanges": ["Nasdaq"], "fye": "1231"}
-        count = fill_industry_ledger(ledger, self.merged, {"1": info, "3": info, "10": {**info, "sic": ""}})
-        self.assertEqual((count, ledger["count"]), (3, 4))  # 同一家公司的新旧代码都登记
+        count = fill_industry_ledger(ledger, SEC, {"1": info, "3": info, "5": info, "10": {**info, "sic": ""}})
+        self.assertEqual((count, ledger["count"]), (2, 3))
+        self.assertEqual(set(ledger["records"]), {"BIG", "NEWN", "UPLS"})  # 只登记主代码，旧代码与附属证券不登记
         self.assertEqual(ledger["records"]["BIG"], kept)
         self.assertEqual(ledger["records"]["NEWN"], {"cik": "0000000003", **info})
 
