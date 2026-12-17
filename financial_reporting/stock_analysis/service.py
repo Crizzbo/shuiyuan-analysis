@@ -6,12 +6,14 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import Any, Dict, List
 
 from financial_core.stock_analysis import (
     FactPack, FactState, Reading, RuleBook, StatementGrade, StockAnalysis, analyze, load_rules,
 )
+
+from financial_reporting.prospectus_facts import load_prospectus_summary
 
 from .fact_pack_builder import build_fact_pack
 
@@ -89,4 +91,10 @@ def to_payload(result: StockAnalysis, rules: RuleBook) -> Dict[str, Any]:
 def build_stock_analysis(svc: Any, ticker: str) -> Dict[str, Any]:
     """个股分析的唯一出口。svc 为终端服务对象（只读取，不写入）。"""
     rules = load_rules()
-    return to_payload(analyze(build_fact_pack(svc, ticker, rules), rules), rules)
+    pack = build_fact_pack(svc, ticker, rules)
+    # 刚上市、还没有年报的公司附上招股书摘要；只展示，不参与任何读数
+    prospectus = (load_prospectus_summary(svc.data_dir, pack.identity.ticker)
+                  if pack.identity.is_company and pack.statements.state is FactState.MISSING else None)
+    if prospectus:
+        pack = replace(pack, statements=replace(pack.statements, note=f"还没有年报，只有{prospectus['source_label_zh']}"))
+    return {**to_payload(analyze(pack, rules), rules), "prospectus": prospectus}

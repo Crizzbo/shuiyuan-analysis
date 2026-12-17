@@ -4,6 +4,7 @@ import type {
   FactTone, ReadingVerdict, StockAnalysisData, StockReading, StockReadingGroup, StockReadingInput,
 } from '../../types/stockAnalysis'
 import { trendText } from '../../utils/marketTone'
+import { ProspectusSummaryTable } from '../analytics/ProspectusSummaryTable'
 import { MISSING_VALUE, formatChineseAmount, formatChineseMoney, formatMoney, formatNumber, formatPct } from '../../utils/format'
 
 // 个股分析新版页面：只显示 /api/stock/analysis 给出的事实、读数与结论。
@@ -403,6 +404,11 @@ export default function StockAnalysisView({ ticker, refreshKey, collecting, onCo
       ) : (
         <>
           <FactStrip data={data} collecting={collecting} onCollect={onCollect && (() => onCollect(data.ticker))} />
+          {data.prospectus && (
+            <section className="ice-panel rounded-2xl p-5">
+              <ProspectusSummaryTable data={data.prospectus} />
+            </section>
+          )}
           <ConclusionCard data={data} />
           {data.groups.map((g) => <GroupCard key={g.id} group={g} data={data} />)}
           <EventsCard data={data} />

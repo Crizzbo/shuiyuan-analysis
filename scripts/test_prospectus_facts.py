@@ -1,13 +1,15 @@
 # -*- coding: utf-8 -*-
-"""刚上市公司：招股书摘要只展示不估值；股票代码不再被当成行业名片段。"""
+"""刚上市公司：招股书摘要只展示不估值；股票代码不再被当成行业名片段；搜代码时本尊排第一。"""
 
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 from pathlib import Path
 import re
 import sys
 import unittest
+from unittest import mock
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
@@ -15,7 +17,11 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from finance_tools.governance_and_pipeline.company_names import display_name  # noqa: E402
 from finance_tools.governance_and_pipeline.financial_analysis_gateway import FinancialAnalysisGateway  # noqa: E402
+from financial_core.stock_analysis import FactState, StatementsFact  # noqa: E402
 from financial_reporting.prospectus_facts import load_prospectus_summary  # noqa: E402
+from financial_reporting.stock_analysis import service  # noqa: E402
+from financial_reporting.terminal_mixins import _company_screener_mixin as csm  # noqa: E402
+from scripts.test_stock_analysis_trunk import make_pack  # noqa: E402
 
 ARCHIVE = PROJECT_ROOT / "data" / "browser-search" / "sec-prospectus-reviewed-20261217.json"
 
@@ -69,6 +75,16 @@ class ProspectusArchiveTests(unittest.TestCase):
         self.assertIn("首份年报", summary["valuation_note_zh"])
         self.assertIn("利益关系", summary["disclosure_zh"])
 
+    def test_stock_page_shows_it_only_while_there_is_no_annual_report(self):
+        svc = mock.Mock(data_dir=PROJECT_ROOT / "data")
+        identity = replace(make_pack().identity, ticker="ANT")
+        without_report = make_pack(identity=identity, statements=StatementsFact(FactState.MISSING))
+        for pack, shown in ((without_report, True), (make_pack(identity=identity), False), (make_pack(statements=StatementsFact(FactState.MISSING)), False)):
+            with mock.patch.object(service, "build_fact_pack", return_value=pack):
+                payload = service.build_stock_analysis(svc, "ANT")
+            self.assertEqual(payload["prospectus"] is not None, shown)
+            self.assertEqual("还没有年报" in payload["facts"][2]["text"], shown)
+
     def test_registered_once_next_to_companies_of_similar_size(self):
         rows = list(json.loads((PROJECT_ROOT / "data/universe/sec_company_tickers.json").read_text(encoding="utf-8")).values())
         ranks = [i for i, r in enumerate(rows) if r["cik_str"] == 2130357]
@@ -84,6 +100,20 @@ class TickerIsNotAnIndustryNameTests(unittest.TestCase):
         self.assertEqual(gw.analyze_industry("STAUR").industry_id, "general_corporate")
         self.assertEqual(gw.analyze_industry("semiconductor").industry_id, "semiconductors")
         self.assertEqual(gw.analyze_industry("半导体").industry_id, "semiconductors")
+
+
+class SearchOrderTests(unittest.TestCase):
+    def test_exact_code_comes_first(self):
+        names = {"PLTR": "Palantir", "AANT": "Ant Holdings", "ANT": "Anthropic", "NVDA": "英伟达"}
+        items = [{"ticker": t, "market": "US", "company_name": n, "priority": 0, "latest_price": None, "has_quote": False, "has_sec_filing": False}
+                 for t, n in names.items()]
+        svc = mock.Mock(spec=["_get_full_universe_index", "_envelope", "data_dir"], data_dir=PROJECT_ROOT / "data")
+        svc._get_full_universe_index.return_value = items
+        svc._envelope.side_effect = lambda data, **_kw: {"data": data}
+        with mock.patch.object(csm, "load_screener_valuation_index", return_value={}):
+            found = csm._CompanyScreenerMixin.get_analytics_candidates(svc, q="ant")["data"]["candidates"]
+        self.assertEqual([c["ticker"] for c in found], ["ANT", "PLTR", "AANT"])
+        self.assertEqual([i["ticker"] for i in items], list(names))  # 不改动共用的名单
 
 
 if __name__ == "__main__":

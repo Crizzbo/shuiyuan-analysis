@@ -1,5 +1,7 @@
 // 个股分析新主干（/api/stock/analysis）的返回结构。页面只显示后端给出的文字与标签，不自带映射。
 
+import type { ProspectusSummary } from './analytics'
+
 export type FactTone = 'AVAILABLE' | 'STALE' | 'MISSING'
 export type ReadingState = 'COMPUTED' | 'MISSING_INPUT' | 'NOT_APPLICABLE'
 export type ReadingVerdict = 'GOOD' | 'NEUTRAL' | 'WATCH' | 'ALERT' | 'NONE'
@@ -98,6 +100,8 @@ export interface StockAnalysisData {
   is_company: boolean
   quote: { price: number | null; previous_close: number | null; change_percent: number | null; label: string; tone: FactTone }
   facts: StockFactRow[]
+  /** 刚上市、还没有年报的公司才有；只展示，不参与读数 */
+  prospectus: ProspectusSummary | null
   industry: {
     mapped: boolean
     name: string

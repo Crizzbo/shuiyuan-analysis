@@ -347,6 +347,8 @@ class _CompanyScreenerMixin:
                 x for x in filtered
                 if kw in x["ticker"].lower() or kw in x["company_name"].lower()
             ]
+            # 代码完全相同的排第一，否则搜 ANT 先出现名字里含 ant 的 Palantir
+            filtered.sort(key=lambda x: x["ticker"].lower() != kw)
 
         val_idx = load_screener_valuation_index(self.data_dir)
         def _merge_val_with_live_price(item: Dict[str, Any], rec: Dict[str, Any]) -> Dict[str, Any]:
