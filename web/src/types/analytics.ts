@@ -3,6 +3,17 @@ import type { CompanyKnowledgeContext } from './intelligence'
 import type { TraderPositionContext } from './trader'
 import type { DebtStrain } from '../utils/valuationIndex'
 
+export interface ProspectusSummary {
+  period_end: string
+  source_url: string
+  /** 金额单位：百万（原币种） */
+  columns: string[]
+  rows: { key: string; label_zh: string; values: (number | null)[] }[]
+  notes_zh: string[]
+  valuation_note_zh: string
+  disclosure_zh?: string
+}
+
 export interface CandidateItem {
   ticker: string
   market: 'US' | 'JP' | string
@@ -349,6 +360,8 @@ export interface CompanyAnalysisData {
       metrics?: Record<string, number>
       balance_sheet_abs_diff?: number
       balance_sheet_rel_pct?: number
+      /** 刚上市、还没有年报的公司：招股书摘要，只展示，不进入估值 */
+      prospectus?: ProspectusSummary
       scheduled_calculation?: { roa: number; period: string; source_filing: string; source_path: string; input_sha256: string } | null
       latest_quarter?: {
         frame: string

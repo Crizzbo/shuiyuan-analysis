@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-07.3",
+  "version": "2026-12-17.1",
   "说明": "公司显示名称的唯一来源（finance_tools/governance_and_pipeline/company_names.py 读取）。只写通用中文简称，不写业务描述、排名或宣传语；业务归类看行业字段。表外的公司显示官方登记名（美股 SEC 登记名、日股东证登记名），再没有就显示代码。代码按交易所代码写，不带 TYO: 前缀或 .T 后缀；同一代码只能出现一次。只收通用的中文名；没有通用中文名的公司写英文品牌名或不收（显示官方登记名）。改动请升级 version。",
   "names": {
     "US": {
@@ -43,6 +43,7 @@
       "IREN": "IREN",
       "CRWD": "CrowdStrike",
       "NET": "Cloudflare",
+      "ANT": "Anthropic",
       "DDOG": "Datadog",
       "MSTR": "微策略",
       "ASTS": "AST SpaceMobile",

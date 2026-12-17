@@ -22,6 +22,7 @@ from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels
 from financial_reporting.valuation_anchor import corridor_anchor
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
+from financial_reporting.prospectus_facts import load_prospectus_summary
 
 from ._common import (
     _safe_read_json,
@@ -221,6 +222,10 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
             "balance_sheet_balanced": nf.is_balanced,
             "metrics": metrics_dict,
         }
+        # 刚上市、还没有年报的公司展示招股书摘要；不进入估值
+        prospectus = None if nf.has_audited_statement else load_prospectus_summary(self.data_dir, clean_ticker)
+        if prospectus:
+            financial_probe.update(prospectus=prospectus, source_filing=prospectus["source_label_zh"])
         if nf.balance_diff is not None:
             financial_probe["balance_sheet_abs_diff"] = nf.balance_diff
         if nf.balance_rel_ratio is not None:
@@ -260,6 +265,8 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
         auto_val_res, auto_valuation_issue, valuation_source = self.resolve_display_valuation(
             clean_ticker, quotes_map=quotes_map, as_of_iso=as_of_iso, market=market
         )
+        if prospectus:
+            auto_valuation_issue = prospectus["valuation_note_zh"]
         audited_facts_for_ai = {
             "debt_strain": ((auto_val_res or {}).get("underlying_facts") or {}).get("debt_strain"),
             "revenue": num_rev,

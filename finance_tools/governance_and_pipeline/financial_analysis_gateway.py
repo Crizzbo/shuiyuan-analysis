@@ -19,6 +19,7 @@ from dataclasses import dataclass, field, asdict
 import json
 import math
 from pathlib import Path
+import re
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 # 引入底层纯净金融核心与数据接口
@@ -160,7 +161,8 @@ class FinancialAnalysisGateway:
         except Exception:
             pass
 
-        if not mapped_industry_id:
+        # 行业名片段才做模糊匹配；股票代码不做，否则 ANT 会落进 restaurants、AI 落进 retail
+        if not mapped_industry_id and not re.fullmatch(r"[A-Z0-9.\-^]{1,10}", clean_target):
             try:
                 rec = self.taxonomy_bridge.get_record(clean_target)
                 if rec and rec.industry_name_zh != "通用综合行业":

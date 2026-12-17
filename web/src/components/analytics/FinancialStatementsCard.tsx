@@ -1,5 +1,6 @@
 import type { AutomatedValuationData, CompanyAnalysisData } from '../../types/api'
 import { FinancialHistoryAndMultiplesSection } from './FinancialHistoryAndMultiplesSection'
+import { ProspectusSummaryTable } from './ProspectusSummaryTable'
 import { currencyCodeToSymbol, fmtStatementValue } from './statementUtils'
 
 export function FinancialStatementsSection({
@@ -46,11 +47,13 @@ export function FinancialStatementsSection({
             ? '资产 = 负债 + 权益 严格平账'
             : audit?.balance_sheet_balanced === false
               ? `平账偏差 ${audit?.balance_sheet_abs_diff ?? ''}`
-              : '等待三表恒等式校验'}
+              : audit?.prospectus ? '招股书数据，未用于估值' : '等待三表恒等式校验'}
         </span>
       </div>
 
-      {!hasAny ? (
+      {!hasAny && audit?.prospectus ? (
+        <ProspectusSummaryTable data={audit.prospectus} />
+      ) : !hasAny ? (
         <div className="p-4 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)] text-xs text-[var(--text-muted)]">
           当前标的尚未在本地归档官方三表（10-K/Q 或 EDINET 决算短信），可在【采集中心 → 待补官方财报】中搜索并导入本地官方原档。
         </div>
