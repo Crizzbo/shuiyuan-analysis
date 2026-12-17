@@ -716,6 +716,10 @@ class OfficialSecEdgarCollector:
             dep_tags = _tags.order_depreciation_tags_for_company(
                 dep_tags, [us_gaap, ifrs], float(fin_basis["depreciation_min_share_of_largest"]))
         dep_val = get_optional_for_date(dep_tags, best_end)
+        if dep_val is None and fin_basis.get("capex_from_filing_excerpts"):
+            dep_val = _capex_excerpts.depreciation(
+                cik, best_end, cfo_val, fin_basis.get("capex_filing_excerpt_files") or (),
+                float(fin_basis.get("capex_filing_excerpt_cfo_tolerance", 0.001)))
         parent_eq_val = get_optional_for_date(_tags.PARENT_EQUITY_TAGS, best_end)
         nci_val = get_optional_for_date(_tags.MINORITY_INTEREST_TAGS, best_end)
         pref_val = get_optional_for_date(_tags.PREFERRED_EQUITY_TAGS, best_end)

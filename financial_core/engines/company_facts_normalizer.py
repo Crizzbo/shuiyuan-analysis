@@ -245,6 +245,32 @@ def _captive_finance_debt(ticker: str, debt: float) -> Optional[Tuple[float, flo
     )
 
 
+def _payment_platform_basis(ticker: str, revenue: Optional[float], period_end: str) -> Optional[Tuple[float, float, str]]:
+    """支付平台（如美客多）：经营现金流混着用户存款，放贷支出又记在投资活动，改用公司自己披露的口径。
+
+    返回 (自由现金流, 有息负债, 说明)。登记的是“公司披露的调整后自由现金流 ÷ 同期营收”，乘以当期营收；
+    登记期内正好等于披露数，新季报出来而未重新登记时沿用旧比例并写明，不退回把用户存款算进来的旧口径。
+    开关与登记文件同 _captive_finance_debt。
+    """
+    if not (load_valuation_params().get("capital_structure") or {}).get("exclude_captive_finance_debt"):
+        return None
+    try:
+        reg = json.loads(_CAPTIVE_FINANCE_FILE.read_text(encoding="utf-8")).get("payment_platforms") or {}
+    except (OSError, ValueError):
+        return None
+    meta = reg.get(str(ticker or "").strip().upper())
+    if not isinstance(meta, dict) or not revenue or revenue <= 0:
+        return None
+    ratio = float(meta["adjusted_free_cash_flow"]) / float(meta["revenue"])
+    fcf, debt, as_of = round(revenue * ratio, 2), float(meta["corporate_debt"]), str(meta["as_of"])
+    stale = "" if str(period_end).startswith(as_of) else f"；尚未按 {period_end or '本期'} 财报重新登记，沿用 {as_of} 的比例与借款"
+    return fcf, debt, (
+        f"支付平台现金流按公司披露口径：{meta.get('segment')} 的经营现金流含用户存在平台的钱，放贷支出又记在投资活动；"
+        f"改用公司披露的调整后自由现金流（截至 {as_of} 最近四个季度占营收 {ratio * 100:.1f}%），本期计 ${fcf / 1e9:,.2f}B；"
+        f"有息负债扣除放贷专用借款后按 ${debt / 1e9:,.1f}B 计{stale}"
+    )
+
+
 def _add_registered_other_share_classes(
     ticker: str, shares: float, data_dir: Path
 ) -> Optional[Tuple[float, str]]:
@@ -468,6 +494,11 @@ def build_normalized_company_facts(
             if fcf is not None and cf_adj:
                 fcf = round(fcf + cf_adj, 2)
             diagnostics.append(captive_msg)
+    platform = _payment_platform_basis(clean_tk, _parse_field(tbl, "revenue"), period_end)
+    if platform is not None:
+        fcf, debt, platform_msg = platform
+        tbl["total_debt"] = debt
+        diagnostics.append(platform_msg)
     # 可随时变现的短期投资与现金一起抵减有息负债；银行、保险的投资是经营资产，不抵减
     sti = None if is_financial_industry else _parse_field(tbl, "short_term_investments")
     liquid = (cash + (sti or 0.0)) if cash is not None else None

@@ -1,0 +1,87 @@
+{
+  "schema_version": "1.0.0",
+  "observed_at": "2026-12-17T08:30:00Z",
+  "archive_kind": "manual_browser_visible_excerpt",
+  "说明": "AI 浏览器打开 SEC 官方年报、季报原文抄录的可见数字与封面文字，用于 config/captive_finance_debt.json（支付平台口径）与 config/adr_ratio_registry.json（B、AEM、WPM 换股比例）。金额单位百万美元。",
+  "sources": [
+    {
+      "cik": "0001099590",
+      "ticker": "MELI",
+      "company_name": "MercadoLibre, Inc.",
+      "form": "10-K",
+      "accession": "0001099590-26-000006",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/1099590/000109959026000006/meli-20251231.htm",
+      "locator": "Adjusted free cash flow 调节表，2025 / 2024 / 2023 列",
+      "excerpts": [
+        "Net cash provided by operating activities | 12,116 | 7,918 | 5,140",
+        "Adjustments to reconcile CFO to Adjusted free cash flow | (15) | 211 | 70",
+        "Increase in cash related to customer funds and other restrictions | (4,986) | (3,072) | (1,463)",
+        "Investments in property and equipment and intangible assets | (1,327) | (860) | (509)",
+        "Changes in loans receivable, net | (6,659) | (4,688) | (2,047)",
+        "Proceeds from Fintech loans payable, net | 2,352 | 1,706 | 248",
+        "Adjusted free cash flow | 1,481 | 1,215 | 1,439"
+      ]
+    },
+    {
+      "cik": "0001099590",
+      "ticker": "MELI",
+      "company_name": "MercadoLibre, Inc.",
+      "form": "10-Q",
+      "accession": "0001099590-26-000029",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/1099590/000109959026000029/meli-20260930.htm",
+      "locator": "Adjusted free cash flow 调节表、利润表、借款明细，前三季 2026 / 2025；余额 2026-09-30 / 2025-12-31",
+      "excerpts": [
+        "Net cash provided by operating activities | 8,687 | 6,907",
+        "Increase in cash related to customer funds and other restrictions | (3,574) | (2,528)",
+        "Investments in property and equipment and intangible assets | (1,215) | (900)",
+        "Changes in loans receivable, net | (6,212) | (4,586)",
+        "Proceeds from Fintech loans payable, net | 2,719 | 1,755",
+        "Adjusted free cash flow | 443 | 718",
+        "Net revenues and financial income | 29,764 | 20,134",
+        "Current Loans payable and other financial liabilities | 6,909 | 4,623",
+        "Non-current Loans payable and other financial liabilities | 6,281 | 4,570",
+        "Collateralized debt | 4,164 | 2,852",
+        "Financial Bills and Deposit Certificates, Brazilian Subsidiary | 2,109 + 974 + 36 | 894 + 1,366 + 22"
+      ]
+    },
+    {
+      "cik": "0000756894",
+      "ticker": "B",
+      "company_name": "Barrick Mining Corporation",
+      "form": "40-F",
+      "accession": "0001193125-26-079253",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/756894/000119312526079253/d833573d40f.htm",
+      "locator": "封面 Section 12(b)",
+      "excerpts": [
+        "Common Shares | B | New York Stock Exchange",
+        "Common Shares 1,675,360,395"
+      ]
+    },
+    {
+      "cik": "0000002809",
+      "ticker": "AEM",
+      "company_name": "Agnico Eagle Mines Limited",
+      "form": "40-F",
+      "accession": "0001104659-26-032153",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/2809/000110465926032153/aem-20251231x40f.htm",
+      "locator": "封面 Section 12(b)",
+      "excerpts": [
+        "Common Shares, without par value | AEM | New York Stock Exchange",
+        "500,046,600 Common Shares as of December 31, 2025"
+      ]
+    },
+    {
+      "cik": "0001323404",
+      "ticker": "WPM",
+      "company_name": "Wheaton Precious Metals Corp.",
+      "form": "40-F",
+      "accession": "0001193125-26-134908",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/1323404/000119312526134908/d56281d40f.htm",
+      "locator": "封面 Section 12(b)",
+      "excerpts": [
+        "Common Shares, no par value | WPM | New York Stock Exchange",
+        "454,033,830"
+      ]
+    }
+  ]
+}

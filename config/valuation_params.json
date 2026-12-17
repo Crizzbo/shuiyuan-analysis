@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-14.38",
+  "version": "2026-12-17.1",
   "说明": "个股现金流折现估值的全部假设参数（单一来源）。由 financial_core/engines/valuation_params.py 读取；估值结果与每日分析快照都记录本版本号。修改任何数值都必须同时升版本号。",
   "calibration_status": "部分校准（2026-12-04.5）：美股增长路径与三种情景改按 SEC 官方年报历史规律表（config/valuation_base_rates.json，含留出检验与幸存者偏差说明）；三种情景只改变经营结果，折现率与永续增速统一（2026-12-04.5 起，此前四项假设同向叠加使区间过宽）；中性公允价的风险溢价每日由全市场价格反推（只计官方财报的公司）；贝塔收缩、成熟期折现为方法修正；日股增长路径、杠杆与折现率加减项仍为旧经验值，未经回测拟合。2026-12-05.1 起周期行业不外推商品价格带来的营收增长、保守情景按周期中位现金流（见 cyclical 节，主观规则，非统计结果）。",
   "forecast_years": 10,
@@ -68,9 +68,9 @@
     "depreciation_extra_tags": ["DepreciationAndAmortisationExpense", "AdjustmentsForDepreciationAndAmortisationExpense"],
     "depreciation_extra_tags_说明": "2026-12-14.30 起：折旧科目在原有四个之后再试国际准则的“折旧摊销费用”与现金流量表“折旧摊销调整”（不含减值的那两个），补上 VALE、CNQ、TM、SHEL 等国际准则公司的折旧（此前记为未披露）。设为空表恢复旧做法",
     "capex_from_filing_excerpts": true,
-    "capex_filing_excerpt_files": ["data/browser-search/sec-capex-reviewed-20261214.json"],
+    "capex_filing_excerpt_files": ["data/browser-search/sec-capex-reviewed-20261214.json", "data/browser-search/sec-capex-reviewed-20261217.json"],
     "capex_filing_excerpt_cfo_tolerance": 0.001,
-    "capex_from_filing_excerpts_说明": "2026-12-14.30 起：资本开支用公司自定义科目、SEC 汇总数据里没有时，取上列文件里从官方年报现金流量表页面抄录的资本开支（康菲、菲利普斯 66、NextEra 2023–2025 财年）。摘录里的同期经营现金流须与 SEC 汇总数据相差不超过上述比例才用。“最近四个季度”口径此时沿用年报。设为 false 恢复旧做法",
+    "capex_from_filing_excerpts_说明": "2026-12-14.30 起：资本开支用公司自定义科目、SEC 汇总数据里没有时，取上列文件里从官方年报现金流量表页面抄录的资本开支（康菲、菲利普斯 66、NextEra 2023–2025 财年）；2026-12-17.1 起加入惠顿贵金属 2021–2025 财年，它买金属流合同的付款和折耗都用自定义科目，折旧也取自摘录。摘录里的同期经营现金流须与 SEC 汇总数据相差不超过上述比例才用。“最近四个季度”口径此时沿用年报。设为 false 恢复旧做法",
     "capex_from_depreciation_proxy": {
       "enabled": true,
       "default_ratio": 1.03,
@@ -270,7 +270,7 @@
     "exclude_captive_finance_debt": true,
     "interest_addback_cap_at_debt_rate": true,
     "interest_addback_cap_at_debt_rate_说明": "2026-12-14.37 起：现金流加回的税后利息，按不超过“有息负债 × 税前债务成本”的利息计。报表利息含金融子公司借款（迪尔金融）或其他不计入有息负债的利息时，全额加回会把没扣的债务的利息也算成股东现金。设为 false 恢复旧做法：全额加回",
-    "说明": "2026-12-14.35 起：汽车公司旗下金融子公司（GM Financial）的借款用于发放车贷和经营租赁，由对应应收款偿还，算净负债时从合并有息负债里扣除（登记与年报出处见 config/captive_finance_debt.json）。此前把 1,140 亿美元金融借款当成制造业务负债，净负债/市值 140%，触发高杠杆下调永续增速、抬高债务成本。设为 false 恢复旧做法"
+    "说明": "2026-12-14.35 起：汽车公司旗下金融子公司（GM Financial）的借款用于发放车贷和经营租赁，由对应应收款偿还，算净负债时从合并有息负债里扣除（登记与年报出处见 config/captive_finance_debt.json）。此前把 1,140 亿美元金融借款当成制造业务负债，净负债/市值 140%，触发高杠杆下调永续增速、抬高债务成本。2026-12-17.1 起：支付平台（美客多）的自由现金流按公司自己披露的口径计，扣掉用户存款与放贷净支出；此前按最近四季净利润的 2 倍估 37.8 亿美元，公司披露口径只有 12.1 亿。设为 false 恢复旧做法"
   },
   "corporate_actions": {
     "registered_splits": true,
