@@ -146,11 +146,11 @@ class ReportFilingReaderTests(unittest.TestCase):
                 {"filed": "2026-04-01", "form": "8-K", "fp": "Q1"}]
         facts = {"facts": {"us-gaap": {"Revenues": {"units": {"USD": rows}}, "Assets": {"units": {"USD": rows[:1]}}}}}
         (root / "official_filings" / "sec" / "CIK0000000042.json").write_text(json.dumps(facts), encoding="utf-8")
-        got = fact_pack_builder._reports(root, "TEST")
+        got = fact_pack_builder._filing_facts(root, "TEST")[0]
         self.assertEqual(got.state, FactState.AVAILABLE)
         self.assertEqual([(r.filed, r.form, r.fiscal_period) for r in got.items],
                          [("2026-02-25", "10-K", "FY"), ("2026-05-20", "10-Q", "Q1")])
-        self.assertEqual(fact_pack_builder._reports(root, "OTHER").state, FactState.MISSING)
+        self.assertEqual(fact_pack_builder._filing_facts(root, "OTHER")[0].state, FactState.MISSING)
 
 
 if __name__ == "__main__":

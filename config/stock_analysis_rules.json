@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-18.1",
+  "version": "2026-12-18.2",
   "说明": "个股分析主干的唯一规则表（financial_core/stock_analysis/rules.py 读取并校验）。新增一项读数：在 readings 追加一项，并在 financial_core/stock_analysis/readings.py 登记同名计算函数，页面无需改动。行业阈值不写在这里，一律取自 data/industry_knowledge 的行业档案。statements 取值：OFFICIAL＝只接受官方财报底账；ANY＝人工整理的财报也可计算但标注“未核对”；NONE＝不需要财报。改动请升级 version。",
   "financial_industries": ["banks", "insurance"],
   "groups": [
@@ -52,6 +52,14 @@
     "report_new_after_days": 20,
     "report_overdue_grace_days": 7,
     "fiscal_periods": {"Q1": "第一季报", "Q2": "第二季报", "Q3": "第三季报", "FY": "年报"}
+  },
+  "option_check": {
+    "说明": "核算一张期权合约（financial_core/stock_analysis/option_check.py）。tree_steps：美式期权二叉树的步数（引擎另做一次两倍步数并外推）；max_days：到期日最多在今天之后多少个日历日；volatility_bounds：从权利金反推波动时的搜索范围（年化，小数）；volatility_tolerance：反推波动的精度；dividend_stale_days：最近一次每股股息记录的财年截止日距今超过这么多天，就按已停止分红计算。",
+    "tree_steps": 100,
+    "max_days": 1100,
+    "volatility_bounds": [0.01, 5.0],
+    "volatility_tolerance": 0.0001,
+    "dividend_stale_days": 550
   },
   "statement_items": {
     "revenue": "营业收入",

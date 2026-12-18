@@ -44,7 +44,7 @@ import type {
   WatchlistMonitorData,
 } from '../types/api'
 
-import type { StockAnalysisData } from '../types/stockAnalysis'
+import type { StockAnalysisData, StockOptionCheck, StockOptionInput } from '../types/stockAnalysis'
 
 const BASE_URL = '' // 相对路径，由 Vite proxy 或 Python 网关同源处理
 
@@ -311,6 +311,13 @@ export const api = {
   // 个股分析新主干：事实包 → 行业方法与数学分析 → 结论（只读）
   getStockAnalysis: (ticker: string, signal?: AbortSignal) =>
     request<StockAnalysisData>(`/api/stock/analysis?ticker=${encodeURIComponent(ticker)}`, { signal }),
+
+  // 核算用户填写的一张期权合约（只读）；条款不合规时 error.message 是给用户看的中文原因
+  checkStockOption: (ticker: string, input: StockOptionInput, signal?: AbortSignal) =>
+    request<StockOptionCheck>(
+      `/api/stock/option-check?${new URLSearchParams({ ticker, ...input }).toString()}`,
+      { signal }
+    ),
 
   getCompanyAnalysis: (ticker: string, signal?: AbortSignal) =>
     request<CompanyAnalysisData>(`/api/analytics/company?ticker=${encodeURIComponent(ticker)}`, { signal }),

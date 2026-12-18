@@ -56,6 +56,7 @@ class RuleBook:
     labels: Mapping[str, Any]
     financial_industries: Tuple[str, ...] = ()  # 归入这些行业的公司按金融类处理
     convergence: Mapping[str, Any] = field(default_factory=dict)  # 回到合理价要多久：期限、波动窗口、估值可信度的核对线
+    option_check: Mapping[str, Any] = field(default_factory=dict)  # 核算期权合约：二叉树步数、到期日上限、反推波动的范围
 
 
 CONVERGENCE_NUMBERS = ("volatility_window", "statement_stale_days", "gap_doubt_ratio", "report_new_after_days", "report_overdue_grace_days")
@@ -76,6 +77,26 @@ def _parse_convergence(raw: Any) -> Dict[str, Any]:
     periods = raw.get("fiscal_periods")
     if not isinstance(periods, dict) or not {"Q1", "Q2", "Q3", "FY"} <= set(periods) or not all(isinstance(v, str) and v for v in periods.values()):
         raise ValueError("convergence.fiscal_periods 必须给出 Q1、Q2、Q3、FY 的中文名")
+    return dict(raw)
+
+
+OPTION_CHECK_NUMBERS = ("tree_steps", "max_days", "volatility_tolerance", "dividend_stale_days")
+
+
+def _parse_option_check(raw: Any) -> Dict[str, Any]:
+    """核算期权合约的配置：数值必须为正，二叉树步数在 10 到 500 之间，反推波动的范围从小到大。"""
+    if not isinstance(raw, dict):
+        raise ValueError("个股分析规则表缺少 option_check")
+    for key in OPTION_CHECK_NUMBERS:
+        value = raw.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+            raise ValueError(f"option_check.{key} 缺失或不是正数")
+    if not isinstance(raw["tree_steps"], int) or not 10 <= raw["tree_steps"] <= 500:
+        raise ValueError("option_check.tree_steps 必须是 10 到 500 之间的整数")
+    bounds = raw.get("volatility_bounds")
+    if (not isinstance(bounds, list) or len(bounds) != 2 or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in bounds)
+            or not 0 < bounds[0] < bounds[1]):
+        raise ValueError("option_check.volatility_bounds 必须是从小到大的两个正数")
     return dict(raw)
 
 
@@ -152,6 +173,7 @@ def parse_rules(raw: Dict[str, Any]) -> RuleBook:
         statement_items=dict(raw["statement_items"]), credit_grades=dict(credit_grades),
         trend_checks=dict(raw["trend_checks"]), asset_class_labels=dict(raw["asset_class_labels"]), labels=dict(labels),
         financial_industries=tuple(financial), convergence=_parse_convergence(raw.get("convergence")),
+        option_check=_parse_option_check(raw.get("option_check")),
     )
 
 

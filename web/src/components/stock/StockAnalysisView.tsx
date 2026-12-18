@@ -1,33 +1,16 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../services/api'
 import type {
-  FactTone, ReadingVerdict, StockAnalysisData, StockConvergence, StockReading, StockReadingGroup, StockReadingInput,
+  StockAnalysisData, StockConvergence, StockReading, StockReadingGroup, StockReadingInput,
 } from '../../types/stockAnalysis'
 import { trendText } from '../../utils/marketTone'
 import { ProspectusSummaryTable } from '../analytics/ProspectusSummaryTable'
 import { MISSING_VALUE, formatChineseAmount, formatChineseMoney, formatMoney, formatNumber, formatPct } from '../../utils/format'
+import { OptionCheckCard } from './OptionCheckCard'
+import { FACT_TONE, STANCE_TONE, VERDICT_TONE, chip } from './tones'
 
 // 个股分析新版页面：只显示 /api/stock/analysis 给出的事实、读数与结论。
 // 判断文字、状态标签、对照口径全部来自后端；这里只负责排版与数字格式，新增读数无需改动本文件。
-
-const FACT_TONE: Record<FactTone, string> = {
-  AVAILABLE: 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800',
-  STALE: 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800',
-  MISSING: 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800/70 dark:text-slate-300 dark:border-slate-700',
-}
-
-const VERDICT_TONE: Record<ReadingVerdict, string> = {
-  GOOD: 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800',
-  NEUTRAL: 'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800',
-  WATCH: 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800',
-  ALERT: 'bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800',
-  NONE: '',
-}
-
-// 申报披露事项的看法 → 配色（与读数判断同一套颜色）
-const STANCE_TONE = { alert: VERDICT_TONE.ALERT, watch: VERDICT_TONE.WATCH, neutral: FACT_TONE.MISSING }
-
-const chip = 'inline-flex items-center px-2 py-0.5 rounded-md border text-xs font-semibold whitespace-nowrap'
 
 function formatReadingValue(r: Pick<StockReading, 'value' | 'unit' | 'detail'> | StockReadingInput, data: StockAnalysisData): string {
   const v = r.value
@@ -484,6 +467,7 @@ export default function StockAnalysisView({ ticker, refreshKey, collecting, onCo
           )}
           <ConclusionCard data={data} />
           {data.groups.map((g) => <GroupCard key={g.id} group={g} data={data} />)}
+          <OptionCheckCard data={data} />
           <EventsCard data={data} />
           <IndustryNotes data={data} />
         </>

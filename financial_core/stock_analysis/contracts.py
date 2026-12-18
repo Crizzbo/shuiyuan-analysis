@@ -220,6 +220,27 @@ class ReportsFact:
 
 
 @dataclass(frozen=True)
+class DividendFact:
+    """最近一个完整财年的每股股息（官方财报底账，年报里以美元计的记录）；没有可用记录时 state 为 MISSING。"""
+
+    state: FactState
+    per_share: Optional[float] = None
+    period_end: Optional[str] = None  # 该财年的截止日
+    source: str = ""
+
+
+@dataclass(frozen=True)
+class OptionContract:
+    """用户填写的一张期权合约。格式在取数边界校验一次，主干内部直接信任。"""
+
+    kind: str                     # "call" 认购 / "put" 认沽
+    strike: float                 # 行权价
+    expiry: str                   # 到期日（YYYY-MM-DD）
+    premium: float                # 每股权利金
+    spot: Optional[float] = None  # 看到权利金时的股价；不填时用系统行情
+
+
+@dataclass(frozen=True)
 class FactPack:
     """一只股票的事实包：主干的唯一输入。"""
 
@@ -233,6 +254,7 @@ class FactPack:
     industry: IndustryRef
     generated_at: str
     reports: ReportsFact = ReportsFact(FactState.MISSING)
+    dividend: DividendFact = DividendFact(FactState.MISSING)
 
 
 @dataclass(frozen=True)

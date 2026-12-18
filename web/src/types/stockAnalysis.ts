@@ -54,6 +54,45 @@ export interface StockConvergence {
   horizons: { days: number; until: string; chances: { label: string; chance: number }[]; checkpoints: string[] }[]
 }
 
+/** 一次推算的财报日（估计） */
+export interface StockReportDate {
+  date: string
+  label: string
+  basis: string
+  days_from_now?: number
+}
+
+/** 核算一张期权合约的结果；机会为 0 到 1，涨跌幅为小数 */
+export interface StockOptionCheck {
+  ticker: string
+  market: string
+  generated_at: string
+  summary: string
+  contract: { kind: 'call' | 'put'; kind_label: string; strike: number; expiry: string; premium: number; days: number }
+  spot: { price: number; label: string; user_given: boolean }
+  breakeven: { price: number; move: number }
+  intrinsic: number
+  time_value: number
+  volatility: { implied: number | null; implied_note: string; historical: number | null; window: number }
+  model: string
+  chances: { label: string; implied: number | null; historical: number | null }[]
+  checkpoints: StockReportDate[]
+  overdue: StockReportDate[]
+  next_after_expiry: StockReportDate | null
+  scenarios: { label: string; price: number; payoff: number; multiple: number }[]
+  doubts: string[]
+  notes: string[]
+}
+
+/** 页面填写的合约条款（原样传给服务端，在那里校验） */
+export interface StockOptionInput {
+  kind: 'call' | 'put'
+  strike: string
+  expiry: string
+  premium: string
+  spot: string
+}
+
 export interface StockFiling {
   date: string
   form: string

@@ -507,7 +507,7 @@ CHANCE_CAVEAT = ("碰到的机会只按过去一年的涨跌幅度计算，不�
                  "系统还没有历史样本核对这些机会准不准，只作参考")
 
 
-def _report_schedule(reports: ReportsFact, today: date, cfg: dict) -> Tuple[List[dict], List[dict]]:
+def report_schedule(reports: ReportsFact, today: date, cfg: dict) -> Tuple[List[dict], List[dict]]:
     """按去年同季的申报日推算下几期财报：返回（推算日已过、本地仍未收录的，今后的）。
 
     每次申报日加 364 天（同一星期几）即下一年同季的大致日子；只看最近一次申报往前一年多的记录，
@@ -530,9 +530,9 @@ def _report_schedule(reports: ReportsFact, today: date, cfg: dict) -> Tuple[List
     return overdue, upcoming
 
 
-def _valuation_doubts(pack: FactPack, today: date, overdue: List[dict], cfg: dict) -> List[str]:
-    """估值本身可能不可靠的原因：财报太旧、应已发布的财报没收录、现价远在三种情景区间之外。"""
-    val, price, doubts = pack.valuation, pack.quote.price, []
+def valuation_doubts(pack: FactPack, price: float, today: date, overdue: List[dict], cfg: dict) -> List[str]:
+    """估值本身可能不可靠的原因：财报太旧、应已发布的财报没收录、股价远在三种情景区间之外。"""
+    val, doubts = pack.valuation, []
     period_end = val.period_end or pack.statements.period_end
     if period_end and (today - date.fromisoformat(period_end[:10])).days > cfg["statement_stale_days"]:
         doubts.append(f"估值用的是截至 {period_end[:10]} 的财报，距今 {(today - date.fromisoformat(period_end[:10])).days} 天，可能没反映最近的经营变化")
@@ -566,7 +566,7 @@ def value_convergence(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Rea
         targets.insert(0, ("保守情景价", val.low))
     elif price > val.high:
         targets.insert(0, ("乐观情景价", val.high))
-    overdue, upcoming = _report_schedule(pack.reports, today, cfg)
+    overdue, upcoming = report_schedule(pack.reports, today, cfg)
     horizons = []
     for days in cfg["horizons_days"]:
         until = today + timedelta(days=days)
@@ -575,7 +575,7 @@ def value_convergence(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Rea
             "chances": [{"label": label, "chance": touch_chance(price, target, vol, days)} for label, target in targets],
             "checkpoints": [f"{c['label']}（约 {c['date']}）" for c in upcoming if c["date"] <= until.isoformat()],
         })
-    doubts = _valuation_doubts(pack, today, overdue, cfg)
+    doubts = valuation_doubts(pack, price, today, overdue, cfg)
 
     move = "涨" if gap >= 0 else "跌"
     nearest = next((h for h in horizons if h["days"] >= 90), horizons[-1])

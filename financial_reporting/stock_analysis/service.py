@@ -6,11 +6,14 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, replace
-from typing import Any, Dict, List
+from datetime import date
+from typing import Any, Dict, List, Mapping, Optional
 
 from financial_core.stock_analysis import (
-    FactPack, FactState, Reading, RuleBook, StatementGrade, StockAnalysis, analyze, load_rules,
+    FactPack, FactState, OptionCheckError, OptionContract, Reading, RuleBook, StatementGrade, StockAnalysis, analyze,
+    check_option, load_rules,
 )
 
 from financial_reporting.prospectus_facts import load_prospectus_summary
@@ -98,3 +101,51 @@ def build_stock_analysis(svc: Any, ticker: str) -> Dict[str, Any]:
     if prospectus:
         pack = replace(pack, statements=replace(pack.statements, note=f"还没有年报，只有{prospectus['source_label_zh']}"))
     return {**to_payload(analyze(pack, rules), rules), "prospectus": prospectus}
+
+
+# ---------------------------------------------------------------- 核算一张期权合约
+
+OPTION_QUERY_KEYS = ("kind", "strike", "expiry", "premium", "spot")
+
+
+def parse_option_contract(query: Mapping[str, Optional[str]]) -> OptionContract:
+    """页面填写的合约条款在这里校验一次（取数边界）；不合规时抛 OptionCheckError，信息直接显示给用户。"""
+    kind = (query.get("kind") or "").strip().lower()
+    if kind not in ("call", "put"):
+        raise OptionCheckError("请选择认购或认沽")
+
+    def number(key: str, label: str, required: bool = True) -> Optional[float]:
+        raw = (query.get(key) or "").strip().replace(",", "")
+        if not raw:
+            if required:
+                raise OptionCheckError(f"请填写{label}")
+            return None
+        try:
+            value = float(raw)
+        except ValueError:
+            raise OptionCheckError(f"{label}要填数字") from None
+        if not math.isfinite(value) or value <= 0:
+            raise OptionCheckError(f"{label}要大于 0")
+        return value
+
+    strike, premium = number("strike", "行权价"), number("premium", "每股权利金")
+    spot = number("spot", "看到权利金时的股价", required=False)
+    try:
+        expiry = date.fromisoformat((query.get("expiry") or "").strip())
+    except ValueError:
+        raise OptionCheckError("到期日格式应为 年-月-日，例如 2027-03-19") from None
+    if kind == "put" and premium >= strike:
+        raise OptionCheckError("认沽合约的每股权利金要低于行权价")
+    return OptionContract(kind=kind, strike=strike, expiry=expiry.isoformat(), premium=premium, spot=spot)
+
+
+def build_option_check(svc: Any, ticker: str, query: Mapping[str, Optional[str]]) -> Dict[str, Any]:
+    """核算一张期权合约的唯一出口：先校验条款，再读事实包交给主干。只读，不触发任何采集。"""
+    contract = parse_option_contract(query)
+    rules = load_rules()
+    pack = build_fact_pack(svc, ticker, rules)
+    if not pack.identity.known:
+        raise OptionCheckError(f"名称表、登记名单、行情与财报里都查不到“{pack.identity.ticker}”，请核对代码")
+    return {"ticker": pack.identity.ticker, "market": pack.identity.market, "generated_at": pack.generated_at,
+            **check_option(pack, contract, rules)}
+

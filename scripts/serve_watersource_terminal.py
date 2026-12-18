@@ -42,7 +42,8 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from finance_tools.logging import setup_terminal_logging
-from financial_reporting.stock_analysis import build_stock_analysis
+from financial_core.stock_analysis import OptionCheckError
+from financial_reporting.stock_analysis import OPTION_QUERY_KEYS, build_option_check, build_stock_analysis
 from financial_reporting.watersource_terminal_service import WatersourceTerminalService
 from scripts import env_discovery
 from scripts._scheduler_config import refresh_domains
@@ -480,6 +481,19 @@ class WatersourceRequestHandler(BaseHTTPRequestHandler):
                     return
                 result = build_stock_analysis(svc, ticker)
                 self._send_json(200, svc._envelope(result, as_of=result["generated_at"], source="stock_analysis", status="OK"))
+                return
+            if path == "/api/stock/option-check":
+                # 核算用户填写的一张期权合约（只读，不触发任何采集）；条款不合规时把中文原因返回给页面
+                ticker = (self._q1(qs, "ticker") or "").strip()
+                if not ticker:
+                    self._send_json(*svc.error_envelope("MISSING_TICKER", "请提供查询参数 ?ticker=...", status_code=400))
+                    return
+                try:
+                    result = build_option_check(svc, ticker, {key: self._q1(qs, key) for key in OPTION_QUERY_KEYS})
+                except OptionCheckError as exc:
+                    self._send_json(*svc.error_envelope("OPTION_INPUT_INVALID", str(exc), status_code=400))
+                    return
+                self._send_json(200, svc._envelope(result, as_of=result["generated_at"], source="stock_option_check", status="OK"))
                 return
             if path == "/api/finance/models":
                 self._send_json(200, svc.get_finance_models(ticker=(self._q1(qs, "ticker") or "NVDA").strip()))

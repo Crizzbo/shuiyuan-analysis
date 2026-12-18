@@ -23,8 +23,8 @@ from financial_core.engines.multi_asset_screening_engine import AssetClassClassi
 from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from financial_core.engines.valuation_params import is_official_filing
 from financial_core.stock_analysis import (
-    BalanceSnapshot, Bar, BarsFact, EventItem, EventsFact, FactPack, FactState, Identity, IndustryRef, QuoteFact, RateFact,
-    ReportFiling, ReportsFact, RuleBook, StatementGrade, StatementsFact, ValuationFact,
+    BalanceSnapshot, Bar, BarsFact, DividendFact, EventItem, EventsFact, FactPack, FactState, Identity, IndustryRef, QuoteFact,
+    RateFact, ReportFiling, ReportsFact, RuleBook, StatementGrade, StatementsFact, ValuationFact,
 )
 from finance_tools.governance_and_pipeline.company_names import company_identity
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
@@ -194,11 +194,32 @@ def _valuation(svc: Any, ticker: str, market: str, quotes_map: Dict[str, Any], a
 
 
 PERIODIC_FORMS = ("10-Q", "10-K", "20-F", "40-F")  # 定期财报；修订版（/A）与临时报告不算
-_REPORTS_CACHE: Dict[Tuple[str, int], ReportsFact] = {}
+# 每股股息只读美国公司年报（10-K）里以美元计的记录；境外公司存托凭证的股息口径与股价不一定对得上，不读
+DIVIDEND_CONCEPTS = ("CommonStockDividendsPerShareDeclared", "CommonStockDividendsPerShareCashPaid")
+ANNUAL_PERIOD_DAYS = (330, 380)  # 一个完整财年的期间长度（日历日）
+_FILINGS_CACHE: Dict[Tuple[str, int], Tuple[ReportsFact, DividendFact]] = {}
 
 
-def _reports(data_dir: Path, ticker: str) -> ReportsFact:
-    """历次定期财报的申报日：从官方财报底账各科目的申报记录里去重得出（申报日、表格、财年期别）。按文件修改时间缓存。"""
+def _annual_dividend(gaap: Dict[str, Any], source: str) -> DividendFact:
+    """最近一个完整财年的每股股息：两个股息科目里期间约一年、截止日最新的一条。"""
+    annual = []
+    for name in DIVIDEND_CONCEPTS:
+        for r in ((gaap.get(name) or {}).get("units") or {}).get("USD/shares") or ():
+            if r.get("form") != "10-K" or not (r.get("start") and r.get("end")) or isinstance(r.get("val"), bool) \
+                    or not isinstance(r.get("val"), (int, float)):
+                continue
+            length = (date.fromisoformat(r["end"]) - date.fromisoformat(r["start"])).days
+            if ANNUAL_PERIOD_DAYS[0] <= length <= ANNUAL_PERIOD_DAYS[1]:
+                annual.append((r["end"], r.get("filed") or "", float(r["val"])))
+    if not annual:
+        return DividendFact(FactState.MISSING, source=source)
+    end, _, per_share = max(annual)
+    return DividendFact(FactState.AVAILABLE, per_share, end, source)
+
+
+def _filing_facts(data_dir: Path, ticker: str) -> Tuple[ReportsFact, DividendFact]:
+    """官方财报底账里的两样东西：历次定期财报的申报日（各科目申报记录去重后的申报日、表格、财年期别），
+    以及最近一个完整财年的每股股息。按文件修改时间缓存。"""
     cik = sec_ticker_cik(data_dir).get(ticker)
     path = data_dir / "official_filings" / "sec" / f"CIK{cik:010d}.json" if cik is not None else None
     try:
@@ -206,18 +227,20 @@ def _reports(data_dir: Path, ticker: str) -> ReportsFact:
     except OSError:
         key = None
     if key is None:
-        return ReportsFact(FactState.MISSING)
-    if key not in _REPORTS_CACHE:
+        return ReportsFact(FactState.MISSING), DividendFact(FactState.MISSING)
+    if key not in _FILINGS_CACHE:
+        facts = (_safe_read_json(path, {}) or {}).get("facts") or {}
         seen = set()
-        for namespace in ((_safe_read_json(path, {}) or {}).get("facts") or {}).values():
+        for namespace in facts.values():
             for concept in namespace.values():
                 for rows in (concept.get("units") or {}).values():
                     seen.update((r["filed"], r["form"], r["fp"]) for r in rows
                                 if r.get("form") in PERIODIC_FORMS and r.get("filed") and r.get("fp"))
         items = tuple(ReportFiling(filed, form, period) for filed, form, period in sorted(seen))
-        _REPORTS_CACHE[key] = ReportsFact(FactState.AVAILABLE if items else FactState.MISSING, items,
-                                          f"美国证监会官方财报底账（CIK {cik}）")
-    return _REPORTS_CACHE[key]
+        source = f"美国证监会官方财报底账（CIK {cik}）"
+        _FILINGS_CACHE[key] = (ReportsFact(FactState.AVAILABLE if items else FactState.MISSING, items, source),
+                               _annual_dividend(facts.get("us-gaap") or {}, source))
+    return _FILINGS_CACHE[key]
 
 
 def build_fact_pack(svc: Any, ticker: str, rules: RuleBook) -> FactPack:
@@ -268,9 +291,12 @@ def build_fact_pack(svc: Any, ticker: str, rules: RuleBook) -> FactPack:
     else:
         valuation = ValuationFact(state=FactState.MISSING, blocked_reason="官方财报")
 
+    official_statements = statements.grade is StatementGrade.OFFICIAL
+    reports, dividend = (_filing_facts(svc.data_dir, clean) if official_statements
+                         else (ReportsFact(FactState.MISSING), DividendFact(FactState.MISSING)))
     return FactPack(
         identity=identity, quote=quote, bars=bars, statements=statements,
         events=_events(svc, clean, names["display_name"], rules), risk_free=risk_free, valuation=valuation,
         industry=industry, generated_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        reports=_reports(svc.data_dir, clean) if statements.grade is StatementGrade.OFFICIAL else ReportsFact(FactState.MISSING),
+        reports=reports, dividend=dividend,
     )
