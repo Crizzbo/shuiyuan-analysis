@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, Mapping, Tuple
@@ -55,6 +55,28 @@ class RuleBook:
     asset_class_labels: Mapping[str, str]
     labels: Mapping[str, Any]
     financial_industries: Tuple[str, ...] = ()  # 归入这些行业的公司按金融类处理
+    convergence: Mapping[str, Any] = field(default_factory=dict)  # 回到合理价要多久：期限、波动窗口、估值可信度的核对线
+
+
+CONVERGENCE_NUMBERS = ("volatility_window", "statement_stale_days", "gap_doubt_ratio", "report_new_after_days", "report_overdue_grace_days")
+
+
+def _parse_convergence(raw: Any) -> Dict[str, Any]:
+    """回到合理价要多久的配置：数值必须为正，期限从短到长，财报期别都有中文名。"""
+    if not isinstance(raw, dict):
+        raise ValueError("个股分析规则表缺少 convergence")
+    for key in CONVERGENCE_NUMBERS:
+        value = raw.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+            raise ValueError(f"convergence.{key} 缺失或不是正数")
+    horizons = raw.get("horizons_days")
+    if (not isinstance(horizons, list) or not horizons or not all(isinstance(d, int) and d > 0 for d in horizons)
+            or horizons != sorted(set(horizons))):
+        raise ValueError("convergence.horizons_days 必须是从短到长、不重复的正整数天数")
+    periods = raw.get("fiscal_periods")
+    if not isinstance(periods, dict) or not {"Q1", "Q2", "Q3", "FY"} <= set(periods) or not all(isinstance(v, str) and v for v in periods.values()):
+        raise ValueError("convergence.fiscal_periods 必须给出 Q1、Q2、Q3、FY 的中文名")
+    return dict(raw)
 
 
 def parse_rules(raw: Dict[str, Any]) -> RuleBook:
@@ -129,7 +151,7 @@ def parse_rules(raw: Dict[str, Any]) -> RuleBook:
         version=version, groups=groups, readings=tuple(readings), thresholds=dict(thresholds),
         statement_items=dict(raw["statement_items"]), credit_grades=dict(credit_grades),
         trend_checks=dict(raw["trend_checks"]), asset_class_labels=dict(raw["asset_class_labels"]), labels=dict(labels),
-        financial_industries=tuple(financial),
+        financial_industries=tuple(financial), convergence=_parse_convergence(raw.get("convergence")),
     )
 
 

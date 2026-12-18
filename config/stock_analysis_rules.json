@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-13.4",
+  "version": "2026-12-18.1",
   "说明": "个股分析主干的唯一规则表（financial_core/stock_analysis/rules.py 读取并校验）。新增一项读数：在 readings 追加一项，并在 financial_core/stock_analysis/readings.py 登记同名计算函数，页面无需改动。行业阈值不写在这里，一律取自 data/industry_knowledge 的行业档案。statements 取值：OFFICIAL＝只接受官方财报底账；ANY＝人工整理的财报也可计算但标注“未核对”；NONE＝不需要财报。改动请升级 version。",
   "financial_industries": ["banks", "insurance"],
   "groups": [
@@ -8,7 +8,8 @@
     {"id": "risk", "label": "偿债与风险", "hint": "账上现金能否覆盖债务，以及股价波动有多大"},
     {"id": "disclosure", "label": "监管申报", "hint": "只看这家公司依法提交的申报；公司博客与媒体报道不进入判断"},
     {"id": "trend", "label": "价格与趋势", "hint": "只用过去一年的日线价格计算"},
-    {"id": "valuation", "label": "估值", "hint": "现金流折现给出的合理价值区间，以及现价隐含的增长预期"}
+    {"id": "valuation", "label": "估值", "hint": "现金流折现给出的合理价值区间，以及现价隐含的增长预期"},
+    {"id": "timing", "label": "回到合理价要多久", "hint": "为什么有差距、哪天能验证、各期限内碰到合理价的机会；机会大小还没有历史样本核对"}
   ],
   "readings": [
     {"id": "industry_gross_margin", "group": "industry", "label": "毛利率对比行业", "unit": "pct", "company_only": true, "statements": "ANY"},
@@ -26,7 +27,8 @@
     {"id": "recent_disclosures", "group": "disclosure", "label": "近期申报事项", "unit": "docs", "company_only": true, "statements": "NONE", "own_gap": true},
     {"id": "trend_structure", "group": "trend", "label": "均线趋势结构", "unit": "count", "company_only": false, "statements": "NONE"},
     {"id": "fair_value_range", "group": "valuation", "label": "合理价值区间", "unit": "price", "company_only": true, "statements": "OFFICIAL"},
-    {"id": "implied_growth", "group": "valuation", "label": "现价隐含的增长预期", "unit": "pct", "company_only": true, "statements": "OFFICIAL"}
+    {"id": "implied_growth", "group": "valuation", "label": "现价隐含的增长预期", "unit": "pct", "company_only": true, "statements": "OFFICIAL"},
+    {"id": "value_convergence", "group": "timing", "label": "离中性情景价还差多少", "unit": "pct", "company_only": true, "statements": "OFFICIAL"}
   ],
   "thresholds": {
     "bars_stale_after_days": 7,
@@ -40,6 +42,16 @@
     "events_shown": 8,
     "events_kept": 60,
     "disclosure_lookback_days": 90
+  },
+  "convergence": {
+    "说明": "回到合理价要多久（readings.value_convergence）。horizons_days：列出机会的期限（日历日），可对照期权到期日；volatility_window：算波动用的交易日数，约一年；statement_stale_days：估值所用财报截止日距今超过这么多天就提示估值可能过时；gap_doubt_ratio：现价在三种情景区间之外超过这个倍数，就提示更可能是估值方法或数据不适合这家公司；report_new_after_days：推算出的财报日要比本地最近一次申报晚这么多天，才算下一期（避免把已收录的一期再算一遍）；report_overdue_grace_days：推算日过了这么多天本地还没收录，就提示可能已发布未入库。",
+    "horizons_days": [30, 60, 90, 180, 365],
+    "volatility_window": 250,
+    "statement_stale_days": 200,
+    "gap_doubt_ratio": 2.0,
+    "report_new_after_days": 20,
+    "report_overdue_grace_days": 7,
+    "fiscal_periods": {"Q1": "第一季报", "Q2": "第二季报", "Q3": "第三季报", "FY": "年报"}
   },
   "statement_items": {
     "revenue": "营业收入",

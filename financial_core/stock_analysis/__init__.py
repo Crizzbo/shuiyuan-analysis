@@ -3,13 +3,13 @@
 
 from .contracts import (
     BalanceSnapshot, Bar, BarsFact, Conclusion, EventItem, EventsFact, FactPack, FactState, Identity, IndustryRef, InputUsed,
-    QuoteFact, RateFact, Reading, ReadingState, StatementGrade, StatementsFact, StockAnalysis, ValuationFact, Verdict,
+    QuoteFact, RateFact, Reading, ReadingState, ReportFiling, ReportsFact, StatementGrade, StatementsFact, StockAnalysis, ValuationFact, Verdict,
 )
 from .pipeline import analyze
 from .rules import RuleBook, load_rules, parse_rules
 
 __all__ = [
     "BalanceSnapshot", "Bar", "BarsFact", "Conclusion", "EventItem", "EventsFact", "FactPack", "FactState", "Identity", "IndustryRef",
-    "InputUsed", "QuoteFact", "RateFact", "Reading", "ReadingState", "StatementGrade", "StatementsFact",
+    "InputUsed", "QuoteFact", "RateFact", "Reading", "ReadingState", "ReportFiling", "ReportsFact", "StatementGrade", "StatementsFact",
     "StockAnalysis", "ValuationFact", "Verdict", "analyze", "RuleBook", "load_rules", "parse_rules",
 ]

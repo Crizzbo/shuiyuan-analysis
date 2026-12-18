@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../services/api'
 import type {
-  FactTone, ReadingVerdict, StockAnalysisData, StockReading, StockReadingGroup, StockReadingInput,
+  FactTone, ReadingVerdict, StockAnalysisData, StockConvergence, StockReading, StockReadingGroup, StockReadingInput,
 } from '../../types/stockAnalysis'
 import { trendText } from '../../utils/marketTone'
 import { ProspectusSummaryTable } from '../analytics/ProspectusSummaryTable'
@@ -161,6 +161,78 @@ function ValueRange({ r, data }: { r: StockReading; data: StockAnalysisData }) {
   )
 }
 
+// 回到合理价要多久：差距从哪来 → 估值可信度 → 哪天能验证 → 各期限内碰到情景价的机会（可对照期权到期日）
+function ConvergenceTimeline({ c, data }: { c: StockConvergence; data: StockAnalysisData }) {
+  const cell = 'px-3 py-1.5 text-left'
+  return (
+    <div className="space-y-3">
+      {c.cause && <p><span className="font-semibold text-[var(--text-primary)]">差距从哪来：</span>{c.cause}</p>}
+      {c.doubts.length > 0 && (
+        <div className={`rounded-lg border px-3 py-2 ${VERDICT_TONE.WATCH}`}>
+          <div className="font-semibold">估值可信度低，先核对再看时间</div>
+          <ul className="list-disc pl-5 space-y-0.5">{c.doubts.map((d) => <li key={d}>{d}</li>)}</ul>
+        </div>
+      )}
+      <div>
+        <div className="font-semibold text-[var(--text-primary)] mb-1">哪天能验证</div>
+        {c.overdue.length + c.upcoming.length === 0 && <p>本地的财报申报记录不足一年，推算不出下次财报日</p>}
+        <ul className="space-y-1">
+          {c.overdue.map((o) => (
+            <li key={o.date} className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <span className="tabular-nums">{o.date}</span>
+              <span className="font-medium text-[var(--text-primary)]">{o.label}</span>
+              <span className={`${chip} ${VERDICT_TONE.WATCH}`}>应已发布，本地未收录</span>
+              <span className="text-xs text-[var(--text-muted)]">{o.basis}</span>
+            </li>
+          ))}
+          {c.upcoming.map((u) => (
+            <li key={u.date} className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <span className="tabular-nums">{u.date}</span>
+              <span className="font-medium text-[var(--text-primary)]">{u.label}</span>
+              <span className={`${chip} ${FACT_TONE.MISSING}`}>估计 · {formatNumber(u.days_from_now)} 天后</span>
+              <span className="text-xs text-[var(--text-muted)]">{u.basis}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="min-w-full text-[13px] border-collapse">
+          <thead>
+            <tr className="text-xs text-[var(--text-muted)] border-b border-[var(--border-color)]">
+              <th className={cell}>期限</th>
+              <th className={cell}>截止日</th>
+              {c.targets.map((t) => (
+                <th key={t.label} className={cell}>
+                  碰到{t.label} {formatMoney(t.price, data.market)}（{t.move >= 0 ? '涨' : '跌'} {formatPct(Math.abs(t.move) * 100)}）的机会
+                </th>
+              ))}
+              <th className={cell}>期间的验证点</th>
+            </tr>
+          </thead>
+          <tbody>
+            {c.horizons.map((h) => (
+              <tr key={h.days} className="border-b border-dashed border-[var(--border-color)]">
+                <td className={`${cell} whitespace-nowrap`}>{formatNumber(h.days)} 天</td>
+                <td className={`${cell} tabular-nums whitespace-nowrap`}>{h.until}</td>
+                {h.chances.map((x) => (
+                  <td key={x.label} className={`${cell} font-semibold tabular-nums text-[var(--text-primary)]`}>
+                    {x.chance < 0.005 ? '不到 1%' : formatPct(x.chance * 100, { digits: 0 })}
+                  </td>
+                ))}
+                <td className={cell}>{h.checkpoints.length ? h.checkpoints.join('、') : MISSING_VALUE}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-xs text-[var(--text-muted)]">
+        波动幅度：最近 {formatNumber(c.volatility_window)} 个交易日折算成一年约 {formatPct(c.volatility * 100, { digits: 0 })}。
+        机会只说明波动够不够大，涨还是跌要看验证点前后的事实。
+      </p>
+    </div>
+  )
+}
+
 function ReadingDetail({ r, data }: { r: StockReading; data: StockAnalysisData }) {
   const d = r.detail
   return (
@@ -169,6 +241,7 @@ function ReadingDetail({ r, data }: { r: StockReading; data: StockAnalysisData }
       {r.caveat && <p className="text-amber-700 dark:text-amber-300"><span className="font-semibold">使用限制：</span>{r.caveat}</p>}
       {r.missing.length > 0 && <p><span className="font-semibold text-[var(--text-primary)]">缺少：</span>{r.missing.join('、')}</p>}
       {r.id === 'fair_value_range' && r.state === 'COMPUTED' && <div className="pt-4"><ValueRange r={r} data={data} /></div>}
+      {d.convergence && <ConvergenceTimeline c={d.convergence} data={data} />}
       {d.checks && (
         <ul className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1">
           {d.checks.map((c) => (

@@ -202,6 +202,24 @@ class IndustryRef:
 
 
 @dataclass(frozen=True)
+class ReportFiling:
+    """一次定期财报申报（季报或年报），取自官方财报底账里各科目的申报记录。"""
+
+    filed: str          # 申报日（YYYY-MM-DD）
+    form: str           # 表格类型，如 10-Q、10-K、20-F
+    fiscal_period: str  # 财年内的期别：Q1 / Q2 / Q3 / FY
+
+
+@dataclass(frozen=True)
+class ReportsFact:
+    """这家公司历次定期财报的申报日，旧的在前；用来推算下一次财报大约哪天发布。"""
+
+    state: FactState
+    items: Tuple[ReportFiling, ...] = ()
+    source: str = ""
+
+
+@dataclass(frozen=True)
 class FactPack:
     """一只股票的事实包：主干的唯一输入。"""
 
@@ -214,6 +232,7 @@ class FactPack:
     valuation: ValuationFact
     industry: IndustryRef
     generated_at: str
+    reports: ReportsFact = ReportsFact(FactState.MISSING)
 
 
 @dataclass(frozen=True)

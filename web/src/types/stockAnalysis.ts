@@ -37,6 +37,21 @@ export interface StockReadingDetail {
   below_high?: number
   above_low?: number
   filings?: StockFiling[]
+  convergence?: StockConvergence
+}
+
+/** 回到合理价要多久：差距从哪来、哪天能验证、各期限内碰到情景价的机会（0 到 1） */
+export interface StockConvergence {
+  direction: 'up' | 'down'
+  price: number
+  volatility: number
+  volatility_window: number
+  targets: { label: string; price: number; move: number }[]
+  cause: string
+  doubts: string[]
+  overdue: { date: string; label: string; basis: string }[]
+  upcoming: { date: string; label: string; basis: string; days_from_now: number }[]
+  horizons: { days: number; until: string; chances: { label: string; chance: number }[]; checkpoints: string[] }[]
 }
 
 export interface StockFiling {

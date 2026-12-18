@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from dataclasses import replace
 from datetime import date, datetime, timezone
+from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
 from financial_core.engines.company_facts_normalizer import NormalizedCompanyFacts, build_normalized_company_facts
@@ -23,13 +24,13 @@ from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from financial_core.engines.valuation_params import is_official_filing
 from financial_core.stock_analysis import (
     BalanceSnapshot, Bar, BarsFact, EventItem, EventsFact, FactPack, FactState, Identity, IndustryRef, QuoteFact, RateFact,
-    RuleBook, StatementGrade, StatementsFact, ValuationFact,
+    ReportFiling, ReportsFact, RuleBook, StatementGrade, StatementsFact, ValuationFact,
 )
 from finance_tools.governance_and_pipeline.company_names import company_identity
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 from financial_reporting.event_presentation import sec_display_title
 from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels
-from financial_reporting.terminal_mixins._common import _safe_read_json, resolve_verified_archive_quote_fallback
+from financial_reporting.terminal_mixins._common import _safe_read_json, resolve_verified_archive_quote_fallback, sec_ticker_cik
 from financial_reporting.valuation_anchor import corridor_anchor
 
 UNMAPPED_INDUSTRIES = ("general", "general_corporate")
@@ -192,6 +193,33 @@ def _valuation(svc: Any, ticker: str, market: str, quotes_map: Dict[str, Any], a
     )
 
 
+PERIODIC_FORMS = ("10-Q", "10-K", "20-F", "40-F")  # 定期财报；修订版（/A）与临时报告不算
+_REPORTS_CACHE: Dict[Tuple[str, int], ReportsFact] = {}
+
+
+def _reports(data_dir: Path, ticker: str) -> ReportsFact:
+    """历次定期财报的申报日：从官方财报底账各科目的申报记录里去重得出（申报日、表格、财年期别）。按文件修改时间缓存。"""
+    cik = sec_ticker_cik(data_dir).get(ticker)
+    path = data_dir / "official_filings" / "sec" / f"CIK{cik:010d}.json" if cik is not None else None
+    try:
+        key = (str(path), path.stat().st_mtime_ns) if path else None
+    except OSError:
+        key = None
+    if key is None:
+        return ReportsFact(FactState.MISSING)
+    if key not in _REPORTS_CACHE:
+        seen = set()
+        for namespace in ((_safe_read_json(path, {}) or {}).get("facts") or {}).values():
+            for concept in namespace.values():
+                for rows in (concept.get("units") or {}).values():
+                    seen.update((r["filed"], r["form"], r["fp"]) for r in rows
+                                if r.get("form") in PERIODIC_FORMS and r.get("filed") and r.get("fp"))
+        items = tuple(ReportFiling(filed, form, period) for filed, form, period in sorted(seen))
+        _REPORTS_CACHE[key] = ReportsFact(FactState.AVAILABLE if items else FactState.MISSING, items,
+                                          f"美国证监会官方财报底账（CIK {cik}）")
+    return _REPORTS_CACHE[key]
+
+
 def build_fact_pack(svc: Any, ticker: str, rules: RuleBook) -> FactPack:
     """读出一只股票的事实包。svc 为终端服务对象，只调用它的读取函数。"""
     clean = ticker.strip().upper()
@@ -244,4 +272,5 @@ def build_fact_pack(svc: Any, ticker: str, rules: RuleBook) -> FactPack:
         identity=identity, quote=quote, bars=bars, statements=statements,
         events=_events(svc, clean, names["display_name"], rules), risk_free=risk_free, valuation=valuation,
         industry=industry, generated_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        reports=_reports(svc.data_dir, clean) if statements.grade is StatementGrade.OFFICIAL else ReportsFact(FactState.MISSING),
     )
