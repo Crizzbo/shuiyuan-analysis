@@ -768,8 +768,11 @@ class _SchedulerExecutionMixin:
             if extra:
                 shards.extend(collector.create_shards(tickers_filter=extra, chunk_size=40))
             res = collector.collect_all(shards=shards, max_workers=4, dry_run=False)
-            msg = f"已通过公开批量接口同步 {res.successful_tickers}/{res.total_tickers} 只重点标的与宏观指数最新报价"
-            status = "SUCCESS" if res.successful_tickers > 0 and res.failed_tickers == 0 else ("PARTIAL_SUCCESS" if res.successful_tickers > 0 else "BLOCKED")
+            msg = f"已同步 {res.successful_tickers}/{res.total_tickers} 只重点标的与宏观指数最新报价"
+            if res.failed_shards:
+                msg += f"；{res.failed_shards}/{res.total_shards} 个分片失败：{res.errors[0] if res.errors else '原因未记录'}"
+            clean = res.failed_tickers == 0 and res.failed_shards == 0
+            status = "SUCCESS" if res.successful_tickers > 0 and clean else ("PARTIAL_SUCCESS" if res.successful_tickers > 0 else "BLOCKED")
             return status, {
                 "message": msg,
                 "total_tickers": res.total_tickers,

@@ -432,7 +432,10 @@ class TerminalQuotesMixin(_QuotesOhlcvMixin, _QuotesMacroMixin):
         from finance_tools.governance_and_pipeline.concurrent_sheets_quote_collector import ConcurrentSheetsQuoteCollector
 
         collector = ConcurrentSheetsQuoteCollector(data_root=self.root / "data")
-        status = collector.get_stream_chunk_status()
+        try:
+            status = collector.get_stream_chunk_status()
+        except RuntimeError as exc:
+            return self.error_envelope("CHECKPOINT_UNREADABLE", str(exc), status_code=500)
         return 200, {
             "status": "success",
             "data": status,
