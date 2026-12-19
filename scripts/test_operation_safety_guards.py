@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 import json
 from pathlib import Path
 import sqlite3
@@ -90,11 +91,13 @@ class TestOpeningLedgerLeavesFileUntouched(unittest.TestCase):
         self.dir = project_temp(self, "ledger-readonly-")
         self.db = self.dir / "ledger.sqlite3"
         self.source = archived_quote(self.dir, "NVDA", 150.0)
-        # 造一本旧结构的账本：一条没有行情出处的旧记录，预测表没有“买入价出处”这一列
+        # 造一本旧结构的账本：一条没有行情出处的旧记录，预测表没有“买入价出处”这一列，也还没有事件账
         with patch("financial_core.engines.prediction_ledger.verify_baseline_evidence"):
             PredictionLedger(self.db).record_prediction(_prediction(""))
-        with sqlite3.connect(self.db) as conn:
+        with closing(sqlite3.connect(self.db)) as conn, conn:
             conn.execute("ALTER TABLE predictions DROP COLUMN baseline_source")
+            conn.execute("DROP TABLE ledger_events")
+            conn.execute("PRAGMA user_version = 0")
         self.assertNotIn("baseline_source", self._prediction_columns())
 
     def _prediction_columns(self) -> set:

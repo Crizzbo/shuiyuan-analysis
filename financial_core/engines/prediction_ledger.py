@@ -2,10 +2,15 @@
 
 遵循 Google Python 编程风格指南与《SPEC-12 系统质量工程密码学账本与全息测试验收标准》:
 1. 预测记录前置锁死: 研究员/模型发布的每一次买点、目标价与安全边际，即刻写入账本并计算密码学 Hash;
-2. 区块链级 Hash 链条: 每条预测记录包含 prev_hash 与 hash，形成不可篡改的单向追溯时间链;
+2. 只追加的事件账: 预测、对账结果、复盘每写一次，就在 ledger_events 追加一条事件，记下该行全部字段
+   （行号与结案状态除外）的规范化文本，并与上一条事件的签名串成一条链。三张表只是方便读取的当前状态，
+   验签时逐行与事件账核对。对账结果要改写时必须写明原因，原结果留在事件账里；复盘只追加、不改写;
 3. 盘面真实结果强制对账: 将后续 T+N 日真实市价、催化剂与基准指数收益率精准挂载到预测快照;
-4. 篡改自检与法证验证: 提供 verify_integrity() 全量验签机制，任何对历史价格/事件的人工篡改均被即刻捕获;
-5. 本地 SQLite ACID 持久化: 基于标准库 sqlite3 零外部依赖，确立纯净的相对路径底账.
+4. 篡改自检: verify_integrity() 能查出改动、删除、绕过账本直接插入的记录，以及与复盘不符的结案状态;
+5. 本地 SQLite 持久化: 每次写入在同一个跨进程写锁事务里读链尾并追加，两个进程同时写也不会分叉.
+
+启用事件账之前写入的旧记录不改动：第一次写入时把它们逐行算摘要，作为事件账的第一条（封存）记下。
+以后给三张表加列时，旧行的签名文本会随之变化，必须同时调整签名口径或追加一次封存。
 """
 
 # 1. Python 标准库
@@ -31,6 +36,48 @@ from .retrospective_review_engine import (
 )
 
 GENESIS_HASH: str = "0" * 64
+
+# 事件账：启用后账本文件头的 user_version 记为 1，之后事件账表若整张消失即判为被删
+EVENT_LOG_VERSION: int = 1
+EVENT_LOG_SQL = """
+    CREATE TABLE ledger_events (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind TEXT NOT NULL,
+        record_key TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        note TEXT NOT NULL,
+        prev_hash TEXT NOT NULL,
+        hash TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    )
+"""
+SEAL_KIND = "seal"
+# 事件种类 → (存当前状态的表, 记录编号列, 页面与报错用的名称)
+EVENT_TABLES: Dict[str, Tuple[str, str, str]] = {
+    "prediction": ("predictions", "prediction_id", "预测"),
+    "outcome": ("outcomes", "prediction_id", "对账结果"),
+    "review": ("retrospective_reviews", "review_id", "复盘"),
+}
+# 自增行号与结案状态不进签名；结案状态由“有没有复盘”决定，验签时另行核对
+UNSIGNED_COLUMNS = frozenset({"id", "status"})
+
+
+def _canonical(data: Any) -> str:
+    """规范化文本：键排序、中文不转义、紧凑分隔，同样的内容永远得到同样的文本."""
+    return json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def _sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _row_payload(row: sqlite3.Row) -> str:
+    """一行记录的签名文本：除行号与结案状态外的全部字段."""
+    return _canonical({k: row[k] for k in row.keys() if k not in UNSIGNED_COLUMNS})
+
+
+def _event_hash(prev_hash: str, kind: str, record_key: str, payload: str, note: str, created_at: str) -> str:
+    return _sha256(_canonical([prev_hash, kind, record_key, payload, note, created_at]))
 
 
 class IntegrityResult(tuple):
@@ -112,6 +159,24 @@ class PredictionLedger:
             yield conn
         finally:
             conn.close()
+
+    @contextlib.contextmanager
+    def _writing(self) -> Generator[sqlite3.Connection, None, None]:
+        """写账本的唯一入口 (私有方法).
+
+        进程内锁加跨进程写锁（BEGIN IMMEDIATE）：读链尾与追加在同一个事务里，两个进程同时写也不会
+        读到同一个链尾；出错整体回滚。确实要写入时，先调用 _upgrade_legacy_schema 补齐旧结构并封存已有记录；
+        重复登记相同内容这类不写入的调用不触发它，账本文件保持原样。
+        """
+        with self._lock, self._connection() as conn:
+            conn.isolation_level = None
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield conn
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+            conn.execute("COMMIT")
 
     def _init_tables(self) -> None:
         """新账本一次建好完整结构；已有的账本原样打开，不改动文件 (私有方法).
@@ -219,14 +284,49 @@ class PredictionLedger:
 
     @classmethod
     def _upgrade_legacy_schema(cls, conn: sqlite3.Connection) -> None:
-        """记账前补齐旧账本缺少的列；只在真正写入时发生一次，只读打开不触发 (私有方法).
+        """记账前补齐旧账本缺少的列与事件账；只在真正写入时发生一次，只读打开不触发 (私有方法).
 
         买入价行情出处自 2026-12 起必填；旧记录补为空串，不影响其原有签名。
+        事件账启用时，已有记录逐行算摘要，作为事件账的第一条（封存）；旧记录本身一字不改。
         """
         if "hash" not in cls._columns(conn, "outcomes"):
             conn.execute("ALTER TABLE outcomes ADD COLUMN hash TEXT")
         if "baseline_source" not in cls._columns(conn, "predictions"):
             conn.execute("ALTER TABLE predictions ADD COLUMN baseline_source TEXT NOT NULL DEFAULT ''")
+        if not cls._has_event_log(conn):
+            conn.execute(EVENT_LOG_SQL)
+            sealed = {
+                table: {r[key]: _sha256(_row_payload(r)) for r in conn.execute(f"SELECT * FROM {table}")}
+                for table, key, _ in EVENT_TABLES.values()
+            }
+            cls._append_event(conn, SEAL_KIND, "", _canonical(sealed), "启用事件账前已有的记录，逐行摘要封存")
+            conn.execute(f"PRAGMA user_version = {EVENT_LOG_VERSION}")
+
+    @staticmethod
+    def _has_event_log(conn: sqlite3.Connection) -> bool:
+        return conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ledger_events'").fetchone() is not None
+
+    @staticmethod
+    def _append_event(conn: sqlite3.Connection, kind: str, record_key: str, payload: str, note: str = "") -> str:
+        """在事件账末尾追加一条事件，签名接上一条；返回新签名 (私有方法，须在 _writing 事务内调用)."""
+        last = conn.execute("SELECT hash FROM ledger_events ORDER BY seq DESC LIMIT 1").fetchone()
+        prev_hash = last[0] if last else GENESIS_HASH
+        created_at = datetime.now(timezone.utc).isoformat()
+        record_hash = _event_hash(prev_hash, kind, record_key, payload, note, created_at)
+        conn.execute(
+            "INSERT INTO ledger_events (kind, record_key, payload, note, prev_hash, hash, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (kind, record_key, payload, note, prev_hash, record_hash, created_at),
+        )
+        return record_hash
+
+    @classmethod
+    def _append_row_event(cls, conn: sqlite3.Connection, kind: str, record_key: str, note: str = "") -> str:
+        """把某张表里一行的当前内容记成一条事件 (私有方法)."""
+        table, key, _ = EVENT_TABLES[kind]
+        row = conn.execute(f"SELECT * FROM {table} WHERE {key} = ?", (record_key,)).fetchone()
+        return cls._append_event(conn, kind, record_key, _row_payload(row), note)
 
     @staticmethod
     def _compute_outcome_hash(prediction_id: str, outcome: ActualMarketOutcome) -> str:
@@ -293,7 +393,8 @@ class PredictionLedger:
     def record_prediction(self, snapshot: HistoricalPredictionSnapshot) -> str:
         """登记一条历史研判预测至不可篡改链条.
 
-        若记录已存在且签名一致，直接幂等返回其已有 hash；若载荷冲突则抛出异常；否则前向链接上一区块并写入。
+        若记录已存在且签名一致，直接幂等返回其已有 hash；若载荷冲突则抛出异常；否则前向链接上一区块并写入，
+        同时在事件账追加一条记下该行全部字段的事件。
 
         Args:
             snapshot: 历史预测快照数据对象.
@@ -308,188 +409,182 @@ class PredictionLedger:
         if snapshot.rating not in RATING_CODES:
             raise ValueError(f"【入账拦截】评级必须是五档代码之一 {sorted(RATING_CODES)}，收到 {snapshot.rating!r}")
         verify_baseline_evidence(self.evidence_root, snapshot.baseline_source, snapshot.ticker, snapshot.baseline_price)
-        with self._lock:
-            with self._connection() as conn:
-                cursor = conn.cursor()
-                cursor.execute(
-                    "SELECT * FROM predictions WHERE prediction_id = ?",
-                    (snapshot.prediction_id,),
-                )
-                row = cursor.fetchone()
-                if row:
-                    existing_pred = self._row_to_prediction(row)
-                    if (
-                        abs(existing_pred.baseline_price - snapshot.baseline_price) > 1e-4
-                        or existing_pred.rating != snapshot.rating
-                        or existing_pred.tactical_action != snapshot.tactical_action
-                        or existing_pred.pessimistic_event != snapshot.pessimistic_event
-                        or existing_pred.optimistic_event != snapshot.optimistic_event
-                        or abs(existing_pred.safe_entry_trigger - snapshot.safe_entry_trigger) > 1e-4
-                        or abs(existing_pred.pessimistic_floor - snapshot.pessimistic_floor) > 1e-4
-                        or abs(existing_pred.neutral_fair_value - snapshot.neutral_fair_value) > 1e-4
-                        or abs(existing_pred.optimistic_target - snapshot.optimistic_target) > 1e-4
-                    ):
-                        raise ValueError(
-                            f"【幂等冲突】预测ID '{snapshot.prediction_id}' 已存在但载荷不一致！"
-                        )
-                    return row["hash"]
+        with self._writing() as conn:
+            row = conn.execute("SELECT * FROM predictions WHERE prediction_id = ?", (snapshot.prediction_id,)).fetchone()
+            if row:
+                existing_pred = self._row_to_prediction(row)
+                if (
+                    abs(existing_pred.baseline_price - snapshot.baseline_price) > 1e-4
+                    or existing_pred.rating != snapshot.rating
+                    or existing_pred.tactical_action != snapshot.tactical_action
+                    or existing_pred.pessimistic_event != snapshot.pessimistic_event
+                    or existing_pred.optimistic_event != snapshot.optimistic_event
+                    or abs(existing_pred.safe_entry_trigger - snapshot.safe_entry_trigger) > 1e-4
+                    or abs(existing_pred.pessimistic_floor - snapshot.pessimistic_floor) > 1e-4
+                    or abs(existing_pred.neutral_fair_value - snapshot.neutral_fair_value) > 1e-4
+                    or abs(existing_pred.optimistic_target - snapshot.optimistic_target) > 1e-4
+                ):
+                    raise ValueError(
+                        f"【幂等冲突】预测ID '{snapshot.prediction_id}' 已存在但载荷不一致！"
+                    )
+                return row["hash"]
 
-                cursor.execute(
-                    "SELECT hash FROM predictions ORDER BY id DESC LIMIT 1"
-                )
-                last_row = cursor.fetchone()
-                prev_hash = last_row["hash"] if last_row else GENESIS_HASH
-
-                record_hash = self._compute_hash(prev_hash, snapshot)
-                now_iso = datetime.now(timezone.utc).isoformat()
-
-                self._upgrade_legacy_schema(conn)
-                cursor.execute(
-                    """
-                    INSERT INTO predictions (
-                        prediction_id, prev_hash, hash, prediction_date, market,
-                        ticker, company_name, baseline_price, rating, safe_entry_trigger,
-                        pessimistic_floor, pessimistic_event, neutral_fair_value,
-                        optimistic_target, optimistic_event, tactical_action, kelly_fraction,
-                        options_warning, falsification_signals_json, liquidity_profile,
-                        counterparty_type, second_order_thesis, status, created_at, baseline_source
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        snapshot.prediction_id,
-                        prev_hash,
-                        record_hash,
-                        snapshot.prediction_date,
-                        snapshot.market,
-                        snapshot.ticker,
-                        snapshot.company_name,
-                        float(snapshot.baseline_price),
-                        snapshot.rating,
-                        float(snapshot.safe_entry_trigger),
-                        float(snapshot.pessimistic_floor),
-                        snapshot.pessimistic_event,
-                        float(snapshot.neutral_fair_value),
-                        float(snapshot.optimistic_target),
-                        snapshot.optimistic_event,
-                        snapshot.tactical_action,
-                        float(snapshot.kelly_fraction),
-                        snapshot.options_warning,
-                        json.dumps(
-                            snapshot.falsification_signals, ensure_ascii=False
-                        ),
-                        snapshot.liquidity_profile,
-                        snapshot.counterparty_type,
-                        snapshot.second_order_thesis,
-                        "ACTIVE",
-                        now_iso,
-                        snapshot.baseline_source,
-                    ),
-                )
-                conn.commit()
-                return record_hash
+            self._upgrade_legacy_schema(conn)
+            last_row = conn.execute("SELECT hash FROM predictions ORDER BY id DESC LIMIT 1").fetchone()
+            prev_hash = last_row["hash"] if last_row else GENESIS_HASH
+            record_hash = self._compute_hash(prev_hash, snapshot)
+            conn.execute(
+                """
+                INSERT INTO predictions (
+                    prediction_id, prev_hash, hash, prediction_date, market,
+                    ticker, company_name, baseline_price, rating, safe_entry_trigger,
+                    pessimistic_floor, pessimistic_event, neutral_fair_value,
+                    optimistic_target, optimistic_event, tactical_action, kelly_fraction,
+                    options_warning, falsification_signals_json, liquidity_profile,
+                    counterparty_type, second_order_thesis, status, created_at, baseline_source
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    snapshot.prediction_id,
+                    prev_hash,
+                    record_hash,
+                    snapshot.prediction_date,
+                    snapshot.market,
+                    snapshot.ticker,
+                    snapshot.company_name,
+                    float(snapshot.baseline_price),
+                    snapshot.rating,
+                    float(snapshot.safe_entry_trigger),
+                    float(snapshot.pessimistic_floor),
+                    snapshot.pessimistic_event,
+                    float(snapshot.neutral_fair_value),
+                    float(snapshot.optimistic_target),
+                    snapshot.optimistic_event,
+                    snapshot.tactical_action,
+                    float(snapshot.kelly_fraction),
+                    snapshot.options_warning,
+                    json.dumps(snapshot.falsification_signals, ensure_ascii=False),
+                    snapshot.liquidity_profile,
+                    snapshot.counterparty_type,
+                    snapshot.second_order_thesis,
+                    "ACTIVE",
+                    datetime.now(timezone.utc).isoformat(),
+                    snapshot.baseline_source,
+                ),
+            )
+            self._append_row_event(conn, "prediction", snapshot.prediction_id)
+            return record_hash
 
     def record_outcome(
-        self, prediction_id: str, outcome: ActualMarketOutcome
+        self, prediction_id: str, outcome: ActualMarketOutcome, supersede_reason: Optional[str] = None
     ) -> None:
         """登记对应预测的真实盘面对账结果.
+
+        同样的结果重复登记不产生新记录。已有不同的结果时，只有写明改写原因才允许改写
+        （例如到期对账取代此前的一日对账）：改写前的原结果与改写原因都追加在事件账里。
 
         Args:
             prediction_id: 前置历史预测的唯一业务编号.
             outcome: 真实盘面回报与催化剂实现对象.
+            supersede_reason: 改写已有结果的原因；首次登记不需要.
 
         Raises:
-            ValueError: 当指定的 prediction_id 在底账中未曾登记，或结果日期早于预测时点时抛出.
+            ValueError: 预测编号不存在、结果日期早于预测时点，或已有不同结果却没写明改写原因时抛出.
         """
-        with self._lock:
-            with self._connection() as conn:
-                cursor = conn.cursor()
-                cursor.execute(
-                    "SELECT id, prediction_date FROM predictions WHERE prediction_id = ?",
-                    (prediction_id,),
+        values = {
+            "outcome_date": outcome.outcome_date,
+            "current_price": float(outcome.current_price),
+            "quote_timestamp": outcome.quote_timestamp,
+            "benchmark_return_pct": float(outcome.benchmark_return_pct),
+            "realized_catalysts_json": json.dumps(outcome.realized_catalysts, ensure_ascii=False),
+            "hash": self._compute_outcome_hash(prediction_id, outcome),
+        }
+        with self._writing() as conn:
+            row = conn.execute(
+                "SELECT prediction_date FROM predictions WHERE prediction_id = ?", (prediction_id,)
+            ).fetchone()
+            if not row:
+                raise ValueError(f"【对账拦截】无法登记实际结果：预测编号 '{prediction_id}' 在底账中不存在！")
+            if outcome.outcome_date < row["prediction_date"]:
+                raise ValueError(
+                    f"【因果律拦截】无法登记实际结果：结果日期 '{outcome.outcome_date}' "
+                    f"早于预测时点 '{row['prediction_date']}'！"
                 )
-                row = cursor.fetchone()
-                if not row:
-                    raise ValueError(
-                        f"【对账拦截】无法登记实际结果：预测编号 '{prediction_id}'"
-                        " 在底账中不存在！"
-                    )
 
-                pred_date = row["prediction_date"]
-                if outcome.outcome_date < pred_date:
-                    raise ValueError(
-                        f"【因果律拦截】无法登记实际结果：结果日期 '{outcome.outcome_date}' "
-                        f"早于预测时点 '{pred_date}'！"
-                    )
-
-                now_iso = datetime.now(timezone.utc).isoformat()
-                outcome_hash = self._compute_outcome_hash(prediction_id, outcome)
-                self._upgrade_legacy_schema(conn)
-                cursor.execute(
-                    """
-                    INSERT OR REPLACE INTO outcomes (
-                        prediction_id, outcome_date, current_price, quote_timestamp,
-                        benchmark_return_pct, realized_catalysts_json, hash, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        prediction_id,
-                        outcome.outcome_date,
-                        float(outcome.current_price),
-                        outcome.quote_timestamp,
-                        float(outcome.benchmark_return_pct),
-                        json.dumps(outcome.realized_catalysts, ensure_ascii=False),
-                        outcome_hash,
-                        now_iso,
-                    ),
+            existing = conn.execute("SELECT * FROM outcomes WHERE prediction_id = ?", (prediction_id,)).fetchone()
+            if existing is not None and all(k in existing.keys() and existing[k] == v for k, v in values.items()):
+                return  # 同样的结果重复登记
+            self._upgrade_legacy_schema(conn)
+            now_iso = datetime.now(timezone.utc).isoformat()
+            if existing is None:
+                columns = ["prediction_id", *values, "created_at"]
+                conn.execute(
+                    f"INSERT INTO outcomes ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",
+                    (prediction_id, *values.values(), now_iso),
                 )
-                conn.commit()
+                self._append_row_event(conn, "outcome", prediction_id)
+                return
+            if not supersede_reason:
+                raise ValueError(
+                    f"【只追加】预测 '{prediction_id}' 已有对账结果（{existing['outcome_date']} 收盘 "
+                    f"{existing['current_price']:g}）；改写必须写明原因，原结果会保留在事件账里"
+                )
+            if conn.execute(
+                "SELECT 1 FROM ledger_events WHERE kind = 'outcome' AND record_key = ?", (prediction_id,)
+            ).fetchone() is None:  # 启用事件账前的旧结果只有摘要，改写前先把原文记进事件账
+                self._append_row_event(conn, "outcome", prediction_id, "改写前的原结果")
+            conn.execute(
+                f"UPDATE outcomes SET {', '.join(f'{k} = ?' for k in values)}, created_at = ? WHERE prediction_id = ?",
+                (*values.values(), now_iso, prediction_id),
+            )
+            self._append_row_event(conn, "outcome", prediction_id, supersede_reason)
 
     def record_review(self, review_data: Dict[str, Any]) -> None:
         """登记复盘反思结果并将对应预测标记为 RESOLVED 已结案.
 
+        复盘只追加：同一复盘编号重复登记相同内容不产生新记录，内容不同则拒绝。
+
         Args:
             review_data: 包含 prediction_id、超额收益、认知偏差审计与贝叶斯先验漂移的字典.
-        """
-        with self._connection() as conn:
-            cursor = conn.cursor()
-            prediction_id = review_data["prediction_id"]
-            review_id = review_data.get(
-                "review_id",
-                (
-                    "REV-"
-                    f"{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}-"
-                    f"{prediction_id}"
-                ),
-            )
-            now_iso = datetime.now(timezone.utc).isoformat()
 
-            cursor.execute(
-                """
-                INSERT OR REPLACE INTO retrospective_reviews (
-                    review_id, prediction_id, review_date, realized_return_pct,
-                    excess_alpha_pct, corridor_hit, cognitive_bias_audit,
-                    bayesian_prior_shift, raw_json, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    review_id,
-                    prediction_id,
-                    review_data.get("review_date", now_iso[:10]),
-                    float(review_data.get("realized_return_pct", 0.0)),
-                    float(review_data.get("excess_alpha_pct", 0.0)),
-                    1 if review_data.get("corridor_hit", False) else 0,
-                    review_data.get("cognitive_bias_audit", ""),
-                    float(review_data.get("bayesian_prior_shift", 0.0)),
-                    json.dumps(review_data, ensure_ascii=False),
-                    now_iso,
-                ),
+        Raises:
+            ValueError: 预测编号不存在，或同一复盘编号已登记了不同内容时抛出.
+        """
+        prediction_id = review_data["prediction_id"]
+        now_iso = datetime.now(timezone.utc).isoformat()
+        review_id = review_data.get(
+            "review_id",
+            f"REV-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}-{prediction_id}",
+        )
+        values = {
+            "review_id": review_id,
+            "prediction_id": prediction_id,
+            "review_date": review_data.get("review_date", now_iso[:10]),
+            "realized_return_pct": float(review_data.get("realized_return_pct", 0.0)),
+            "excess_alpha_pct": float(review_data.get("excess_alpha_pct", 0.0)),
+            "corridor_hit": 1 if review_data.get("corridor_hit", False) else 0,
+            "cognitive_bias_audit": review_data.get("cognitive_bias_audit", ""),
+            "bayesian_prior_shift": float(review_data.get("bayesian_prior_shift", 0.0)),
+            "raw_json": json.dumps(review_data, ensure_ascii=False),
+        }
+        with self._writing() as conn:
+            if conn.execute("SELECT 1 FROM predictions WHERE prediction_id = ?", (prediction_id,)).fetchone() is None:
+                raise ValueError(f"【对账拦截】无法登记复盘：预测编号 '{prediction_id}' 在底账中不存在！")
+            existing = conn.execute(
+                "SELECT * FROM retrospective_reviews WHERE review_id = ?", (review_id,)
+            ).fetchone()
+            if existing is not None:
+                if all(existing[k] == v for k, v in values.items()):
+                    return
+                raise ValueError(f"【只追加】复盘 '{review_id}' 已登记且内容不同；复盘只追加，不改写")
+            self._upgrade_legacy_schema(conn)
+            columns = [*values, "created_at"]
+            conn.execute(
+                f"INSERT INTO retrospective_reviews ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",
+                (*values.values(), now_iso),
             )
-            cursor.execute(
-                "UPDATE predictions SET status = 'RESOLVED' WHERE prediction_id"
-                " = ?",
-                (prediction_id,),
-            )
-            conn.commit()
+            self._append_row_event(conn, "review", review_id)
+            conn.execute("UPDATE predictions SET status = 'RESOLVED' WHERE prediction_id = ?", (prediction_id,))
 
     def get_prediction(
         self, prediction_id: str
@@ -576,59 +671,118 @@ class PredictionLedger:
             return paired
 
     def verify_integrity(self) -> IntegrityResult:
-        """校验账本区块链式哈希链条的完整性与防篡改真实性.
+        """校验账本是否被改动.
+
+        启用事件账以后（第一次写入时自动启用），事件逐条验链；三张表的每一行都必须与它最新的一条事件
+        （或启用时的封存摘要）一致，所以改动、删除、绕过账本直接插入都会失败；结案状态必须与有没有复盘一致。
+        尚未启用事件账的旧账本只能按旧规则核对预测链与对账结果签名。
 
         Returns:
             IntegrityResult(True, None) 表示全部校验通过；
             IntegrityResult(False, error_message) 表示发现哈希断裂或篡改行为。
         """
         with self._connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute("SELECT * FROM predictions ORDER BY id ASC")
-            rows = cursor.fetchall()
+            legacy = self._verify_legacy_signatures(conn)
+            if not legacy.is_valid:
+                return legacy
+            if self._has_event_log(conn):
+                return self._verify_event_log(conn)
+            if conn.execute("PRAGMA user_version").fetchone()[0] >= EVENT_LOG_VERSION:
+                return IntegrityResult(False, "账本已启用事件账，但事件账整张表不见了")
+            return legacy
 
-            expected_prev_hash = GENESIS_HASH
-            for r in rows:
-                pred = self._row_to_prediction(r)
-                actual_prev_hash = r["prev_hash"]
-                actual_hash = r["hash"]
+    @staticmethod
+    def _verify_event_log(conn: sqlite3.Connection) -> IntegrityResult:
+        """事件账验链，并逐行核对三张表与事件账一致 (私有方法)."""
+        events = conn.execute("SELECT * FROM ledger_events ORDER BY seq ASC").fetchall()
+        if not events or events[0]["kind"] != SEAL_KIND:
+            return IntegrityResult(False, "事件账缺少开头的封存记录")
+        prev_hash, sealed = GENESIS_HASH, {}
+        latest: Dict[Tuple[str, str], str] = {}  # (表, 记录编号) → 最新一条事件内容的摘要
+        for e in events:
+            recomputed = _event_hash(prev_hash, e["kind"], e["record_key"], e["payload"], e["note"], e["created_at"])
+            if e["prev_hash"] != prev_hash or e["hash"] != recomputed:
+                return IntegrityResult(False, f"事件账第 {e['seq']} 条断链或被改动")
+            if e["kind"] == SEAL_KIND:
+                if e["seq"] != events[0]["seq"]:
+                    return IntegrityResult(False, f"事件账第 {e['seq']} 条是多出来的封存记录")
+                sealed = json.loads(e["payload"])
+            elif e["kind"] in EVENT_TABLES:
+                latest[(EVENT_TABLES[e["kind"]][0], e["record_key"])] = _sha256(e["payload"])
+            else:
+                return IntegrityResult(False, f"事件账第 {e['seq']} 条的种类 {e['kind']!r} 无法识别")
+            prev_hash = e["hash"]
 
-                if actual_prev_hash != expected_prev_hash:
+        for table, key, label in EVENT_TABLES.values():
+            expected = {**sealed.get(table, {}), **{k: d for (t, k), d in latest.items() if t == table}}
+            seen = set()
+            for row in conn.execute(f"SELECT * FROM {table}"):
+                record_key = row[key]
+                if record_key not in expected:
+                    return IntegrityResult(False, f"{label} {record_key} 不在事件账里（绕过账本直接写入）")
+                if _sha256(_row_payload(row)) != expected[record_key]:
+                    return IntegrityResult(False, f"{label} {record_key} 的内容与事件账不符（被改动）")
+                seen.add(record_key)
+            missing = sorted(set(expected) - seen)
+            if missing:
+                return IntegrityResult(False, f"{label} {missing[0]} 等 {len(missing)} 条记录被删除")
+
+        wrong = conn.execute(
+            """
+            SELECT prediction_id FROM predictions p
+            WHERE (status = 'RESOLVED') <> EXISTS (
+                SELECT 1 FROM retrospective_reviews r WHERE r.prediction_id = p.prediction_id)
+            LIMIT 1
+            """
+        ).fetchone()
+        if wrong:
+            return IntegrityResult(False, f"预测 {wrong[0]} 的结案状态与复盘记录不符")
+        return IntegrityResult(True, None)
+
+    def _verify_legacy_signatures(self, conn: sqlite3.Connection) -> IntegrityResult:
+        """旧规则：预测表自带的签名链与对账结果签名 (私有方法)."""
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM predictions ORDER BY id ASC")
+        rows = cursor.fetchall()
+
+        expected_prev_hash = GENESIS_HASH
+        for r in rows:
+            pred = self._row_to_prediction(r)
+            actual_prev_hash = r["prev_hash"]
+            actual_hash = r["hash"]
+
+            if actual_prev_hash != expected_prev_hash:
+                return IntegrityResult(
+                    False,
+                    f"Chain broken at record #{r['id']} ({pred.prediction_id}): "
+                    f"prev_hash mismatch. Expected {expected_prev_hash}, got {actual_prev_hash}",
+                )
+
+            recomputed_hash = self._compute_hash(actual_prev_hash, pred)
+            if recomputed_hash != actual_hash:
+                legacy_hash = self._compute_legacy_hash(actual_prev_hash, pred)
+                if legacy_hash != actual_hash:
                     return IntegrityResult(
                         False,
-                        f"Chain broken at record #{r['id']} ({pred.prediction_id}): "
-                        f"prev_hash mismatch. Expected {expected_prev_hash}, got {actual_prev_hash}",
+                        f"Data tampering detected at record #{r['id']} ({pred.prediction_id}): "
+                        f"Hash signature mismatch. Stored: {actual_hash}, Recomputed: {recomputed_hash}",
                     )
 
-                recomputed_hash = self._compute_hash(actual_prev_hash, pred)
-                if recomputed_hash != actual_hash:
-                    legacy_hash = self._compute_legacy_hash(actual_prev_hash, pred)
-                    if legacy_hash != actual_hash:
-                        return IntegrityResult(
-                            False,
-                            f"Data tampering detected at record #{r['id']} ({pred.prediction_id}): "
-                            f"Hash signature mismatch. Stored: {actual_hash}, Recomputed: {recomputed_hash}",
-                        )
+            expected_prev_hash = actual_hash
 
-                expected_prev_hash = actual_hash
-
-            cursor.execute("SELECT * FROM outcomes ORDER BY id ASC")
-            outcome_rows = cursor.fetchall()
-            for row in outcome_rows:
-                stored_hash = row["hash"] if "hash" in row.keys() else None
-                if stored_hash:
-                    outcome_obj = self._row_to_outcome(row)
-                    recomputed_outcome_hash = self._compute_outcome_hash(
-                        row["prediction_id"], outcome_obj
+        cursor.execute("SELECT * FROM outcomes ORDER BY id ASC")
+        for row in cursor.fetchall():
+            stored_hash = row["hash"] if "hash" in row.keys() else None
+            if stored_hash:  # 没有签名的旧结果由事件账的封存摘要保护
+                recomputed_outcome_hash = self._compute_outcome_hash(row["prediction_id"], self._row_to_outcome(row))
+                if recomputed_outcome_hash != stored_hash:
+                    return IntegrityResult(
+                        False,
+                        f"Data tampering detected at outcome for prediction #{row['prediction_id']}: "
+                        f"Hash mismatch. Stored: {stored_hash}, Recomputed: {recomputed_outcome_hash}",
                     )
-                    if recomputed_outcome_hash != stored_hash:
-                        return IntegrityResult(
-                            False,
-                            f"Data tampering detected at outcome for prediction #{row['prediction_id']}: "
-                            f"Hash mismatch. Stored: {stored_hash}, Recomputed: {recomputed_outcome_hash}",
-                        )
 
-            return IntegrityResult(True, None)
+        return IntegrityResult(True, None)
 
     def seed_initial_cases_if_empty(
         self,
