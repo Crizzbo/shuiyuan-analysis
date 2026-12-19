@@ -70,6 +70,14 @@ class TestUpstreamFailure(CollectorCase):
         self.assertEqual(status["chunk_records"]["chunk_001"]["failed_shards"], 2)
         self.assertFalse(status["chunk_records"]["chunk_001"]["completed"])
 
+    def test_full_market_run_counts_failed_batches(self) -> None:
+        # 全市场按钮走的路径：collect_all 把分片失败写在结果里而不抛出，以前照样记成功、登记完成
+        with patch.object(self.collector, "create_full_universe_shards", return_value=self.shards()), \
+             patch(FETCH, side_effect=RuntimeError("HTTP 429 限流")):
+            report = self.collector.stream_collect_full_universe(chunk_delay=0)
+        self.assertEqual((report["successful_shards"], report["failed_shards"]), (0, 2))
+        self.assertEqual(self.collector.get_stream_chunk_status()["completed_shards"], [])
+
     def test_missing_symbol_is_not_blamed_on_the_sheet(self) -> None:
         quote = {"latest_price": 150.0, "previous_close": 149.0, "change": 1.0, "change_percent": 0.67,
                  "last_date": "2026-12-18"}

@@ -484,8 +484,12 @@ class TerminalQuotesMixin(_QuotesOhlcvMixin, _QuotesMacroMixin):
             except Exception:
                 pass
 
-        return 200, {
-            "status": "success",
-            "message": f"成功完成 {market} 市场全盘万家标的流式抽取，共处理 {result['successful_shards']}/{result['total_shards']} 个分片，入账 {result['total_tickers_collected']} 条权威报价",
-            "data": result,
-        }
+        done = f"完成 {result['successful_shards']}/{result['total_shards']} 批，保存 {result['total_tickers_collected']} 条报价"
+        if result["failed_shards"]:
+            first = result["errors"][0] if result["errors"] else "原因未记录"
+            return 200, {
+                "status": "partial",
+                "message": f"全市场报价没有全部更新：{done}，{result['failed_shards']} 批失败（{first}）",
+                "data": result,
+            }
+        return 200, {"status": "success", "message": f"全市场报价更新完成：{done}", "data": result}

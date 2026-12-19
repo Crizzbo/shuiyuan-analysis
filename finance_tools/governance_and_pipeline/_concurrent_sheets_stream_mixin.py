@@ -577,13 +577,18 @@ class _ConcurrentSheetsStreamMixin:
                     dry_run=dry_run,
                     max_workers=workers,
                 )
-                successful_shards += 1
+                # collect_all 把分片失败记在结果里而不抛出；失败的分片如实计入失败、不登记完成
+                shard_ok = res.failed_shards == 0
+                if shard_ok:
+                    successful_shards += 1
+                    completed_shards.add(shard.shard_id)
+                else:
+                    failed_shards += 1
                 total_tickers_collected += res.successful_tickers
                 total_tickers_failed += res.failed_tickers
                 if res.errors:
                     errors.extend(res.errors)
 
-                completed_shards.add(shard.shard_id)
                 checkpoint["completed_shards"] = sorted(list(completed_shards))
                 checkpoint["last_processed_shard"] = shard.shard_id
                 checkpoint["total_tickers_archived"] = total_tickers_collected
@@ -593,11 +598,13 @@ class _ConcurrentSheetsStreamMixin:
                 summary = {
                     "shard_index": s_idx,
                     "shard_id": shard.shard_id,
-                    "status": "success",
+                    "status": "success" if shard_ok else "failed",
                     "collected": res.successful_tickers,
                     "failed": res.failed_tickers,
                     "elapsed": round(res.elapsed_seconds, 2),
                 }
+                if not shard_ok:
+                    summary["error"] = res.errors[0] if res.errors else "原因未记录"
                 shard_summaries.append(summary)
 
                 if on_progress:
