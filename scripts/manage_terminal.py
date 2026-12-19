@@ -451,13 +451,19 @@ def schedule_status() -> None:
     sys.path.insert(0, str(PROJECT_ROOT))
     from scripts.terminal_scheduler import TerminalScheduler
 
-    beat = TerminalScheduler(CACHE_DIR, None, scheduled=False).heartbeat_status()
+    scheduler = TerminalScheduler(CACHE_DIR, None, scheduled=False)
+    beat = scheduler.heartbeat_status()
     if beat["last_beat_at"]:
         mode = "网页服务" if beat["mode"] == "service" else "系统定时任务"
         print(f"- 最近调度心跳: {beat['last_beat_at']}（{mode}，{beat['age_minutes']} 分钟前）"
               f"{' ⚠ 已超时，调度可能已停止' if beat['stale'] else ''}")
     else:
         print("- 最近调度心跳: 无记录")
+    print("- 上次结果代码: 0 完成或跳过；2 超时有任务未启动；3 有任务失败或受阻")
+    failures = scheduler.recent_failures()
+    print(f"- 最近 24 小时失败或受阻: {len(failures)} 次" if failures else "- 最近 24 小时失败或受阻: 无")
+    for item in failures[:10]:
+        print(f"  · {item['finished_at']} {item['task']} [{item['slot']}] {item['status']}：{item['message'][:80]}")
 
 
 def main() -> None:

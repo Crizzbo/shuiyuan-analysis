@@ -121,8 +121,8 @@ const TASK_USER_FACING_MAP: Record<string, { title: string; desc: string }> = {
   INDICATOR_UPDATE: { title: '宏观基准利率与市场宽度走廊', desc: '测算美债收益率、利差与全市场均线分布' },
   FINANCE_CALC: { title: '官方三表财务指标与24大量化模型', desc: '按现金流折现估值，拆解净资产收益率，计算资金机会成本' },
   LOCAL_AUDIT: { title: '本地财报刚性平账与决策账本验签', desc: '执行资产负债表平衡检验与历史预测存证' },
-  INCREMENTAL_COLLECT: { title: '官方监管缺失财报定向补数', desc: '扫描缺失 10-K 或日线的标的并建立补数队列' },
-  STOCK_DOSSIER_COLLECT: { title: '指定重点标的全维度深度研报生产', desc: '一键拉取并生成指定标的深度档案' },
+  INCREMENTAL_COLLECT: { title: '补数清单核对', desc: '统计官方原文补数清单里还有几项等待补齐（不下载、不归档）' },
+  STOCK_DOSSIER_COLLECT: { title: '单只股票补数', desc: '拉取指定股票近一年日线，再按本地官方财报重算估值' },
 }
 
 export function ProductionTaskMatrix({

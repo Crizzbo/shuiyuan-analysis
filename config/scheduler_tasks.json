@@ -34,10 +34,10 @@
      "dimension": "MACRO_RATE", "dimension_name": "利率与市场宽度", "description": "用已归档的利率、波动率指数与日线重算市场宽度和利率基准", "serves_stock_analysis": "估值折现用的无风险利率", "aliases": []},
     {"id": "FINANCE_CALC", "group": "statements", "name": "三表核对与财务指标", "schedule": "手动", "automatic": false, "track": "local", "needs_ticker": false,
      "dimension": "FINANCIALS", "dimension_name": "财报核对", "description": "对已归档的官方财报做资产负债平衡核对，并计算财务指标", "serves_stock_analysis": "经营质量、偿债与估值所用的财报数字", "aliases": ["UNIVERSE_567_BATCH"]},
-    {"id": "INCREMENTAL_COLLECT", "group": "statements", "name": "财报缺口补数", "schedule": "每小时", "automatic": true, "track": "collection", "needs_ticker": false,
-     "dimension": "DOSSIER", "dimension_name": "财报补数", "description": "扫描缺少官方财报的标的，生成待补清单并归档已取得的原件", "serves_stock_analysis": "个股页待补清单里的官方财报原件", "aliases": ["AI_BROWSER_REPLENISHMENT"]},
+    {"id": "INCREMENTAL_COLLECT", "group": "statements", "name": "补数清单核对", "schedule": "每小时", "automatic": true, "track": "collection", "needs_ticker": false,
+     "dimension": "DOSSIER", "dimension_name": "财报补数", "description": "核对官方原文补数清单，统计还有几项等待官方原文；本任务不下载、不归档，原文由 AI 浏览器按清单补齐", "serves_stock_analysis": "个股页待补清单的条数", "aliases": ["AI_BROWSER_REPLENISHMENT"]},
     {"id": "STOCK_DOSSIER_COLLECT", "group": "statements", "name": "单只股票补数", "schedule": "手动，需填写股票代码", "automatic": false, "track": "collection", "needs_ticker": true,
-     "dimension": "TARGET_COLLECT", "dimension_name": "单只股票补数", "description": "对指定股票一次补齐报价、日线、官方财报并做三表核对", "serves_stock_analysis": "补齐个股页列出的缺口", "aliases": []},
+     "dimension": "TARGET_COLLECT", "dimension_name": "单只股票补数", "description": "拉取指定股票近一年日线，再按本地已有的官方财报重算估值；不下载财报，缺财报或日线没拉到时如实写明", "serves_stock_analysis": "补齐个股页列出的缺口", "aliases": []},
     {"id": "LOCAL_AUDIT", "group": "audit", "name": "本地资料与账本核对", "schedule": "手动", "automatic": false, "track": "local", "needs_ticker": false,
      "dimension": "AUDIT", "dimension_name": "账本核对", "description": "核对本地资料的完整性，并校验预测账本没有被改动", "serves_stock_analysis": "个股页所用资料的可信度", "aliases": ["SEC_10K_BALANCED_AUDIT"]}
   ],

@@ -6,7 +6,8 @@
 服务正在运行时本次直接跳过，由服务负责。
 
 用法：python scripts/run_scheduled_cycle.py [--max-hours 3]
-退出码：0 完成或跳过；2 超时仍有任务未启动（留待下次接续）。
+退出码：0 完成或跳过；2 超时仍有任务未启动（留待下次接续）；3 有任务失败或受阻
+（见 terminal_scheduler.CYCLE_EXIT_CODES；同时超时与失败时按失败计）。
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from finance_tools.logging import setup_terminal_logging  # noqa: E402
-from scripts.terminal_scheduler import CYCLE_MAX_SECONDS, TerminalScheduler  # noqa: E402
+from scripts.terminal_scheduler import CYCLE_EXIT_CODES, CYCLE_MAX_SECONDS, TerminalScheduler  # noqa: E402
 
 STATE_DIR = PROJECT_ROOT / ".cache" / "terminal"
 LOG = logging.getLogger("scheduled_cycle")
@@ -45,7 +46,7 @@ def main(argv=None) -> int:
     for run in summary["runs"]:
         LOG.info("%s [%s] %s %s", run["task"], run["slot"], run["status"], run["message"])
     LOG.info("定时运行结束：%s · %s", summary["status"], summary["message"])
-    return 2 if summary["status"] == "TIMEOUT_PARTIAL" else 0
+    return CYCLE_EXIT_CODES[summary["status"]]
 
 
 if __name__ == "__main__":

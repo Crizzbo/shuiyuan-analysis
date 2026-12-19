@@ -64,6 +64,36 @@ class TestSchedulerStability(unittest.TestCase):
         self.assertFalse(beat["stale"])
         self.assertIsNone(sched.leader)  # 执行器锁已释放，网页服务随后可正常启动
 
+    def test_run_cycle_reports_failures_instead_of_completed(self):
+        """审查实测：两个任务都抛异常，整轮仍报“完成”、退出码 0。现在整轮记为失败并列出失败的任务。"""
+        def boom(_run):
+            raise RuntimeError("429 限流")
+
+        def blocked(_run):
+            return "BLOCKED", {"message": "缺少前提"}
+
+        handlers = {**{t: _ok for t in TASKS}, "QUOTE_COLLECT": boom, "OFFICIAL_NEWS": blocked}
+        with patch.object(ts, "due_slots", lambda _now: iter(SLOTS)), \
+             patch.object(ts, "catchup_daily_slots", lambda _now: iter(())):
+            sched = _scheduler(self.dir, handlers)
+            summary = sched.run_cycle(max_seconds=60)
+        self.assertEqual((summary["status"], summary["failed_count"]), ("FAILED", 2))
+        self.assertIn("2 个失败或受阻", summary["message"])
+        self.assertEqual(ts.CYCLE_EXIT_CODES[summary["status"]], 3)
+        failures = sched.recent_failures()
+        self.assertEqual(sorted((f["task"], f["status"]) for f in failures),
+                         [("OFFICIAL_NEWS", "BLOCKED"), ("QUOTE_COLLECT", "FAILED")])
+        self.assertIn("429 限流", next(f["message"] for f in failures if f["task"] == "QUOTE_COLLECT"))
+
+    def test_cycle_summary_counts_each_outcome(self):
+        runs = [{"task": "A", "status": "SUCCESS"}, {"task": "B", "status": "PARTIAL_SUCCESS"},
+                {"task": "C", "status": "QUEUED"}, {"task": "D", "status": "FAILED"}]
+        summary = ts.summarize_cycle(runs)
+        self.assertEqual(summary["status"], "FAILED")  # 同时超时与失败时按失败计
+        self.assertEqual(summary["message"], "本轮执行 3 个任务，1 个失败或受阻（D），1 个只完成一部分，1 个超时未启动，留待下次")
+        self.assertEqual(ts.summarize_cycle(runs[:3])["status"], "TIMEOUT_PARTIAL")
+        self.assertEqual(ts.summarize_cycle(runs[:2])["status"], "COMPLETED")
+
     def test_run_cycle_yields_to_running_service(self):
         with patch.object(ts, "due_slots", lambda _now: iter(())), \
              patch.object(ts, "catchup_daily_slots", lambda _now: iter(())):
@@ -149,7 +179,7 @@ class TestScheduledCycleEntry(unittest.TestCase):
     def test_entry_exit_codes(self):
         from scripts import run_scheduled_cycle as entry
 
-        for status, code in (("COMPLETED", 0), ("SKIPPED", 0), ("TIMEOUT_PARTIAL", 2)):
+        for status, code in (("COMPLETED", 0), ("SKIPPED", 0), ("TIMEOUT_PARTIAL", 2), ("FAILED", 3)):
             fake = type("Fake", (), {"run_cycle": lambda self, max_seconds: {"status": status, "message": "", "runs": [
                 {"task": "QUOTE_COLLECT", "slot": "x", "status": "SUCCESS", "message": "ok"}]}})
             with patch.object(entry, "TerminalScheduler", lambda *a, **k: fake()), \

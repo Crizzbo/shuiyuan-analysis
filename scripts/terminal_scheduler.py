@@ -54,6 +54,31 @@ from scripts._scheduler_config import (
 HEARTBEAT_INTERVAL_SECONDS = 60  # 心跳写入节流
 HEARTBEAT_STALE_MINUTES = 10  # 超过此时长无心跳即视为调度停止
 CYCLE_MAX_SECONDS = 3 * 3600  # 一次性运行的启动新任务时限
+FAILED_RUN_STATUSES = ("FAILED", "BLOCKED")  # 没做成的任务：出错，或缺前提做不了
+# 一轮定时运行的结果 → 进程退出码；Windows 任务计划把非 0 显示为“上次运行未成功”
+CYCLE_EXIT_CODES = {"COMPLETED": 0, "SKIPPED": 0, "TIMEOUT_PARTIAL": 2, "FAILED": 3}
+
+
+def summarize_cycle(runs):
+    """一轮运行的汇总：有任务失败或受阻时整轮记为 FAILED（即使同时有超时未启动的），否则看是否超时。"""
+    pending = sum(r["status"] == "QUEUED" for r in runs)
+    failed = [r["task"] for r in runs if r["status"] in FAILED_RUN_STATUSES]
+    partial = sum(r["status"] == "PARTIAL_SUCCESS" for r in runs)
+    parts = [f"本轮执行 {len(runs) - pending} 个任务"]
+    if failed:
+        parts.append(f"{len(failed)} 个失败或受阻（{'、'.join(failed)}）")
+    if partial:
+        parts.append(f"{partial} 个只完成一部分")
+    if pending:
+        parts.append(f"{pending} 个超时未启动，留待下次")
+    return {
+        "status": "FAILED" if failed else ("TIMEOUT_PARTIAL" if pending else "COMPLETED"),
+        "message": "，".join(parts),
+        "runs": runs,
+        "failed_count": len(failed),
+        "partial_count": partial,
+        "pending_count": pending,
+    }
 
 
 from scripts._scheduler_chain_mixin import CHAIN_NAMES, CHAIN_SCHEMA, _SchedulerChainMixin
@@ -475,6 +500,18 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin, _Sch
         with self._connect() as conn:
             conn.execute("INSERT OR REPLACE INTO heartbeat VALUES (?,?,?)", (self._mode, utc_now(), os.getpid()))
 
+    def recent_failures(self, hours=24, now_utc=None):
+        """最近若干小时内失败或受阻的运行（新的在前），供定时任务状态查询显示。"""
+        since = ((now_utc or datetime.now(timezone.utc)) - timedelta(hours=hours)).isoformat(timespec="seconds")
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT task, slot, status, finished_at, result FROM runs WHERE status IN "
+                f"({','.join('?' * len(FAILED_RUN_STATUSES))}) AND finished_at >= ? ORDER BY finished_at DESC",
+                (*FAILED_RUN_STATUSES, since),
+            ).fetchall()
+        return [{"task": r["task"], "slot": r["slot"], "status": r["status"], "finished_at": r["finished_at"],
+                 "message": (json.loads(r["result"]) if r["result"] else {}).get("message", "")} for r in rows]
+
     def heartbeat_status(self, now_utc=None):
         """最近一次调度心跳（常驻服务或系统定时任务中较新者）与是否超时。"""
         now_utc = now_utc or datetime.now(timezone.utc)
@@ -565,12 +602,7 @@ class TerminalScheduler(_SchedulerScreeningMixin, _SchedulerExecutionMixin, _Sch
             ).fetchall()
         runs = [{"task": r["task"], "slot": r["slot"], "status": r["status"],
                  "message": (json.loads(r["result"]) if r["result"] else {}).get("message", "")} for r in rows]
-        pending = sum(1 for r in runs if r["status"] == "QUEUED")
-        return {
-            "status": "TIMEOUT_PARTIAL" if pending else "COMPLETED",
-            "message": f"本轮执行 {len(runs) - pending} 个任务" + (f"，{pending} 个超时未启动，留待下次" if pending else ""),
-            "runs": runs,
-        }
+        return summarize_cycle(runs)
 
     def _run(self, run):
         try:
