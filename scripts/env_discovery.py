@@ -129,7 +129,7 @@ def upload_to_drive(
     没有上传程序、目标目录未配置或是占位符、命令失败或超时、输出里没有文件编号，一律返回（None, 原因），
     调用方据此记为“未上传”，不得写“同步成功”。超时后远端是否已有文件需由操作方核对。
     """
-    if not executable or not Path(executable).is_file():
+    if not executable:
         return None, "未上传：本机没有找到云盘上传程序"
     if not parent_id or parent_id == PLACEHOLDER_CLOUD_TARGET:
         return None, "未上传：云盘目标目录未配置"
