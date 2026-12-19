@@ -84,13 +84,25 @@ class ContractCheckTests(unittest.TestCase):
         self.assertEqual([(s["label"], s["payoff"]) for s in r["scenarios"]],
                          [("股价不变（现价）", -5.0), ("保守情景价", -5.0), ("中性情景价", 5.0), ("乐观情景价", 45.0)])
         self.assertEqual(r["scenarios"][-1]["multiple"], 9.0)
-        self.assertEqual(len(r["chances"]), 3)
+        self.assertEqual(len(r["chances"]), 2 + len(load_rules().convergence["paces"]))
         self.assertTrue(all(c["implied"] is not None and c["historical"] is not None for c in r["chances"]))
         self.assertTrue(all(c["implied_text"].endswith("%") for c in r["chances"]))
         self.assertIn("盈亏平衡价 $115.00，股价要涨 15.0%", r["summary"])
         self.assertIn("到期前有 1 次财报（年报约 2027-02-24）", r["summary"])
         self.assertTrue(any("前收盘基准 · 2026-12-11" in n for n in r["notes"]))
         self.assertTrue(any("第三季报约在 2026-11-18" in d for d in r["doubts"]))
+
+    def test_touch_rows_per_pace(self):
+        """到期前碰到中性情景价：按回到合理价的几种快慢各一行；拉得越快，机会越大。"""
+        r = check()
+        paces = load_rules().convergence["paces"]
+        rows = r["chances"][2:]
+        self.assertEqual([row["label"] for row in rows],
+                         [f"到期前碰到中性情景价 $120.00（{p['label']}：{p['assumption']}）" for p in paces])
+        for column in ("implied", "historical"):
+            values = [row[column] for row in rows]
+            self.assertEqual(values, sorted(values, reverse=True))
+        self.assertTrue(any(n.startswith("“到期前碰到中性情景价”按回到合理价的几种快慢各算一行：乐观、悲观") for n in r["notes"]))
 
     def test_no_report_before_expiry_and_recent_date(self):
         short = check(expiry="2027-01-12")

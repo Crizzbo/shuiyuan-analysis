@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""回到合理价要多久：碰到目标价的机会、下次财报日的推算（应已发布 / 推算日刚过 / 今后）、估值可信度提示、
-行情与日线时效提示、波动为 0 时按缺输入处理、申报日的读取。
+"""回到合理价要多久：碰到目标价的机会、乐观与悲观的快慢（被拉向中性情景价时机会到 50%、75% 的日子）、
+下次财报日的推算（应已发布 / 推算日刚过 / 今后）、估值可信度提示、行情与日线时效提示、波动为 0 时按缺输入处理、申报日的读取。
 
 全部用手工构造的事实包与临时目录，不读真实行情、不联网。
 """
@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import copy
+from datetime import date, timedelta
 import json
 import math
 import sys
@@ -24,7 +25,7 @@ import scripts.test_stock_analysis_trunk as trunk  # noqa: E402  只借用它的
 from financial_core.stock_analysis import (  # noqa: E402
     Bar, BarsFact, FactState, QuoteFact, ReadingState, ReportFiling, ReportsFact, analyze, load_rules, parse_rules,
 )
-from financial_core.stock_analysis.models import touch_chance  # noqa: E402
+from financial_core.stock_analysis.models import days_to_reach, reach_chance, touch_chance  # noqa: E402
 from financial_core.stock_analysis.readings import NO_SCHEDULE_NOTE  # noqa: E402
 from financial_core.stock_analysis.rules import RULES_PATH  # noqa: E402
 from financial_reporting.stock_analysis import fact_pack_builder  # noqa: E402
@@ -71,6 +72,108 @@ class TouchChanceTests(unittest.TestCase):
         self.assertAlmostEqual(touch_chance(100.0, 200.0, 0.4, 180), touch_chance(100.0, 50.0, 0.4, 180))
 
 
+class ReachChanceTests(unittest.TestCase):
+    """被拉向中性情景价时碰到它的机会：精确解与它的反解。"""
+
+    def test_no_pull_is_the_plain_touch_chance(self):
+        for days in (30, 365):
+            self.assertEqual(reach_chance(100.0, 150.0, 0.3, days), touch_chance(100.0, 150.0, 0.3, days))
+            self.assertEqual(reach_chance(100.0, 150.0, 0.3, days, None), touch_chance(100.0, 150.0, 0.3, days))
+
+    def test_days_to_reach_inverts_reach_chance(self):
+        for half in (None, 183, 730):
+            for target in (60.0, 150.0):
+                for chance in (0.25, 0.5, 0.75):
+                    days = days_to_reach(100.0, target, 0.3, chance, half)
+                    self.assertAlmostEqual(reach_chance(100.0, target, 0.3, days, half), chance, places=9)
+        self.assertEqual(days_to_reach(100.0, 100.0, 0.3, 0.5, 183), 0.0)
+
+    def test_faster_pull_reaches_sooner(self):
+        days = [days_to_reach(100.0, 150.0, 0.3, 0.5, half) for half in (183, 730, None)]
+        self.assertEqual(days, sorted(days))
+        self.assertGreater(reach_chance(100.0, 150.0, 0.3, 90, 183), touch_chance(100.0, 150.0, 0.3, 90))
+
+    def test_matches_an_independent_simulation(self):
+        """独立核对精确解：逐步模拟被拉向 150 的股价（每天 4 步、2 万条路径、固定种子），数一年内碰到 150 的比例。"""
+        import numpy as np
+        rng = np.random.default_rng(20261219)
+        price, anchor, vol, half, days, steps = 100.0, 150.0, 0.3, 183, 365, 4
+        pull, dt, center = math.log(2) / (half / 365), 1 / 365 / steps, math.log(anchor / price)
+        goal = center - 0.5826 * vol * math.sqrt(dt)  # 逐步检查会漏掉两步之间碰到的，按常用的连续性修正把目标挪近
+        x, hit = np.zeros(20000), np.zeros(20000, dtype=bool)
+        for _ in range(days * steps):
+            x += pull * (center - x) * dt + vol * math.sqrt(dt) * rng.standard_normal(x.size)
+            hit |= x >= goal
+        self.assertAlmostEqual(float(hit.mean()), reach_chance(price, anchor, vol, days, half), delta=0.02)
+
+
+class PaceTests(unittest.TestCase):
+    """回到中性情景价的快慢：行与列来自规则表，日子按机会到比例的当天向上取整，超过上限不写日子。"""
+
+    def test_rows_follow_the_rules(self):
+        reading, c = run()
+        paces = load_rules().convergence["paces"]
+        self.assertEqual([(p["label"], p["assumption"]) for p in c["paces"]], [(p["label"], p["assumption"]) for p in paces])
+        self.assertEqual(c["pace_columns"], ["机会到 50%", "机会到 75%"])
+        self.assertEqual((c["pace_target"]["label"], c["pace_target"]["price"]), ("中性情景价", 120.0))
+        halfway = [p["points"][0]["days"] for p in c["paces"]]
+        self.assertEqual(halfway, sorted(halfway))  # 乐观早于悲观，悲观早于市场不认这个估值
+        today = date(2026, 12, 13)
+        for row, pace in zip(c["paces"], paces):
+            for x in row["points"]:
+                if x["days"] is None:  # 超过上限：机会到这个比例要三年以上
+                    self.assertGreater(days_to_reach(100.0, 120.0, c["volatility"], x["chance"], pace["half_life_days"]), 1100)
+                    self.assertEqual((x["date"], x["text"]), (None, "3 年内不到"))
+                    continue
+                self.assertEqual(x["date"], (today + timedelta(days=x["days"])).isoformat())
+                self.assertEqual(x["text"], f"约 {x['date']}（{x['days']} 天后）")
+                self.assertGreaterEqual(reach_chance(100.0, 120.0, c["volatility"], x["days"], pace["half_life_days"]), x["chance"])
+                self.assertLess(reach_chance(100.0, 120.0, c["volatility"], x["days"] - 1, pace["half_life_days"]), x["chance"])
+        dates = [p["points"][0]["date"] for p in c["paces"]]
+        self.assertIn(f"碰到中性情景价的机会到 50%：乐观约 {dates[0]}，悲观约 {dates[1]}，市场不认这个估值约 {dates[2]}",
+                      reading.verdict_text)
+        self.assertIn("乐观、悲观的回归速度是假设，还没有历史样本核对", reading.caveat)
+        self.assertIn("回得快就是跌得快", c["pace_note"])
+
+    def test_beyond_the_limit_has_no_date(self):
+        _, c = run(quote=QuoteFact(FactState.AVAILABLE, price=400.0, as_of="2026-12-11", label="测试", source="测试行情"))
+        self.assertEqual(c["pace_target"]["move"], 120.0 / 400.0 - 1.0)
+        slow = c["paces"][1]["points"]
+        self.assertEqual([(x["days"], x["date"], x["text"]) for x in slow], [(None, None, "3 年内不到")] * 2)
+        self.assertIsNotNone(c["paces"][0]["points"][0]["date"])  # 拉得快时三年内还能过半
+
+    def test_names_come_from_the_rules(self):
+        raw = json.loads(RULES_PATH.read_text(encoding="utf-8"))
+        raw["convergence"]["paces"] = [{"label": "快", "half_life_days": 100, "assumption": "差距 100 天收回一半"},
+                                       {"label": "不回归", "half_life_days": None, "assumption": "只靠波动"}]
+        pack = trunk.make_pack(bars=swinging_bars(), reports=LAST_YEAR)
+        reading = next(r for r in analyze(pack, parse_rules(raw)).readings if r.id == "value_convergence")
+        c = reading.detail["convergence"]
+        self.assertEqual([p["label"] for p in c["paces"]], ["快", "不回归"])
+        self.assertIn("碰到中性情景价的机会到 50%：快约 ", reading.verdict_text)
+        self.assertIn("快的回归速度是假设", reading.caveat)
+        self.assertIn("所以“不回归”也有机会碰到", c["pace_note"])
+
+    def test_bad_pace_rules_are_rejected(self):
+        raw = json.loads(RULES_PATH.read_text(encoding="utf-8"))
+        ok = raw["convergence"]["paces"]
+        broken = [
+            ("paces", [ok[1], ok[0], ok[2]]),          # 慢的排在快的前面
+            ("paces", [ok[2], ok[0], ok[1]]),          # 不回归的没放最后
+            ("paces", [ok[0], ok[2], dict(ok[2])]),    # 不回归的两种
+            ("paces", [{**ok[0], "assumption": ""}]),  # 缺中文假设
+            ("paces", [{**ok[0], "half_life_days": 0}]),
+            ("pace_chances", [0.75, 0.5]),
+            ("pace_chances", [0.5, 1.0]),
+            ("pace_max_days", 0),
+        ]
+        for key, value in broken:
+            bad = copy.deepcopy(raw)
+            bad["convergence"][key] = value
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                parse_rules(bad)
+
+
 class ConvergenceReadingTests(unittest.TestCase):
     def test_price_inside_range_targets_the_middle_case(self):
         reading, c = run()
@@ -96,7 +199,7 @@ class ConvergenceReadingTests(unittest.TestCase):
         reading, c = run(quote=QuoteFact(FactState.AVAILABLE, price=400.0, as_of="2026-12-11", label="测试", source="测试行情"))
         self.assertLess(c["horizons"][2]["chances"][-1]["chance"], 0.005)
         self.assertEqual(c["horizons"][2]["chances"][-1]["text"], "不到 1%")
-        self.assertIn("90 天内碰到中性情景价的机会不到 1%", reading.verdict_text)
+        self.assertIn("悲观 3 年内不到，市场不认这个估值 3 年内不到", reading.verdict_text)
 
     def test_report_dates_follow_last_year(self):
         reading, c = run()

@@ -53,6 +53,18 @@ export interface StockConvergence {
   schedule: StockReportDate[]
   schedule_note: string
   horizons: { days: number; until: string; chances: { label: string; chance: number; text: string }[]; checkpoints: string[] }[]
+  /** 回到中性情景价的快慢：每种快慢下碰到的机会到各比例的日子；超过上限时 date 为空、text 写“N 年内不到” */
+  pace_target: { label: string; price: number; move: number }
+  pace_columns: string[]
+  paces: StockPace[]
+  pace_note: string
+}
+
+/** 一种回到中性情景价的快慢（名称与假设来自规则表） */
+export interface StockPace {
+  label: string
+  assumption: string
+  points: { chance: number; days: number | null; date: string | null; text: string }[]
 }
 
 /** 推算财报日的状态：应已发布 / 推算日刚过、可能已发布 / 今后（估计） */

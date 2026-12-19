@@ -44,13 +44,20 @@
     "disclosure_lookback_days": 90
   },
   "convergence": {
-    "说明": "回到合理价要多久（readings.value_convergence）。horizons_days：列出机会的期限（日历日），可对照期权到期日；volatility_window：算波动用的交易日数，约一年；statement_stale_days：估值所用财报截止日距今超过这么多天就提示估值可能过时；gap_doubt_ratio：现价在三种情景区间之外超过这个倍数，就提示更可能是估值方法或数据不适合这家公司；report_new_after_days：推算出的财报日要比本地最近一次申报晚这么多天，才算下一期（避免把已收录的一期再算一遍）；report_overdue_grace_days：推算日过了这么多天本地还没收录，就提示可能已发布未入库。",
+    "说明": "回到合理价要多久（readings.value_convergence）。horizons_days：列出机会的期限（日历日），可对照期权到期日；volatility_window：算波动用的交易日数，约一年；statement_stale_days：估值所用财报截止日距今超过这么多天就提示估值可能过时；gap_doubt_ratio：现价在三种情景区间之外超过这个倍数，就提示更可能是估值方法或数据不适合这家公司；report_new_after_days：推算出的财报日要比本地最近一次申报晚这么多天，才算下一期（避免把已收录的一期再算一遍）；report_overdue_grace_days：推算日过了这么多天本地还没收录，就提示可能已发布未入库。paces：回到中性情景价的几种快慢，从快到慢排列；half_life_days 为没有新波动时差距收回一半要多少天（为空表示市场不认这个估值、只靠波动碰到，最多一种且放最后）；这些速度是假设，还没有历史样本核对。pace_chances：每种快慢下列出碰到的机会到这些比例的日子；pace_max_days：超过这么多天写“N 年内不到”，与期权到期日上限一致。",
     "horizons_days": [30, 60, 90, 180, 365],
     "volatility_window": 250,
     "statement_stale_days": 200,
     "gap_doubt_ratio": 2.0,
     "report_new_after_days": 20,
     "report_overdue_grace_days": 7,
+    "paces": [
+      {"label": "乐观", "half_life_days": 183, "assumption": "没有新波动时，差距每半年收回一半"},
+      {"label": "悲观", "half_life_days": 730, "assumption": "没有新波动时，差距每两年收回一半"},
+      {"label": "市场不认这个估值", "half_life_days": null, "assumption": "差距不会自己收回，只靠波动碰到"}
+    ],
+    "pace_chances": [0.5, 0.75],
+    "pace_max_days": 1100,
     "fiscal_periods": {"Q1": "第一季报", "Q2": "第二季报", "Q3": "第三季报", "FY": "年报"}
   },
   "option_check": {

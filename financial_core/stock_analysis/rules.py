@@ -59,11 +59,30 @@ class RuleBook:
     option_check: Mapping[str, Any] = field(default_factory=dict)  # 核算期权合约：二叉树步数、到期日上限、反推波动的范围
 
 
-CONVERGENCE_NUMBERS = ("volatility_window", "statement_stale_days", "gap_doubt_ratio", "report_new_after_days", "report_overdue_grace_days")
+CONVERGENCE_NUMBERS = ("volatility_window", "statement_stale_days", "gap_doubt_ratio", "report_new_after_days",
+                       "report_overdue_grace_days", "pace_max_days")
+
+
+def _check_paces(raw: Dict[str, Any]) -> None:
+    """回到中性情景价的快慢：每种都有名称和中文假设；半程天数为正整数、从快到慢排列；
+    为空（市场不认这个估值）最多一种且放最后；机会比例在 0 和 1 之间、从小到大。"""
+    paces = raw.get("paces")
+    if not isinstance(paces, list) or not paces or not all(
+            isinstance(p, dict) and all(isinstance(p.get(k), str) and p.get(k) for k in ("label", "assumption")) for p in paces):
+        raise ValueError("convergence.paces 必须列出至少一种快慢，每种都有 label 与 assumption")
+    halves = [p.get("half_life_days") for p in paces]
+    numbers = [h for h in halves if h is not None]
+    if (not all(isinstance(h, int) and not isinstance(h, bool) and h > 0 for h in numbers) or numbers != sorted(set(numbers))
+            or halves.count(None) > 1 or (None in halves and halves[-1] is not None)):
+        raise ValueError("convergence.paces 的 half_life_days 必须是从快到慢的正整数天数；为空的最多一种且放最后")
+    chances = raw.get("pace_chances")
+    if (not isinstance(chances, list) or not chances or chances != sorted(set(chances))
+            or not all(isinstance(c, (int, float)) and not isinstance(c, bool) and 0 < c < 1 for c in chances)):
+        raise ValueError("convergence.pace_chances 必须是从小到大、在 0 和 1 之间的机会比例")
 
 
 def _parse_convergence(raw: Any) -> Dict[str, Any]:
-    """回到合理价要多久的配置：数值必须为正，期限从短到长，财报期别都有中文名。"""
+    """回到合理价要多久的配置：数值必须为正，期限从短到长，财报期别都有中文名，快慢写法见 _check_paces。"""
     if not isinstance(raw, dict):
         raise ValueError("个股分析规则表缺少 convergence")
     for key in CONVERGENCE_NUMBERS:
@@ -77,6 +96,7 @@ def _parse_convergence(raw: Any) -> Dict[str, Any]:
     periods = raw.get("fiscal_periods")
     if not isinstance(periods, dict) or not {"Q1", "Q2", "Q3", "FY"} <= set(periods) or not all(isinstance(v, str) and v for v in periods.values()):
         raise ValueError("convergence.fiscal_periods 必须给出 Q1、Q2、Q3、FY 的中文名")
+    _check_paces(raw)
     return dict(raw)
 
 

@@ -14,8 +14,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from ..engines.american_option_tree_engine import AmericanOptionTreeEngine, AmericanOptionTreeInput
 from .contracts import FactPack, FactState, OptionContract
-from .models import finish_beyond_chance, realized_volatility, solve_increasing, touch_chance
-from .readings import NO_SCHEDULE_NOTE, about_chance, chance_text, percent, recent_report_parts, report_schedule, valuation_doubts
+from .models import finish_beyond_chance, reach_chance, realized_volatility, solve_increasing
+from .readings import (NO_SCHEDULE_NOTE, about_chance, chance_text, pace_wording, percent, recent_report_parts, report_schedule,
+                       valuation_doubts)
 from .rules import RuleBook
 
 KIND_LABELS = {"call": "认购", "put": "认沽"}
@@ -27,6 +28,15 @@ CHANCE_NOTE = ("机会按没有涨跌方向的随机波动计算，只说明波�
 SCENARIO_NOTE = "情景价是公司长期价值的测算，不是到期那天的股价预测；股价何时向情景价靠拢，要看验证点前后的事实"
 DOUBTS_TITLE = "估值可信度低，情景赚亏先当参考"
 NO_DIVIDEND_NOTE = "没有可用的每股股息记录，按不分红计算；若这家公司分红，认购反推出的波动会偏低、认沽会偏高"
+
+
+def _pace_note(conv: dict) -> str:
+    """“到期前碰到中性情景价”分快慢的说明，名称取自规则表。"""
+    pulled, unpulled, _ = pace_wording(conv)
+    note = "“到期前碰到中性情景价”按回到合理价的几种快慢各算一行"
+    if pulled:
+        note += f"：{pulled}假设股价被拉向中性情景价，速度是假设、还没有历史样本核对"
+    return note + (f"；“{unpulled}”一行与其余各行一样没有涨跌方向" if unpulled else "")
 
 
 class OptionCheckError(ValueError):
@@ -151,7 +161,10 @@ def check_option(pack: FactPack, contract: OptionContract, rules: RuleBook) -> D
     val = pack.valuation
     has_scenarios = val.state is not FactState.MISSING and None not in (val.low, val.base, val.high)
     if has_scenarios:
-        situations.append((f"到期前碰到中性情景价 {_money(val.base, currency)}", lambda v: touch_chance(spot, val.base, v, days)))
+        # 到期前碰到中性情景价：按“回到合理价要多久”的几种快慢各算一行（乐观、悲观的速度是假设）
+        situations += [(f"到期前碰到中性情景价 {_money(val.base, currency)}（{p['label']}：{p['assumption']}）",
+                        lambda v, half=p["half_life_days"]: reach_chance(spot, val.base, v, days, half))
+                       for p in conv["paces"]]
     chances = []
     for label, fn in situations:
         by_implied, by_history = (fn(implied) if implied else None), (fn(historical) if historical else None)
@@ -180,7 +193,7 @@ def check_option(pack: FactPack, contract: OptionContract, rules: RuleBook) -> D
         scenarios += [{"label": "保守情景价", "price": val.low}, {"label": "中性情景价", "price": val.base},
                       {"label": "乐观情景价", "price": val.high}]
         doubts = valuation_doubts(pack, spot, today, schedule, conv)
-        notes.append(SCENARIO_NOTE)
+        notes += [SCENARIO_NOTE, _pace_note(conv)]
     scenarios = [{**s, "payoff": payoff(s["price"]), "multiple": payoff(s["price"]) / premium} for s in scenarios]
 
     move = breakeven / spot - 1.0

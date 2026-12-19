@@ -145,13 +145,40 @@ function ValueRange({ r, data }: { r: StockReading; data: StockAnalysisData }) {
   )
 }
 
-// 回到合理价要多久：差距从哪来 → 估值可信度 → 哪天能验证 → 各期限内碰到情景价的机会（可对照期权到期日）
+// 回到合理价要多久：差距从哪来 → 估值可信度 → 乐观、悲观各要多久 → 哪天能验证 → 各期限内碰到情景价的机会（可对照期权到期日）
 function ConvergenceTimeline({ c, data }: { c: StockConvergence; data: StockAnalysisData }) {
   const cell = 'px-3 py-1.5 text-left'
+  const t = c.pace_target
   return (
     <div className="space-y-3">
       {c.cause && <p><span className="font-semibold text-[var(--text-primary)]">差距从哪来：</span>{c.cause}</p>}
       <DoubtsBox title={c.doubts_title} doubts={c.doubts} />
+      <div className="overflow-x-auto">
+        <div className="font-semibold text-[var(--text-primary)] mb-1">
+          回到{t.label} {formatMoney(t.price, data.market)}（{t.move >= 0 ? '涨' : '跌'} {formatPct(Math.abs(t.move) * 100)}）要多久
+        </div>
+        <table className="min-w-full text-[13px] border-collapse">
+          <thead>
+            <tr className="text-xs text-[var(--text-muted)] border-b border-[var(--border-color)]">
+              <th className={cell}>快慢</th>
+              <th className={cell}>假设</th>
+              {c.pace_columns.map((col) => <th key={col} className={cell}>{col}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {c.paces.map((p) => (
+              <tr key={p.label} className="border-b border-dashed border-[var(--border-color)]">
+                <td className={`${cell} font-semibold whitespace-nowrap text-[var(--text-primary)]`}>{p.label}</td>
+                <td className={cell}>{p.assumption}</td>
+                {p.points.map((x) => (
+                  <td key={x.chance} className={`${cell} tabular-nums whitespace-nowrap text-[var(--text-primary)]`}>{x.text}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="mt-1 text-xs text-[var(--text-muted)]">{c.pace_note}</p>
+      </div>
       <div>
         <div className="font-semibold text-[var(--text-primary)] mb-1">哪天能验证</div>
         <ReportDateList dates={c.schedule} note={c.schedule_note} />

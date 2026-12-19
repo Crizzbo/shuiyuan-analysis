@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+import math
 from statistics import fmean
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -17,7 +18,7 @@ from ..engines._sepa_contracts import SepaAdaptiveParams
 from ..engines.forensics_and_trailing_exit_engine import BENEISH_PARTS, BENEISH_WARNING_LINE, beneish_m_score
 from ..engines.merton_default_engine import MertonStructuralDefaultEngine
 from .contracts import FactPack, FactState, InputUsed, Reading, ReadingState, ReportsFact, StatementGrade, Verdict
-from .models import realized_volatility, touch_chance
+from .models import days_to_reach, realized_volatility, touch_chance
 from .rules import ReadingRule, RuleBook
 
 Runner = Callable[[FactPack, ReadingRule, RuleBook], Reading]
@@ -551,6 +552,50 @@ def report_schedule(reports: ReportsFact, today: date, cfg: dict) -> List[dict]:
     return schedule
 
 
+def pace_wording(cfg: dict) -> Tuple[str, str, str]:
+    """快慢的说明文字，名称都取自规则表：(有拉力的几种，如“乐观、悲观”；没有拉力的那种；使用限制)。"""
+    pulled = "、".join(p["label"] for p in cfg["paces"] if p["half_life_days"])
+    unpulled = next((p["label"] for p in cfg["paces"] if not p["half_life_days"]), "")
+    return pulled, unpulled, (f"{pulled}的回归速度是假设，还没有历史样本核对" if pulled else "")
+
+
+def pace_note(cfg: dict) -> str:
+    pulled, unpulled, _ = pace_wording(cfg)
+    note = f"{pulled}指差距收回的快慢，不指涨跌：股价高于估值时，回得快就是跌得快。" if pulled else ""
+    return note + "每种快慢都叠加了同样的波动" + (f"，所以“{unpulled}”也有机会碰到" if unpulled else "")
+
+
+def beyond_text(max_days: int) -> str:
+    """超过上限时的写法：满一年按年写。"""
+    return f"{round(max_days / 365)} 年内不到" if max_days >= 365 else f"{max_days} 天内不到"
+
+
+def pace_rows(price: float, anchor: float, vol: float, today: date, cfg: dict) -> List[dict]:
+    """回到中性情景价的快慢：每种快慢下，碰到的机会到各比例（如 50%、75%）的日子；超过上限写“N 年内不到”。
+
+    天数取整到当天结束（向上取整），即“到这一天为止，机会已到这个比例”。
+    """
+    cap, rows = int(cfg["pace_max_days"]), []
+    for pace in cfg["paces"]:
+        points = []
+        for chance in cfg["pace_chances"]:
+            days = math.ceil(days_to_reach(price, anchor, vol, chance, pace["half_life_days"]))
+            if days > cap:
+                points.append({"chance": chance, "days": None, "date": None, "text": beyond_text(cap)})
+            else:
+                day = (today + timedelta(days=days)).isoformat()
+                points.append({"chance": chance, "days": days, "date": day, "text": f"约 {day}（{days_text(days)}）"})
+        rows.append({"label": pace["label"], "assumption": pace["assumption"], "points": points})
+    return rows
+
+
+def pace_sentence(rows: List[dict], target_label: str) -> str:
+    """结论句里的快慢：碰到中性情景价的机会到第一个比例的日子，每种快慢一个。"""
+    first = rows[0]["points"][0]["chance"]
+    return f"碰到{target_label}的机会到 {percent(first, 0)}：" + "，".join(
+        r["label"] + (f"约 {r['points'][0]['date']}" if r["points"][0]["date"] else f" {r['points'][0]['text']}") for r in rows)
+
+
 def recent_report_parts(schedule: List[dict]) -> List[str]:
     """结论句里推算日刚过、可能已发布的财报（不算今后的验证点，但读者要知道）。"""
     return [f"{e['label']}推算约在 {e['date']}，可能已发布、本地尚未收录" for e in schedule if e["status"] == "recent"]
@@ -606,27 +651,31 @@ def value_convergence(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Rea
                             if e["status"] == "upcoming" and e["date"] <= until.isoformat()],
         })
     doubts = valuation_doubts(pack, price, today, schedule, cfg)
+    paces = pace_rows(price, val.base, vol, today, cfg)
 
     move = "涨" if gap >= 0 else "跌"
-    nearest = next((h for h in horizons if h["days"] >= 90), horizons[-1])
     parts = [f"现价要{move} {percent(abs(gap))} 才到中性情景价", *recent_report_parts(schedule)]
     nxt = next((e for e in schedule if e["status"] == "upcoming"), None)
     if nxt:
         parts.append(f"下一个验证点是{nxt['label']}，约 {nxt['date']}（{days_text((date.fromisoformat(nxt['date']) - today).days)}）")
-    parts.append(f"{nearest['days']} 天内碰到中性情景价的机会{about_chance(nearest['chances'][-1]['chance'])}")
+    parts.append(pace_sentence(paces, "中性情景价"))
     verdict_text = ("估值可信度低（见展开）；" if doubts else "") + "；".join(parts)
     detail = {"convergence": {
         "direction": "up" if gap >= 0 else "down", "price": price, "volatility": vol, "volatility_window": window,
         "targets": [{"label": label, "price": target, "move": target / price - 1.0} for label, target in targets],
         "cause": val.implied_growth_note, "doubts": doubts, "doubts_title": "估值可信度低，先核对再看时间",
         "schedule": schedule, "schedule_note": "" if schedule else NO_SCHEDULE_NOTE, "horizons": horizons,
+        "pace_target": {"label": "中性情景价", "price": val.base, "move": gap},
+        "pace_columns": [f"机会到 {percent(c, 0)}" for c in cfg["pace_chances"]], "paces": paces, "pace_note": pace_note(cfg),
     }}
     stale = STALE_QUOTE_CAVEAT if pack.quote.state is FactState.STALE else ""
     return computed(
         pack, rule, gap, Verdict.NONE, verdict_text, as_of=pack.quote.as_of, detail=detail,
-        caveats=[stale, _bars_caveat(pack), CHANCE_CAVEAT],
+        caveats=[stale, _bars_caveat(pack), CHANCE_CAVEAT, pace_wording(cfg)[2]],
         explanation=(f"差距＝中性情景价相对现价还要涨跌多少；碰到的机会＝假设没有任何新消息，股价按最近 {window} 个交易日的"
-                     "涨跌幅度随机波动，期限内至少碰到一次目标价的机会；下次财报日按去年同季的申报日推算，公司官宣前都是估计"),
+                     "涨跌幅度随机波动，期限内至少碰到一次目标价的机会；回到中性情景价的快慢＝在同样的波动之上，"
+                     "假设股价被拉向中性情景价（各种快慢的含义见表），算碰到的机会到各比例的日子；"
+                     "下次财报日按去年同季的申报日推算，公司官宣前都是估计"),
         inputs=[InputUsed("股价", price, "price", pack.quote.as_of, pack.quote.source),
                 InputUsed("中性情景每股价值", val.base, "price", val.as_of, val.source),
                 InputUsed(f"最近 {window} 个交易日的年化波动率", vol, "pct", pack.bars.as_of, pack.bars.source),
