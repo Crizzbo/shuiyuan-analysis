@@ -8,7 +8,7 @@ import {
   TrendUpIcon,
   ZapIcon,
 } from '../common'
-import { MISSING_VALUE, formatNumber, formatPct, roundTo } from '../../utils/format'
+import { MISSING_VALUE, formatDeviceTime, formatNumber, formatPct, roundTo } from '../../utils/format'
 
 interface DataInventoryOverviewProps {
   overview: CollectionOverviewData | null
@@ -58,7 +58,7 @@ export function DataInventoryOverview({
         </h2>
         <span className="text-xs text-[var(--text-muted)] font-mono flex items-center gap-1">
           <span>最后更新：</span>
-          <span className="text-[var(--text-secondary)] font-semibold">{overview?.readiness?.latest_timestamp_utc || '实时更新'}</span>
+          <span className="text-[var(--text-secondary)] font-semibold">{formatDeviceTime(overview?.readiness?.latest_timestamp_utc) || MISSING_VALUE}</span>
         </span>
       </div>
 

@@ -305,7 +305,7 @@ def build_fact_pack(svc: Any, ticker: str, rules: RuleBook) -> FactPack:
     if statements.grade is StatementGrade.OFFICIAL:
         statements = replace(statements, latest=_latest_balance((dossier or {}).get("trailing_twelve_months_table"), normalize))
 
-    rate, rate_day, rate_source = svc._resolve_risk_free_baseline(market, quotes_map=quotes_map, as_of_iso=as_of_iso)
+    rate, rate_day, rate_source = svc._resolve_risk_free_baseline(market, quotes_map=quotes_map)
     risk_free = RateFact(value=rate, as_of=rate_day or None, source=_RATE_ORIGIN.sub(r"\1", rate_source or ""))
 
     # 估值只在有官方财报时调用：人工整理稿不进入估值，也省去一次无效计算

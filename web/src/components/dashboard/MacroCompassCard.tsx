@@ -203,7 +203,7 @@ export function MacroCompassCard({
                         ? idx.sparkline_dates
                         : q?.sparkline_dates
                       return sparkData && sparkData.length >= 3 ? (
-                        <div className="shrink-0 flex flex-col items-end" title={idx.sparkline_period || '近期收盘走势'}>
+                        <div className="shrink-0 flex flex-col items-end" title={idx.sparkline_period || '走势区间未提供'}>
                           <Sparkline
                             data={sparkData}
                             dates={sparkDates}

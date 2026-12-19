@@ -1,4 +1,4 @@
-import type { BatchQuoteCollectedItem, StreamChunkStatusData, StreamFullUniverseData } from '../../types/api'
+import type { BatchQuoteCollectedItem, BatchQuotesResponseData, StreamChunkStatusData, StreamFullUniverseData } from '../../types/api'
 import { FLAT_TONE_BADGE, MISSING_VALUE, changeBadgeClass, changeDirection, formatDeviceTime, formatNumber, formatPct } from '../../utils/format'
 import {
   BarChartIcon,
@@ -38,16 +38,6 @@ const PRESET_POOLS: readonly { id: string; label: string; iconKey: PresetIconKey
   { id: 'defensive', label: '高分红防御资产', iconKey: 'coins', tickers: 'SCHD, VIG, KO, PG, JNJ, XOM, CVX' },
 ]
 
-export interface BatchQuotesResultState {
-  total_requested: number
-  total_collected: number
-  success_count: number
-  failed_count: number
-  collected_at: string
-  market_session_note?: string
-  items: BatchQuoteCollectedItem[]
-}
-
 interface BatchQuotesWorkbenchProps {
   usUniverseCount: number
   jpUniverseCount: number
@@ -56,7 +46,7 @@ interface BatchQuotesWorkbenchProps {
   selectedMarket: 'ALL' | 'US' | 'JP'
   runningBatchCollect: boolean
   runningFullUniverse: boolean
-  batchResult: BatchQuotesResultState | null
+  batchResult: BatchQuotesResponseData | null
   filteredQuotes: BatchQuoteCollectedItem[]
   quoteFilter: 'ALL' | 'US' | 'JP' | 'UP_ONLY'
   streamStatus: StreamChunkStatusData | null
@@ -288,20 +278,27 @@ export function BatchQuotesWorkbench({
 
           <div className="text-xs text-[var(--text-secondary)] font-medium flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span>点上方主按钮，会从上次停下的批次接着更新。</span>
+            <span>点上方主按钮会把名单分批重新更新一遍，每批完成就保存。</span>
           </div>
         </div>
 
         {streamResult && (
-          <div className="rounded-xl bg-[var(--surface-color)] border border-emerald-200 dark:border-emerald-500/35 p-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-300 font-medium">
-              <CheckIcon className="w-4 h-4 shrink-0" />
+          <div className={`rounded-xl bg-[var(--surface-color)] border p-2.5 text-xs flex flex-wrap items-center justify-between gap-2 ${
+            streamResult.failed_shards > 0 ? 'border-amber-200 dark:border-amber-500/35' : 'border-emerald-200 dark:border-emerald-500/35'
+          }`}>
+            <div className={`flex items-center gap-1.5 font-medium ${
+              streamResult.failed_shards > 0 ? 'text-amber-700 dark:text-amber-300' : 'text-emerald-700 dark:text-emerald-300'
+            }`}>
+              {streamResult.failed_shards === 0 && <CheckIcon className="w-4 h-4 shrink-0" />}
               <span>
-                这次完成 <strong>{streamResult.total_shards}</strong> 批，新保存 <strong>{streamResult.total_tickers_collected}</strong> 条报价，用时 {streamResult.elapsed_seconds} 秒
+                这次完成 <strong>{streamResult.successful_shards}/{streamResult.total_shards}</strong> 批，新保存 <strong>{streamResult.total_tickers_collected}</strong> 条报价，用时 {streamResult.elapsed_seconds} 秒
+                {streamResult.failed_shards > 0 && (
+                  <>，<strong>{streamResult.failed_shards}</strong> 批失败：{streamResult.errors[0] ?? '原因未记录'}</>
+                )}
               </span>
             </div>
             <div className="text-xs text-[var(--text-muted)] font-mono">
-              进度已保存，下次从停下的批次接着更新
+              完成时间 {formatDeviceTime(streamResult.completed_at) || MISSING_VALUE}
             </div>
           </div>
         )}
@@ -324,7 +321,7 @@ export function BatchQuotesWorkbench({
             <div className="ice-block rounded-xl p-3 shadow-2xs space-y-0.5">
               <div className="text-xs text-[var(--text-muted)]">交易时段</div>
               <div className="text-xs font-bold text-[var(--text-primary)] truncate" title={batchResult.market_session_note}>
-                {batchResult.market_session_note || '已按当前交易时段核对'}
+                {batchResult.market_session_note || MISSING_VALUE}
               </div>
             </div>
             <div className="ice-block rounded-xl p-3 shadow-2xs space-y-0.5">

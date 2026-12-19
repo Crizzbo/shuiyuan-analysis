@@ -123,7 +123,7 @@ export function KlineCalibrationPanel({
                   </span>
                 </div>
                 <span className="text-xs text-[var(--text-muted)] font-mono">
-                  目标日: {data?.target_trading_day || '最新交易日'}
+                  目标日: {data?.target_trading_day || MISSING_VALUE}
                 </span>
               </div>
 
@@ -164,7 +164,7 @@ export function KlineCalibrationPanel({
                 <p className="text-xs text-[var(--text-secondary)] leading-relaxed bg-[var(--surface-color)]/70 p-2 rounded-lg border border-[var(--border-color)]/60 flex items-start gap-1.5">
                   <LightBulbIcon className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
                   <span>
-                    <strong>怎么更新</strong>：服务开着时会先补齐目标日（{data?.target_trading_day || '最新交易日'}）核心观察股票的日线，其余股票在后台分批补上。
+                    <strong>怎么更新</strong>：服务开着时会先补齐目标日（{data?.target_trading_day || '未提供'}）核心观察股票的日线，其余股票在后台分批补上。
                   </span>
                 </p>
 

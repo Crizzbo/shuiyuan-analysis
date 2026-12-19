@@ -554,9 +554,7 @@ class TerminalValuationMixin:
             rate_as_of = as_of_iso[:10]
             rate_source_label = f"{risk_free_rate:.2%}（用户交互参数试算）"
         else:
-            risk_free_rate, rate_as_of, rate_source_label = self._resolve_risk_free_baseline(
-                market, quotes_map=quotes_map, as_of_iso=as_of_iso,
-            )
+            risk_free_rate, rate_as_of, rate_source_label = self._resolve_risk_free_baseline(market, quotes_map=quotes_map)
 
         if risk_free_rate is None:
             return self.error_envelope(

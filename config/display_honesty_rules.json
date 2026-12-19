@@ -1,6 +1,6 @@
 {
-  "version": "2026-12-14.4",
-  "说明": "页面用语检查规则（scripts/verify_display_honesty.py 读取）。六类问题：夸大用语、页面组件直接拼数字（应走 web/src/utils/format.ts）、缺数据时用长句代写结论、页面自带时效标签（应走后端 config/quote_freshness_labels.json）、小于 12 像素的字号、显示文字里的技术字样。已整改的文件列入 zero_required，必须为零；其余文件按 config/display_honesty_baseline.json 的底数只减不增。注释不计。改动请升级 version。",
+  "version": "2026-12-19.1",
+  "说明": "页面用语检查规则（scripts/verify_display_honesty.py 读取）。七类问题：夸大用语、页面组件直接拼数字（应走 web/src/utils/format.ts）、缺数据时用长句代写结论、页面自带时效标签（应走后端 config/quote_freshness_labels.json）、缺数据时用时效或核对说法兜底、小于 12 像素的字号、显示文字里的技术字样。已整改的文件列入 zero_required，必须为零；其余文件按 config/display_honesty_baseline.json 的底数只减不增。注释不计。改动请升级 version。",
   "checks": {
     "hype_terms": {
       "说明": "夸大或无法核实的宣传用语",
@@ -22,6 +22,12 @@
       "说明": "页面自带时效标签文字，应显示后端 freshness.text_zh",
       "paths": ["web/src/**/*.ts", "web/src/**/*.tsx"],
       "patterns": ["前收盘基准", "盘中实时"]
+    },
+    "freshness_fallback_claim": {
+      "说明": "数据为空时用时效或核对说法兜底（如 || '实时更新'、?? '已按当前交易时段核对'），让“没有数据”看起来像有数据。缺值时显示 MISSING_VALUE 或写明“未提供 / 暂无 / 待补”；时效文字只用后端给的。整个前端目录必须为零",
+      "paths": ["web/src/**/*.tsx"],
+      "patterns": ["(?:\\|\\||\\?\\?)\\s*(['\\\"`])(?!(?:(?!\\1)[^\\n])*?(?:待|未|暂无|缺))(?:(?!\\1)[^\\n])*?(?:实时|最新|已核对|核对|官方|收盘|已保存)(?:(?!\\1)[^\\n])*?\\1"],
+      "zero_required": ["web/src/*"]
     },
     "small_font": {
       "说明": "小于 12 像素的字号（8～11 像素看不清）。正文与标签最小用 text-xs（12 像素）；走势图内的文字不小于 12 个画布单位；内联样式不小于 0.75rem。整个前端目录必须为零（名单里的 * 可跨目录）",

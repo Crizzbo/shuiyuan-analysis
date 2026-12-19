@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type {
   BatchQuoteCollectedItem,
+  BatchQuotesResponseData,
   CollectionOverviewData,
   MarketArchiveItem,
   MarketReconciliationMap,
@@ -16,7 +17,7 @@ import { getErrorMessage, showToast } from '../utils/toast'
 import { TaskBoard } from './collection/TaskBoard'
 import { DataInventoryOverview } from './collection/DataInventoryOverview'
 import { TaskChainCard } from './collection/TaskChainCard'
-import { BatchQuotesWorkbench, type BatchQuotesResultState } from './collection/BatchQuotesWorkbench'
+import { BatchQuotesWorkbench } from './collection/BatchQuotesWorkbench'
 import { KlineCalibrationPanel } from './collection/KlineCalibrationPanel'
 import { FilingsReplenishmentPanel } from './collection/FilingsReplenishmentPanel'
 import { ConfirmDialog, DatabaseIcon, LayersIcon, LoadErrorNotice, PageHeader, ZapIcon } from './common'
@@ -58,7 +59,7 @@ export function CollectionTab({
   const [runningBatchCollect, setRunningBatchCollect] = useState(false)
   // 输入框为空时点主按钮会采集整个名单，先弹确认框
   const [confirmFullRun, setConfirmFullRun] = useState(false)
-  const [batchResult, setBatchResult] = useState<BatchQuotesResultState | null>(null)
+  const [batchResult, setBatchResult] = useState<BatchQuotesResponseData | null>(null)
   const [quoteFilter, setQuoteFilter] = useState<'ALL' | 'US' | 'JP' | 'UP_ONLY'>('ALL')
 
   const [streamStatus, setStreamStatus] = useState<StreamChunkStatusData | null>(null)
@@ -194,22 +195,14 @@ export function CollectionTab({
     try {
       const res = await api.streamCollectFullUniverse(market, 50, undefined, false)
       if (res.ok && res.data?.data) {
+        // 全市场结果只走后端返回的这一份（含完成时间与失败批次），不再改装成“批量更新结果”、拿浏览器时钟当保存时间
         const streamData = res.data.data
         setStreamResult(streamData)
-        setBatchResult({
-          total_requested: streamData.total_universe_tickers || streamData.total_tickers_collected,
-          total_collected: streamData.total_tickers_collected,
-          success_count: streamData.total_tickers_collected,
-          failed_count: streamData.total_tickers_failed || 0,
-          collected_at: new Date().toISOString(),
-          market_session_note: `全市场更新完成：完成 ${streamData.successful_shards}/${streamData.total_shards} 批，保存 ${streamData.total_tickers_collected} 只股票的报价`,
-          items: [],
-        })
-        const doneMsg = `已保存 ${formatNumber(streamData.total_tickers_collected)} 条报价`
+        const partial = streamData.failed_shards > 0
         showToast({
-          type: 'success',
-          title: '全市场报价更新完成',
-          message: res.data.message || doneMsg,
+          type: partial ? 'warning' : 'success',
+          title: partial ? '全市场报价没有全部更新' : '全市场报价更新完成',
+          message: res.data.message,
         })
         void loadData()
         onCollectionComplete?.()
@@ -217,7 +210,7 @@ export function CollectionTab({
         showToast({
           type: 'error',
           title: '全市场报价没有全部更新',
-          message: res.error?.message || '可以再点一次接着更新',
+          message: res.error?.message || '可以再点一次重新更新',
         })
       }
     } catch (err) {
@@ -249,7 +242,7 @@ export function CollectionTab({
         showToast({
           type: 'success',
           title: `报价更新完成（成功 ${res.data.success_count} / ${res.data.total_requested} 只）`,
-          message: `时效状态: ${res.data.market_session_note || '已保存'}`,
+          message: `时效状态: ${res.data.market_session_note || '未提供'}`,
         })
         void loadData()
         onCollectionComplete?.()

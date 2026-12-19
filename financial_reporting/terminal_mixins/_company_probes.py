@@ -54,7 +54,7 @@ def build_credit_kmv_probe(
     num_assets = nf.total_assets
     num_debt = nf.total_debt
     num_liab = nf.total_liabilities
-    dyn_credit_rf, _, _ = service._resolve_risk_free_baseline(market, quotes_map=quotes_map, as_of_iso=as_of_iso)
+    dyn_credit_rf, _, _ = service._resolve_risk_free_baseline(market, quotes_map=quotes_map)
     ready = bool(cur_price and num_shares and num_assets and num_debt is not None and num_liab is not None)
     if ready and dyn_credit_rf is None and market == "JP":
         return {
