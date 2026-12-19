@@ -48,31 +48,13 @@ from financial_reporting.deep_pdf_renderer import render_deep_dossier_pdf_html
 from financial_core.engines.industry_taxonomy_bridge import IndustryTaxonomyBridge
 from financial_core.engines.industry_causal_registry import IndustryCausalStrategyRegistry
 from financial_reporting.excel_multi_asset_builder import ExcelMultiAssetReportBuilder
-from scripts.env_discovery import get_gdrive_executable, get_edge_executable
+from scripts.env_discovery import get_gdrive_executable, get_edge_executable, run_cmd, upload_to_drive
 
 GDRIVE_EXE = get_gdrive_executable()
 EDGE_EXE = get_edge_executable() or "msedge.exe"
 
 TARGET_DAILY_FOLDER_ID = "CONFIGURE_YOUR_OWN_CLOUD_TARGET" # 今日研报目录
 ARCH_FOLDER_ID = "CONFIGURE_YOUR_OWN_CLOUD_TARGET"         # 系统架构与全景报告目录
-
-def run_cmd(args):
-    return subprocess.run(
-        args,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
-
-def resolve_cloud_id(upload_stdout):
-    m = re.search(r"\(ID:\s*([a-zA-Z0-9_-]+)\)", upload_stdout)
-    if m:
-        return m.group(1)
-    m = re.search(r'"id":\s*"([^"]+)"', upload_stdout)
-    if m:
-        return m.group(1)
-    return "UNKNOWN_ID"
 
 def render_etf_report_html(etf_dossiers, overlap_pairs, report_date: str) -> str:
     """渲染全球核心指数与行业主题 ETF 穿透研报 HTML (严肃买方版，无表情符号)."""
@@ -539,29 +521,17 @@ def main():
     else:
         print(f"  [提示] PDF 未生成 (环境无可用浏览器打印驱动)，HTML 报告已落盘: {etf_html_path.name}")
 
-    cloud_id_etf = "LOCAL_ARCHIVED_NO_SYNC"
-    if GDRIVE_EXE and Path(GDRIVE_EXE).exists() and pdf_size_etf > 0:
-        print(f"[同步] 同步 ETF 研报至 Google Drive 今日目录 (ID: {TARGET_DAILY_FOLDER_ID})...")
-        cmd_up_etf = [
-            GDRIVE_EXE,
-            "mutate",
-            "upload",
-            str(etf_pdf_path.resolve()),
-            "--parent",
-            TARGET_DAILY_FOLDER_ID,
-            "--mime-type",
-            "application/pdf",
-        ]
-        cp_etf = run_cmd(cmd_up_etf)
-        cloud_id_etf = resolve_cloud_id(cp_etf.stdout)
-        print(f"  [成功] ETF 研报同步成功! File ID: {cloud_id_etf}")
-    else:
-        print("  [提示] 未配置外部云端同步客户端，研报已完整归档至本地目录。")
+    cloud_id_etf, upload_note_etf = (
+        upload_to_drive(GDRIVE_EXE, TARGET_DAILY_FOLDER_ID, etf_pdf_path, "application/pdf")
+        if pdf_size_etf > 0 else (None, "未上传：PDF 未生成")
+    )
+    print(f"[同步] ETF 研报：{upload_note_etf}")
 
     results.append({
         "category": "ETF_Penetration",
         "file_name": etf_pdf_path.name,
         "cloud_id": cloud_id_etf,
+        "upload_note": upload_note_etf,
         "pdf_size": pdf_size_etf,
     })
 
@@ -599,29 +569,17 @@ def main():
     else:
         print(f"  [提示] PDF 未生成 (环境无可用浏览器打印驱动)，HTML 报告已落盘: {gold_html_path.name}")
 
-    cloud_id_gold = "LOCAL_ARCHIVED_NO_SYNC"
-    if GDRIVE_EXE and Path(GDRIVE_EXE).exists() and pdf_size_gold > 0:
-        print(f"[同步] 同步黄金大宗商品研报至 Google Drive 今日目录 (ID: {TARGET_DAILY_FOLDER_ID})...")
-        cmd_up_gold = [
-            GDRIVE_EXE,
-            "mutate",
-            "upload",
-            str(gold_pdf_path.resolve()),
-            "--parent",
-            TARGET_DAILY_FOLDER_ID,
-            "--mime-type",
-            "application/pdf",
-        ]
-        cp_gold = run_cmd(cmd_up_gold)
-        cloud_id_gold = resolve_cloud_id(cp_gold.stdout)
-        print(f"  [成功] 黄金研报同步成功! File ID: {cloud_id_gold}")
-    else:
-        print("  [提示] 未配置外部云端同步客户端，研报已完整归档至本地目录。")
+    cloud_id_gold, upload_note_gold = (
+        upload_to_drive(GDRIVE_EXE, TARGET_DAILY_FOLDER_ID, gold_pdf_path, "application/pdf")
+        if pdf_size_gold > 0 else (None, "未上传：PDF 未生成")
+    )
+    print(f"[同步] 黄金大宗商品研报：{upload_note_gold}")
 
     results.append({
         "category": "Gold_Commodity",
         "file_name": gold_pdf_path.name,
         "cloud_id": cloud_id_gold,
+        "upload_note": upload_note_gold,
         "pdf_size": pdf_size_gold,
     })
 
@@ -690,29 +648,17 @@ def main():
     else:
         print(f"  [提示] PDF 未生成 (环境无可用浏览器打印驱动)，HTML 报告已落盘: {growth_html_path.name}")
 
-    cloud_id_growth = "LOCAL_ARCHIVED_NO_SYNC"
-    if GDRIVE_EXE and Path(GDRIVE_EXE).exists() and pdf_size_growth > 0:
-        print(f"[同步] 同步高成长个股研报至 Google Drive 今日目录 (ID: {TARGET_DAILY_FOLDER_ID})...")
-        cmd_up_growth = [
-            GDRIVE_EXE,
-            "mutate",
-            "upload",
-            str(growth_pdf_path.resolve()),
-            "--parent",
-            TARGET_DAILY_FOLDER_ID,
-            "--mime-type",
-            "application/pdf",
-        ]
-        cp_growth = run_cmd(cmd_up_growth)
-        cloud_id_growth = resolve_cloud_id(cp_growth.stdout)
-        print(f"  [成功] 高成长个股研报同步成功! File ID: {cloud_id_growth}")
-    else:
-        print("  [提示] 未配置外部云端同步客户端，研报已完整归档至本地目录。")
+    cloud_id_growth, upload_note_growth = (
+        upload_to_drive(GDRIVE_EXE, TARGET_DAILY_FOLDER_ID, growth_pdf_path, "application/pdf")
+        if pdf_size_growth > 0 else (None, "未上传：PDF 未生成")
+    )
+    print(f"[同步] 高成长个股研报：{upload_note_growth}")
 
     results.append({
         "category": "High_Value_Growth_Universe",
         "file_name": growth_pdf_path.name,
         "cloud_id": cloud_id_growth,
+        "upload_note": upload_note_growth,
         "pdf_size": pdf_size_growth,
     })
 
@@ -773,29 +719,17 @@ def main():
     else:
         print(f"  [提示] PDF 未生成 (环境无可用浏览器打印驱动)，HTML 报告已落盘: {ind_html_path.name}")
 
-    cloud_id_ind = "LOCAL_ARCHIVED_NO_SYNC"
-    if GDRIVE_EXE and Path(GDRIVE_EXE).exists() and pdf_size_ind > 0:
-        print(f"[同步] 同步 41 细分行业研报至 Google Drive 今日目录 (ID: {TARGET_DAILY_FOLDER_ID})...")
-        cmd_up_ind = [
-            GDRIVE_EXE,
-            "mutate",
-            "upload",
-            str(ind_pdf_path.resolve()),
-            "--parent",
-            TARGET_DAILY_FOLDER_ID,
-            "--mime-type",
-            "application/pdf",
-        ]
-        cp_ind = run_cmd(cmd_up_ind)
-        cloud_id_ind = resolve_cloud_id(cp_ind.stdout)
-        print(f"  [成功] 41 细分行业研报同步成功! File ID: {cloud_id_ind}")
-    else:
-        print("  [提示] 未配置外部云端同步客户端，研报已完整归档至本地目录。")
+    cloud_id_ind, upload_note_ind = (
+        upload_to_drive(GDRIVE_EXE, TARGET_DAILY_FOLDER_ID, ind_pdf_path, "application/pdf")
+        if pdf_size_ind > 0 else (None, "未上传：PDF 未生成")
+    )
+    print(f"[同步] 41 细分行业研报：{upload_note_ind}")
 
     results.append({
         "category": "Industry_Causal_Logic_41",
         "file_name": ind_pdf_path.name,
         "cloud_id": cloud_id_ind,
+        "upload_note": upload_note_ind,
         "pdf_size": pdf_size_ind,
     })
 
@@ -831,29 +765,14 @@ def main():
     excel_size = multi_asset_excel_path.stat().st_size
     print(f"  [完成] 买方多资产 Excel 报告书构建完成，大小: {excel_size:,} 字节")
 
-    cloud_id_excel = "LOCAL_ARCHIVED_NO_SYNC"
-    if GDRIVE_EXE and Path(GDRIVE_EXE).exists():
-        print(f"[同步] 同步买方多资产 Excel 报告书至 Google Drive 今日目录 (ID: {TARGET_DAILY_FOLDER_ID})...")
-        cmd_up_excel = [
-            GDRIVE_EXE,
-            "mutate",
-            "upload",
-            str(multi_asset_excel_path.resolve()),
-            "--parent",
-            TARGET_DAILY_FOLDER_ID,
-            "--mime-type",
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        ]
-        cp_excel = run_cmd(cmd_up_excel)
-        cloud_id_excel = resolve_cloud_id(cp_excel.stdout)
-        print(f"  [成功] 买方多资产 Excel 研报同步成功! File ID: {cloud_id_excel}")
-    else:
-        print("  [提示] 未配置外部云端同步客户端，Excel 报告书已完整归档至本地目录。")
+    cloud_id_excel, upload_note_excel = upload_to_drive(GDRIVE_EXE, TARGET_DAILY_FOLDER_ID, multi_asset_excel_path, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    print(f"[同步] 买方多资产 Excel 报告书：{upload_note_excel}")
 
     results.append({
         "category": "Multi_Asset_Excel_Workbook",
         "file_name": multi_asset_excel_path.name,
         "cloud_id": cloud_id_excel,
+        "upload_note": upload_note_excel,
         "excel_size": excel_size,
     })
 

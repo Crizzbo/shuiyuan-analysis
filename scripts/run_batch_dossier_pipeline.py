@@ -35,35 +35,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from financial_reporting.deep_pdf_renderer import render_deep_dossier_pdf_html
-from scripts.env_discovery import get_gdrive_executable, get_edge_executable
+from scripts.env_discovery import get_gdrive_executable, get_edge_executable, upload_to_drive
 import jsonschema
 
 
 FOLDER_US = ""
 FOLDER_JP = ""
-
-
-def resolve_cloud_id(upload_stdout: str) -> Optional[str]:
-    """严谨解析上传输出中的 Google Drive 文件 ID."""
-    m = re.search(r"\(ID:\s*([a-zA-Z0-9_-]+)\)", upload_stdout)
-    if m:
-        return m.group(1)
-    m = re.search(r'"id":\s*"([a-zA-Z0-9_-]+)"', upload_stdout)
-    if m:
-        return m.group(1)
-    return None
-
-
-def upload_report_pdf(executable: str, parent_id: str, pdf_path: Path) -> Optional[str]:
-    """交付只采信实际上传回执。超时后的远端状态由操作方核对。"""
-    try:
-        result = subprocess.run(
-            [executable, "mutate", "upload", "--parent", parent_id, "--json", str(pdf_path.resolve())],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return resolve_cloud_id(result.stdout) if result.returncode == 0 else None
 
 
 def load_batch_dossiers(batch_id: int | str) -> List[Dict[str, Any]]:
@@ -182,15 +159,9 @@ def process_single_batch(
                 print("  [待同步] 缺少明确的 Drive 目标或工具，已保留本地成果。")
                 status = "UPLOAD_PENDING"
             else:
-                cid = upload_report_pdf(gdrive_exe, parent_id, pdf_path)
-                if cid:
-                    cloud_id = cid
-                    status = "UPLOADED"
-                    print(f"  [完成] 云端同步成功: (ID: {cloud_id})")
-                else:
-                    status = "UPLOAD_FAILED"
-                    cloud_id = None
-                    print("  [失败] Drive 上传缺少成功文件回执。")
+                cloud_id, upload_note = upload_to_drive(gdrive_exe, parent_id, pdf_path)
+                status = "UPLOADED" if cloud_id else "UPLOAD_FAILED"
+                print(f"  [{'完成' if cloud_id else '失败'}] {upload_note}")
 
         row = {
             "ticker": ticker,

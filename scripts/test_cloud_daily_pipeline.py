@@ -221,7 +221,8 @@ class CloudDailyPipelineTests(unittest.TestCase):
              patch("scripts.cloud_daily_pipeline.find_headless_browser", return_value="fixture-browser"), \
              patch("scripts.cloud_daily_pipeline.get_gdrive_executable", return_value="fixture-drive") as drive, \
              patch("scripts.cloud_daily_pipeline.compile_html_to_pdf", side_effect=render) as renderer, \
-             patch("scripts.cloud_daily_pipeline.upload_report_pdf", side_effect=[None, "actual-id"]) as upload:
+             patch("scripts.cloud_daily_pipeline.upload_to_drive",
+                   side_effect=[(None, "未上传：上传命令失败"), ("actual-id", "已上传")]) as upload:
             failed = run_pipeline("US", "2026-10-16", **kwargs)
             delivered = run_pipeline("US", "2026-10-16", **kwargs)
             drive.return_value = None

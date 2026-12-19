@@ -30,7 +30,7 @@ if hasattr(sys.stdout, "reconfigure"):
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from scripts.env_discovery import get_gdrive_executable, get_edge_executable
+from scripts.env_discovery import get_gdrive_executable, get_edge_executable, resolve_cloud_id as receipt_cloud_id
 
 GDRIVE_EXE = get_gdrive_executable()
 EDGE_EXE = get_edge_executable() or "msedge.exe"
@@ -47,13 +47,11 @@ def run_cmd(args):
     )
 
 def resolve_cloud_id(upload_stdout):
-    m = re.search(r"\(ID:\s*([a-zA-Z0-9_-]+)\)", upload_stdout)
-    if m:
-        return m.group(1)
-    m = re.search(r'"id":\s*"([^"]+)"', upload_stdout)
-    if m:
-        return m.group(1)
-    return "UNKNOWN_ID"
+    """取上传回执里的云盘文件编号；取不到就停下，不拿占位编号或同名旧文件冒充上传成功。"""
+    cloud_id = receipt_cloud_id(upload_stdout)
+    if not cloud_id:
+        raise RuntimeError("上传命令没有返回云盘文件编号，不能算上传成功")
+    return cloud_id
 
 # 2026-10-15 美股大盘总行情与重点推荐数据
 BRIEFING_DATA_US = {

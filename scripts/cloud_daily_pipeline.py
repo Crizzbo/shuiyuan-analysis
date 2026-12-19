@@ -47,8 +47,7 @@ from financial_core.engines.retrospective_review_engine import HistoricalPredict
 from data_ingestion.core import project_path
 from finance_tools.governance_and_pipeline.data_readiness_tracker import VALID_QUOTE_SOURCES, is_excluded_quote
 from scripts.convert_html_to_pdf import convert_html_to_pdf as compile_html_to_pdf, is_complete_pdf
-from scripts.env_discovery import get_gdrive_executable, get_edge_executable
-from scripts.run_batch_dossier_pipeline import upload_report_pdf
+from scripts.env_discovery import get_gdrive_executable, get_edge_executable, upload_to_drive
 
 
 def safe_rel_path(p: Path) -> str:
@@ -596,7 +595,8 @@ def run_pipeline(market: str = "ALL", as_of_date: Optional[str] = None, render_p
                     ):
                         raise ValueError(f"{mkt} 日报云端交付收据损坏，需核对已上传文件")
                 elif gdrive_exe:
-                    cloud_id = upload_report_pdf(gdrive_exe, parent_id, pdf_file)
+                    cloud_id, upload_note = upload_to_drive(gdrive_exe, parent_id, pdf_file)
+                    print(f"    [{mkt}] {upload_note}")
                     if cloud_id:
                         _write_receipt(remote_receipt, {"file_id": cloud_id, "parent_id": parent_id, "pdf_sha256": digest})
                     else:

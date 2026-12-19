@@ -38,7 +38,7 @@ if str(ROOT) not in sys.path:
 
 import jsonschema
 
-from scripts.env_discovery import get_gdrive_executable, get_edge_executable, run_cmd
+from scripts.env_discovery import get_gdrive_executable, get_edge_executable, run_cmd, upload_to_drive
 from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 from financial_reporting.quote_freshness_gateway import QuoteFreshnessGateway
 from finance_tools.data_readiness_tracker import DataReadinessTracker
@@ -58,14 +58,6 @@ FOLDER_US = "CONFIGURE_YOUR_OWN_CLOUD_TARGET"                    # 美股深度�
 FOLDER_JP = "CONFIGURE_YOUR_OWN_CLOUD_TARGET"                    # 日股深度档案主目录
 
 
-def resolve_cloud_id(upload_stdout: str) -> str:
-    m = re.search(r"\(ID:\s*([a-zA-Z0-9_-]+)\)", upload_stdout)
-    if m:
-        return m.group(1)
-    m = re.search(r'"id":\s*"([^"]+)"', upload_stdout)
-    if m:
-        return m.group(1)
-    return "UNKNOWN_ID"
 
 
 def load_latest_ingestion_quotes(symbols: List[str]) -> Dict[str, Dict[str, Any]]:
@@ -569,28 +561,8 @@ def main():
         print(f"    [编译成功] 纯净矢量 PDF 编译成功: {pdf_name} ({pdf_file.stat().st_size:,} 字节)")
 
         # 4. 流式上传 Google Drive 今日 PDF 专属目录
-        print(f"    [云端同步] 流式同步至 Google Drive (今日 PDF 专属目录 ID: {TARGET_PDFS_FOLDER_ID})...")
-        cid = "LOCAL_DELIVERED"
-        if GDRIVE_EXE and Path(GDRIVE_EXE).exists() and TARGET_PDFS_FOLDER_ID and TARGET_PDFS_FOLDER_ID != "CONFIGURE_YOUR_OWN_CLOUD_TARGET":
-            cmd_upload = [
-                GDRIVE_EXE,
-                "mutate",
-                "upload",
-                str(pdf_file.resolve()),
-                "--parent",
-                TARGET_PDFS_FOLDER_ID,
-                "--mime-type",
-                "application/pdf",
-            ]
-            cp_up = run_cmd(cmd_upload)
-            if cp_up.returncode == 0:
-                cid = resolve_cloud_id(cp_up.stdout)
-                print(f"    [同步成功] Google Drive 云盘同步成功: Cloud File ID: {cid}")
-            else:
-                print(f"    [离线交付] Gdrive 上传跳过或不可达: {cp_up.stderr.strip()[:100]}，已安全交付至本地")
-                cid = "LOCAL_PENDING_REMOTE_SYNC"
-        else:
-            print("    [本地交付] 云端目标未配置或处于离线模式，已安全交付至本地 reports/daily_briefings/")
+        cid, upload_note = upload_to_drive(GDRIVE_EXE, TARGET_PDFS_FOLDER_ID, pdf_file, "application/pdf")
+        print(f"    [云端同步] 今日 PDF 目录：{upload_note}")
 
         briefing_results.append({
             "market": market,
@@ -598,6 +570,7 @@ def main():
             "file_name": pdf_name,
             "local_path": str(pdf_file.relative_to(ROOT)),
             "cloud_id": cid,
+            "upload_note": upload_note,
             "pdf_size_bytes": pdf_file.stat().st_size,
             "timestamp": datetime.now(timezone.utc).isoformat()
         })
@@ -642,49 +615,10 @@ def main():
         print(f"    [编译就绪] 深度档案纯净 PDF 就绪: {dest_pdf.name} ({dest_pdf.stat().st_size:,} 字节)")
 
         # 流式双通道上传 (遵循防虚假上传与离线自适应原则)
-        print(f"    [云端管道 1/2] 上传至今日 PDF 专属目录 ({TARGET_PDFS_FOLDER_ID})...")
-        cid_daily = "LOCAL_DELIVERED"
-        if GDRIVE_EXE and Path(GDRIVE_EXE).exists() and TARGET_PDFS_FOLDER_ID and TARGET_PDFS_FOLDER_ID != "CONFIGURE_YOUR_OWN_CLOUD_TARGET":
-            cmd_up_daily = [
-                GDRIVE_EXE,
-                "mutate",
-                "upload",
-                str(dest_pdf.resolve()),
-                "--parent",
-                TARGET_PDFS_FOLDER_ID,
-                "--mime-type",
-                "application/pdf",
-            ]
-            cp_daily = run_cmd(cmd_up_daily)
-            if cp_daily.returncode == 0:
-                cid_daily = resolve_cloud_id(cp_daily.stdout)
-                print(f"    [同步成功] 今日目录同步成功: File ID: {cid_daily}")
-            else:
-                cid_daily = "LOCAL_PENDING_REMOTE_SYNC"
-        else:
-            print("    [本地交付] 今日目录未配置云端目标或处于离线模式，已安全交付本地")
-
-        print(f"    [云端管道 2/2] 上传至 {mkt} 深度档案主目录 ({mkt_folder_id})...")
-        cid_master = "LOCAL_DELIVERED"
-        if GDRIVE_EXE and Path(GDRIVE_EXE).exists() and mkt_folder_id and mkt_folder_id != "CONFIGURE_YOUR_OWN_CLOUD_TARGET":
-            cmd_up_master = [
-                GDRIVE_EXE,
-                "mutate",
-                "upload",
-                str(dest_pdf.resolve()),
-                "--parent",
-                mkt_folder_id,
-                "--mime-type",
-                "application/pdf",
-            ]
-            cp_master = run_cmd(cmd_up_master)
-            if cp_master.returncode == 0:
-                cid_master = resolve_cloud_id(cp_master.stdout)
-                print(f"    [同步成功] 主资产池同步成功: File ID: {cid_master}")
-            else:
-                cid_master = "LOCAL_PENDING_REMOTE_SYNC"
-        else:
-            print("    [本地交付] 主资产池未配置云端目标或处于离线模式，已安全交付本地")
+        cid_daily, note_daily = upload_to_drive(GDRIVE_EXE, TARGET_PDFS_FOLDER_ID, dest_pdf, "application/pdf")
+        cid_master, note_master = upload_to_drive(GDRIVE_EXE, mkt_folder_id, dest_pdf, "application/pdf")
+        print(f"    [云端管道 1/2] 今日 PDF 目录：{note_daily}")
+        print(f"    [云端管道 2/2] {mkt} 深度档案主目录：{note_master}")
 
         dossier_results.append({
             "ticker": ticker,
@@ -694,6 +628,7 @@ def main():
             "pdf_size_bytes": dest_pdf.stat().st_size,
             "cloud_id_daily": cid_daily,
             "cloud_id_master": cid_master,
+            "upload_notes": [note_daily, note_master],
             "timestamp": datetime.now(timezone.utc).isoformat()
         })
 
@@ -743,7 +678,7 @@ def main():
         prog_ledger[d["ticker"]] = {
             "market": d["market"],
             "name": d["name_zh"],
-            "status": "UPLOADED" if d["cloud_id_master"] not in ("LOCAL_DELIVERED", "LOCAL_PENDING_REMOTE_SYNC") else "RENDERED_LOCAL",
+            "status": "UPLOADED" if d["cloud_id_master"] else "RENDERED_LOCAL",
             "cloud_id": d["cloud_id_master"],
             "pdf_size": d["pdf_size_bytes"],
             "timestamp": d["timestamp"]

@@ -11,6 +11,7 @@ r"""系统环境与外部工具动态发现工具库 (Environment & Executable D
 from datetime import datetime, timezone
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 from typing import List, Optional, Tuple
@@ -104,6 +105,50 @@ def run_cmd(args: List[str], timeout: int = 120) -> subprocess.CompletedProcess:
         errors="replace",
         timeout=timeout,
     )
+
+
+# 各上传脚本里未配置的云盘目标目录统一写成这个占位符；向它上传必然失败，直接按“未配置”处理
+PLACEHOLDER_CLOUD_TARGET = "CONFIGURE_YOUR_OWN_CLOUD_TARGET"
+
+
+def resolve_cloud_id(upload_stdout: str) -> Optional[str]:
+    """从上传命令输出里取云盘文件编号；取不到就返回 None，不编造占位编号。"""
+    m = re.search(r"\(ID:\s*([A-Za-z0-9_-]+)\)", upload_stdout) or re.search(r'"id":\s*"([A-Za-z0-9_-]+)"', upload_stdout)
+    return m.group(1) if m else None
+
+
+def upload_to_drive(
+    executable: Optional[str],
+    parent_id: Optional[str],
+    path: Path,
+    mime_type: Optional[str] = None,
+    timeout: int = 120,
+) -> Tuple[Optional[str], str]:
+    """把一个文件传到云盘目录，只采信实际上传回执，返回（云盘文件编号, 说明）。
+
+    没有上传程序、目标目录未配置或是占位符、命令失败或超时、输出里没有文件编号，一律返回（None, 原因），
+    调用方据此记为“未上传”，不得写“同步成功”。超时后远端是否已有文件需由操作方核对。
+    """
+    if not executable or not Path(executable).is_file():
+        return None, "未上传：本机没有找到云盘上传程序"
+    if not parent_id or parent_id == PLACEHOLDER_CLOUD_TARGET:
+        return None, "未上传：云盘目标目录未配置"
+    args = [executable, "mutate", "upload", "--parent", parent_id, "--json", str(Path(path).resolve())]
+    if mime_type:
+        args[5:5] = ["--mime-type", mime_type]
+    try:
+        result = run_cmd(args, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return None, f"未上传：上传命令 {timeout} 秒未结束，远端是否已有文件需核对"
+    except OSError as exc:
+        return None, f"未上传：上传程序无法启动（{exc}）"
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip()[:200] or "无输出"
+        return None, f"未上传：上传命令失败（退出码 {result.returncode}：{detail}）"
+    cloud_id = resolve_cloud_id(result.stdout)
+    if not cloud_id:
+        return None, "未上传：上传命令没有返回云盘文件编号，不能算上传成功"
+    return cloud_id, f"已上传，云盘文件编号 {cloud_id}"
 
 
 def get_cat_reference_root() -> Optional[Path]:
