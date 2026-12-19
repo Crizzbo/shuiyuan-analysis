@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""回到合理价要多久：碰到目标价的机会、下次财报日的推算、估值可信度提示、申报日的读取。
+"""回到合理价要多久：碰到目标价的机会、下次财报日的推算（应已发布 / 推算日刚过 / 今后）、估值可信度提示、
+行情与日线时效提示、波动为 0 时按缺输入处理、申报日的读取。
 
 全部用手工构造的事实包与临时目录，不读真实行情、不联网。
 """
@@ -24,6 +25,7 @@ from financial_core.stock_analysis import (  # noqa: E402
     Bar, BarsFact, FactState, QuoteFact, ReadingState, ReportFiling, ReportsFact, analyze, load_rules, parse_rules,
 )
 from financial_core.stock_analysis.models import touch_chance  # noqa: E402
+from financial_core.stock_analysis.readings import NO_SCHEDULE_NOTE  # noqa: E402
 from financial_core.stock_analysis.rules import RULES_PATH  # noqa: E402
 from financial_reporting.stock_analysis import fact_pack_builder  # noqa: E402
 from scripts.test_support.fixtures import project_temp  # noqa: E402
@@ -93,22 +95,51 @@ class ConvergenceReadingTests(unittest.TestCase):
     def test_tiny_chance_is_not_written_as_zero(self):
         reading, c = run(quote=QuoteFact(FactState.AVAILABLE, price=400.0, as_of="2026-12-11", label="测试", source="测试行情"))
         self.assertLess(c["horizons"][2]["chances"][-1]["chance"], 0.005)
+        self.assertEqual(c["horizons"][2]["chances"][-1]["text"], "不到 1%")
         self.assertIn("90 天内碰到中性情景价的机会不到 1%", reading.verdict_text)
 
     def test_report_dates_follow_last_year(self):
         reading, c = run()
-        self.assertEqual(c["overdue"], [{"date": "2026-11-18", "label": "第三季报", "basis": "按去年 2025-11-19 的申报日推算"}])
-        self.assertEqual(c["upcoming"][0], {"date": "2027-02-24", "label": "年报", "basis": "按去年 2026-02-25 的申报日推算",
-                                            "days_from_now": 73})
+        self.assertEqual(c["schedule"][0], {"date": "2026-11-18", "label": "第三季报", "basis": "按去年 2025-11-19 的申报日推算",
+                                            "status": "overdue", "when": "应已发布，本地未收录"})
+        self.assertEqual(c["schedule"][1], {"date": "2027-02-24", "label": "年报", "basis": "按去年 2026-02-25 的申报日推算",
+                                            "status": "upcoming", "when": "估计 · 73 天后"})
+        self.assertEqual(c["schedule_note"], "")
         self.assertEqual(c["horizons"][2]["checkpoints"], ["年报（约 2027-02-24）"])
         self.assertTrue(any("第三季报约在 2026-11-18 发布，本地财报还没有收录" in d for d in c["doubts"]))
+        self.assertEqual(c["doubts_title"], "估值可信度低，先核对再看时间")
         self.assertTrue(reading.verdict_text.startswith("估值可信度低"))
+        self.assertIn("下一个验证点是年报，约 2027-02-24（73 天后）", reading.verdict_text)
+
+    def test_recently_passed_date_is_not_an_upcoming_checkpoint(self):
+        # 去年 12-10 申报 → 推算今年 12-09，今天 12-13：已过 4 天、还在 7 天宽限期内
+        rows = LAST_YEAR.items + (ReportFiling("2025-12-10", "10-Q", "Q4"),)
+        reading, c = run(reports=ReportsFact(FactState.AVAILABLE, rows, "测试财报底账"))
+        recent = [e for e in c["schedule"] if e["status"] == "recent"]
+        self.assertEqual([(e["date"], e["when"]) for e in recent], [("2026-12-09", "推算日已过 4 天，可能已发布、本地尚未收录")])
+        self.assertFalse(any("天后" in e["when"] and e["date"] < "2026-12-13" for e in c["schedule"]))
+        self.assertTrue(all("2026-12-09" not in x for h in c["horizons"] for x in h["checkpoints"]))
+        self.assertIn("推算约在 2026-12-09，可能已发布、本地尚未收录", reading.verdict_text)
+        self.assertIn("下一个验证点是年报", reading.verdict_text)
 
     def test_collected_report_is_not_overdue(self):
         rows = LAST_YEAR.items + (ReportFiling("2026-11-20", "10-Q", "Q3"),)
         _, c = run(reports=ReportsFact(FactState.AVAILABLE, rows, "测试财报底账"))
-        self.assertEqual(c["overdue"], [])
+        self.assertEqual([e for e in c["schedule"] if e["status"] == "overdue"], [])
         self.assertEqual(c["doubts"], [])
+
+    def test_flat_prices_are_missing_input_not_a_crash(self):
+        flat = BarsFact(state=FactState.AVAILABLE, as_of="2026-12-11", source="测试日线",
+                        bars=tuple(Bar(f"2026-01-{i:03d}", 100.0, 100.0, 100.0, 100.0, 1000.0) for i in range(260)))
+        reading, _ = run(bars=flat)
+        self.assertEqual(reading.state, ReadingState.MISSING_INPUT)
+        self.assertIn("收盘价一直没变", reading.missing[0])
+
+    def test_stale_quote_and_bars_are_flagged(self):
+        stale_quote = QuoteFact(FactState.STALE, price=100.0, as_of="2026-12-01", label="测试", source="测试行情")
+        reading, _ = run(quote=stale_quote, bars=replace(swinging_bars(), state=FactState.STALE, as_of="2026-12-01"))
+        self.assertIn("行情已过期", reading.caveat)
+        self.assertIn("日线只到 2026-12-01", reading.caveat)
 
     def test_doubts_for_old_statements_and_far_gap(self):
         base = trunk.make_pack().valuation
@@ -123,7 +154,7 @@ class ConvergenceReadingTests(unittest.TestCase):
         no_val, _ = run(valuation=replace(trunk.make_pack().valuation, state=FactState.MISSING, blocked_reason="官方财报"))
         self.assertEqual(no_val.missing, ("官方财报",))
         _, no_reports = run(reports=ReportsFact(FactState.MISSING))
-        self.assertEqual((no_reports["overdue"], no_reports["upcoming"]), ([], []))
+        self.assertEqual((no_reports["schedule"], no_reports["schedule_note"]), ([], NO_SCHEDULE_NOTE))
 
     def test_horizons_must_run_short_to_long(self):
         raw = json.loads(RULES_PATH.read_text(encoding="utf-8"))

@@ -15,7 +15,9 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
-from financial_core.engines.company_facts_normalizer import NormalizedCompanyFacts, build_normalized_company_facts
+from financial_core.engines.company_facts_normalizer import (
+    NormalizedCompanyFacts, build_normalized_company_facts, registered_us_split_terms,
+)
 from financial_core.engines.event_radar.source_registry import load_registry
 from financial_core.engines.industry_taxonomy_bridge import IndustryTaxonomyBridge
 from financial_core.engines.knowledge_repository import KnowledgeRepository
@@ -194,32 +196,53 @@ def _valuation(svc: Any, ticker: str, market: str, quotes_map: Dict[str, Any], a
 
 
 PERIODIC_FORMS = ("10-Q", "10-K", "20-F", "40-F")  # 定期财报；修订版（/A）与临时报告不算
-# 每股股息只读美国公司年报（10-K）里以美元计的记录；境外公司存托凭证的股息口径与股价不一定对得上，不读
-DIVIDEND_CONCEPTS = ("CommonStockDividendsPerShareDeclared", "CommonStockDividendsPerShareCashPaid")
+# 每股股息只读美国公司季报、年报（10-Q、10-K）里以美元计的记录；境外公司存托凭证的股息口径与股价不一定对得上，不读
+DIVIDEND_FORMS = ("10-Q", "10-K")
+DIVIDEND_CONCEPTS = ("CommonStockDividendsPerShareDeclared", "CommonStockDividendsPerShareCashPaid")  # 同一期间两者都有时取“宣派”
+QUARTER_PERIOD_DAYS = (75, 120)  # 一个季度的期间长度（日历日；含 16 周的长季度）
 ANNUAL_PERIOD_DAYS = (330, 380)  # 一个完整财年的期间长度（日历日）
 _FILINGS_CACHE: Dict[Tuple[str, int], Tuple[ReportsFact, DividendFact]] = {}
 
 
-def _annual_dividend(gaap: Dict[str, Any], source: str) -> DividendFact:
-    """最近一个完整财年的每股股息：两个股息科目里期间约一年、截止日最新的一条。"""
-    annual = []
+def _dividend_fact(gaap: Dict[str, Any], ticker: str, source: str) -> DividendFact:
+    """最近一个季度与最近一个完整财年的每股股息。
+
+    同一期间取最近一次申报的数字——公司拆股后，新财报会把往期数字改成拆股后口径；
+    登记过的拆股（与估值股数共用一份登记表）在这次申报之后才生效的，按比例换成拆股后口径。
+    """
+    latest: Dict[Tuple[str, str], Tuple[str, float]] = {}
     for name in DIVIDEND_CONCEPTS:
         for r in ((gaap.get(name) or {}).get("units") or {}).get("USD/shares") or ():
-            if r.get("form") != "10-K" or not (r.get("start") and r.get("end")) or isinstance(r.get("val"), bool) \
-                    or not isinstance(r.get("val"), (int, float)):
+            val = r.get("val")
+            if r.get("form") not in DIVIDEND_FORMS or not (r.get("start") and r.get("end") and r.get("filed")) \
+                    or isinstance(val, bool) or not isinstance(val, (int, float)):
                 continue
-            length = (date.fromisoformat(r["end"]) - date.fromisoformat(r["start"])).days
-            if ANNUAL_PERIOD_DAYS[0] <= length <= ANNUAL_PERIOD_DAYS[1]:
-                annual.append((r["end"], r.get("filed") or "", float(r["val"])))
-    if not annual:
+            period = (r["start"], r["end"])
+            if period not in latest or r["filed"] > latest[period][0]:
+                latest[period] = (r["filed"], float(val))
+    split = registered_us_split_terms(ticker)
+
+    def newest(days: Tuple[int, int]) -> Tuple[Optional[str], Optional[float], str]:
+        rows = [(end, filed, val) for (start, end), (filed, val) in latest.items()
+                if days[0] <= (date.fromisoformat(end) - date.fromisoformat(start)).days <= days[1]]
+        if not rows:
+            return None, None, ""
+        end, filed, val = max(rows)
+        if split and filed < split[1]:
+            return end, val / split[0], f"{split[1]} 起 {split[0]:g} 拆 1，拆股前申报的每股股息已按比例换成拆股后口径"
+        return end, val, ""
+
+    quarter_end, quarter, quarter_note = newest(QUARTER_PERIOD_DAYS)
+    year_end, year, year_note = newest(ANNUAL_PERIOD_DAYS)
+    if quarter is None and year is None:
         return DividendFact(FactState.MISSING, source=source)
-    end, _, per_share = max(annual)
-    return DividendFact(FactState.AVAILABLE, per_share, end, source)
+    return DividendFact(FactState.AVAILABLE, quarter_per_share=quarter, quarter_end=quarter_end, year_per_share=year,
+                        year_end=year_end, split_note=quarter_note or year_note, source=source)
 
 
 def _filing_facts(data_dir: Path, ticker: str) -> Tuple[ReportsFact, DividendFact]:
     """官方财报底账里的两样东西：历次定期财报的申报日（各科目申报记录去重后的申报日、表格、财年期别），
-    以及最近一个完整财年的每股股息。按文件修改时间缓存。"""
+    以及最近一季与最近一个完整财年的每股股息。按文件修改时间缓存。"""
     cik = sec_ticker_cik(data_dir).get(ticker)
     path = data_dir / "official_filings" / "sec" / f"CIK{cik:010d}.json" if cik is not None else None
     try:
@@ -239,7 +262,7 @@ def _filing_facts(data_dir: Path, ticker: str) -> Tuple[ReportsFact, DividendFac
         items = tuple(ReportFiling(filed, form, period) for filed, form, period in sorted(seen))
         source = f"美国证监会官方财报底账（CIK {cik}）"
         _FILINGS_CACHE[key] = (ReportsFact(FactState.AVAILABLE if items else FactState.MISSING, items, source),
-                               _annual_dividend(facts.get("us-gaap") or {}, source))
+                               _dividend_fact(facts.get("us-gaap") or {}, ticker, source))
     return _FILINGS_CACHE[key]
 
 

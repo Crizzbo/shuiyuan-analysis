@@ -100,7 +100,7 @@ class AmericanOptionTreeEngine:
         american_price = max(intrinsic, richardson_price)
 
         # 3. 计算纯欧式对照价格以剥离美式提前行权溢价
-        european_price = self._price_european_black_scholes(
+        european_price = self.price_european_black_scholes(
             spot, strike, expiry, r, q, sigma, is_call
         )
         early_exercise_premium = max(0.0, american_price - european_price)
@@ -217,7 +217,7 @@ class AmericanOptionTreeEngine:
         return values[0], early_exercise_occurred, max_early_exercise_premium, u, d, p
 
     @staticmethod
-    def _price_european_black_scholes(
+    def price_european_black_scholes(
         spot: float,
         strike: float,
         expiry: float,
@@ -226,7 +226,7 @@ class AmericanOptionTreeEngine:
         sigma: float,
         is_call: bool,
     ) -> float:
-        """BSM 欧式基准解析解 (私有辅助方法)."""
+        """BSM 欧式解析解（含连续股息率）；欧式期权的唯一定价实现，二叉树的对照基准也用它."""
         d1 = (math.log(spot / strike) + (r - q + 0.5 * sigma * sigma) * expiry) / (
             sigma * math.sqrt(expiry)
         )
@@ -270,7 +270,7 @@ class AmericanOptionTreeEngine:
             p_n = (math.exp(-lam_prime * expiry) * math.pow(lam_prime * expiry, n)) / math.factorial(n)
             sigma_n = math.sqrt(sigma * sigma + n * jump_vol_safe * jump_vol_safe / expiry)
             r_n = r - lam_safe * safe_jump + n * math.log(1.0 + safe_jump) / expiry
-            bs_n = cls._price_european_black_scholes(spot, strike, expiry, r_n, q, sigma_n, is_call)
+            bs_n = cls.price_european_black_scholes(spot, strike, expiry, r_n, q, sigma_n, is_call)
             jump_price += p_n * bs_n
 
         return max(intrinsic, jump_price + early_exercise_premium)

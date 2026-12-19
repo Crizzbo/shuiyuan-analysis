@@ -221,11 +221,18 @@ class ReportsFact:
 
 @dataclass(frozen=True)
 class DividendFact:
-    """最近一个完整财年的每股股息（官方财报底账，年报里以美元计的记录）；没有可用记录时 state 为 MISSING。"""
+    """官方财报底账里的每股股息（美国公司 10-K、10-Q 里以美元计的记录）；没有可用记录时 state 为 MISSING。
+
+    同一期间取最近一次申报的数字：公司拆股后，新财报会把往期数字改成拆股后口径。
+    登记过的拆股在申报之后才生效的，取数边界已按比例换算，并在 split_note 里说明。
+    """
 
     state: FactState
-    per_share: Optional[float] = None
-    period_end: Optional[str] = None  # 该财年的截止日
+    quarter_per_share: Optional[float] = None  # 最近一个季度（约 3 个月）的每股股息
+    quarter_end: Optional[str] = None
+    year_per_share: Optional[float] = None     # 最近一个完整财年报的每股股息（可能含特别股息，也有公司报的是每季派息额）
+    year_end: Optional[str] = None
+    split_note: str = ""
     source: str = ""
 
 

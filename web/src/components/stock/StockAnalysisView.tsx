@@ -7,6 +7,7 @@ import { trendText } from '../../utils/marketTone'
 import { ProspectusSummaryTable } from '../analytics/ProspectusSummaryTable'
 import { MISSING_VALUE, formatChineseAmount, formatChineseMoney, formatMoney, formatNumber, formatPct } from '../../utils/format'
 import { OptionCheckCard } from './OptionCheckCard'
+import { DoubtsBox, ReportDateList } from './ReportDates'
 import { FACT_TONE, STANCE_TONE, VERDICT_TONE, chip } from './tones'
 
 // 个股分析新版页面：只显示 /api/stock/analysis 给出的事实、读数与结论。
@@ -150,33 +151,10 @@ function ConvergenceTimeline({ c, data }: { c: StockConvergence; data: StockAnal
   return (
     <div className="space-y-3">
       {c.cause && <p><span className="font-semibold text-[var(--text-primary)]">差距从哪来：</span>{c.cause}</p>}
-      {c.doubts.length > 0 && (
-        <div className={`rounded-lg border px-3 py-2 ${VERDICT_TONE.WATCH}`}>
-          <div className="font-semibold">估值可信度低，先核对再看时间</div>
-          <ul className="list-disc pl-5 space-y-0.5">{c.doubts.map((d) => <li key={d}>{d}</li>)}</ul>
-        </div>
-      )}
+      <DoubtsBox title={c.doubts_title} doubts={c.doubts} />
       <div>
         <div className="font-semibold text-[var(--text-primary)] mb-1">哪天能验证</div>
-        {c.overdue.length + c.upcoming.length === 0 && <p>本地的财报申报记录不足一年，推算不出下次财报日</p>}
-        <ul className="space-y-1">
-          {c.overdue.map((o) => (
-            <li key={o.date} className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <span className="tabular-nums">{o.date}</span>
-              <span className="font-medium text-[var(--text-primary)]">{o.label}</span>
-              <span className={`${chip} ${VERDICT_TONE.WATCH}`}>应已发布，本地未收录</span>
-              <span className="text-xs text-[var(--text-muted)]">{o.basis}</span>
-            </li>
-          ))}
-          {c.upcoming.map((u) => (
-            <li key={u.date} className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <span className="tabular-nums">{u.date}</span>
-              <span className="font-medium text-[var(--text-primary)]">{u.label}</span>
-              <span className={`${chip} ${FACT_TONE.MISSING}`}>估计 · {formatNumber(u.days_from_now)} 天后</span>
-              <span className="text-xs text-[var(--text-muted)]">{u.basis}</span>
-            </li>
-          ))}
-        </ul>
+        <ReportDateList dates={c.schedule} note={c.schedule_note} />
       </div>
       <div className="overflow-x-auto">
         <table className="min-w-full text-[13px] border-collapse">
@@ -199,7 +177,7 @@ function ConvergenceTimeline({ c, data }: { c: StockConvergence; data: StockAnal
                 <td className={`${cell} tabular-nums whitespace-nowrap`}>{h.until}</td>
                 {h.chances.map((x) => (
                   <td key={x.label} className={`${cell} font-semibold tabular-nums text-[var(--text-primary)]`}>
-                    {x.chance < 0.005 ? '不到 1%' : formatPct(x.chance * 100, { digits: 0 })}
+                    {x.text}
                   </td>
                 ))}
                 <td className={cell}>{h.checkpoints.length ? h.checkpoints.join('、') : MISSING_VALUE}</td>

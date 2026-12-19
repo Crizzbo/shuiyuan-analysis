@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""核算一张期权合约：条款校验、从权利金反推波动、盈亏平衡、到期前的验证点、情景赚亏、股息读取。
+"""核算一张期权合约：条款校验、从权利金反推波动（美式二叉树、欧式解析式）、盈亏平衡、到期前的验证点、情景赚亏、
+股息口径（按季折算、与财年口径核对、拆股换算）与股息读取。
 
 全部用手工构造的事实包与临时目录，不读真实行情、不联网。
 """
@@ -13,6 +14,7 @@ import sys
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -24,6 +26,7 @@ from financial_core.stock_analysis import (  # noqa: E402
     DividendFact, FactState, OptionCheckError, OptionContract, QuoteFact, check_option, load_rules, parse_rules,
 )
 from financial_core.stock_analysis.models import finish_beyond_chance, solve_increasing  # noqa: E402
+from financial_core.engines.american_option_tree_engine import AmericanOptionTreeEngine  # noqa: E402
 from financial_core.stock_analysis.option_check import option_price  # noqa: E402
 from financial_core.stock_analysis.rules import RULES_PATH  # noqa: E402
 from financial_reporting.stock_analysis import fact_pack_builder, parse_option_contract  # noqa: E402
@@ -52,6 +55,12 @@ class MathTests(unittest.TestCase):
     def test_solve_increasing(self):
         self.assertAlmostEqual(solve_increasing(lambda x: x ** 3, 27.0, 0.0, 10.0, 1e-6), 3.0, places=5)
 
+    def test_european_uses_the_formula_without_a_tree(self):
+        args = (100.0, 110.0, 0.5, 0.04, 0.01, 0.3)
+        formula = AmericanOptionTreeEngine.price_european_black_scholes(*args, True)
+        with mock.patch.object(AmericanOptionTreeEngine, "price_crr_tree", side_effect=AssertionError("欧式不该建树")):
+            self.assertEqual(option_price(True, 100.0, 110.0, 0.5, 0.04, 0.01, 0.3, False, 100), formula)
+
     def test_implied_volatility_round_trip(self):
         # 用已知波动算出权利金，再从权利金反推，应回到同一个波动（美式认沽含提前行权）
         for kind, strike in (("call", 110.0), ("put", 95.0)):
@@ -67,21 +76,37 @@ class ContractCheckTests(unittest.TestCase):
         self.assertAlmostEqual(r["breakeven"]["move"], 0.15)
         self.assertEqual(r["contract"]["days"], 90)
         self.assertEqual(r["intrinsic"], 0.0)
-        self.assertEqual([c["date"] for c in r["checkpoints"]], ["2027-02-24"])  # 只列到期前的
-        self.assertEqual(r["next_after_expiry"]["date"], "2027-05-19")
+        # 应已发布的第三季报照样列出；今后的只列到期前的
+        self.assertEqual([(d["date"], d["status"]) for d in r["report_dates"]], [("2026-11-18", "overdue"), ("2027-02-24", "upcoming")])
+        self.assertEqual(r["dates_note"], "")
+        self.assertEqual(r["breakeven"]["note"], "股价要高于它才赚")
+        self.assertEqual(r["doubts_title"], "估值可信度低，情景赚亏先当参考")
         self.assertEqual([(s["label"], s["payoff"]) for s in r["scenarios"]],
                          [("股价不变（现价）", -5.0), ("保守情景价", -5.0), ("中性情景价", 5.0), ("乐观情景价", 45.0)])
         self.assertEqual(r["scenarios"][-1]["multiple"], 9.0)
         self.assertEqual(len(r["chances"]), 3)
         self.assertTrue(all(c["implied"] is not None and c["historical"] is not None for c in r["chances"]))
+        self.assertTrue(all(c["implied_text"].endswith("%") for c in r["chances"]))
         self.assertIn("盈亏平衡价 $115.00，股价要涨 15.0%", r["summary"])
         self.assertIn("到期前有 1 次财报（年报约 2027-02-24）", r["summary"])
         self.assertTrue(any("前收盘基准 · 2026-12-11" in n for n in r["notes"]))
         self.assertTrue(any("第三季报约在 2026-11-18" in d for d in r["doubts"]))
 
+    def test_no_report_before_expiry_and_recent_date(self):
+        short = check(expiry="2027-01-12")
+        self.assertEqual(short["dates_note"], "到期前没有财报；到期后第一次是年报，约 2027-02-24")
+        self.assertIn("到期前没有财报，下一次是年报", short["summary"])
+        # 推算日刚过、可能已发布的不算到期前的验证点
+        rows = conv.LAST_YEAR.items + (conv.ReportFiling("2025-12-10", "10-Q", "Q4"),)
+        recent = check(reports=conv.ReportsFact(FactState.AVAILABLE, rows, "测试财报底账"))
+        self.assertIn(("2026-12-09", "recent"), [(d["date"], d["status"]) for d in recent["report_dates"]])
+        self.assertIn("到期前有 1 次财报（年报约 2027-02-24）", recent["summary"])
+        self.assertIn("推算约在 2026-12-09，可能已发布", recent["summary"])
+
     def test_put_side(self):
         r = check(kind="put", strike=95.0, premium=4.0)
         self.assertEqual(r["breakeven"]["price"], 91.0)
+        self.assertEqual(r["breakeven"]["note"], "股价要低于它才赚")
         self.assertIn("股价要跌 9.0%", r["summary"])
         self.assertTrue(r["chances"][0]["label"].startswith("到期时股价低于盈亏平衡价"))
         self.assertEqual(r["scenarios"][1]["payoff"], 11.0)  # 保守情景价 80：95 − 80 − 4
@@ -91,6 +116,7 @@ class ContractCheckTests(unittest.TestCase):
         self.assertIsNone(r["volatility"]["implied"])
         self.assertIn("权利金低于立即行权的价值 $20.00", r["volatility"]["implied_note"])
         self.assertIsNone(r["chances"][0]["implied"])
+        self.assertIsNone(r["chances"][0]["implied_text"])
         self.assertIsNotNone(r["chances"][0]["historical"])
         self.assertIn("现价已越过盈亏平衡价", r["summary"])
         self.assertIn("（按过去一年的波动）", r["summary"])
@@ -115,19 +141,45 @@ class ContractCheckTests(unittest.TestCase):
             check(expiry="2030-12-31")
 
     def test_dividend_yield_and_staleness(self):
-        paying = check(dividend=DividendFact(FactState.AVAILABLE, 3.0, "2026-09-30", "测试财报底账"))
-        self.assertTrue(any("年股息率约 3.00%" in n for n in paying["notes"]))
+        paying = check(dividend=DividendFact(FactState.AVAILABLE, quarter_per_share=0.75, quarter_end="2026-09-30"))
+        self.assertTrue(any("最近一季（截至 2026-09-30）每股 0.75 的 4 倍折算，年股息率约 3.00%" in n for n in paying["notes"]))
         # 分红会压低认购的理论价：同样的权利金，反推出的波动更高
         self.assertGreater(paying["volatility"]["implied"], check()["volatility"]["implied"])
-        stale = check(dividend=DividendFact(FactState.AVAILABLE, 3.0, "2024-12-31", "测试财报底账"))
+        stale = check(dividend=DividendFact(FactState.AVAILABLE, quarter_per_share=0.75, quarter_end="2024-12-31"))
         self.assertTrue(any("按已停止分红计算" in n for n in stale["notes"]))
         self.assertTrue(any("按不分红计算" in n for n in check()["notes"]))
+        yearly = check(dividend=DividendFact(FactState.AVAILABLE, year_per_share=2.0, year_end="2025-12-31"))
+        self.assertTrue(any("截至 2025-12-31 的财年每股 2（没有季度记录）" in n for n in yearly["notes"]))
+
+    def test_year_figure_far_from_quarter_is_shown_not_hidden(self):
+        # 拆股后季度已是新口径（0.42 的 4 倍），财年还是拆股前的 9.6：照常按季折算，另把财年口径写出来
+        r = check(dividend=DividendFact(FactState.AVAILABLE, quarter_per_share=0.42, quarter_end="2026-09-30",
+                                        year_per_share=9.6, year_end="2025-12-31"))
+        self.assertTrue(any("年股息率约 1.68%" in n for n in r["notes"]))
+        self.assertTrue(any("财年报的每股股息是 9.6（按它算年股息率约 9.60%）" in n for n in r["notes"]))
+        close = check(dividend=DividendFact(FactState.AVAILABLE, quarter_per_share=0.53, quarter_end="2026-09-30",
+                                            year_per_share=2.04, year_end="2025-12-31"))
+        self.assertFalse(any("财年报的每股股息是" in n for n in close["notes"]))
+
+    def test_absurd_dividend_yield_is_refused(self):
+        with self.assertRaisesRegex(OptionCheckError, "高得不正常"):
+            check(spot=1.0, dividend=DividendFact(FactState.AVAILABLE, quarter_per_share=0.75, quarter_end="2026-09-30"))
 
     def test_european_outside_us(self):
         identity = replace(trunk.make_pack().identity, market="JP", currency="JPY")
         r = check(identity=identity)
         self.assertTrue(r["model"].startswith("欧式"))
         self.assertIn("¥115.00", r["summary"])
+
+    def test_deep_in_the_money_european_put_below_exercise_value_is_fair(self):
+        # 欧式不能提前行权：利率为正时，深度价内认沽的合理价本来就低于立即行权的价值（150 − 100 = 50）
+        identity = replace(trunk.make_pack().identity, market="JP", currency="JPY")
+        expiry, years = "2028-11-12", 700 / 365
+        premium = option_price(False, 100.0, 150.0, years, 0.04, 0.0, 0.2, False, RULES.option_check["tree_steps"])
+        self.assertLess(premium, 50.0)
+        r = check(kind="put", strike=150.0, expiry=expiry, premium=premium, identity=identity)
+        self.assertEqual(r["volatility"]["implied_note"], "")
+        self.assertAlmostEqual(r["volatility"]["implied"], 0.2, places=3)
 
 
 class BoundaryTests(unittest.TestCase):
@@ -145,30 +197,48 @@ class BoundaryTests(unittest.TestCase):
 
     def test_rules_reject_bad_settings(self):
         raw = json.loads(RULES_PATH.read_text(encoding="utf-8"))
-        for key, value in (("tree_steps", 5000), ("volatility_bounds", [5.0, 0.01]), ("max_days", 0)):
+        for key, value in (("tree_steps", 5000), ("volatility_bounds", [5.0, 0.01]), ("max_days", 0),
+                           ("dividend_mismatch_ratio", 1.0), ("dividend_yield_max", 1.5)):
             broken = copy.deepcopy(raw)
             broken["option_check"][key] = value
             with self.assertRaises(ValueError):
                 parse_rules(broken)
 
-    def test_reads_latest_annual_dividend(self):
-        root = project_temp(self, "dividend-")
+    def _dividend_facts(self, prefix: str):
+        root = project_temp(self, prefix)
         (root / "universe").mkdir(parents=True)
         (root / "official_filings" / "sec").mkdir(parents=True)
         (root / "universe" / "sec_company_tickers.json").write_text(
             json.dumps({"0": {"cik_str": 7, "ticker": "DIVI", "title": "DIVI CORP"}}), encoding="utf-8")
+        q = {"form": "10-Q", "fp": "Q2"}
         declared = [{"start": "2024-01-01", "end": "2024-12-31", "val": 1.8, "form": "10-K", "filed": "2025-02-10", "fp": "FY"},
-                    {"start": "2025-10-01", "end": "2025-12-31", "val": 0.5, "form": "10-K", "filed": "2026-02-10", "fp": "FY"}]
+                    {"start": "2026-04-01", "end": "2026-06-30", "val": 1.0, "filed": "2026-08-01", **q},
+                    {"start": "2026-04-01", "end": "2026-06-30", "val": 0.5, "filed": "2026-11-01", **q},   # 新财报改写的往期口径
+                    {"start": "2026-07-01", "end": "2026-09-30", "val": 0.55, "filed": "2026-11-01", **q},
+                    {"start": "2026-01-01", "end": "2026-09-30", "val": 1.6, "filed": "2026-11-01", **q}]   # 年初至今，不算季度
         paid = [{"start": "2025-01-01", "end": "2025-12-31", "val": 2.0, "form": "10-K", "filed": "2026-02-10", "fp": "FY"},
-                {"start": "2025-01-01", "end": "2025-12-31", "val": 9.9, "form": "10-K/A", "filed": "2026-03-01", "fp": "FY"}]
+                {"start": "2025-01-01", "end": "2025-12-31", "val": 9.9, "form": "10-K/A", "filed": "2026-03-01", "fp": "FY"},
+                {"start": "2026-07-01", "end": "2026-09-30", "val": 0.6, "filed": "2026-11-01", **q}]    # 同期同次申报优先“宣派”
         facts = {"facts": {"us-gaap": {
             "CommonStockDividendsPerShareDeclared": {"units": {"USD/shares": declared}},
             "CommonStockDividendsPerShareCashPaid": {"units": {"USD/shares": paid}}}}}
         (root / "official_filings" / "sec" / "CIK0000000007.json").write_text(json.dumps(facts), encoding="utf-8")
-        reports, dividend = fact_pack_builder._filing_facts(root, "DIVI")
-        self.assertEqual((dividend.state, dividend.per_share, dividend.period_end), (FactState.AVAILABLE, 2.0, "2025-12-31"))
-        self.assertEqual([r.form for r in reports.items], ["10-K", "10-K"])
-        self.assertTrue(math.isclose(dividend.per_share, 2.0))
+        return fact_pack_builder._filing_facts(root, "DIVI")
+
+    def test_reads_latest_quarter_and_year_dividend(self):
+        with mock.patch.object(fact_pack_builder, "registered_us_split_terms", return_value=None):
+            reports, dividend = self._dividend_facts("dividend-")
+        self.assertEqual((dividend.state, dividend.quarter_per_share, dividend.quarter_end), (FactState.AVAILABLE, 0.55, "2026-09-30"))
+        self.assertEqual((dividend.year_per_share, dividend.year_end, dividend.split_note), (2.0, "2025-12-31", ""))
+        self.assertEqual([r.form for r in reports.items], ["10-K", "10-K", "10-Q", "10-Q"])  # 两次季报申报各算一次
+
+    def test_registered_split_after_a_filing_is_converted(self):
+        # 2026-10-15 起 2 拆 1：之前申报的财年数字换成拆股后口径，之后申报的季度数字本来就是新口径
+        with mock.patch.object(fact_pack_builder, "registered_us_split_terms", return_value=(2.0, "2026-10-15", 1e12)):
+            _, dividend = self._dividend_facts("dividend-split-")
+        self.assertEqual(dividend.quarter_per_share, 0.55)
+        self.assertTrue(math.isclose(dividend.year_per_share, 1.0))
+        self.assertIn("2026-10-15 起 2 拆 1", dividend.split_note)
 
 
 if __name__ == "__main__":

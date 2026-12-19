@@ -499,22 +499,35 @@ def implied_growth(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Readin
 # ---------------------------------------------------------------- 回到合理价要多久
 
 def chance_text(chance: float) -> str:
-    """机会的写法：四舍五入后是 0 的写“不到 1%”，不写成 0%（机会很小，但不是没有）。"""
+    """机会的写法：四舍五入后是 0 的写“不到 1%”，不写成 0%（机会很小，但不是没有）。页面直接显示这段文字。"""
     return "不到 1%" if chance < 0.005 else percent(chance, 0)
+
+
+def about_chance(chance: float) -> str:
+    """句子里的机会：“约 30%”或“不到 1%”。"""
+    return chance_text(chance) if chance < 0.005 else f"约 {chance_text(chance)}"
 
 
 CHANCE_CAVEAT = ("碰到的机会只按过去一年的涨跌幅度计算，不含涨跌方向的判断；"
                  "系统还没有历史样本核对这些机会准不准，只作参考")
+NO_SCHEDULE_NOTE = "本地的财报申报记录不足一年，推算不出下次财报日"
 
 
-def report_schedule(reports: ReportsFact, today: date, cfg: dict) -> Tuple[List[dict], List[dict]]:
-    """按去年同季的申报日推算下几期财报：返回（推算日已过、本地仍未收录的，今后的）。
+def days_text(days: int) -> str:
+    return "今天" if days == 0 else f"{days} 天后"
+
+
+def report_schedule(reports: ReportsFact, today: date, cfg: dict) -> List[dict]:
+    """按去年同季的申报日推算下几期财报，按日期排好；每条带状态（status）与页面上的时间说法（when）：
+    overdue  推算日已过宽限期、本地仍未收录——估值没反映这份财报；
+    recent   推算日已过、还在宽限期内——可能已发布、本地尚未收录，不算今后的验证点；
+    upcoming 今天及以后（估计）。
 
     每次申报日加 364 天（同一星期几）即下一年同季的大致日子；只看最近一次申报往前一年多的记录，
     推算日要比本地最近一次申报晚 report_new_after_days 天，才算还没收录的新一期。
     """
     if not reports.items:
-        return [], []
+        return []
     filed = [(date.fromisoformat(r.filed), r) for r in reports.items]
     latest = max(d for d, _ in filed)
     names = cfg["fiscal_periods"]
@@ -525,18 +538,31 @@ def report_schedule(reports: ReportsFact, today: date, cfg: dict) -> Tuple[List[
             expected[guess] = {"date": guess.isoformat(), "label": names.get(r.fiscal_period, r.form),
                                "basis": f"按去年 {r.filed} 的申报日推算"}
     grace = today - timedelta(days=int(cfg["report_overdue_grace_days"]))
-    overdue = [expected[d] for d in sorted(expected) if d < grace]
-    upcoming = [{**expected[d], "days_from_now": (d - today).days} for d in sorted(expected) if d >= grace]
-    return overdue, upcoming
+    schedule = []
+    for day in sorted(expected):
+        days = (day - today).days
+        if day < grace:
+            status, when = "overdue", "应已发布，本地未收录"
+        elif day < today:
+            status, when = "recent", f"推算日已过 {-days} 天，可能已发布、本地尚未收录"
+        else:
+            status, when = "upcoming", f"估计 · {days_text(days)}"
+        schedule.append({**expected[day], "status": status, "when": when})
+    return schedule
 
 
-def valuation_doubts(pack: FactPack, price: float, today: date, overdue: List[dict], cfg: dict) -> List[str]:
+def recent_report_parts(schedule: List[dict]) -> List[str]:
+    """结论句里推算日刚过、可能已发布的财报（不算今后的验证点，但读者要知道）。"""
+    return [f"{e['label']}推算约在 {e['date']}，可能已发布、本地尚未收录" for e in schedule if e["status"] == "recent"]
+
+
+def valuation_doubts(pack: FactPack, price: float, today: date, schedule: List[dict], cfg: dict) -> List[str]:
     """估值本身可能不可靠的原因：财报太旧、应已发布的财报没收录、股价远在三种情景区间之外。"""
     val, doubts = pack.valuation, []
     period_end = val.period_end or pack.statements.period_end
     if period_end and (today - date.fromisoformat(period_end[:10])).days > cfg["statement_stale_days"]:
         doubts.append(f"估值用的是截至 {period_end[:10]} 的财报，距今 {(today - date.fromisoformat(period_end[:10])).days} 天，可能没反映最近的经营变化")
-    for item in overdue:
+    for item in (e for e in schedule if e["status"] == "overdue"):
         doubts.append(f"按往年节奏，{item['label']}约在 {item['date']} 发布，本地财报还没有收录；估值和下面的时间都没反映这份财报")
     ratio = max(price / val.high, val.low / price)
     if ratio > cfg["gap_doubt_ratio"]:
@@ -557,6 +583,8 @@ def value_convergence(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Rea
     vol = realized_volatility([b.close for b in pack.bars.bars], window, rules.thresholds["trading_days_per_year"])
     if vol is None:
         return missing(rule, [f"至少 {window + 1} 个交易日的日线"])
+    if vol <= 0:
+        return missing(rule, [f"有涨跌的日线（最近 {window} 个交易日收盘价一直没变，算不出波动）"])
 
     price, today = pack.quote.price, date.fromisoformat(pack.generated_at[:10])
     gap = val.base / price - 1.0
@@ -566,31 +594,37 @@ def value_convergence(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Rea
         targets.insert(0, ("保守情景价", val.low))
     elif price > val.high:
         targets.insert(0, ("乐观情景价", val.high))
-    overdue, upcoming = report_schedule(pack.reports, today, cfg)
+    schedule = report_schedule(pack.reports, today, cfg)
     horizons = []
     for days in cfg["horizons_days"]:
         until = today + timedelta(days=days)
+        chances = [(label, touch_chance(price, target, vol, days)) for label, target in targets]
         horizons.append({
             "days": days, "until": until.isoformat(),
-            "chances": [{"label": label, "chance": touch_chance(price, target, vol, days)} for label, target in targets],
-            "checkpoints": [f"{c['label']}（约 {c['date']}）" for c in upcoming if c["date"] <= until.isoformat()],
+            "chances": [{"label": label, "chance": c, "text": chance_text(c)} for label, c in chances],
+            "checkpoints": [f"{e['label']}（约 {e['date']}）" for e in schedule
+                            if e["status"] == "upcoming" and e["date"] <= until.isoformat()],
         })
-    doubts = valuation_doubts(pack, price, today, overdue, cfg)
+    doubts = valuation_doubts(pack, price, today, schedule, cfg)
 
     move = "涨" if gap >= 0 else "跌"
     nearest = next((h for h in horizons if h["days"] >= 90), horizons[-1])
-    parts = [f"现价要{move} {percent(abs(gap))} 才到中性情景价"]
-    if upcoming:
-        parts.append(f"下一个验证点是{upcoming[0]['label']}，约 {upcoming[0]['date']}（{upcoming[0]['days_from_now']} 天后）")
-    parts.append(f"{nearest['days']} 天内碰到中性情景价的机会{'' if nearest['chances'][-1]['chance'] < 0.005 else '约 '}{chance_text(nearest['chances'][-1]['chance'])}")
+    parts = [f"现价要{move} {percent(abs(gap))} 才到中性情景价", *recent_report_parts(schedule)]
+    nxt = next((e for e in schedule if e["status"] == "upcoming"), None)
+    if nxt:
+        parts.append(f"下一个验证点是{nxt['label']}，约 {nxt['date']}（{days_text((date.fromisoformat(nxt['date']) - today).days)}）")
+    parts.append(f"{nearest['days']} 天内碰到中性情景价的机会{about_chance(nearest['chances'][-1]['chance'])}")
     verdict_text = ("估值可信度低（见展开）；" if doubts else "") + "；".join(parts)
     detail = {"convergence": {
         "direction": "up" if gap >= 0 else "down", "price": price, "volatility": vol, "volatility_window": window,
         "targets": [{"label": label, "price": target, "move": target / price - 1.0} for label, target in targets],
-        "cause": val.implied_growth_note, "doubts": doubts, "overdue": overdue, "upcoming": upcoming, "horizons": horizons,
+        "cause": val.implied_growth_note, "doubts": doubts, "doubts_title": "估值可信度低，先核对再看时间",
+        "schedule": schedule, "schedule_note": "" if schedule else NO_SCHEDULE_NOTE, "horizons": horizons,
     }}
+    stale = STALE_QUOTE_CAVEAT if pack.quote.state is FactState.STALE else ""
     return computed(
-        pack, rule, gap, Verdict.NONE, verdict_text, as_of=pack.quote.as_of, detail=detail, caveats=[CHANCE_CAVEAT],
+        pack, rule, gap, Verdict.NONE, verdict_text, as_of=pack.quote.as_of, detail=detail,
+        caveats=[stale, _bars_caveat(pack), CHANCE_CAVEAT],
         explanation=(f"差距＝中性情景价相对现价还要涨跌多少；碰到的机会＝假设没有任何新消息，股价按最近 {window} 个交易日的"
                      "涨跌幅度随机波动，期限内至少碰到一次目标价的机会；下次财报日按去年同季的申报日推算，公司官宣前都是估计"),
         inputs=[InputUsed("股价", price, "price", pack.quote.as_of, pack.quote.source),

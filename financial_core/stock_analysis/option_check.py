@@ -4,7 +4,7 @@
 到期时股价落在现价与三种情景价各赚亏多少；另给出不含涨跌方向判断的机会。
 
 只做核算与机会计算，不给买卖建议。美股个股期权按美式（到期前可随时行权）定价，其余市场按欧式。
-定价与提前行权的唯一实现在 engines/american_option_tree_engine.py；机会的模型与“回到合理价要多久”相同。
+定价的唯一实现在 engines/american_option_tree_engine.py（美式二叉树、欧式解析式）；机会的模型与“回到合理价要多久”相同。
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from ..engines.american_option_tree_engine import AmericanOptionTreeEngine, AmericanOptionTreeInput
 from .contracts import FactPack, FactState, OptionContract
 from .models import finish_beyond_chance, realized_volatility, solve_increasing, touch_chance
-from .readings import chance_text, percent, report_schedule, valuation_doubts
+from .readings import NO_SCHEDULE_NOTE, about_chance, chance_text, percent, recent_report_parts, report_schedule, valuation_doubts
 from .rules import RuleBook
 
 KIND_LABELS = {"call": "认购", "put": "认沽"}
@@ -25,6 +25,8 @@ _ENGINE = AmericanOptionTreeEngine()
 CHANCE_NOTE = ("机会按没有涨跌方向的随机波动计算，只说明波动够不够大；"
                "系统还没有历史样本核对这些机会准不准，只作参考")
 SCENARIO_NOTE = "情景价是公司长期价值的测算，不是到期那天的股价预测；股价何时向情景价靠拢，要看验证点前后的事实"
+DOUBTS_TITLE = "估值可信度低，情景赚亏先当参考"
+NO_DIVIDEND_NOTE = "没有可用的每股股息记录，按不分红计算；若这家公司分红，认购反推出的波动会偏低、认沽会偏高"
 
 
 class OptionCheckError(ValueError):
@@ -33,36 +35,63 @@ class OptionCheckError(ValueError):
 
 def option_price(is_call: bool, spot: float, strike: float, years: float, rate: float, dividend_yield: float,
                  volatility: float, american: bool, steps: int) -> float:
-    """按给定波动率算一张合约的每股理论价：美式用二叉树（含提前行权），欧式用解析解。"""
-    out = _ENGINE.price_crr_tree(AmericanOptionTreeInput(
+    """按给定波动率算一张合约的每股理论价：美式用二叉树（含提前行权），欧式直接用解析式，不建树。"""
+    if not american:
+        return AmericanOptionTreeEngine.price_european_black_scholes(spot, strike, years, rate, dividend_yield, volatility, is_call)
+    return _ENGINE.price_crr_tree(AmericanOptionTreeInput(
         spot_price=spot, strike_price=strike, time_to_expiry_years=years, risk_free_rate=rate,
-        implied_vol=volatility, dividend_yield=dividend_yield, is_call=is_call, steps=steps))
-    return out["american_price"] if american else out["european_price"]
+        implied_vol=volatility, dividend_yield=dividend_yield, is_call=is_call, steps=steps))["american_price"]
 
 
 def _money(value: float, currency: str) -> str:
     return f"{CURRENCY_SYMBOLS.get(currency, '')}{value:,.2f}"
 
 
-def _dividend(pack: FactPack, spot: float, today: date, cfg: dict) -> Tuple[float, str]:
-    """年股息率与说明：取最近一个完整财年的每股股息；没有记录或记录太旧时按不分红计算。"""
+def _dividend(pack: FactPack, spot: float, today: date, cfg: dict) -> Tuple[float, List[str]]:
+    """年股息率与说明。按最近一季的每股股息 × 4 折算常规股息（不含特别股息，能看到减派）；没有季度记录时用最近一个财年。
+
+    最近一个财年报的数字与按季折算相差超过 dividend_mismatch_ratio 倍时，照常按季折算，
+    另把财年口径与它对应的股息率写出来请用户核对，不静默二选一。
+    """
     d = pack.dividend
-    if d.state is FactState.MISSING or d.per_share is None or not d.period_end:
-        return 0.0, "没有可用的每股股息记录，按不分红计算；若这家公司分红，认购反推出的波动会偏低、认沽会偏高"
-    age = (today - date.fromisoformat(d.period_end[:10])).days
+    if d.state is FactState.MISSING:
+        return 0.0, [NO_DIVIDEND_NOTE]
+    if d.quarter_per_share is not None:
+        per_share, end = d.quarter_per_share * 4, d.quarter_end
+        basis = f"最近一季（截至 {end}）每股 {d.quarter_per_share:g} 的 4 倍"
+    else:
+        per_share, end = d.year_per_share, d.year_end
+        basis = f"截至 {end} 的财年每股 {per_share:g}（没有季度记录）"
+    age = (today - date.fromisoformat(end[:10])).days
     if age > cfg["dividend_stale_days"]:
-        return 0.0, f"最近一次每股股息记录截至 {d.period_end[:10]}，距今 {age} 天，按已停止分红计算"
-    if d.per_share <= 0:
-        return 0.0, f"截至 {d.period_end[:10]} 的财年没有分红"
-    q = d.per_share / spot
-    return q, f"股息按截至 {d.period_end[:10]} 的财年每股 {d.per_share:g} 折算，年股息率约 {percent(q, 2)}"
+        return 0.0, [f"最近一次每股股息记录截至 {end[:10]}，距今 {age} 天，按已停止分红计算"]
+    q = per_share / spot
+    if q > cfg["dividend_yield_max"]:
+        raise OptionCheckError(f"按股价 {spot:g} 与{basis}折算，年股息率约 {percent(q, 0)}，高得不正常；"
+                               "股价或股息记录有误，无法核算，请核对股价")
+    notes = [f"股息按{basis}折算，年股息率约 {percent(q, 2)}（常规股息，不含特别股息）" if per_share > 0
+             else f"{basis}，按不分红计算"]
+    if d.split_note:
+        notes.append(d.split_note)
+    if d.quarter_per_share is not None and d.year_per_share is not None:
+        small, large = sorted((per_share, d.year_per_share))
+        if large > small * cfg["dividend_mismatch_ratio"]:
+            notes.append(f"截至 {d.year_end} 的财年报的每股股息是 {d.year_per_share:g}（按它算年股息率约 "
+                         f"{percent(d.year_per_share / spot, 2)}），与按季折算差得多：可能含特别股息、期间有减派或拆股，"
+                         "或公司报的是每季派息额；请以公司公告的派息为准")
+    return q, notes
 
 
-def _implied_volatility(price_at, premium: float, intrinsic: float, currency: str, cfg: dict) -> Tuple[Optional[float], str]:
-    """从权利金反推波动；反推不出时给出原因（多半是权利金与股价不是同一时刻，或输入有误）。"""
+def _implied_volatility(price_at, premium: float, exercise_value: Optional[float], currency: str,
+                        cfg: dict) -> Tuple[Optional[float], str]:
+    """从权利金反推波动；反推不出时给出原因（多半是权利金与股价不是同一时刻，或输入有误）。
+
+    exercise_value 只对美式给出：美式随时能行权，权利金不会低于立即行权的价值。欧式不能提前行权，
+    深度价内时合理价本来就可能低于立即行权的价值，下限交给紧随其后的理论下限（按最低波动定价）把关。
+    """
     low, high = cfg["volatility_bounds"]
-    if premium < intrinsic:
-        return None, f"权利金低于立即行权的价值 {_money(intrinsic, currency)}，反推不出波动；请核对权利金和股价是不是同一时刻的"
+    if exercise_value is not None and premium < exercise_value:
+        return None, f"权利金低于立即行权的价值 {_money(exercise_value, currency)}，反推不出波动；请核对权利金和股价是不是同一时刻的"
     floor, ceiling = price_at(low), price_at(high)
     if premium < floor:
         return None, f"权利金低于这张合约的理论下限 {_money(floor, currency)}，反推不出波动；请核对输入"
@@ -98,8 +127,8 @@ def check_option(pack: FactPack, contract: OptionContract, rules: RuleBook) -> D
     else:
         notes.append(f"利率用 10 年期国债收益率 {percent(rate, 2)}（{pack.risk_free.as_of or '日期不详'}）代替同期限利率，"
                      "一年内到期的合约受影响很小")
-    dividend_yield, dividend_note = _dividend(pack, spot, today, cfg)
-    notes.append(dividend_note)
+    dividend_yield, dividend_notes = _dividend(pack, spot, today, cfg)
+    notes += dividend_notes
     american = pack.identity.market == "US"
     model = "美式期权（到期前可随时行权），二叉树定价" if american else "欧式期权（只在到期日行权），解析式定价"
     if american:
@@ -109,7 +138,7 @@ def check_option(pack: FactPack, contract: OptionContract, rules: RuleBook) -> D
     breakeven = strike + premium if is_call else strike - premium
     implied, implied_note = _implied_volatility(
         lambda v: option_price(is_call, spot, strike, years, rate, dividend_yield, v, american, int(cfg["tree_steps"])),
-        premium, intrinsic, currency, cfg)
+        premium, intrinsic if american else None, currency, cfg)
     window = int(conv["volatility_window"])
     historical = realized_volatility([b.close for b in pack.bars.bars], window, rules.thresholds["trading_days_per_year"])
 
@@ -123,12 +152,24 @@ def check_option(pack: FactPack, contract: OptionContract, rules: RuleBook) -> D
     has_scenarios = val.state is not FactState.MISSING and None not in (val.low, val.base, val.high)
     if has_scenarios:
         situations.append((f"到期前碰到中性情景价 {_money(val.base, currency)}", lambda v: touch_chance(spot, val.base, v, days)))
-    chances = [{"label": label, "implied": fn(implied) if implied else None, "historical": fn(historical) if historical else None}
-               for label, fn in situations]
+    chances = []
+    for label, fn in situations:
+        by_implied, by_history = (fn(implied) if implied else None), (fn(historical) if historical else None)
+        chances.append({"label": label, "implied": by_implied, "historical": by_history,
+                        "implied_text": chance_text(by_implied) if by_implied is not None else None,
+                        "historical_text": chance_text(by_history) if by_history is not None else None})
 
-    overdue, upcoming = report_schedule(pack.reports, today, conv)
-    checkpoints = [c for c in upcoming if c["date"] <= contract.expiry]
-    next_after = next((c for c in upcoming if c["date"] > contract.expiry), None)
+    # 验证点只算今天及以后、到期日之前的；推算日已过的（应已发布、可能刚发布）照样列出，但不算进去
+    schedule = report_schedule(pack.reports, today, conv)
+    upcoming = [e for e in schedule if e["status"] == "upcoming"]
+    checkpoints = [e for e in upcoming if e["date"] <= contract.expiry]
+    next_after = next((e for e in upcoming if e["date"] > contract.expiry), None)
+    if not schedule:
+        dates_note = NO_SCHEDULE_NOTE
+    elif checkpoints:
+        dates_note = ""
+    else:
+        dates_note = "到期前没有财报" + (f"；到期后第一次是{next_after['label']}，约 {next_after['date']}" if next_after else "")
 
     def payoff(price: float) -> float:
         return (max(0.0, price - strike) if is_call else max(0.0, strike - price)) - premium
@@ -138,7 +179,7 @@ def check_option(pack: FactPack, contract: OptionContract, rules: RuleBook) -> D
     if has_scenarios:
         scenarios += [{"label": "保守情景价", "price": val.low}, {"label": "中性情景价", "price": val.base},
                       {"label": "乐观情景价", "price": val.high}]
-        doubts = valuation_doubts(pack, spot, today, overdue, conv)
+        doubts = valuation_doubts(pack, spot, today, schedule, conv)
         notes.append(SCENARIO_NOTE)
     scenarios = [{**s, "payoff": payoff(s["price"]), "multiple": payoff(s["price"]) / premium} for s in scenarios]
 
@@ -147,6 +188,7 @@ def check_option(pack: FactPack, contract: OptionContract, rules: RuleBook) -> D
         f"股价要{'涨' if move > 0 else '跌'} {percent(abs(move))}" if (move > 0) == is_call and move != 0 else "现价已越过盈亏平衡价")]
     if implied:
         parts.append(f"权利金里含的波动约 {percent(implied, 0)}" + (f"，过去一年实际约 {percent(historical, 0)}" if historical else ""))
+    parts += recent_report_parts(schedule)
     if checkpoints:
         parts.append(f"到期前有 {len(checkpoints)} 次财报（" + "、".join(f"{c['label']}约 {c['date']}" for c in checkpoints) + "）")
     elif next_after:
@@ -154,17 +196,17 @@ def check_option(pack: FactPack, contract: OptionContract, rules: RuleBook) -> D
     basis, vol = ("权利金里的波动", implied) if implied else ("过去一年的波动", historical)
     if vol:
         first = chances[0][("implied" if implied else "historical")]
-        parts.append(f"到期时{side}盈亏平衡价的机会{'' if first < 0.005 else '约 '}{chance_text(first)}（按{basis}）")
+        parts.append(f"到期时{side}盈亏平衡价的机会{about_chance(first)}（按{basis}）")
 
     return {
         "summary": "；".join(parts),
         "contract": {"kind": contract.kind, "kind_label": KIND_LABELS[contract.kind], "strike": strike,
                      "expiry": contract.expiry, "premium": premium, "days": days},
         "spot": {"price": spot, "label": spot_label, "user_given": contract.spot is not None},
-        "breakeven": {"price": breakeven, "move": move},
+        "breakeven": {"price": breakeven, "move": move, "note": f"股价要{side}它才赚"},
         "intrinsic": intrinsic, "time_value": max(0.0, premium - intrinsic),
         "volatility": {"implied": implied, "implied_note": implied_note, "historical": historical, "window": window},
         "model": model, "chances": chances,
-        "checkpoints": checkpoints, "overdue": overdue, "next_after_expiry": next_after,
-        "scenarios": scenarios, "doubts": doubts, "notes": notes,
+        "report_dates": [e for e in schedule if e["status"] != "upcoming"] + checkpoints, "dates_note": dates_note,
+        "scenarios": scenarios, "doubts": doubts, "doubts_title": DOUBTS_TITLE, "notes": notes,
     }

@@ -1,5 +1,5 @@
 // 个股分析页各卡片共用的配色：事实状态、读数判断、申报看法，以及小标签的外形
-import type { FactTone, ReadingVerdict } from '../../types/stockAnalysis'
+import type { FactTone, ReadingVerdict, ReportDateStatus } from '../../types/stockAnalysis'
 
 export const FACT_TONE: Record<FactTone, string> = {
   AVAILABLE: 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800',
@@ -17,5 +17,12 @@ export const VERDICT_TONE: Record<ReadingVerdict, string> = {
 
 // 申报披露事项的看法 → 配色（与读数判断同一套颜色）
 export const STANCE_TONE = { alert: VERDICT_TONE.ALERT, watch: VERDICT_TONE.WATCH, neutral: FACT_TONE.MISSING }
+
+// 推算财报日的状态 → 配色：推算日已过（应已发布、可能已发布）提醒，今后的按估计显示
+export const REPORT_DATE_TONE: Record<ReportDateStatus, string> = {
+  overdue: VERDICT_TONE.WATCH,
+  recent: VERDICT_TONE.WATCH,
+  upcoming: FACT_TONE.MISSING,
+}
 
 export const chip = 'inline-flex items-center px-2 py-0.5 rounded-md border text-xs font-semibold whitespace-nowrap'

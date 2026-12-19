@@ -27,9 +27,10 @@ VERIFIED_CORPORATE_SPLITS: Dict[str, Tuple[float, float, str]] = {
     "6762": (5.0, 800_000_000.0, "2024-10-01 东证 5:1 官方拆股"),
 }
 
-def registered_us_split(ticker: str, period_end: str, shares: float) -> Optional[Tuple[float, str]]:
-    """登记过的美股拆股（config/valuation_params.json corporate_actions.us_splits）：
-    最新财报期在生效日之前、股数仍是拆股前口径时返回 (比例, 说明)；否则 None。开关 corporate_actions.registered_splits。"""
+def registered_us_split_terms(ticker: str) -> Optional[Tuple[float, str, float]]:
+    """登记过的美股拆股条款 (比例, 生效日, 拆股前股数上限)；开关关闭、没登记或条款不全时 None。
+    登记表在 config/valuation_params.json corporate_actions.us_splits，开关 corporate_actions.registered_splits；
+    估值股数与每股股息的拆股换算共用这一份。"""
     cfg = load_valuation_params().get("corporate_actions") or {}
     if not bool(cfg.get("registered_splits", False)):
         return None
@@ -42,7 +43,16 @@ def registered_us_split(ticker: str, period_end: str, shares: float) -> Optional
         max_pre = float(entry["max_pre_split_shares"])
     except (KeyError, TypeError, ValueError):
         return None
-    if ratio <= 0 or shares > max_pre:
+    return (ratio, effective, max_pre) if ratio > 0 else None
+
+
+def registered_us_split(ticker: str, period_end: str, shares: float) -> Optional[Tuple[float, str]]:
+    """登记过的美股拆股：最新财报期在生效日之前、股数仍是拆股前口径时返回 (比例, 说明)；否则 None。"""
+    terms = registered_us_split_terms(ticker)
+    if terms is None:
+        return None
+    ratio, effective, max_pre = terms
+    if shares > max_pre:
         return None
     period_day = str(period_end or "")[:10]
     if len(period_day) == 10 and period_day[4] == "-" and period_day >= effective:

@@ -80,11 +80,13 @@ def _parse_convergence(raw: Any) -> Dict[str, Any]:
     return dict(raw)
 
 
-OPTION_CHECK_NUMBERS = ("tree_steps", "max_days", "volatility_tolerance", "dividend_stale_days")
+OPTION_CHECK_NUMBERS = ("tree_steps", "max_days", "volatility_tolerance", "dividend_stale_days", "dividend_mismatch_ratio",
+                        "dividend_yield_max")
 
 
 def _parse_option_check(raw: Any) -> Dict[str, Any]:
-    """核算期权合约的配置：数值必须为正，二叉树步数在 10 到 500 之间，反推波动的范围从小到大。"""
+    """核算期权合约的配置：数值必须为正，二叉树步数在 10 到 500 之间，反推波动的范围从小到大，
+    股息口径差距的倍数大于 1，股息率上限小于 1。"""
     if not isinstance(raw, dict):
         raise ValueError("个股分析规则表缺少 option_check")
     for key in OPTION_CHECK_NUMBERS:
@@ -97,6 +99,8 @@ def _parse_option_check(raw: Any) -> Dict[str, Any]:
     if (not isinstance(bounds, list) or len(bounds) != 2 or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in bounds)
             or not 0 < bounds[0] < bounds[1]):
         raise ValueError("option_check.volatility_bounds 必须是从小到大的两个正数")
+    if raw["dividend_mismatch_ratio"] <= 1 or raw["dividend_yield_max"] >= 1:
+        raise ValueError("option_check.dividend_mismatch_ratio 必须大于 1，dividend_yield_max 必须小于 1")
     return dict(raw)
 
 

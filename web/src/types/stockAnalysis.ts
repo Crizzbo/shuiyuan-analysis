@@ -49,17 +49,22 @@ export interface StockConvergence {
   targets: { label: string; price: number; move: number }[]
   cause: string
   doubts: string[]
-  overdue: { date: string; label: string; basis: string }[]
-  upcoming: { date: string; label: string; basis: string; days_from_now: number }[]
-  horizons: { days: number; until: string; chances: { label: string; chance: number }[]; checkpoints: string[] }[]
+  doubts_title: string
+  schedule: StockReportDate[]
+  schedule_note: string
+  horizons: { days: number; until: string; chances: { label: string; chance: number; text: string }[]; checkpoints: string[] }[]
 }
 
-/** 一次推算的财报日（估计） */
+/** 推算财报日的状态：应已发布 / 推算日刚过、可能已发布 / 今后（估计） */
+export type ReportDateStatus = 'overdue' | 'recent' | 'upcoming'
+
+/** 一次推算的财报日；when 是页面上的时间说法 */
 export interface StockReportDate {
   date: string
   label: string
   basis: string
-  days_from_now?: number
+  status: ReportDateStatus
+  when: string
 }
 
 /** 核算一张期权合约的结果；机会为 0 到 1，涨跌幅为小数 */
@@ -70,17 +75,17 @@ export interface StockOptionCheck {
   summary: string
   contract: { kind: 'call' | 'put'; kind_label: string; strike: number; expiry: string; premium: number; days: number }
   spot: { price: number; label: string; user_given: boolean }
-  breakeven: { price: number; move: number }
+  breakeven: { price: number; move: number; note: string }
   intrinsic: number
   time_value: number
   volatility: { implied: number | null; implied_note: string; historical: number | null; window: number }
   model: string
-  chances: { label: string; implied: number | null; historical: number | null }[]
-  checkpoints: StockReportDate[]
-  overdue: StockReportDate[]
-  next_after_expiry: StockReportDate | null
+  chances: { label: string; implied: number | null; historical: number | null; implied_text: string | null; historical_text: string | null }[]
+  report_dates: StockReportDate[]
+  dates_note: string
   scenarios: { label: string; price: number; payoff: number; multiple: number }[]
   doubts: string[]
+  doubts_title: string
   notes: string[]
 }
 
