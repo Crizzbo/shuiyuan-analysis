@@ -107,7 +107,6 @@ def run_sample_poc(
     ticker: Optional[str],
     sample_file: Optional[str],
     reference_year: Optional[int],
-    prune_original: bool,
 ) -> int:
     """执行单标的冷热分层加工与无损唤醒验证打样."""
     if sample_file:
@@ -134,7 +133,6 @@ def run_sample_poc(
         source_file=src_path,
         data_root=data_root,
         reference_year=reference_year,
-        prune_original=prune_original,
     )
 
     print(f"公司主体       : {report.entity_name} ({report.cik})")
@@ -150,7 +148,7 @@ def run_sample_poc(
     print(f"三层总占用     : {_fmt_mb(report.total_tiered_size_bytes)} (整体净压缩省空间: {report.space_saved_pct:.2f}%)")
     print(f"温+冷主干占用  : {_fmt_mb(long_term_archive_bytes)} (相对原始大文件节省: {archive_saved_pct:.2f}%)")
     print(f"无损唤醒验签   : {'[100% 通过] SHA-256 规范指纹与条目数完全吻合' if report.lossless_verified else '[校验失败]'}")
-    print(f"原文件状态     : {'已安全清理腾出磁盘空间' if prune_original else '打样安全模式：完整保留原文件未删除'}")
+    print("原文件状态     : 完整保留（分层加工只新增文件，从不删除原件）")
     print("=" * 72)
     return 0 if report.lossless_verified else 1
 
@@ -160,7 +158,6 @@ def run_batch_sec(
     data_root: Path,
     limit: Optional[int],
     reference_year: Optional[int],
-    prune_original: bool,
 ) -> int:
     """防阻塞批量加工全盘 SEC 官方财报底账."""
     sec_dir = data_root / "official_filings" / "sec"
@@ -184,7 +181,6 @@ def run_batch_sec(
                 source_file=src,
                 data_root=data_root,
                 reference_year=reference_year,
-                prune_original=prune_original,
             )
             total_orig += rep.original_size_bytes
             total_tiered += rep.total_tiered_size_bytes
@@ -239,11 +235,6 @@ def main() -> int:
     parser.add_argument("--batch-sec", action="store_true", help="批量执行全盘 SEC 原始财报冷热分层")
     parser.add_argument("--limit", type=int, help="批量处理最大文件数限制")
     parser.add_argument("--restore-check", help="唤醒并验证指定股票/CIK 的冷热无损还原完整性")
-    parser.add_argument(
-        "--prune-original",
-        action="store_true",
-        help="谨慎选项：确认无损验签通过后清理原始未分层大文件（默认 False 保留原文件）",
-    )
 
     args = parser.parse_args()
     data_root = Path(args.data_root)
@@ -264,7 +255,6 @@ def main() -> int:
             ticker=args.sample_ticker,
             sample_file=args.sample_file,
             reference_year=args.ref_year,
-            prune_original=args.prune_original,
         )
     if args.batch_sec:
         return run_batch_sec(
@@ -272,7 +262,6 @@ def main() -> int:
             data_root=data_root,
             limit=args.limit,
             reference_year=args.ref_year,
-            prune_original=args.prune_original,
         )
 
     print_workspace_status(engine, data_root)

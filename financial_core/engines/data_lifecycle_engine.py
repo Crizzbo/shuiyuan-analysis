@@ -533,12 +533,12 @@ class DataLifecycleEngine:
         source_file: Path,
         data_root: Path,
         reference_year: Optional[int] = None,
-        prune_original: bool = False,
     ) -> CompactionReport:
         """将单个原始 SEC 财报大文件加工落盘为本地 Hot / Warm / Cold 三层结构.
 
         安全铁律：
-        - 默认 `prune_original=False`（打样安全模式），绝不删除原始文件；
+        - 只新增分层文件，从不删除原件：data/ 只追加，且估值、平账、市场校准只读原件，分层结果目前没有读者
+          （原先的“删除原件”开关已去掉，pstack 审查阶段 1）；
         - 落盘后强制立即执行一次冷数据逆向解压合成验签，100% 确认字节/语义哈希无损一致才签发通过！
         """
         src = Path(source_file)
@@ -623,10 +623,6 @@ class DataLifecycleEngine:
         )
         if not verify_res.integrity_passed:
             raise RuntimeError(f"冷热分层落地验签失败: {verify_res.message}")
-
-        # 5. 仅在明确授权 prune_original=True 且验签 100% 通过后才清理原巨型文件
-        if prune_original:
-            src.unlink()
 
         total_tiered_bytes = (
             len(hot_bytes)

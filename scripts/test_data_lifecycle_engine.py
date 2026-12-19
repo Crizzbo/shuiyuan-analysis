@@ -123,7 +123,7 @@ class TestDataLifecycleEngine(unittest.TestCase):
         2. 输入数据：写入项目内 .cache 临时沙箱目录的大体积合成 JSON 文件。
         3. 业务断言：
            - compact_sec_filing_file 返回 lossless_verified=True；
-           - prune_original=False 时原文件完整保留；
+           - 加工后原文件完整保留（引擎已没有删除原件的开关）；
            - 人工修改冷压缩包 1 个字节后，restore_and_verify_from_tiers 立即返回 integrity_passed=False。
         4. 失败防护：防止无损压缩损坏或磁盘静默 bit 翻转导致历史回测读取错账。
         """
@@ -140,7 +140,6 @@ class TestDataLifecycleEngine(unittest.TestCase):
                 source_file=src_file,
                 data_root=root,
                 reference_year=2026,
-                prune_original=False,
             )
 
             self.assertTrue(report.lossless_verified)

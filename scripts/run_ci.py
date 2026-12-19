@@ -132,9 +132,18 @@ def run_stage_all_tests() -> bool:
     return True
 
 
-def install_git_pre_commit_hook() -> int:
-    hooks_dir = ROOT / ".git" / "hooks"
-    if not hooks_dir.exists():
+def git_hooks_dir() -> Path:
+    """本仓库的钩子目录；在工作树里取主仓库共用的那一个（工作树的 .git 是个文件，不能直接拼路径）。"""
+    out = subprocess.run(["git", "rev-parse", "--git-path", "hooks"], cwd=ROOT,
+                         capture_output=True, text=True, check=True).stdout.strip()
+    path = Path(out)
+    return path if path.is_absolute() else ROOT / path
+
+
+def install_git_pre_commit_hook(hooks_dir: Path | None = None) -> int:
+    """提交前钩子只由这里生成（防数据泄露守卫不再自带安装，免得两边互相覆盖）。"""
+    hooks_dir = hooks_dir or git_hooks_dir()
+    if not hooks_dir.is_dir():
         print(f"[错误] 找不到 Git hooks 目录: {hooks_dir}")
         return 1
 
@@ -143,7 +152,7 @@ def install_git_pre_commit_hook() -> int:
         "#!/bin/sh\n"
         "# 由 scripts/run_ci.py 自动生成的预提交门禁钩子\n"
         "echo \"[Pre-Commit] 触发本地 CI 快速流水线自检...\"\n"
-        "python scripts/run_ci.py --fast\n"
+        "python scripts/run_ci.py\n"
         "EXIT_CODE=$?\n"
         "if [ $EXIT_CODE -ne 0 ]; then\n"
         "    echo \"\\n[Pre-Commit 拦截] 架构门禁、前端构建或单元测试未通过，提交已终止！\"\n"
@@ -162,13 +171,14 @@ def install_git_pre_commit_hook() -> int:
         pass
 
     print(f"[成功] Git pre-commit 钩子已成功安装至: {hook_file}")
-    print("每次执行 git commit 时，将自动前置执行 `python scripts/run_ci.py --fast`！")
+    print("每次执行 git commit 时，将自动前置执行 `python scripts/run_ci.py`（快速门禁）！")
     return 0
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="水泉终端 CI/CD 自动化集成门禁与预提交拦截器")
-    parser.add_argument("--fast", action="store_true", default=True, help="快速门禁模式 (默认，~10s 完成前4阶段检查)")
+    # 不带 --all 就是快速门禁；--fast 只为兼容此前安装的钩子（它会传这个参数），不改变任何行为
+    parser.add_argument("--fast", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--all", action="store_true", help="全量回归模式 (运行全部 128 个测试模块)")
     parser.add_argument("--skip-frontend", action="store_true", help="跳过前端构建检查")
     parser.add_argument("--frontend-only", action="store_true", help="仅运行前端构建与类型检查")

@@ -70,7 +70,7 @@ python scripts/compact_cold_data.py --restore-check NVDA
 # 4. 确认打样无误后，对全盘官方财报执行批量防阻塞冷热加工
 python scripts/compact_cold_data.py --batch-sec
 
-# 5. 提交代码至 GitHub 前执行防数据泄露物理门禁检查（或安装为本地永久钩子）
+# 5. 提交代码至 GitHub 前执行防数据泄露检查（合并请求检查也会跑；提交前钩子只由 run_ci 生成）
 python scripts/verify_no_data_leak_guard.py
-python scripts/verify_no_data_leak_guard.py --install-hook
+python scripts/run_ci.py --install-pre-commit
 ```
