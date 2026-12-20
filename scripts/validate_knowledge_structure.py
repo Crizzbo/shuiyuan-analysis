@@ -7,9 +7,9 @@ from urllib.parse import unquote
 ROOT = Path(__file__).resolve().parents[1]
 K = ROOT / "knowledge"
 # 交易机制卡片：每张都要写清整理日期、为什么影响股价、研究出处、对期权的含义、怎么核实；
-# 来源表逐行给出原文地址与发布日期（只收用浏览器打开核对过的原文，搜索摘要不算）。
+# 原文来源表逐行给出原文地址与发布日期（只收用浏览器打开核对过的原文，搜索摘要不算）。
 MECHANISM_DIR = K / "market_mechanics"
-MECHANISM_SECTIONS = ("为什么会影响股价", "研究怎么说", "对期权持有者意味着什么", "怎么核实", "来源")
+MECHANISM_SECTIONS = ("为什么会影响股价", "研究怎么说", "对期权持有者意味着什么", "怎么核实", "原文来源")
 
 def local_file(base, target):
     raw = unquote(target.split("#")[0])
@@ -29,7 +29,7 @@ def mechanism_card_problems(text):
     problems = [] if re.search(r"^整理日期：\d{4}-\d{2}-\d{2}", text, re.M) else ["缺整理日期"]
     headings = set(re.findall(r"^## (.+?)\s*$", text, re.M))
     problems += [f"缺章节：{name}" for name in MECHANISM_SECTIONS if name not in headings]
-    block = re.search(r"^## 来源\s*$(.*?)(?=^## |\Z)", text, re.M | re.S)
+    block = re.search(r"^## 原文来源\s*$(.*?)(?=^## |\Z)", text, re.M | re.S)
     rows = [line for line in (block.group(1) if block else "").splitlines()
             if line.startswith("|") and not set(line) <= set("|-: ")][1:]
     if not rows:
