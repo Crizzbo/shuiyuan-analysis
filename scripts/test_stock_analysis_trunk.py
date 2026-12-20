@@ -13,8 +13,10 @@ import json
 import sys
 import unittest
 from dataclasses import replace
+from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from typing import List
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -27,6 +29,7 @@ from financial_core.stock_analysis import (  # noqa: E402
 from financial_core.engines.forensics_and_trailing_exit_engine import (  # noqa: E402
     BENEISH_PARTS, ForensicsAndTrailingExitEngine, beneish_m_score,
 )
+from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine  # noqa: E402
 from financial_core.stock_analysis.models import realized_volatility  # noqa: E402
 from financial_core.stock_analysis.readings import RUNNERS, check_registry  # noqa: E402
 from financial_core.stock_analysis.rules import RULES_PATH  # noqa: E402
@@ -49,11 +52,21 @@ SEMIS = IndustryRef(mapped=True, industry_id="semiconductors", name="半导体",
                     customer_concentration_redline=0.25, rd_capitalization_max=0.05)
 
 
+def trading_days(count: int, last: str = "2026-12-11") -> List[str]:
+    """截至 last（含）的最近 count 个美股交易日，旧的在前。"""
+    days, d = [], date.fromisoformat(last)
+    while len(days) < count:
+        if ExchangeCalendarEngine.is_trading_day("US", d):
+            days.append(d.isoformat())
+        d -= timedelta(days=1)
+    return days[::-1]
+
+
 def make_bars(count: int, step: float) -> BarsFact:
-    """构造一段单边行情：step 为正是一路上涨，为负是一路下跌。"""
+    """构造一段单边行情：step 为正是一路上涨，为负是一路下跌。日期是截至 2026-12-11 的真实美股交易日。"""
     start = 100.0 if step > 0 else 100.0 + abs(step) * count
-    bars = tuple(Bar(f"2026-01-{i:03d}", p, p * 1.01, p * 0.99, p, 1000.0)
-                 for i, p in ((i, start + step * i) for i in range(count)))
+    bars = tuple(Bar(day, p, p * 1.01, p * 0.99, p, 1000.0)
+                 for day, p in ((day, start + step * i) for i, day in enumerate(trading_days(count))))
     return BarsFact(state=FactState.AVAILABLE, bars=bars, as_of="2026-12-11", source="测试日线")
 
 

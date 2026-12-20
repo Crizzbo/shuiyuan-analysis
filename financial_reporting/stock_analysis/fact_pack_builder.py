@@ -27,6 +27,7 @@ from financial_core.engines.valuation_params import is_official_filing
 from financial_core.stock_analysis import (
     BalanceSnapshot, Bar, BarsFact, DividendFact, EventItem, EventsFact, FactPack, FactState, Identity, IndustryRef, QuoteFact,
     RateFact, ReportFiling, ReportsFact, RuleBook, StatementGrade, StatementsFact, ValuationFact, calendar_fact, load_calendar,
+    release_fact,
 )
 from financial_core.stock_analysis.readings import report_schedule
 from finance_tools.governance_and_pipeline.company_names import company_identity
@@ -98,7 +99,33 @@ def _bars(svc: Any, ticker: str, quote: QuoteFact, rules: RuleBook) -> BarsFact:
         ratio = quote.price / last.close
         if not rules.thresholds["bars_quote_ratio_min"] <= ratio <= rules.thresholds["bars_quote_ratio_max"]:
             return BarsFact(state=FactState.MISSING, as_of=last.date, source="日线与行情价格量级不一致，已停用")
-    return BarsFact(state=FactState.STALE if stale else FactState.AVAILABLE, bars=bars, as_of=last.date, source="日线归档")
+    split = registered_us_split_terms(ticker)
+    return BarsFact(state=FactState.STALE if stale else FactState.AVAILABLE, bars=bars, as_of=last.date, source="日线归档",
+                    splits=(split[1],) if split else ())
+
+
+_HISTORY_DIRS = (("history", "dynamic_universe", "normalized"), ("history", "strategy_execution_inputs"))  # 多年日线归档的两个位置
+
+
+def _history(data_dir: Path, ticker: str) -> BarsFact:
+    """多年日线归档（公开历史行情的本地留存，收盘价已按拆股调整）里最长的一份；只用于统计历次财报前后的涨跌。
+    归档里记录的拆股生效日一并带上，统计时跳过跨这些日子的涨跌。"""
+    name = f"{ticker}_bars.json"
+    fixed, runs = data_dir.joinpath(*_HISTORY_DIRS[0]) / name, data_dir.joinpath(*_HISTORY_DIRS[1])
+    paths = [fixed] + (sorted(runs.glob(f"*/normalized/{name}")) if runs.is_dir() else [])
+    best: Optional[Dict[str, Any]] = None
+    for path in paths:
+        payload = _safe_read_json(path, None) if path.is_file() else None
+        rows = (payload or {}).get("bars") if isinstance(payload, dict) else None
+        if rows and (best is None or len(rows) > len(best["bars"])):
+            best = payload
+    if best is None:
+        return BarsFact(state=FactState.MISSING)
+    bars = tuple(Bar(str(r["date"])[:10], float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"]),
+                     float(r.get("volume") or 0.0)) for r in best["bars"])
+    splits = tuple(str(x["date"])[:10] for x in best.get("splits") or () if x.get("date"))
+    return BarsFact(state=FactState.AVAILABLE, bars=bars, as_of=bars[-1].date, splits=splits,
+                    source=f"多年日线归档（{bars[0].date} 至 {bars[-1].date}）")
 
 
 _FILING_NUMBER = re.compile(r"\s*\(accn:\s*([^)]+)\)")  # 官方归档来源里的文件编号
@@ -326,4 +353,6 @@ def build_fact_pack(svc: Any, ticker: str, rules: RuleBook) -> FactPack:
         events=_events(svc, clean, names["display_name"], rules), risk_free=risk_free, valuation=valuation,
         industry=industry, generated_at=generated_at, reports=reports, dividend=dividend,
         calendar=calendar_fact(load_calendar(), clean, market, today, estimated),
+        history=_history(svc.data_dir, clean) if is_company else BarsFact(state=FactState.MISSING),
+        releases=release_fact(load_calendar(), clean),
     )

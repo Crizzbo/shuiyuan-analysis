@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from ..engines.exchange_calendar_engine import ExchangeCalendarEngine
-from .contracts import CalendarEvent, CalendarFact, FactPack, FactState
+from .contracts import CalendarEvent, CalendarFact, FactPack, FactState, ReleasesFact
 from .readings import days_text
 
 CALENDAR_PATH = Path(__file__).resolve().parents[2] / "config" / "event_calendar.json"
@@ -71,6 +71,38 @@ def _source(raw: Any, where: str) -> Dict[str, str]:
     return dict(raw)
 
 
+def _releases(raw: Any, where: str, checked_on: str) -> None:
+    """过往的例行业绩发布日：日期从旧到新、不重复、不晚于核对日；非例行发布（业绩预告、预期修正）另列，
+    每项写明原因与原文地址，且不能和例行日期重复。"""
+    if not isinstance(raw, dict):
+        raise ValueError(f"{where} 必须是对象")
+    _source(raw.get("source"), where)
+    dates = raw.get("dates")
+    if not isinstance(dates, list) or not dates:
+        raise ValueError(f"{where}.dates 为空")
+    for d in dates:
+        _day(d, f"{where}.dates")
+    if dates != sorted(set(dates)) or dates[-1] > checked_on:
+        raise ValueError(f"{where}.dates 必须从旧到新、不重复，且不晚于 checked_on")
+    for i, item in enumerate(raw.get("off_cycle") or ()):
+        spot = f"{where}.off_cycle[{i}]"
+        if _day(item.get("date"), spot) in dates:
+            raise ValueError(f"{spot} 与例行发布日重复")
+        _text(item.get("why"), f"{spot}.why")
+        if not str(item.get("url", "")).startswith("https://"):
+            raise ValueError(f"{spot}.url 必须是 https 原文地址")
+
+
+def release_fact(book: CalendarBook, ticker: str) -> ReleasesFact:
+    """一家公司登记过的例行业绩发布日；没登记时为 MISSING（统计改用定期报告申报日）。"""
+    raw = (book.companies.get(ticker) or {}).get("releases")
+    if not raw:
+        return ReleasesFact(FactState.MISSING)
+    src = raw["source"]
+    return ReleasesFact(FactState.AVAILABLE, tuple(raw["dates"]), f"{src['name']}：{src['title']}", src["url"],
+                        len(raw.get("off_cycle") or ()))
+
+
 def parse_calendar(raw: Mapping[str, Any]) -> CalendarBook:
     """把登记表原文校验成 CalendarBook；任何一处不合规都抛 ValueError。"""
     version = _text(raw.get("version"), "事件日历 version")
@@ -107,10 +139,13 @@ def parse_calendar(raw: Mapping[str, Any]) -> CalendarBook:
 
     companies = raw.get("companies") or {}
     for ticker, company in companies.items():
-        _text(company.get("note"), f"companies.{ticker}.note")
-        events = company.get("events")
-        if not events:
-            raise ValueError(f"companies.{ticker}.events 为空")
+        events = company.get("events") or []
+        if not events and not company.get("releases"):
+            raise ValueError(f"companies.{ticker} 既没有今后的事件，也没有过往的业绩发布日")
+        if events:
+            _text(company.get("note"), f"companies.{ticker}.note")
+        if company.get("releases"):
+            _releases(company["releases"], f"companies.{ticker}.releases", checked_on)
         for i, event in enumerate(events):
             where = f"companies.{ticker}.events[{i}]"
             kind = kinds.get(event.get("kind"))

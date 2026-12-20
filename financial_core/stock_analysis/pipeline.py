@@ -12,6 +12,7 @@ from typing import Dict, List, Optional, Tuple
 from .contracts import (
     Conclusion, FactPack, FactState, Reading, ReadingState, StatementGrade, StockAnalysis, Verdict,
 )
+from . import event_moves  # noqa: F401  注册“财报前后两天通常涨跌多少”的计算函数
 from .readings import RUNNERS, UNVERIFIED_CAVEAT, check_registry, missing, not_applicable, percent
 from .rules import ReadingRule, RuleBook, load_rules
 

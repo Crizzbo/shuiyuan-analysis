@@ -87,6 +87,7 @@ class BarsFact:
     bars: Tuple[Bar, ...] = ()
     as_of: Optional[str] = None  # 最后一根日线的日期
     source: str = ""
+    splits: Tuple[str, ...] = ()  # 这段日线里登记过的拆股生效日；日线未必已复权，统计涨跌时跳过跨这些日子的涨跌
 
 
 @dataclass(frozen=True)
@@ -278,6 +279,18 @@ class CalendarFact:
 
 
 @dataclass(frozen=True)
+class ReleasesFact:
+    """登记过的例行业绩发布日（官方临时报告里“经营业绩”一项的申报日），旧的在前；只用于统计财报前后的涨跌。
+    业绩预告、预期修正等非例行发布另列，不算进去。没登记的公司改用定期报告的申报日。"""
+
+    state: FactState
+    dates: Tuple[str, ...] = ()
+    source: str = ""       # 来源说明，如“美国证监会 EDGAR：……”
+    url: str = ""          # 原文列表地址
+    off_cycle: int = 0     # 非例行发布的次数（已排除）
+
+
+@dataclass(frozen=True)
 class FactPack:
     """一只股票的事实包：主干的唯一输入。"""
 
@@ -293,6 +306,8 @@ class FactPack:
     reports: ReportsFact = ReportsFact(FactState.MISSING)
     dividend: DividendFact = DividendFact(FactState.MISSING)
     calendar: CalendarFact = CalendarFact(FactState.MISSING)
+    history: BarsFact = BarsFact(FactState.MISSING)  # 更早的多年日线，只用于统计历次财报前后的涨跌
+    releases: ReleasesFact = ReleasesFact(FactState.MISSING)  # 登记过的例行业绩发布日
 
 
 @dataclass(frozen=True)

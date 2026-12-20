@@ -9,12 +9,14 @@
 
 from __future__ import annotations
 
+import math
 from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
 from ..engines.american_option_tree_engine import AmericanOptionTreeEngine, AmericanOptionTreeInput
 from .calendar import events_before
 from .contracts import FactPack, FactState, OptionContract
+from .event_moves import implied_event_move, summarize as summarize_event_moves, trading_days_between, typical_two_days
 from .models import finish_beyond_chance, reach_chance, realized_volatility, solve_increasing
 from .readings import (NO_SCHEDULE_NOTE, about_chance, chance_text, pace_wording, percent, recent_report_parts, report_schedule,
                        valuation_doubts)
@@ -111,6 +113,31 @@ def _implied_volatility(price_at, premium: float, exercise_value: Optional[float
     return solve_increasing(price_at, premium, low, high, cfg["volatility_tolerance"]), ""
 
 
+def _earnings_room(pack: FactPack, rules: RuleBook, implied: Optional[float], today: date, expiry: str,
+                   days: int, reports: int) -> Optional[Dict[str, Any]]:
+    """到期前有财报时：权利金给每次财报那两天留了多大的涨跌，对照过去几次财报前后两天的实际涨跌。
+    没有财报、没有权利金里的波动、或过去完整的样本不够时为空（不显示这一段）。"""
+    if not reports or not implied:
+        return None
+    summary = summarize_event_moves(pack, rules)
+    if summary is None or summary.daily_now is None or len(summary.moves) < int(rules.event_moves["min_events"]):
+        return None
+    trading = trading_days_between(pack.identity.market, today, date.fromisoformat(expiry))
+    room = implied_event_move(implied, days, trading, summary.daily_now, reports)
+    past = f"过去 {len(summary.recent)} 次财报前后两天平均涨跌 {percent(summary.average)}"
+    if room is None or room <= typical_two_days(summary.daily_now):
+        text = (f"权利金里的波动不比现在的平时波动（两天约 {percent(typical_two_days(summary.daily_now))}）高，"
+                f"等于没给到期前的财报额外留涨跌；{past}")
+    else:
+        ratio = room / summary.average if summary.average > 0 else math.inf  # 过去几次前后两天收盘价没变时，留多少都算偏大
+        compare = "差不多" if 0.8 <= ratio <= 1.25 else ("偏大" if ratio > 1 else "偏小")
+        text = f"权利金给每次财报那两天留的涨跌约 {percent(room)}，{past}，留得{compare}"
+    return {"text": text, "room": room, "average": summary.average, "recent": len(summary.recent), "reports": reports,
+            "daily_now": summary.daily_now, "trading_days": trading,
+            "note": ("留的涨跌＝权利金里含的总波动，扣掉按现在平时波动算的其余交易日，余下的平摊到每次财报那两天，"
+                     "折算成不分方向的平均涨跌幅；只是对照，不代表这次会涨跌这么多。详见“财报前后的涨跌”")}
+
+
 def check_option(pack: FactPack, contract: OptionContract, rules: RuleBook) -> Dict[str, Any]:
     """一张合约的核算结果（页面直接显示；数值由前端统一格式化）。"""
     cfg, conv = rules.option_check, rules.convergence
@@ -187,6 +214,7 @@ def check_option(pack: FactPack, contract: OptionContract, rules: RuleBook) -> D
 
     # 到期前的其他事件（解禁、指数调整、议息、数据公布等），各自链接到知识卡片
     events = events_before(pack, contract.expiry)
+    earnings = _earnings_room(pack, rules, implied, today, contract.expiry, days, len(checkpoints))
 
     def payoff(price: float) -> float:
         return (max(0.0, price - strike) if is_call else max(0.0, strike - price)) - premium
@@ -210,6 +238,8 @@ def check_option(pack: FactPack, contract: OptionContract, rules: RuleBook) -> D
         parts.append(f"到期前有 {len(checkpoints)} 次财报（" + "、".join(f"{c['label']}约 {c['date']}" for c in checkpoints) + "）")
     elif next_after:
         parts.append(f"到期前没有财报，下一次是{next_after['label']}，约 {next_after['date']}")
+    if earnings:
+        parts.append(earnings["text"])
     if events["company"] or events["market"]:
         parts.append("到期前还有" + "、".join([f"{e['label']} {e['date']}" for e in events["company"]]
                                          + [f"{m['label']} {len(m['dates'])} 次" for m in events["market"]]))
@@ -228,6 +258,6 @@ def check_option(pack: FactPack, contract: OptionContract, rules: RuleBook) -> D
         "volatility": {"implied": implied, "implied_note": implied_note, "historical": historical, "window": window},
         "model": model, "chances": chances,
         "report_dates": [e for e in schedule if e["status"] != "upcoming"] + checkpoints, "dates_note": dates_note,
-        "events": events,
+        "events": events, "earnings_moves": earnings,
         "scenarios": scenarios, "doubts": doubts, "doubts_title": DOUBTS_TITLE, "notes": notes,
     }

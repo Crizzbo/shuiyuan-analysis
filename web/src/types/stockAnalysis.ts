@@ -38,6 +38,44 @@ export interface StockReadingDetail {
   above_low?: number
   filings?: StockFiling[]
   convergence?: StockConvergence
+  event_moves?: StockEventMoves
+}
+
+/** 一次财报前后两天的涨跌（小数） */
+export interface StockEventMove {
+  date: string
+  label: string
+  move: number
+  typical: number
+  multiple: number
+}
+
+/** 财报前后两天通常涨跌多少：历次明细（新的在前）与最近几次的平均 */
+export interface StockEventMoves {
+  events: StockEventMove[]
+  recent: number
+  total: number
+  average: number
+  typical: number
+  multiple: number
+  biggest: StockEventMove
+  bars_from: string
+  /** 事件日是登记过的业绩发布日（否则是定期报告申报日） */
+  by_release: boolean
+  skipped: string[]
+  source_url: string
+}
+
+/** 期权核算里：权利金给每次财报那两天留的涨跌，对照过去几次的实际 */
+export interface StockEarningsRoom {
+  text: string
+  room: number | null
+  average: number
+  recent: number
+  reports: number
+  daily_now: number
+  trading_days: number
+  note: string
 }
 
 /** 回到合理价要多久：差距从哪来、哪天能验证、各期限内碰到情景价的机会（0 到 1） */
@@ -150,6 +188,8 @@ export interface StockOptionCheck {
   dates_note: string
   /** 今天到到期日之间的其他事件（不含财报日与月度到期日） */
   events: StockEventLists
+  /** 到期前有财报时，权利金留的涨跌与过去的对照；没有财报或样本不够时为 null */
+  earnings_moves: StockEarningsRoom | null
   scenarios: { label: string; price: number; payoff: number; multiple: number }[]
   doubts: string[]
   doubts_title: string

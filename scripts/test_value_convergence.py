@@ -37,7 +37,7 @@ DAILY_MOVE = 0.02  # 每天涨跌 2%，年化波动约 32%
 def swinging_bars(count: int = 260) -> BarsFact:
     """来回震荡的日线：涨一天、跌一天，幅度固定，波动率已知。"""
     closes = [100.0 * math.exp(DAILY_MOVE * (i % 2)) for i in range(count)]
-    bars = tuple(Bar(f"2026-01-{i:03d}", c, c, c, c, 1000.0) for i, c in enumerate(closes))
+    bars = tuple(Bar(day, c, c, c, c, 1000.0) for day, c in zip(trunk.trading_days(count), closes))
     return BarsFact(state=FactState.AVAILABLE, bars=bars, as_of="2026-12-11", source="测试日线")
 
 
@@ -233,7 +233,7 @@ class ConvergenceReadingTests(unittest.TestCase):
 
     def test_flat_prices_are_missing_input_not_a_crash(self):
         flat = BarsFact(state=FactState.AVAILABLE, as_of="2026-12-11", source="测试日线",
-                        bars=tuple(Bar(f"2026-01-{i:03d}", 100.0, 100.0, 100.0, 100.0, 1000.0) for i in range(260)))
+                        bars=tuple(Bar(day, 100.0, 100.0, 100.0, 100.0, 1000.0) for day in trunk.trading_days(260)))
         reading, _ = run(bars=flat)
         self.assertEqual(reading.state, ReadingState.MISSING_INPUT)
         self.assertIn("收盘价一直没变", reading.missing[0])

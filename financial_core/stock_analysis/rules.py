@@ -57,6 +57,7 @@ class RuleBook:
     financial_industries: Tuple[str, ...] = ()  # 归入这些行业的公司按金融类处理
     convergence: Mapping[str, Any] = field(default_factory=dict)  # 回到合理价要多久：期限、波动窗口、估值可信度的核对线
     option_check: Mapping[str, Any] = field(default_factory=dict)  # 核算期权合约：二叉树步数、到期日上限、反推波动的范围
+    event_moves: Mapping[str, Any] = field(default_factory=dict)  # 财报前后的涨跌：平时波动的取样天数、统计最近几次、至少几次
 
 
 CONVERGENCE_NUMBERS = ("volatility_window", "statement_stale_days", "gap_doubt_ratio", "report_new_after_days",
@@ -97,6 +98,22 @@ def _parse_convergence(raw: Any) -> Dict[str, Any]:
     if not isinstance(periods, dict) or not {"Q1", "Q2", "Q3", "FY"} <= set(periods) or not all(isinstance(v, str) and v for v in periods.values()):
         raise ValueError("convergence.fiscal_periods 必须给出 Q1、Q2、Q3、FY 的中文名")
     _check_paces(raw)
+    return dict(raw)
+
+
+EVENT_MOVES_NUMBERS = ("baseline_days", "recent_events", "min_events")
+
+
+def _parse_event_moves(raw: Any) -> Dict[str, Any]:
+    """财报前后涨跌的配置：三个数都是正整数，统计的最近次数不少于最少次数。"""
+    if not isinstance(raw, dict):
+        raise ValueError("个股分析规则表缺少 event_moves")
+    for key in EVENT_MOVES_NUMBERS:
+        value = raw.get(key)
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise ValueError(f"event_moves.{key} 缺失或不是正整数")
+    if raw["recent_events"] < raw["min_events"]:
+        raise ValueError("event_moves.recent_events 不能少于 min_events")
     return dict(raw)
 
 
@@ -198,6 +215,7 @@ def parse_rules(raw: Dict[str, Any]) -> RuleBook:
         trend_checks=dict(raw["trend_checks"]), asset_class_labels=dict(raw["asset_class_labels"]), labels=dict(labels),
         financial_industries=tuple(financial), convergence=_parse_convergence(raw.get("convergence")),
         option_check=_parse_option_check(raw.get("option_check")),
+        event_moves=_parse_event_moves(raw.get("event_moves")),
     )
 
 

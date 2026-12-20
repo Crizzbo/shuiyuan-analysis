@@ -4,17 +4,18 @@
 
 from .contracts import (
     BalanceSnapshot, Bar, BarsFact, CalendarEvent, CalendarFact, Conclusion, DividendFact, EventItem, EventsFact, FactPack, FactState, Identity, IndustryRef,
-    InputUsed, OptionContract, QuoteFact, RateFact, Reading, ReadingState, ReportFiling, ReportsFact, StatementGrade, StatementsFact,
-    StockAnalysis, ValuationFact, Verdict,
+    InputUsed, OptionContract, QuoteFact, RateFact, Reading, ReadingState, ReleasesFact, ReportFiling, ReportsFact, StatementGrade,
+    StatementsFact, StockAnalysis, ValuationFact, Verdict,
 )
-from .calendar import CalendarBook, calendar_fact, event_calendar, load_calendar, parse_calendar
+from .calendar import CalendarBook, calendar_fact, event_calendar, load_calendar, parse_calendar, release_fact
 from .option_check import OptionCheckError, check_option
 from .pipeline import analyze
 from .rules import RuleBook, load_rules, parse_rules
 
 __all__ = [
     "BalanceSnapshot", "Bar", "BarsFact", "CalendarBook", "CalendarEvent", "CalendarFact", "Conclusion", "DividendFact", "EventItem", "EventsFact", "FactPack", "FactState", "Identity", "IndustryRef",
-    "InputUsed", "OptionCheckError", "OptionContract", "QuoteFact", "RateFact", "Reading", "ReadingState", "ReportFiling", "ReportsFact", "StatementGrade", "StatementsFact",
+    "InputUsed", "OptionCheckError", "OptionContract", "QuoteFact", "RateFact", "Reading", "ReadingState", "ReleasesFact", "ReportFiling", "ReportsFact", "StatementGrade", "StatementsFact",
     "StockAnalysis", "ValuationFact", "Verdict", "analyze", "calendar_fact", "check_option", "event_calendar", "load_calendar", "parse_calendar",
+    "release_fact",
     "RuleBook", "load_rules", "parse_rules",
 ]

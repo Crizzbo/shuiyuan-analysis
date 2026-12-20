@@ -62,6 +62,13 @@ function OptionCheckResult({ r, market, onOpenKnowledge }: {
         <div className="font-semibold text-[var(--text-primary)] mb-1">到期前的验证点</div>
         <ReportDateList dates={r.report_dates} note={r.dates_note} />
       </div>
+      {r.earnings_moves && (
+        <div data-testid="option-earnings-moves">
+          <div className="font-semibold text-[var(--text-primary)] mb-1">财报那两天，权利金留了多大的涨跌</div>
+          <p className="text-[var(--text-primary)]">{r.earnings_moves.text}</p>
+          <p className="text-xs text-[var(--text-muted)] mt-1">{r.earnings_moves.note}</p>
+        </div>
+      )}
       {(r.events.company.length > 0 || r.events.market.length > 0 || r.events.undated.length > 0) && (
         <div>
           <div className="font-semibold text-[var(--text-primary)] mb-1">到期前的其他事件</div>

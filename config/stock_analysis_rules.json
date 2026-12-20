@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-19.1",
+  "version": "2026-12-20.1",
   "说明": "个股分析主干的唯一规则表（financial_core/stock_analysis/rules.py 读取并校验）。新增一项读数：在 readings 追加一项，并在 financial_core/stock_analysis/readings.py 登记同名计算函数，页面无需改动。行业阈值不写在这里，一律取自 data/industry_knowledge 的行业档案。statements 取值：OFFICIAL＝只接受官方财报底账；ANY＝人工整理的财报也可计算但标注“未核对”；NONE＝不需要财报。改动请升级 version。",
   "financial_industries": ["banks", "insurance"],
   "groups": [
@@ -9,7 +9,8 @@
     {"id": "disclosure", "label": "监管申报", "hint": "只看这家公司依法提交的申报；公司博客与媒体报道不进入判断"},
     {"id": "trend", "label": "价格与趋势", "hint": "只用过去一年的日线价格计算"},
     {"id": "valuation", "label": "估值", "hint": "现金流折现给出的合理价值区间，以及现价隐含的增长预期"},
-    {"id": "timing", "label": "回到合理价要多久", "hint": "为什么有差距、哪天能验证、各期限内碰到合理价的机会；机会大小还没有历史样本核对"}
+    {"id": "timing", "label": "回到合理价要多久", "hint": "为什么有差距、哪天能验证、各期限内碰到合理价的机会；机会大小还没有历史样本核对"},
+    {"id": "event_moves", "label": "财报前后的涨跌", "hint": "历次定期财报申报日前后两个交易日的实际涨跌，和当时平时两天的涨跌对照；只用本地日线"}
   ],
   "readings": [
     {"id": "industry_gross_margin", "group": "industry", "label": "毛利率对比行业", "unit": "pct", "company_only": true, "statements": "ANY"},
@@ -28,7 +29,8 @@
     {"id": "trend_structure", "group": "trend", "label": "均线趋势结构", "unit": "count", "company_only": false, "statements": "NONE"},
     {"id": "fair_value_range", "group": "valuation", "label": "合理价值区间", "unit": "price", "company_only": true, "statements": "OFFICIAL"},
     {"id": "implied_growth", "group": "valuation", "label": "现价隐含的增长预期", "unit": "pct", "company_only": true, "statements": "OFFICIAL"},
-    {"id": "value_convergence", "group": "timing", "label": "离中性情景价还差多少", "unit": "pct", "company_only": true, "statements": "OFFICIAL"}
+    {"id": "value_convergence", "group": "timing", "label": "离中性情景价还差多少", "unit": "pct", "company_only": true, "statements": "OFFICIAL"},
+    {"id": "earnings_moves", "group": "event_moves", "label": "财报前后两天通常涨跌多少", "unit": "pct", "company_only": true, "statements": "OFFICIAL"}
   ],
   "thresholds": {
     "bars_stale_after_days": 7,
@@ -59,6 +61,12 @@
     "pace_chances": [0.5, 0.75],
     "pace_max_days": 1100,
     "fiscal_periods": {"Q1": "第一季报", "Q2": "第二季报", "Q3": "第三季报", "FY": "年报"}
+  },
+  "event_moves": {
+    "说明": "财报前后两天通常涨跌多少（financial_core/stock_analysis/event_moves.py），期权核算里也用来对照权利金。事件日为定期财报申报日，窗口为申报日前一个交易日收盘到后一个交易日收盘。baseline_days：每次事件之前取多少个交易日的日涨跌当作“平时”（避开更早的事件窗口），也用于期权核算里“现在的平时波动”；recent_events：读数统计最近几次；min_events：完整窗口少于这么多次就不下结论。",
+    "baseline_days": 60,
+    "recent_events": 8,
+    "min_events": 3
   },
   "option_check": {
     "说明": "核算一张期权合约（financial_core/stock_analysis/option_check.py）。tree_steps：美式期权二叉树的步数（引擎另做一次两倍步数并外推）；max_days：到期日最多在今天之后多少个日历日；volatility_bounds：从权利金反推波动时的搜索范围（年化，小数）；volatility_tolerance：反推波动的精度；dividend_stale_days：所用每股股息记录的截止日距今超过这么多天，就按已停止分红计算；dividend_mismatch_ratio：股息按最近一季×4 折算，最近一个财年报的数字与它相差超过这个倍数时，把财年口径也写出来请用户核对（特别股息、减派、拆股或公司报法不同）；dividend_yield_max：按股价折算的年股息率高于这个比例就判为股价或股息记录有误，不做核算。",

@@ -8,6 +8,7 @@ import { trendText } from '../../utils/marketTone'
 import { ProspectusSummaryTable } from '../analytics/ProspectusSummaryTable'
 import { MISSING_VALUE, formatChineseAmount, formatChineseMoney, formatMoney, formatNumber, formatPct } from '../../utils/format'
 import { EventCalendarCard } from './EventCalendar'
+import { EventMovesTable } from './EventMoves'
 import { OptionCheckCard } from './OptionCheckCard'
 import { DoubtsBox, ReportDateList } from './ReportDates'
 import { FACT_TONE, STANCE_TONE, VERDICT_TONE, chip } from './tones'
@@ -232,6 +233,7 @@ function ReadingDetail({ r, data }: { r: StockReading; data: StockAnalysisData }
       {r.missing.length > 0 && <p><span className="font-semibold text-[var(--text-primary)]">缺少：</span>{r.missing.join('、')}</p>}
       {r.id === 'fair_value_range' && r.state === 'COMPUTED' && <div className="pt-4"><ValueRange r={r} data={data} /></div>}
       {d.convergence && <ConvergenceTimeline c={d.convergence} data={data} />}
+      {d.event_moves && <EventMovesTable m={d.event_moves} />}
       {d.checks && (
         <ul className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1">
           {d.checks.map((c) => (
