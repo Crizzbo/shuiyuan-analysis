@@ -79,6 +79,59 @@ export interface StockReportDate {
   when: string
 }
 
+/** 事件的原文出处；按规则推算的日子（月度期权到期、推算的财报日）没有 */
+export interface StockEventSource {
+  name: string
+  title: string
+  date: string
+  url: string
+}
+
+/** 事件日历里的一项；日期未定时 date 与 days 为空，when 写触发条件 */
+export interface StockCalendarEvent {
+  kind: string
+  label: string
+  title: string
+  date: string | null
+  weekday: string
+  days: number | null
+  days_text: string
+  when: string
+  hint: string
+  /** 对应的“交易机制与事件”知识卡片 */
+  knowledge_id: string
+  source: StockEventSource | null
+}
+
+/** 全市场的同一类事件合并成一行，日期依次列出 */
+export interface StockMarketEventRow {
+  kind: string
+  label: string
+  when: string
+  hint: string
+  knowledge_id: string
+  source: StockEventSource | null
+  dates: { date: string; weekday: string; days: number; days_text: string; title: string }[]
+}
+
+/** 一段时间内的事件：公司自己的（已定日期、日期未定）与全市场的 */
+export interface StockEventLists {
+  company: StockCalendarEvent[]
+  undated: StockCalendarEvent[]
+  market: StockMarketEventRow[]
+  note: string
+}
+
+/** 个股页“事件日历” */
+export interface StockCalendar extends StockEventLists {
+  checked_on: string | null
+  covered_until: string | null
+  market_days: number
+  /** 这家公司事件的说明（来源、利益关系） */
+  disclosure: string
+  empty_note: string
+}
+
 /** 核算一张期权合约的结果；机会为 0 到 1，涨跌幅为小数 */
 export interface StockOptionCheck {
   ticker: string
@@ -95,6 +148,8 @@ export interface StockOptionCheck {
   chances: { label: string; implied: number | null; historical: number | null; implied_text: string | null; historical_text: string | null }[]
   report_dates: StockReportDate[]
   dates_note: string
+  /** 今天到到期日之间的其他事件（不含财报日与月度到期日） */
+  events: StockEventLists
   scenarios: { label: string; price: number; payoff: number; multiple: number }[]
   doubts: string[]
   doubts_title: string
@@ -173,6 +228,8 @@ export interface StockAnalysisData {
   facts: StockFactRow[]
   /** 刚上市、还没有年报的公司才有；只展示，不参与读数 */
   prospectus: ProspectusSummary | null
+  /** 今后可能让股价跳一下的日子 */
+  calendar: StockCalendar
   industry: {
     mapped: boolean
     name: string

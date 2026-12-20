@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """核算一张期权合约：用户给出合约条款与每股权利金，结合事实包回答——
-盈亏平衡价在哪、权利金里含多大的波动（与过去一年的实际波动对照）、到期前有哪些验证点、
+盈亏平衡价在哪、权利金里含多大的波动（与过去一年的实际波动对照）、到期前有哪些验证点与其他事件、
 到期时股价落在现价与三种情景价各赚亏多少；另给出不含涨跌方向判断的机会。
 
 只做核算与机会计算，不给买卖建议。美股个股期权按美式（到期前可随时行权）定价，其余市场按欧式。
@@ -13,6 +13,7 @@ from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
 from ..engines.american_option_tree_engine import AmericanOptionTreeEngine, AmericanOptionTreeInput
+from .calendar import events_before
 from .contracts import FactPack, FactState, OptionContract
 from .models import finish_beyond_chance, reach_chance, realized_volatility, solve_increasing
 from .readings import (NO_SCHEDULE_NOTE, about_chance, chance_text, pace_wording, percent, recent_report_parts, report_schedule,
@@ -184,6 +185,9 @@ def check_option(pack: FactPack, contract: OptionContract, rules: RuleBook) -> D
     else:
         dates_note = "到期前没有财报" + (f"；到期后第一次是{next_after['label']}，约 {next_after['date']}" if next_after else "")
 
+    # 到期前的其他事件（解禁、指数调整、议息、数据公布等），各自链接到知识卡片
+    events = events_before(pack, contract.expiry)
+
     def payoff(price: float) -> float:
         return (max(0.0, price - strike) if is_call else max(0.0, strike - price)) - premium
 
@@ -206,6 +210,9 @@ def check_option(pack: FactPack, contract: OptionContract, rules: RuleBook) -> D
         parts.append(f"到期前有 {len(checkpoints)} 次财报（" + "、".join(f"{c['label']}约 {c['date']}" for c in checkpoints) + "）")
     elif next_after:
         parts.append(f"到期前没有财报，下一次是{next_after['label']}，约 {next_after['date']}")
+    if events["company"] or events["market"]:
+        parts.append("到期前还有" + "、".join([f"{e['label']} {e['date']}" for e in events["company"]]
+                                         + [f"{m['label']} {len(m['dates'])} 次" for m in events["market"]]))
     basis, vol = ("权利金里的波动", implied) if implied else ("过去一年的波动", historical)
     if vol:
         first = chances[0][("implied" if implied else "historical")]
@@ -221,5 +228,6 @@ def check_option(pack: FactPack, contract: OptionContract, rules: RuleBook) -> D
         "volatility": {"implied": implied, "implied_note": implied_note, "historical": historical, "window": window},
         "model": model, "chances": chances,
         "report_dates": [e for e in schedule if e["status"] != "upcoming"] + checkpoints, "dates_note": dates_note,
+        "events": events,
         "scenarios": scenarios, "doubts": doubts, "doubts_title": DOUBTS_TITLE, "notes": notes,
     }

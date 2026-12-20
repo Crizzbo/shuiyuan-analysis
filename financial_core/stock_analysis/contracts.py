@@ -248,6 +248,36 @@ class OptionContract:
 
 
 @dataclass(frozen=True)
+class CalendarEvent:
+    """事件日历里的一项：今后可能让股价跳一下的日子。日期随某件事而定的（如业绩发布后第二个交易日）date 为空，when 写触发条件。"""
+
+    kind: str               # 事件类别标识（事件日历登记表的 kinds）
+    label: str              # 类别中文名，如“限售股解禁”
+    title: str              # 这一项说的是什么
+    date: Optional[str]     # YYYY-MM-DD；日期未定时为空
+    company: bool           # 这家公司自己的事件；否则是全市场的日程
+    when: str = ""          # 时刻或触发条件
+    hint: str = ""          # 可能怎么影响股价（一句）
+    knowledge_id: str = ""  # 对应的“交易机制与事件”知识卡片
+    source_name: str = ""   # 原文发布方；按规则推算的日子为空
+    source_title: str = ""
+    source_url: str = ""
+    source_date: str = ""
+
+
+@dataclass(frozen=True)
+class CalendarFact:
+    """今天起登记的事件：日期已定的按日期排好，日期未定的在最后。"""
+
+    state: FactState
+    items: Tuple[CalendarEvent, ...] = ()
+    checked_on: Optional[str] = None     # 登记表最近一次核对原文的日期
+    covered_until: Optional[str] = None  # 全市场日程录到哪天为止，之后的未录入
+    market_days: int = 0                 # 个股页列出今后多少天内的全市场事件
+    note: str = ""                       # 这家公司事件的说明（来源、利益关系）
+
+
+@dataclass(frozen=True)
 class FactPack:
     """一只股票的事实包：主干的唯一输入。"""
 
@@ -262,6 +292,7 @@ class FactPack:
     generated_at: str
     reports: ReportsFact = ReportsFact(FactState.MISSING)
     dividend: DividendFact = DividendFact(FactState.MISSING)
+    calendar: CalendarFact = CalendarFact(FactState.MISSING)
 
 
 @dataclass(frozen=True)

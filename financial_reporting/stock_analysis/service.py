@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Mapping, Optional
 
 from financial_core.stock_analysis import (
     FactPack, FactState, OptionCheckError, OptionContract, Reading, RuleBook, StatementGrade, StockAnalysis, analyze,
-    check_option, load_rules,
+    check_option, event_calendar, load_rules,
 )
 
 from financial_reporting.prospectus_facts import load_prospectus_summary
@@ -100,7 +100,7 @@ def build_stock_analysis(svc: Any, ticker: str) -> Dict[str, Any]:
                   if pack.identity.is_company and pack.statements.state is FactState.MISSING else None)
     if prospectus:
         pack = replace(pack, statements=replace(pack.statements, note=f"还没有年报，只有{prospectus['source_label_zh']}"))
-    return {**to_payload(analyze(pack, rules), rules), "prospectus": prospectus}
+    return {**to_payload(analyze(pack, rules), rules), "prospectus": prospectus, "calendar": event_calendar(pack)}
 
 
 # ---------------------------------------------------------------- 核算一张期权合约

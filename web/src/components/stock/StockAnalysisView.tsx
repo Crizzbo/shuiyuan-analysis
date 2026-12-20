@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../services/api'
+import type { KnowledgeOpenTarget } from '../../types/api'
 import type {
   StockAnalysisData, StockConvergence, StockReading, StockReadingGroup, StockReadingInput,
 } from '../../types/stockAnalysis'
 import { trendText } from '../../utils/marketTone'
 import { ProspectusSummaryTable } from '../analytics/ProspectusSummaryTable'
 import { MISSING_VALUE, formatChineseAmount, formatChineseMoney, formatMoney, formatNumber, formatPct } from '../../utils/format'
+import { EventCalendarCard } from './EventCalendar'
 import { OptionCheckCard } from './OptionCheckCard'
 import { DoubtsBox, ReportDateList } from './ReportDates'
 import { FACT_TONE, STANCE_TONE, VERDICT_TONE, chip } from './tones'
@@ -427,9 +429,11 @@ interface StockAnalysisViewProps {
   /** 正在补这只股票的数据 */
   collecting?: boolean
   onCollect?: (ticker: string) => void
+  /** 打开知识库（事件日历里的“看机制”链接到对应的知识卡片） */
+  onOpenKnowledge?: (target?: KnowledgeOpenTarget) => void
 }
 
-export default function StockAnalysisView({ ticker, refreshKey, collecting, onCollect }: StockAnalysisViewProps) {
+export default function StockAnalysisView({ ticker, refreshKey, collecting, onCollect, onOpenKnowledge }: StockAnalysisViewProps) {
   const [data, setData] = useState<StockAnalysisData | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -472,7 +476,8 @@ export default function StockAnalysisView({ ticker, refreshKey, collecting, onCo
           )}
           <ConclusionCard data={data} />
           {data.groups.map((g) => <GroupCard key={g.id} group={g} data={data} />)}
-          <OptionCheckCard data={data} />
+          <EventCalendarCard data={data} onOpenKnowledge={onOpenKnowledge} />
+          <OptionCheckCard data={data} onOpenKnowledge={onOpenKnowledge} />
           <EventsCard data={data} />
           <IndustryNotes data={data} />
         </>

@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent, ReactNode } from 'react'
 import { api } from '../../services/api'
+import type { KnowledgeOpenTarget } from '../../types/api'
 import type { StockAnalysisData, StockOptionCheck, StockOptionInput } from '../../types/stockAnalysis'
 import { MISSING_VALUE, formatMoney, formatNumber, formatPct } from '../../utils/format'
+import { EventLists } from './EventCalendar'
 import { DoubtsBox, ReportDateList } from './ReportDates'
 import { VERDICT_TONE } from './tones'
 
@@ -36,7 +38,11 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
   )
 }
 
-function OptionCheckResult({ r, market }: { r: StockOptionCheck; market: string }) {
+function OptionCheckResult({ r, market, onOpenKnowledge }: {
+  r: StockOptionCheck
+  market: string
+  onOpenKnowledge?: (target?: KnowledgeOpenTarget) => void
+}) {
   const v = r.volatility
   return (
     <div className="space-y-3 text-[13px] leading-relaxed text-[var(--text-secondary)]" data-testid="option-check-result">
@@ -56,6 +62,12 @@ function OptionCheckResult({ r, market }: { r: StockOptionCheck; market: string 
         <div className="font-semibold text-[var(--text-primary)] mb-1">到期前的验证点</div>
         <ReportDateList dates={r.report_dates} note={r.dates_note} />
       </div>
+      {(r.events.company.length > 0 || r.events.market.length > 0 || r.events.undated.length > 0) && (
+        <div>
+          <div className="font-semibold text-[var(--text-primary)] mb-1">到期前的其他事件</div>
+          <EventLists lists={r.events} onOpenKnowledge={onOpenKnowledge} undatedAsLine />
+        </div>
+      )}
       <div className="overflow-x-auto">
         <table className="min-w-full text-[13px] border-collapse">
           <thead>
@@ -108,7 +120,10 @@ function OptionCheckResult({ r, market }: { r: StockOptionCheck; market: string 
   )
 }
 
-export function OptionCheckCard({ data }: { data: StockAnalysisData }) {
+export function OptionCheckCard({ data, onOpenKnowledge }: {
+  data: StockAnalysisData
+  onOpenKnowledge?: (target?: KnowledgeOpenTarget) => void
+}) {
   const [form, setForm] = useState<StockOptionInput>(EMPTY)
   const [result, setResult] = useState<StockOptionCheck | null>(null)
   const [error, setError] = useState('')
@@ -205,7 +220,7 @@ export function OptionCheckCard({ data }: { data: StockAnalysisData }) {
         </button>
       </form>
       {error && <p className={`rounded-lg border px-3 py-2 text-[13px] ${VERDICT_TONE.ALERT}`}>{error}</p>}
-      {result && <OptionCheckResult r={result} market={data.market} />}
+      {result && <OptionCheckResult r={result} market={data.market} onOpenKnowledge={onOpenKnowledge} />}
     </section>
   )
 }

@@ -242,6 +242,7 @@ export function AnalyticsTab({
                 refreshKey={`${refreshKey ?? 0}-${analytics.dataVersion}`}
                 collecting={analytics.isRecollecting(selectedTicker)}
                 onCollect={(tk) => void analytics.handleRecollectStock(tk)}
+                onOpenKnowledge={onOpenKnowledge}
               />
             ) : null
           ) : (

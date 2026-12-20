@@ -26,8 +26,9 @@ from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from financial_core.engines.valuation_params import is_official_filing
 from financial_core.stock_analysis import (
     BalanceSnapshot, Bar, BarsFact, DividendFact, EventItem, EventsFact, FactPack, FactState, Identity, IndustryRef, QuoteFact,
-    RateFact, ReportFiling, ReportsFact, RuleBook, StatementGrade, StatementsFact, ValuationFact,
+    RateFact, ReportFiling, ReportsFact, RuleBook, StatementGrade, StatementsFact, ValuationFact, calendar_fact, load_calendar,
 )
+from financial_core.stock_analysis.readings import report_schedule
 from finance_tools.governance_and_pipeline.company_names import company_identity
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 from financial_reporting.event_presentation import sec_display_title
@@ -317,9 +318,12 @@ def build_fact_pack(svc: Any, ticker: str, rules: RuleBook) -> FactPack:
     official_statements = statements.grade is StatementGrade.OFFICIAL
     reports, dividend = (_filing_facts(svc.data_dir, clean) if official_statements
                          else (ReportsFact(FactState.MISSING), DividendFact(FactState.MISSING)))
+    generated_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    today = date.fromisoformat(generated_at[:10])
+    estimated = [e for e in report_schedule(reports, today, rules.convergence) if e["status"] == "upcoming"]
     return FactPack(
         identity=identity, quote=quote, bars=bars, statements=statements,
         events=_events(svc, clean, names["display_name"], rules), risk_free=risk_free, valuation=valuation,
-        industry=industry, generated_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        reports=reports, dividend=dividend,
+        industry=industry, generated_at=generated_at, reports=reports, dividend=dividend,
+        calendar=calendar_fact(load_calendar(), clean, market, today, estimated),
     )
