@@ -1,0 +1,11 @@
+{
+  "id": "intu-2026-10k-browser-xbrl",
+  "entity_id": "US:INTU:CIK896878",
+  "search_url": "https://www.google.com/search?q=Intuit+2026+10-K+investors.intuit.com",
+  "page_url": "https://investors.intuit.com/sec-filings/annual-reports",
+  "document_url": "https://investors.intuit.com/sec-filings/all-sec-filings/content/0000896878-26-000037/0000896878-26-000037-xbrl.zip",
+  "format": "zip",
+  "published_date": "2026-09-09",
+  "publication_precision": "date",
+  "verification_notes": "AI 浏览器搜索后进入 Intuit 官方 Annual Reports；可见 09/09/26、10-K 记录及对应 Download Raw XBRL Files 链接，使用该链接下载；不是搜索摘要或 AI 生成的财务内容。"
+}

@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.0.0",
+  "entity_id": "INTU",
+  "scope_id": "consolidated",
+  "industry_id": "software",
+  "currency": "USD",
+  "as_of": "2026-10-11T00:00:00Z",
+  "is_synthetic": false,
+  "facts": [],
+  "requests": [
+    "operating_margin",
+    "roe",
+    "software_driver_1",
+    "software_driver_2",
+    "software_driver_3"
+  ]
+}

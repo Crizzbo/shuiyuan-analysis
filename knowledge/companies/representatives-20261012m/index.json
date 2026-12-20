@@ -1,0 +1,3863 @@
+{
+  "schema_version": "1.0.0",
+  "created_at": "2026-10-12T05:07:37.523424+00:00",
+  "observation_snapshot_path": "data/financial/objects/c3/c35f041b136b532ec3310ba8d52cdf130e0aded1b9e5726fe6521411dc271c96.json",
+  "driver_snapshot_path": "data/financial/objects/09/09ab149882d379b5433054e39c8392f963336e0345f4ad8f1f6136733d446882.json",
+  "companies_count": 41,
+  "companies": [
+    {
+      "industry_id": "oil_gas",
+      "ticker": "NYSE:EOG",
+      "name": "EOG Resources",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/oil_gas.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "ca6b780db492ca0d834eab83615e3fa884b9a1a40357835dcbdfdaa0f63c08d5",
+          "component": "eog_crude_realized_price",
+          "value": "65.63",
+          "unit": "USD_per_Bbl",
+          "scope": "composite_crude_condensate",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/31/31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb",
+            "source_id": "industry-browser-excerpt:31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb"
+          },
+          "locator": "Volumes and Prices / Revenues, Costs and Margins per Boe; annual 2025 column"
+        },
+        {
+          "observation_id": "34f966f433b867d0c5ada3c37a1105b13a58bbbfe0ed74fbfa3ce76929af32da",
+          "component": "eog_gas_realized_price",
+          "value": "3.02",
+          "unit": "USD_per_Mcf",
+          "scope": "composite_natural_gas",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/31/31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb",
+            "source_id": "industry-browser-excerpt:31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb"
+          },
+          "locator": "Volumes and Prices / Revenues, Costs and Margins per Boe; annual 2025 column"
+        },
+        {
+          "observation_id": "219e5503e929caf214fc9a0f472274ac5ed72a2512f4347e8ea2b68ded91b1af",
+          "component": "eog_lease_well_cost",
+          "value": "1675000000",
+          "unit": "USD",
+          "scope": "consolidated_reported_sales_cost_schedule",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/31/31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb",
+            "source_id": "industry-browser-excerpt:31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb"
+          },
+          "locator": "Volumes and Prices / Revenues, Costs and Margins per Boe; annual 2025 column"
+        },
+        {
+          "observation_id": "6f173d488f9eb72f39e6a98f61f96a7dd4e070862cc48e245074dc6891288fc4",
+          "component": "eog_gather_processing_cost",
+          "value": "2134000000",
+          "unit": "USD",
+          "scope": "consolidated_reported_sales_cost_schedule",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/31/31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb",
+            "source_id": "industry-browser-excerpt:31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb"
+          },
+          "locator": "Volumes and Prices / Revenues, Costs and Margins per Boe; annual 2025 column"
+        },
+        {
+          "observation_id": "433c6ee657462e5445f83a60a665a4f2c094727990649a518b17c3ed8cd4a96d",
+          "component": "eog_gaap_ga_cost",
+          "value": "820000000",
+          "unit": "USD",
+          "scope": "consolidated_reported_sales_cost_schedule",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/31/31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb",
+            "source_id": "industry-browser-excerpt:31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb"
+          },
+          "locator": "Volumes and Prices / Revenues, Costs and Margins per Boe; annual 2025 column"
+        },
+        {
+          "observation_id": "004d259137cf166a9464f87808a84d8d3b5b6b80fa8b74670cf6c03e450b5161",
+          "component": "eog_production_other_tax",
+          "value": "1234000000",
+          "unit": "USD",
+          "scope": "consolidated_reported_sales_cost_schedule",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/31/31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb",
+            "source_id": "industry-browser-excerpt:31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb"
+          },
+          "locator": "Volumes and Prices / Revenues, Costs and Margins per Boe; annual 2025 column"
+        },
+        {
+          "observation_id": "3501180f940bc145026d6540bdf6387c4471a29ed9d7bb5843e5397491d92783",
+          "component": "eog_sales_equivalent_volume",
+          "value": "449800000.0",
+          "unit": "Boe",
+          "scope": "consolidated_reported_sales_cost_schedule",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/31/31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb",
+            "source_id": "industry-browser-excerpt:31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb"
+          },
+          "locator": "Volumes and Prices / Revenues, Costs and Margins per Boe; annual 2025 column"
+        },
+        {
+          "observation_id": "fd83d6e0a2bc87cbb439a4124d0a001cc18a4b273447252374b81c646b13d413",
+          "component": "eog_reported_cash_operating_cost",
+          "value": "10.28",
+          "unit": "USD_per_Boe",
+          "scope": "LOE_plus_GPT_plus_GA_excluding_production_tax",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/31/31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb",
+            "source_id": "industry-browser-excerpt:31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb"
+          },
+          "locator": "Volumes and Prices / Revenues, Costs and Margins per Boe; annual 2025 column"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "oil_gas_driver_1",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "oil_gas_driver_1__input_1",
+            "oil_gas_driver_1__input_2"
+          ]
+        },
+        {
+          "parent_metric_id": "oil_gas_driver_2",
+          "input_status": "input_complete",
+          "calculation_ready": false,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "oil_gas_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "oil_gas_driver_3__input_1",
+            "oil_gas_driver_3__input_2"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "energy_services",
+      "ticker": "NYSE:RIG",
+      "name": "Transocean",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/energy_services.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "76340310d661f243eb78ecb82e4dc4a371f2848d826dca97dd12d480087e8ab4",
+          "component": "rig_day_utilization",
+          "value": "0.858",
+          "unit": "ratio",
+          "scope": "total_fleet",
+          "period_start": "2025-10-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/17/176399e3a6ef6541bc917821116b140909c3a894c0885fbdff6f146aa4230abb.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "176399e3a6ef6541bc917821116b140909c3a894c0885fbdff6f146aa4230abb",
+            "source_id": "industry-browser-excerpt:176399e3a6ef6541bc917821116b140909c3a894c0885fbdff6f146aa4230abb"
+          },
+          "locator": "FLEET OPERATING STATISTICS; Three months ended December 31, 2025, September 30, 2025, December 31, 2024; first column"
+        },
+        {
+          "observation_id": "edc8f19cecb681cf95abe4232179f2b31897c39a778b9572c794e4aec8c296d6",
+          "component": "actual_daily_revenue",
+          "value": "461300",
+          "unit": "USD_per_operating_day",
+          "scope": "total_fleet_excludes_termination_reimbursements_contract_intangible_amortization",
+          "period_start": "2025-10-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/17/176399e3a6ef6541bc917821116b140909c3a894c0885fbdff6f146aa4230abb.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "176399e3a6ef6541bc917821116b140909c3a894c0885fbdff6f146aa4230abb",
+            "source_id": "industry-browser-excerpt:176399e3a6ef6541bc917821116b140909c3a894c0885fbdff6f146aa4230abb"
+          },
+          "locator": "FLEET OPERATING STATISTICS; Three months ended December 31, 2025, September 30, 2025, December 31, 2024; first column"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "energy_services_driver_1",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "energy_services_driver_1__input_1",
+            "energy_services_driver_1__input_2"
+          ]
+        },
+        {
+          "parent_metric_id": "energy_services_driver_2",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "energy_services_driver_2__input_1",
+            "energy_services_driver_2__input_2"
+          ]
+        },
+        {
+          "parent_metric_id": "energy_services_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "energy_services_driver_3__input_1",
+            "energy_services_driver_3__input_2"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "midstream",
+      "ticker": "NYSE:EPD",
+      "name": "Enterprise Products Partners",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/midstream.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "d43a7ecd46abf8c5033d2bb607b2e3b9a2c222942d2ca98b1c97f2c2609a4874",
+          "component": "gas_processing_inlet_daily_volume",
+          "value": "8.1",
+          "unit": "Bcf_per_day",
+          "scope": "natural_gas_processing_plant_inlet",
+          "period_start": "2025-10-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/0e/0e6ae6e525d2c42f75de53bc52effe5d6c03bc2a7479d0cb456441618a3d8d89.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "0e6ae6e525d2c42f75de53bc52effe5d6c03bc2a7479d0cb456441618a3d8d89",
+            "source_id": "industry-browser-excerpt:0e6ae6e525d2c42f75de53bc52effe5d6c03bc2a7479d0cb456441618a3d8d89"
+          },
+          "locator": "fourth quarter 2025 capital investments and natural gas processing discussion"
+        },
+        {
+          "observation_id": "e09de138838e185e2278fcbc6b2b6ad371da855e4c14b8bd84dd401bbf0e676f",
+          "component": "sustaining_capex",
+          "value": "203000000",
+          "unit": "USD",
+          "scope": "partnership_existing_assets",
+          "period_start": "2025-10-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/0e/0e6ae6e525d2c42f75de53bc52effe5d6c03bc2a7479d0cb456441618a3d8d89.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "0e6ae6e525d2c42f75de53bc52effe5d6c03bc2a7479d0cb456441618a3d8d89",
+            "source_id": "industry-browser-excerpt:0e6ae6e525d2c42f75de53bc52effe5d6c03bc2a7479d0cb456441618a3d8d89"
+          },
+          "locator": "fourth quarter 2025 capital investments and natural gas processing discussion"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "midstream_driver_1",
+          "input_status": "input_complete",
+          "calculation_ready": false,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "midstream_driver_2",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "midstream_driver_2__input_1",
+            "midstream_driver_2__input_2"
+          ]
+        },
+        {
+          "parent_metric_id": "midstream_driver_3",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "mining",
+      "ticker": "NYSE:FCX",
+      "name": "Freeport-McMoRan",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/mining.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "352704f967fb1d9d6acbcc3602997a7559b25e8f8556c3c57d40378728d8a8c1",
+          "component": "fcx_copper_average_realized_price_2024",
+          "value": "4.21",
+          "unit": "USD_per_pound",
+          "scope": "consolidated_copper_sales_2024",
+          "period_start": "2024-01-01",
+          "period_end": "2024-12-31",
+          "source_path": "data/financial/objects/19/199450b01d4d60a8db6f9d2d8de8e9225f14ca12d9d8e03fd795e4ade8d1dfbe.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "199450b01d4d60a8db6f9d2d8de8e9225f14ca12d9d8e03fd795e4ade8d1dfbe",
+            "source_id": "industry-browser-excerpt:199450b01d4d60a8db6f9d2d8de8e9225f14ca12d9d8e03fd795e4ade8d1dfbe"
+          },
+          "locator": "Freeport-McMoRan Reports Fourth-Quarter and Year-End 2024 Results, Summary Operating Data"
+        },
+        {
+          "observation_id": "7346353ba8305978ec4d3ebeb473a9dc1c7c5a7446691bf238e3bba1f9441cd7",
+          "component": "fcx_consolidated_copper_sales_volume_2024",
+          "value": "4100000000",
+          "unit": "pounds",
+          "scope": "consolidated_copper_sales_2024",
+          "period_start": "2024-01-01",
+          "period_end": "2024-12-31",
+          "source_path": "data/financial/objects/55/55956fc84056fb957061b78f39c990586f29f2215d9c8a1e1d4bdc3e924f3d2c.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "55956fc84056fb957061b78f39c990586f29f2215d9c8a1e1d4bdc3e924f3d2c",
+            "source_id": "industry-browser-excerpt:55956fc84056fb957061b78f39c990586f29f2215d9c8a1e1d4bdc3e924f3d2c"
+          },
+          "locator": "Freeport-McMoRan Reports Fourth-Quarter and Year-End 2024 Results, Summary Operating Data"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "mining_driver_1",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "mining_driver_2",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "mining_driver_2__input_1",
+            "mining_driver_2__input_2"
+          ]
+        },
+        {
+          "parent_metric_id": "mining_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "mining_driver_3__input_1",
+            "mining_driver_3__input_2"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "chemicals",
+      "ticker": "NYSE:DOW",
+      "name": "Dow",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/chemicals.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "ab0b3920d487e8f8cb4e2c30e5d5b54740a3ed466ee83209caa61afe1c4fbe59",
+          "component": "dow_psp_segment_net_sales_2024",
+          "value": "21776000000",
+          "unit": "USD",
+          "scope": "packaging_and_specialty_plastics_segment",
+          "period_start": "2024-01-01",
+          "period_end": "2024-12-31",
+          "source_path": "data/financial/objects/c0/c0c9f04e2c2958b9c75c2a8921d54ac48cab38dea9d8a658c576936acfd36408.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "c0c9f04e2c2958b9c75c2a8921d54ac48cab38dea9d8a658c576936acfd36408",
+            "source_id": "industry-browser-excerpt:c0c9f04e2c2958b9c75c2a8921d54ac48cab38dea9d8a658c576936acfd36408"
+          },
+          "locator": "Dow Inc. Form 10-K for the Fiscal Year Ended December 31, 2024, Item 7 MD&A Segment Results"
+        },
+        {
+          "observation_id": "803fb187003ae59e6d0b8392b8f564ba7bab3bcba430ef471f1d220d14fc7693",
+          "component": "dow_pe_average_selling_price_2024",
+          "value": "1180",
+          "unit": "USD_per_MT",
+          "scope": "packaging_and_specialty_plastics_segment",
+          "period_start": "2024-01-01",
+          "period_end": "2024-12-31",
+          "source_path": "data/financial/objects/fd/fdb274f9a2f8abc6d8b3b3ff4103911f628f59c6a3abcb258959512123a9de52.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "fdb274f9a2f8abc6d8b3b3ff4103911f628f59c6a3abcb258959512123a9de52",
+            "source_id": "industry-browser-excerpt:fdb274f9a2f8abc6d8b3b3ff4103911f628f59c6a3abcb258959512123a9de52"
+          },
+          "locator": "Dow Reports Fourth-Quarter and Full-Year Results, Packaging & Specialty Plastics Commodity Spreads Benchmark"
+        },
+        {
+          "observation_id": "42e268ed7ec80eb088862d86d167e517f47af3d4aefb7896449715450ebe4bad",
+          "component": "dow_ethylene_feedstock_cost_2024",
+          "value": "680",
+          "unit": "USD_per_MT",
+          "scope": "packaging_and_specialty_plastics_segment",
+          "period_start": "2024-01-01",
+          "period_end": "2024-12-31",
+          "source_path": "data/financial/objects/fd/fdb274f9a2f8abc6d8b3b3ff4103911f628f59c6a3abcb258959512123a9de52.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "fdb274f9a2f8abc6d8b3b3ff4103911f628f59c6a3abcb258959512123a9de52",
+            "source_id": "industry-browser-excerpt:fdb274f9a2f8abc6d8b3b3ff4103911f628f59c6a3abcb258959512123a9de52"
+          },
+          "locator": "Dow Reports Fourth-Quarter and Full-Year Results, Packaging & Specialty Plastics Commodity Spreads Benchmark"
+        },
+        {
+          "observation_id": "bca4f0642dc82db92671bd01e5883631f3bd177db976bd731ffed58ab60efd75",
+          "component": "dow_pe_feedstock_ratio_2024",
+          "value": "1.02",
+          "unit": "ratio",
+          "scope": "packaging_and_specialty_plastics_segment",
+          "period_start": "2024-01-01",
+          "period_end": "2024-12-31",
+          "source_path": "data/financial/objects/fd/fdb274f9a2f8abc6d8b3b3ff4103911f628f59c6a3abcb258959512123a9de52.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "fdb274f9a2f8abc6d8b3b3ff4103911f628f59c6a3abcb258959512123a9de52",
+            "source_id": "industry-browser-excerpt:fdb274f9a2f8abc6d8b3b3ff4103911f628f59c6a3abcb258959512123a9de52"
+          },
+          "locator": "Dow Reports Fourth-Quarter and Full-Year Results, Packaging & Specialty Plastics Commodity Spreads Benchmark"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "chemicals_driver_1",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "chemicals_driver_2",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "chemicals_driver_2__input_1",
+            "chemicals_driver_2__input_2"
+          ]
+        },
+        {
+          "parent_metric_id": "chemicals_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "chemicals_driver_3__input_1",
+            "chemicals_driver_3__input_2"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "packaging",
+      "ticker": "NYSE:PKG",
+      "name": "Packaging Corporation of America",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/packaging.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "69f097bcacfed750e579318ecbefac2e568bb55ea29b384c84624676bbdc4531",
+          "component": "pkg_corrugated_products_shipments_2024",
+          "value": "67",
+          "unit": "billion_square_feet",
+          "scope": "corrugated_products_annual_shipments",
+          "period_start": "2024-01-01",
+          "period_end": "2024-12-31",
+          "source_path": "data/financial/objects/e1/e149a40414a9f9a2c42f14096d0245531886801057d8268012cbffae69df913f.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "e149a40414a9f9a2c42f14096d0245531886801057d8268012cbffae69df913f",
+            "source_id": "industry-browser-excerpt:e149a40414a9f9a2c42f14096d0245531886801057d8268012cbffae69df913f"
+          },
+          "locator": "Packaging Corporation of America Form 10-K for the Fiscal Year Ended December 31, 2024, Item 1 Business Packaging Segment"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "packaging_driver_1",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "packaging_driver_2",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "packaging_driver_2__input_1",
+            "packaging_driver_2__input_2",
+            "packaging_driver_2__input_3"
+          ]
+        },
+        {
+          "parent_metric_id": "packaging_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "packaging_driver_3__input_1",
+            "packaging_driver_3__input_2"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "capital_goods",
+      "ticker": "NYSE:GEV",
+      "name": "GE Vernova",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/capital_goods.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "4d71c547983e357e8044ec13c73a9e6d57b73d1b536d741c938eab8f1b026b58",
+          "component": "company_new_orders",
+          "value": "59300000000.0",
+          "unit": "USD",
+          "scope": "consolidated",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/e0/e01747fe6adf2a3a1bc043abfd8518b1117066ea4040e0b3855f98f5161cf623.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "e01747fe6adf2a3a1bc043abfd8518b1117066ea4040e0b3855f98f5161cf623",
+            "source_id": "industry-browser-excerpt:e01747fe6adf2a3a1bc043abfd8518b1117066ea4040e0b3855f98f5161cf623"
+          },
+          "locator": "Full Year 2025 Highlights and segment descriptions; rounded billion USD"
+        },
+        {
+          "observation_id": "8cadfaddbacfb90a97d1405a879eaee902ae30866db4b298dcf82c4bf1c6a25d",
+          "component": "company_order_period_revenue",
+          "value": "38100000000.0",
+          "unit": "USD",
+          "scope": "consolidated",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/e0/e01747fe6adf2a3a1bc043abfd8518b1117066ea4040e0b3855f98f5161cf623.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "e01747fe6adf2a3a1bc043abfd8518b1117066ea4040e0b3855f98f5161cf623",
+            "source_id": "industry-browser-excerpt:e01747fe6adf2a3a1bc043abfd8518b1117066ea4040e0b3855f98f5161cf623"
+          },
+          "locator": "Full Year 2025 Highlights and segment descriptions; rounded billion USD"
+        },
+        {
+          "observation_id": "8538a8a18101f6ea86a0d5ddc7dd42c6935c4308ae8c511822acbc8563160f69",
+          "component": "power_new_orders",
+          "value": "32800000000.0",
+          "unit": "USD",
+          "scope": "power_segment",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/e0/e01747fe6adf2a3a1bc043abfd8518b1117066ea4040e0b3855f98f5161cf623.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "e01747fe6adf2a3a1bc043abfd8518b1117066ea4040e0b3855f98f5161cf623",
+            "source_id": "industry-browser-excerpt:e01747fe6adf2a3a1bc043abfd8518b1117066ea4040e0b3855f98f5161cf623"
+          },
+          "locator": "Full Year 2025 Highlights and segment descriptions; rounded billion USD"
+        },
+        {
+          "observation_id": "0579107bb87c304c819fc036362bcf572c4458065e18c6e2f2a477696fb07e66",
+          "component": "power_order_period_revenue",
+          "value": "19800000000.0",
+          "unit": "USD",
+          "scope": "power_segment",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/e0/e01747fe6adf2a3a1bc043abfd8518b1117066ea4040e0b3855f98f5161cf623.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "e01747fe6adf2a3a1bc043abfd8518b1117066ea4040e0b3855f98f5161cf623",
+            "source_id": "industry-browser-excerpt:e01747fe6adf2a3a1bc043abfd8518b1117066ea4040e0b3855f98f5161cf623"
+          },
+          "locator": "Full Year 2025 Highlights and segment descriptions; rounded billion USD"
+        },
+        {
+          "observation_id": "27880af819c17ba8a2403fdbcc9664f18f854620716da3b3c0510172565cddae",
+          "component": "wind_new_orders",
+          "value": "7700000000.0",
+          "unit": "USD",
+          "scope": "wind_segment",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/e0/e01747fe6adf2a3a1bc043abfd8518b1117066ea4040e0b3855f98f5161cf623.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "e01747fe6adf2a3a1bc043abfd8518b1117066ea4040e0b3855f98f5161cf623",
+            "source_id": "industry-browser-excerpt:e01747fe6adf2a3a1bc043abfd8518b1117066ea4040e0b3855f98f5161cf623"
+          },
+          "locator": "Full Year 2025 Highlights and segment descriptions; rounded billion USD"
+        },
+        {
+          "observation_id": "2142ab8f48c8774ab15d29446d7f32f39c64d3c70cbe0b4483e6bedd4f2a2bdb",
+          "component": "wind_order_period_revenue",
+          "value": "9100000000.0",
+          "unit": "USD",
+          "scope": "wind_segment",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/e0/e01747fe6adf2a3a1bc043abfd8518b1117066ea4040e0b3855f98f5161cf623.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "e01747fe6adf2a3a1bc043abfd8518b1117066ea4040e0b3855f98f5161cf623",
+            "source_id": "industry-browser-excerpt:e01747fe6adf2a3a1bc043abfd8518b1117066ea4040e0b3855f98f5161cf623"
+          },
+          "locator": "Full Year 2025 Highlights and segment descriptions; rounded billion USD"
+        },
+        {
+          "observation_id": "aa1b19bc3f3f7ecc264446eb80a5f40833cadda8e66e4ae6b626f78b75e97d7f",
+          "component": "electrification_new_orders",
+          "value": "19300000000.0",
+          "unit": "USD",
+          "scope": "electrification_segment",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/e0/e01747fe6adf2a3a1bc043abfd8518b1117066ea4040e0b3855f98f5161cf623.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "e01747fe6adf2a3a1bc043abfd8518b1117066ea4040e0b3855f98f5161cf623",
+            "source_id": "industry-browser-excerpt:e01747fe6adf2a3a1bc043abfd8518b1117066ea4040e0b3855f98f5161cf623"
+          },
+          "locator": "Full Year 2025 Highlights and segment descriptions; rounded billion USD"
+        },
+        {
+          "observation_id": "339cca59be1e569ec03bb011ceb3b373b67b538c478627f576ff0aef404f35a2",
+          "component": "electrification_order_period_revenue",
+          "value": "9600000000.0",
+          "unit": "USD",
+          "scope": "electrification_segment",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/e0/e01747fe6adf2a3a1bc043abfd8518b1117066ea4040e0b3855f98f5161cf623.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "e01747fe6adf2a3a1bc043abfd8518b1117066ea4040e0b3855f98f5161cf623",
+            "source_id": "industry-browser-excerpt:e01747fe6adf2a3a1bc043abfd8518b1117066ea4040e0b3855f98f5161cf623"
+          },
+          "locator": "Full Year 2025 Highlights and segment descriptions; rounded billion USD"
+        },
+        {
+          "observation_id": "aef1456ece1459d2d888406c0c3df4630ce6045be38176e2d580ae5ba08f5773",
+          "component": "company_backlog_rpo",
+          "value": "150000000000",
+          "unit": "USD",
+          "scope": "consolidated_rpo",
+          "period_start": null,
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/e0/e01747fe6adf2a3a1bc043abfd8518b1117066ea4040e0b3855f98f5161cf623.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "e01747fe6adf2a3a1bc043abfd8518b1117066ea4040e0b3855f98f5161cf623",
+            "source_id": "industry-browser-excerpt:e01747fe6adf2a3a1bc043abfd8518b1117066ea4040e0b3855f98f5161cf623"
+          },
+          "locator": "Full Year 2025 Highlights and segment descriptions; rounded billion USD"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "capital_goods_driver_1",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "capital_goods_driver_2",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "capital_goods_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "capital_goods_driver_3__input_1",
+            "capital_goods_driver_3__input_2",
+            "capital_goods_driver_3__input_3"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "aerospace_defense",
+      "ticker": "NYSE:LMT",
+      "name": "Lockheed Martin",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/aerospace_defense.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "18f4908d427c4eb543163022195442c05243dd117dc2700c075d2e7f4cf4dc80",
+          "component": "lmt_f35_delivered",
+          "value": "191",
+          "unit": "aircraft",
+          "scope": "lmt_f35_delivered",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/61/61fca72d46f4c65abbbb1d2669708934d8053b338c43c0ef0e1c95f4b35fc4c5.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "61fca72d46f4c65abbbb1d2669708934d8053b338c43c0ef0e1c95f4b35fc4c5",
+            "source_id": "industry-browser-excerpt:61fca72d46f4c65abbbb1d2669708934d8053b338c43c0ef0e1c95f4b35fc4c5"
+          },
+          "locator": "Aircraft Deliveries, years ended Dec. 31; 2025 annual column"
+        },
+        {
+          "observation_id": "cc425aae5449dfbf1f7ed6cd5f2aa897bb267a2c6a7bc45161e7a6fd9398afc9",
+          "component": "lmt_f16_delivered",
+          "value": "16",
+          "unit": "aircraft",
+          "scope": "lmt_f16_delivered",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/61/61fca72d46f4c65abbbb1d2669708934d8053b338c43c0ef0e1c95f4b35fc4c5.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "61fca72d46f4c65abbbb1d2669708934d8053b338c43c0ef0e1c95f4b35fc4c5",
+            "source_id": "industry-browser-excerpt:61fca72d46f4c65abbbb1d2669708934d8053b338c43c0ef0e1c95f4b35fc4c5"
+          },
+          "locator": "Aircraft Deliveries, years ended Dec. 31; 2025 annual column"
+        },
+        {
+          "observation_id": "fe75f5fd9dfffa9842733d24f1bb6b139a38a72b3b1000692bf004a2ff139a20",
+          "component": "lmt_c130j_delivered",
+          "value": "2",
+          "unit": "aircraft",
+          "scope": "lmt_c130j_delivered",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/61/61fca72d46f4c65abbbb1d2669708934d8053b338c43c0ef0e1c95f4b35fc4c5.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "61fca72d46f4c65abbbb1d2669708934d8053b338c43c0ef0e1c95f4b35fc4c5",
+            "source_id": "industry-browser-excerpt:61fca72d46f4c65abbbb1d2669708934d8053b338c43c0ef0e1c95f4b35fc4c5"
+          },
+          "locator": "Aircraft Deliveries, years ended Dec. 31; 2025 annual column"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "aerospace_defense_driver_1",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "aerospace_defense_driver_1__input_1",
+            "aerospace_defense_driver_1__input_2"
+          ]
+        },
+        {
+          "parent_metric_id": "aerospace_defense_driver_2",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "aerospace_defense_driver_2__input_1",
+            "aerospace_defense_driver_2__input_2",
+            "aerospace_defense_driver_2__input_3"
+          ]
+        },
+        {
+          "parent_metric_id": "aerospace_defense_driver_3",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "transport_logistics",
+      "ticker": "NYSE:DAL",
+      "name": "Delta Air Lines",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/transport_logistics.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "fbf6581d14046046b356287fb5cae771f5ac201436d0a59d98f122e1791cf58f",
+          "component": "annual_revenue_passenger_miles",
+          "value": "249578000000",
+          "unit": "passenger_miles",
+          "scope": "consolidated_airline_passenger_traffic",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/93/937b67aca111dfe7b58175319096099db92b39a81e27cfd9a0f853eaf6f37d65.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "937b67aca111dfe7b58175319096099db92b39a81e27cfd9a0f853eaf6f37d65",
+            "source_id": "industry-browser-excerpt:937b67aca111dfe7b58175319096099db92b39a81e27cfd9a0f853eaf6f37d65"
+          },
+          "locator": "Statistical Summary; annual 2025 column, not quarterly column"
+        },
+        {
+          "observation_id": "46284b6f7ab7926f830bc6e017765f398c217337de0c0c706e1f9c4114a7bbdf",
+          "component": "annual_available_seat_miles",
+          "value": "298045000000",
+          "unit": "seat_miles",
+          "scope": "consolidated_airline_passenger_capacity",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/93/937b67aca111dfe7b58175319096099db92b39a81e27cfd9a0f853eaf6f37d65.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "937b67aca111dfe7b58175319096099db92b39a81e27cfd9a0f853eaf6f37d65",
+            "source_id": "industry-browser-excerpt:937b67aca111dfe7b58175319096099db92b39a81e27cfd9a0f853eaf6f37d65"
+          },
+          "locator": "Statistical Summary; annual 2025 column, not quarterly column"
+        },
+        {
+          "observation_id": "195fd1f54e97d00d4354406363ccab255367220ae7ab0d360220469d4050f7f7",
+          "component": "annual_passenger_load_factor",
+          "value": "0.84",
+          "unit": "ratio",
+          "scope": "consolidated_airline_passenger_traffic",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/93/937b67aca111dfe7b58175319096099db92b39a81e27cfd9a0f853eaf6f37d65.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "937b67aca111dfe7b58175319096099db92b39a81e27cfd9a0f853eaf6f37d65",
+            "source_id": "industry-browser-excerpt:937b67aca111dfe7b58175319096099db92b39a81e27cfd9a0f853eaf6f37d65"
+          },
+          "locator": "Statistical Summary; annual 2025 column, not quarterly column"
+        },
+        {
+          "observation_id": "91870068cdfe470f93a606141491ec9b108d75f50c45739cd8f675672c477be1",
+          "component": "annual_passenger_mile_yield",
+          "value": "0.2074",
+          "unit": "USD_per_passenger_mile",
+          "scope": "consolidated_airline_passenger_revenue_yield",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/93/937b67aca111dfe7b58175319096099db92b39a81e27cfd9a0f853eaf6f37d65.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "937b67aca111dfe7b58175319096099db92b39a81e27cfd9a0f853eaf6f37d65",
+            "source_id": "industry-browser-excerpt:937b67aca111dfe7b58175319096099db92b39a81e27cfd9a0f853eaf6f37d65"
+          },
+          "locator": "Statistical Summary; annual 2025 column, not quarterly column"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "transport_logistics_driver_1",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "transport_logistics_driver_2",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "transport_logistics_driver_2__input_1",
+            "transport_logistics_driver_2__input_2"
+          ]
+        },
+        {
+          "parent_metric_id": "transport_logistics_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "transport_logistics_driver_3__input_1",
+            "transport_logistics_driver_3__input_2"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "business_services",
+      "ticker": "NASDAQ:ADP",
+      "name": "Automatic Data Processing",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/business_services.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "db68fdc8eb99a7138cbb8eb3780300fe986d1180abe4f615311872e7c7db09e6",
+          "component": "adp_es_client_revenue_retention_fy24",
+          "value": "0.92",
+          "unit": "ratio",
+          "scope": "employer_services_client_revenue_retention_fy24",
+          "period_start": "2023-07-01",
+          "period_end": "2024-06-30",
+          "source_path": "data/financial/objects/87/8783595e9cfd69fa19296abd2d3365cea5bd3cd8fb048f09a42c85b019a63289.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "8783595e9cfd69fa19296abd2d3365cea5bd3cd8fb048f09a42c85b019a63289",
+            "source_id": "industry-browser-excerpt:8783595e9cfd69fa19296abd2d3365cea5bd3cd8fb048f09a42c85b019a63289"
+          },
+          "locator": "Automatic Data Processing, Inc. Form 10-K for the Fiscal Year Ended June 30, 2024, Item 7 MD&A Executive Overview"
+        },
+        {
+          "observation_id": "d53312c1b37ba3e5c421b0c57fc636aa10f2fa1734f47a098b01fde19a3be3bc",
+          "component": "adp_es_client_count_fy24",
+          "value": "1000000",
+          "unit": "clients",
+          "scope": "employer_services_client_revenue_retention_fy24",
+          "period_start": "2023-07-01",
+          "period_end": "2024-06-30",
+          "source_path": "data/financial/objects/db/dbea70d0128cc5f0167c623f1780e6f904866179c012219c5ac66bab38f2bd97.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "dbea70d0128cc5f0167c623f1780e6f904866179c012219c5ac66bab38f2bd97",
+            "source_id": "industry-browser-excerpt:dbea70d0128cc5f0167c623f1780e6f904866179c012219c5ac66bab38f2bd97"
+          },
+          "locator": "Automatic Data Processing, Inc. Form 10-K / DEF 14A for Fiscal Year Ended June 30, 2024, Item 1 Business Clients"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "business_services_driver_1",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "business_services_driver_1__input_1",
+            "business_services_driver_1__input_2"
+          ]
+        },
+        {
+          "parent_metric_id": "business_services_driver_2",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "business_services_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "business_services_driver_3__input_1",
+            "business_services_driver_3__input_2"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "construction",
+      "ticker": "NYSE:FLR",
+      "name": "Fluor",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/construction.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "0878ccdce6058b11a611dce9a771b5cea6f98a64d8360b4656ec1b2b67a15c75",
+          "component": "reported_total_construction_backlog",
+          "value": "25536000000",
+          "unit": "USD",
+          "scope": "consolidated_reported_total_backlog",
+          "period_start": null,
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/45/45c4a2323641d8d7d396ad9fd36deb1822092b8b583f1c90545f7249a34085c2.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "45c4a2323641d8d7d396ad9fd36deb1822092b8b583f1c90545f7249a34085c2",
+            "source_id": "industry-browser-excerpt:45c4a2323641d8d7d396ad9fd36deb1822092b8b583f1c90545f7249a34085c2"
+          },
+          "locator": "Backlog and annual revenue tables, USD millions, 2025 columns"
+        },
+        {
+          "observation_id": "68ac41c025fd41ae2e7d89e9f3b0d2a58e697685e603ff2bdcb3c568a440da8f",
+          "component": "construction_annual_revenue",
+          "value": "15503000000",
+          "unit": "USD",
+          "scope": "consolidated",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/45/45c4a2323641d8d7d396ad9fd36deb1822092b8b583f1c90545f7249a34085c2.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "45c4a2323641d8d7d396ad9fd36deb1822092b8b583f1c90545f7249a34085c2",
+            "source_id": "industry-browser-excerpt:45c4a2323641d8d7d396ad9fd36deb1822092b8b583f1c90545f7249a34085c2"
+          },
+          "locator": "Backlog and annual revenue tables, USD millions, 2025 columns"
+        },
+        {
+          "observation_id": "46286135c3d82362f3b21a2464e888d8d26f040794544d015810d0db6cc42288",
+          "component": "fluor_ending_backlog_2024",
+          "value": "28484000000",
+          "unit": "USD",
+          "scope": "consolidated_construction_engineering_2024",
+          "period_start": "2024-01-01",
+          "period_end": "2024-12-31",
+          "source_path": "data/financial/objects/53/536c6978c98f40585fdf3574e10b7b389c2dac3c89eef30623a6ee43871edbb3.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "536c6978c98f40585fdf3574e10b7b389c2dac3c89eef30623a6ee43871edbb3",
+            "source_id": "industry-browser-excerpt:536c6978c98f40585fdf3574e10b7b389c2dac3c89eef30623a6ee43871edbb3"
+          },
+          "locator": "Fluor Corporation Annual Report on Form 10-K for the Fiscal Year Ended December 31, 2024, Item 1 Business Backlog and Revenue"
+        },
+        {
+          "observation_id": "e351a98b9c5d4d27d4c8eece95aa2c71f18ebb1404dc902a3954e32d5e7992a1",
+          "component": "fluor_annual_revenue_2024",
+          "value": "16315000000",
+          "unit": "USD",
+          "scope": "consolidated_construction_engineering_2024",
+          "period_start": "2024-01-01",
+          "period_end": "2024-12-31",
+          "source_path": "data/financial/objects/53/536c6978c98f40585fdf3574e10b7b389c2dac3c89eef30623a6ee43871edbb3.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "536c6978c98f40585fdf3574e10b7b389c2dac3c89eef30623a6ee43871edbb3",
+            "source_id": "industry-browser-excerpt:536c6978c98f40585fdf3574e10b7b389c2dac3c89eef30623a6ee43871edbb3"
+          },
+          "locator": "Fluor Corporation Annual Report on Form 10-K for the Fiscal Year Ended December 31, 2024, Item 1 Business Backlog and Revenue"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "construction_driver_1",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "construction_driver_2",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "construction_driver_2__input_1",
+            "construction_driver_2__input_2",
+            "construction_driver_2__input_3"
+          ]
+        },
+        {
+          "parent_metric_id": "construction_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "construction_driver_3__input_1",
+            "construction_driver_3__input_2",
+            "construction_driver_3__input_3"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "autos",
+      "ticker": "TYO:7203",
+      "name": "Toyota Motor",
+      "market": "JP",
+      "profile_path": "knowledge/companies/representatives-20261012m/autos.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "f354708cddd04596299e6456114716a1b320c87c972afde3ca64c58d47c477f9",
+          "component": "tm_retail_vehicle_deliveries_fy25",
+          "value": "10307000",
+          "unit": "physical_quantity",
+          "scope": "group_retail_all_brands_global",
+          "period_start": "2024-04-01",
+          "period_end": "2025-03-31",
+          "source_path": "data/financial/objects/ba/ba16759dae0cf9ca312f4381159c003fa32c7d5e0f7cb907c40a00b783b831f4.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "ba16759dae0cf9ca312f4381159c003fa32c7d5e0f7cb907c40a00b783b831f4",
+            "source_id": "industry-browser-excerpt:ba16759dae0cf9ca312f4381159c003fa32c7d5e0f7cb907c40a00b783b831f4"
+          },
+          "locator": "FY2025 Financial Results Presentation, Consolidated Vehicle Sales & Electrified Vehicle Sales tables"
+        },
+        {
+          "observation_id": "d98e1ce6212730fbc8cb948bbeda6c4878071e254ed4329c04d3e7d0c65492c0",
+          "component": "tm_hev_electrified_retail_sales_fy25",
+          "value": "4425000",
+          "unit": "physical_quantity",
+          "scope": "group_electrified_retail_sales",
+          "period_start": "2024-04-01",
+          "period_end": "2025-03-31",
+          "source_path": "data/financial/objects/ba/ba16759dae0cf9ca312f4381159c003fa32c7d5e0f7cb907c40a00b783b831f4.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "ba16759dae0cf9ca312f4381159c003fa32c7d5e0f7cb907c40a00b783b831f4",
+            "source_id": "industry-browser-excerpt:ba16759dae0cf9ca312f4381159c003fa32c7d5e0f7cb907c40a00b783b831f4"
+          },
+          "locator": "FY2025 Financial Results Presentation, Consolidated Vehicle Sales & Electrified Vehicle Sales tables"
+        },
+        {
+          "observation_id": "efe317f7e7b5912a3d135aed74a352f9310c9a1164d4709fef759b12a5b694ff",
+          "component": "tm_consolidated_wholesale_sales_fy25",
+          "value": "9362000",
+          "unit": "physical_quantity",
+          "scope": "consolidated_wholesale_deliveries",
+          "period_start": "2024-04-01",
+          "period_end": "2025-03-31",
+          "source_path": "data/financial/objects/ba/ba16759dae0cf9ca312f4381159c003fa32c7d5e0f7cb907c40a00b783b831f4.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "ba16759dae0cf9ca312f4381159c003fa32c7d5e0f7cb907c40a00b783b831f4",
+            "source_id": "industry-browser-excerpt:ba16759dae0cf9ca312f4381159c003fa32c7d5e0f7cb907c40a00b783b831f4"
+          },
+          "locator": "FY2025 Financial Results Presentation, Consolidated Vehicle Sales & Electrified Vehicle Sales tables"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "autos_driver_1",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "autos_driver_2",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "autos_driver_2__input_1",
+            "autos_driver_2__input_2"
+          ]
+        },
+        {
+          "parent_metric_id": "autos_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "autos_driver_3__input_1",
+            "autos_driver_3__input_2",
+            "autos_driver_3__input_3"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "retail",
+      "ticker": "NASDAQ:WMT",
+      "name": "Walmart",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/retail.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "7291a671e747f039514f44a3fba464d8a7215b25c80e76b40340ce13d71b69f0",
+          "component": "walmart_us_comparable_sales_growth",
+          "value": "0.046",
+          "unit": "ratio",
+          "scope": "walmart_us_excluding_fuel",
+          "period_start": "2025-11-01",
+          "period_end": "2026-01-30",
+          "source_path": "data/financial/objects/94/943646bf02d471646c25dca21dc5715533a9e124a7a0d6e48e4cafb5db509051.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "943646bf02d471646c25dca21dc5715533a9e124a7a0d6e48e4cafb5db509051",
+            "source_id": "industry-browser-excerpt:943646bf02d471646c25dca21dc5715533a9e124a7a0d6e48e4cafb5db509051"
+          },
+          "locator": "Walmart U.S. comp sales and footnote 2; 13-week period ended January 30, 2026"
+        },
+        {
+          "observation_id": "f571090fe634929ca2ec517751da753a4d31939bde292a2b134a2756a50e4215",
+          "component": "wmt_cost_of_sales_fy25",
+          "value": "516879000000",
+          "unit": "USD",
+          "scope": "consolidated_cost_of_sales",
+          "period_start": "2024-02-01",
+          "period_end": "2025-01-31",
+          "source_path": "data/financial/objects/06/06cda9fc3a0390d8a967189c0ec34b7e32003761aa018dd3ddb0eff530a8c362.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "06cda9fc3a0390d8a967189c0ec34b7e32003761aa018dd3ddb0eff530a8c362",
+            "source_id": "industry-browser-excerpt:06cda9fc3a0390d8a967189c0ec34b7e32003761aa018dd3ddb0eff530a8c362"
+          },
+          "locator": "Walmart Inc. Form 10-K Consolidated Statements of Income and Consolidated Balance Sheets"
+        },
+        {
+          "observation_id": "e30cd56c5917338c6ad507a6e3ecfaf61a54458abc4608dbd8d82be670bab3d0",
+          "component": "wmt_average_inventories_fy25",
+          "value": "55801500000",
+          "unit": "USD",
+          "scope": "consolidated_cost_of_sales",
+          "period_start": "2024-02-01",
+          "period_end": "2025-01-31",
+          "source_path": "data/financial/objects/06/06cda9fc3a0390d8a967189c0ec34b7e32003761aa018dd3ddb0eff530a8c362.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "06cda9fc3a0390d8a967189c0ec34b7e32003761aa018dd3ddb0eff530a8c362",
+            "source_id": "industry-browser-excerpt:06cda9fc3a0390d8a967189c0ec34b7e32003761aa018dd3ddb0eff530a8c362"
+          },
+          "locator": "Walmart Inc. Form 10-K Consolidated Statements of Income and Consolidated Balance Sheets"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "retail_driver_1",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "retail_driver_2",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "retail_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "retail_driver_3__input_1",
+            "retail_driver_3__input_2"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "restaurants",
+      "ticker": "NYSE:MCD",
+      "name": "McDonald’s",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/restaurants.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "43abfdb06df7f72e3428baef57e62d599e86d77ad28fc58cbf221e75fb33dfd2",
+          "component": "global_comparable_sales_growth",
+          "value": "0.057",
+          "unit": "ratio",
+          "scope": "global_company_reported_comparable_restaurants",
+          "period_start": "2025-10-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/bd/bd89616a4a67f9b20fd0c43692afed2b25fbf2880556af0c750b3197afc698d8.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "bd89616a4a67f9b20fd0c43692afed2b25fbf2880556af0c750b3197afc698d8",
+            "source_id": "industry-browser-excerpt:bd89616a4a67f9b20fd0c43692afed2b25fbf2880556af0c750b3197afc698d8"
+          },
+          "locator": "Fourth quarter global comparable sales highlights"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "restaurants_driver_1",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "restaurants_driver_2",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "restaurants_driver_2__input_1",
+            "restaurants_driver_2__input_2"
+          ]
+        },
+        {
+          "parent_metric_id": "restaurants_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "restaurants_driver_3__input_1",
+            "restaurants_driver_3__input_2",
+            "restaurants_driver_3__input_3"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "travel_leisure",
+      "ticker": "NASDAQ:MAR",
+      "name": "Marriott International",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/travel_leisure.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "ee26886cf04aa1782eb7230c275d6b811d46193e672d713bf3cd5a8248dd6b78",
+          "component": "mar_company_operated_occupancy",
+          "value": "0.690",
+          "unit": "ratio",
+          "scope": "comparable_company_operated_US_Canada",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/5b/5bc6bda6db983c8a9cfe1cf03fe2717f945def88b4be188a20369b8a23fda900.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "5bc6bda6db983c8a9cfe1cf03fe2717f945def88b4be188a20369b8a23fda900",
+            "source_id": "industry-browser-excerpt:5bc6bda6db983c8a9cfe1cf03fe2717f945def88b4be188a20369b8a23fda900"
+          },
+          "locator": "KEY LODGING STATISTICS, comparable company-operated US & Canada, twelve months ended Dec.31 2025"
+        },
+        {
+          "observation_id": "87322674aa16106808161a2ea136d4d541682213130b0e767ca5362c255a0672",
+          "component": "mar_company_operated_adr",
+          "value": "269.36",
+          "unit": "USD_per_room_night",
+          "scope": "comparable_company_operated_US_Canada",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/5b/5bc6bda6db983c8a9cfe1cf03fe2717f945def88b4be188a20369b8a23fda900.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "5bc6bda6db983c8a9cfe1cf03fe2717f945def88b4be188a20369b8a23fda900",
+            "source_id": "industry-browser-excerpt:5bc6bda6db983c8a9cfe1cf03fe2717f945def88b4be188a20369b8a23fda900"
+          },
+          "locator": "KEY LODGING STATISTICS, comparable company-operated US & Canada, twelve months ended Dec.31 2025"
+        },
+        {
+          "observation_id": "35a36ca33c93c82408d3b6cd405e204a6ad3913085b776595492505da2fb6691",
+          "component": "mar_comparable_rooms_sold_2025",
+          "value": "18740000",
+          "unit": "room_nights",
+          "scope": "comparable_company_operated_US_Canada",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/b6/b6b336f6e8936e02dd79d7bf9b78477794d2d7c1aa250ed2eebbbbe10695f089.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "b6b336f6e8936e02dd79d7bf9b78477794d2d7c1aa250ed2eebbbbe10695f089",
+            "source_id": "industry-browser-excerpt:b6b336f6e8936e02dd79d7bf9b78477794d2d7c1aa250ed2eebbbbe10695f089"
+          },
+          "locator": "Marriott International Reports Fourth Quarter and Full Year 2025 Results, Lodging Statistics Summary"
+        },
+        {
+          "observation_id": "0e04a90a8c7ccf945337c0fcec4510e14b92004b3a26062c540ad09e80a74457",
+          "component": "mar_comparable_rooms_revenue_2025",
+          "value": "5047000000",
+          "unit": "USD",
+          "scope": "comparable_company_operated_US_Canada",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/b6/b6b336f6e8936e02dd79d7bf9b78477794d2d7c1aa250ed2eebbbbe10695f089.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "b6b336f6e8936e02dd79d7bf9b78477794d2d7c1aa250ed2eebbbbe10695f089",
+            "source_id": "industry-browser-excerpt:b6b336f6e8936e02dd79d7bf9b78477794d2d7c1aa250ed2eebbbbe10695f089"
+          },
+          "locator": "Marriott International Reports Fourth Quarter and Full Year 2025 Results, Lodging Statistics Summary"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "travel_leisure_driver_1",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "travel_leisure_driver_2",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "travel_leisure_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "travel_leisure_driver_3__input_1",
+            "travel_leisure_driver_3__input_2"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "housing_durables",
+      "ticker": "NYSE:DHI",
+      "name": "D.R. Horton",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/housing_durables.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "8f24a94f8ba92746ab4988d39b4e0e8fb93537970eab04e156dbbf966f81771f",
+          "component": "home_order_cancellation_rate",
+          "value": "0.18",
+          "unit": "ratio",
+          "scope": "homebuilding_cancelled_sales_orders_over_gross_sales_orders",
+          "period_start": "2024-10-01",
+          "period_end": "2025-09-30",
+          "source_path": "data/financial/objects/e7/e7db522b136244971df8865f695c5ea2de5df3b4d0da4690a9bb71b5018902aa.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "e7db522b136244971df8865f695c5ea2de5df3b4d0da4690a9bb71b5018902aa",
+            "source_id": "industry-browser-excerpt:e7db522b136244971df8865f695c5ea2de5df3b4d0da4690a9bb71b5018902aa"
+          },
+          "locator": "Fiscal 2025 operating results; fiscal year ended September 30, 2025"
+        },
+        {
+          "observation_id": "8a225d430e858444b5dddabf2c2c3333a16037b5ec7b6e315c1f8b3639ca3403",
+          "component": "homes_closed",
+          "value": "84863",
+          "unit": "homes",
+          "scope": "homebuilding",
+          "period_start": "2024-10-01",
+          "period_end": "2025-09-30",
+          "source_path": "data/financial/objects/e7/e7db522b136244971df8865f695c5ea2de5df3b4d0da4690a9bb71b5018902aa.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "e7db522b136244971df8865f695c5ea2de5df3b4d0da4690a9bb71b5018902aa",
+            "source_id": "industry-browser-excerpt:e7db522b136244971df8865f695c5ea2de5df3b4d0da4690a9bb71b5018902aa"
+          },
+          "locator": "Fiscal 2025 operating results; fiscal year ended September 30, 2025"
+        },
+        {
+          "observation_id": "96ed7dd9654a6e76e6dfaba20add2dcbdd80327dd9158033b6dfd325e0db5a7e",
+          "component": "dhi_cancelled_sales_orders_fy25",
+          "value": "18312",
+          "unit": "units",
+          "scope": "homebuilding_cancelled_sales_orders_over_gross_sales_orders",
+          "period_start": "2024-10-01",
+          "period_end": "2025-09-30",
+          "source_path": "data/financial/objects/85/85dd5011e410278bc2a0d4cb268abdeb2e4ab31e85699b9e48b0900ccd32f3fb.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "85dd5011e410278bc2a0d4cb268abdeb2e4ab31e85699b9e48b0900ccd32f3fb",
+            "source_id": "industry-browser-excerpt:85dd5011e410278bc2a0d4cb268abdeb2e4ab31e85699b9e48b0900ccd32f3fb"
+          },
+          "locator": "D.R. Horton Reports Fiscal 2025 Fourth Quarter and Full Year Results, Operational Data"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "housing_durables_driver_1",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "housing_durables_driver_2",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "housing_durables_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "housing_durables_driver_3__input_1",
+            "housing_durables_driver_3__input_2"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "food_beverage",
+      "ticker": "NYSE:KO",
+      "name": "Coca-Cola",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/food_beverage.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "b9ff208db80a961fb24f44c5e3dc9f648e09301da76be1041462d9a18fa8f88a",
+          "component": "system_unit_case_volume_growth",
+          "value": "0",
+          "unit": "ratio",
+          "scope": "global_system_average_daily_unit_case_volume",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/ee/ee03c83840992516a8bc016b0ea734fb77b80b1239ff601b2484a494db486c7c.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "ee03c83840992516a8bc016b0ea734fb77b80b1239ff601b2484a494db486c7c",
+            "source_id": "industry-browser-excerpt:ee03c83840992516a8bc016b0ea734fb77b80b1239ff601b2484a494db486c7c"
+          },
+          "locator": "Full year 2025 revenue and operating highlights"
+        },
+        {
+          "observation_id": "5a5b5803191922364d82c994b04c02de22dfaa4396860cf5a977e9c93e40cf87",
+          "component": "price_mix_contribution",
+          "value": "0.04",
+          "unit": "ratio",
+          "scope": "global_company_organic_revenue_growth_bridge",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/ee/ee03c83840992516a8bc016b0ea734fb77b80b1239ff601b2484a494db486c7c.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "ee03c83840992516a8bc016b0ea734fb77b80b1239ff601b2484a494db486c7c",
+            "source_id": "industry-browser-excerpt:ee03c83840992516a8bc016b0ea734fb77b80b1239ff601b2484a494db486c7c"
+          },
+          "locator": "Full year 2025 revenue and operating highlights"
+        },
+        {
+          "observation_id": "a9032cf9f31fbbe570895089dbb8861f5b750641b964df1bd9318c91790575b5",
+          "component": "coca_cola_unit_case_volume_2025",
+          "value": "33300000000",
+          "unit": "unit_cases",
+          "scope": "global_system_average_daily_unit_case_volume",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/66/6635f7b17b00f64b4bc718898c06d86d79aedc427e76d56080061068a60e53da.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "6635f7b17b00f64b4bc718898c06d86d79aedc427e76d56080061068a60e53da",
+            "source_id": "industry-browser-excerpt:6635f7b17b00f64b4bc718898c06d86d79aedc427e76d56080061068a60e53da"
+          },
+          "locator": "The Coca-Cola Company Reports Fourth-Quarter and Full-Year 2025 Results, Operating Review"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "food_beverage_driver_1",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "food_beverage_driver_2",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "food_beverage_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "food_beverage_driver_3__input_1",
+            "food_beverage_driver_3__input_2"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "household_personal",
+      "ticker": "NYSE:PG",
+      "name": "Procter & Gamble",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/household_personal.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "4a141be0acb3ad4fc145ea3c53b57f17952f607ed4c8dceedada2ad86abbd219",
+          "component": "pg_fy2026_net_sales",
+          "value": "87000000000.0",
+          "unit": "USD",
+          "scope": "consolidated",
+          "period_start": "2025-07-01",
+          "period_end": "2026-06-30",
+          "source_path": "data/financial/objects/b0/b00d01416f2a0fd11ef3ba0194c41d1539265154a28d7eea0a0871db26a8414b.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "b00d01416f2a0fd11ef3ba0194c41d1539265154a28d7eea0a0871db26a8414b",
+            "source_id": "industry-browser-excerpt:b00d01416f2a0fd11ef3ba0194c41d1539265154a28d7eea0a0871db26a8414b"
+          },
+          "locator": "FY2026 annual sales paragraph"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "household_personal_driver_1",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "household_personal_driver_1__input_1",
+            "household_personal_driver_1__input_2"
+          ]
+        },
+        {
+          "parent_metric_id": "household_personal_driver_2",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "household_personal_driver_2__input_1",
+            "household_personal_driver_2__input_2"
+          ]
+        },
+        {
+          "parent_metric_id": "household_personal_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "household_personal_driver_3__input_1",
+            "household_personal_driver_3__input_2"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "staples_retail",
+      "ticker": "NASDAQ:COST",
+      "name": "Costco",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/staples_retail.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "7b7eaa9e0a6889d435c3ae190223e3efc638ee9947c8f38eb2ac8843f54903b6",
+          "component": "annual_company_comparable_sales_growth",
+          "value": "0.059",
+          "unit": "ratio",
+          "scope": "total_company_reported_including_gasoline_and_fx",
+          "period_start": "2024-09-02",
+          "period_end": "2025-08-31",
+          "source_path": "data/financial/objects/48/48c1e98194922b27dcbf45d5210e4d3218a27452ba485ca5e5ba6a19a71e3ad9.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "48c1e98194922b27dcbf45d5210e4d3218a27452ba485ca5e5ba6a19a71e3ad9",
+            "source_id": "industry-browser-excerpt:48c1e98194922b27dcbf45d5210e4d3218a27452ba485ca5e5ba6a19a71e3ad9"
+          },
+          "locator": "Comparable sales, total company, 52-week fiscal year column"
+        },
+        {
+          "observation_id": "c6525e1466050b991d6434f70288815da86919bb89a763dd4deb008ca7ee75f2",
+          "component": "annual_adjusted_comparable_sales_growth",
+          "value": "0.076",
+          "unit": "ratio",
+          "scope": "total_company_excluding_gasoline_price_and_fx",
+          "period_start": "2024-09-02",
+          "period_end": "2025-08-31",
+          "source_path": "data/financial/objects/48/48c1e98194922b27dcbf45d5210e4d3218a27452ba485ca5e5ba6a19a71e3ad9.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "48c1e98194922b27dcbf45d5210e4d3218a27452ba485ca5e5ba6a19a71e3ad9",
+            "source_id": "industry-browser-excerpt:48c1e98194922b27dcbf45d5210e4d3218a27452ba485ca5e5ba6a19a71e3ad9"
+          },
+          "locator": "Comparable sales, total company, 52-week fiscal year column"
+        },
+        {
+          "observation_id": "da4497042d55ed1ec958dab23a513fb30fa1be62fe40ad169414359aa10d7f2e",
+          "component": "cost_worldwide_traffic_growth_fy25",
+          "value": "0.054",
+          "unit": "ratio",
+          "scope": "worldwide_comparable_traffic",
+          "period_start": "2024-09-02",
+          "period_end": "2025-08-31",
+          "source_path": "data/financial/objects/cc/cced516feb4bc6b4cc8d589fe507880d8c49baba407735436e347b53d8372cb4.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "cced516feb4bc6b4cc8d589fe507880d8c49baba407735436e347b53d8372cb4",
+            "source_id": "industry-browser-excerpt:cced516feb4bc6b4cc8d589fe507880d8c49baba407735436e347b53d8372cb4"
+          },
+          "locator": "Costco Wholesale Reports Fourth Quarter and Fiscal Year 2025 Operating Results; Operating Highlights table"
+        },
+        {
+          "observation_id": "a6e6f1450c984975ffbc553138520ff96444fb074d7a75e3a384c674a30d9089",
+          "component": "cost_us_traffic_growth_fy25",
+          "value": "0.052",
+          "unit": "ratio",
+          "scope": "us_comparable_traffic",
+          "period_start": "2024-09-02",
+          "period_end": "2025-08-31",
+          "source_path": "data/financial/objects/cc/cced516feb4bc6b4cc8d589fe507880d8c49baba407735436e347b53d8372cb4.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "cced516feb4bc6b4cc8d589fe507880d8c49baba407735436e347b53d8372cb4",
+            "source_id": "industry-browser-excerpt:cced516feb4bc6b4cc8d589fe507880d8c49baba407735436e347b53d8372cb4"
+          },
+          "locator": "Costco Wholesale Reports Fourth Quarter and Fiscal Year 2025 Operating Results; Operating Highlights table"
+        },
+        {
+          "observation_id": "596ba853a3cd06d8e8e4e6cf931e185c1a1a5c2dfe17a655dfe6d3ed3326db30",
+          "component": "cost_comparable_transactions_fy25",
+          "value": "1581000000",
+          "unit": "transactions",
+          "scope": "worldwide_comparable_traffic",
+          "period_start": "2024-09-02",
+          "period_end": "2025-08-31",
+          "source_path": "data/financial/objects/3c/3c05d9bb6cf39cee68436739666b88b3d9778775dae477197eb8b9837f46144f.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "3c05d9bb6cf39cee68436739666b88b3d9778775dae477197eb8b9837f46144f",
+            "source_id": "industry-browser-excerpt:3c05d9bb6cf39cee68436739666b88b3d9778775dae477197eb8b9837f46144f"
+          },
+          "locator": "Costco Wholesale Reports Fourth Quarter and Fiscal Year 2025 Operating Results, Traffic and Comparable Sales"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "staples_retail_driver_1",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "staples_retail_driver_2",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "staples_retail_driver_2__input_1",
+            "staples_retail_driver_2__input_2"
+          ]
+        },
+        {
+          "parent_metric_id": "staples_retail_driver_3",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "tobacco",
+      "ticker": "NYSE:PM",
+      "name": "Philip Morris International",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/tobacco.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "d0c421d8ab7acc2f41b39a04241e1fe67d1a6d52f8d4b144cb707716fa44f991",
+          "component": "smoke_free_net_revenue",
+          "value": "16900000000.0",
+          "unit": "USD",
+          "scope": "smoke_free_business",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/1c/1c09afeb706ab58f6aef3f896e582f47a2535989f75695366be43df357e76bf8.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "1c09afeb706ab58f6aef3f896e582f47a2535989f75695366be43df357e76bf8",
+            "source_id": "industry-browser-excerpt:1c09afeb706ab58f6aef3f896e582f47a2535989f75695366be43df357e76bf8"
+          },
+          "locator": "Full-year 2025 PMI / Smoke-Free Business / Combustibles table"
+        },
+        {
+          "observation_id": "0b55b86242de8bc9189dc8e5f263a289edc3a47d9a13d0b39b111a43c7cdf4be",
+          "component": "smoke_free_gross_profit",
+          "value": "11700000000.0",
+          "unit": "USD",
+          "scope": "smoke_free_business",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/1c/1c09afeb706ab58f6aef3f896e582f47a2535989f75695366be43df357e76bf8.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "1c09afeb706ab58f6aef3f896e582f47a2535989f75695366be43df357e76bf8",
+            "source_id": "industry-browser-excerpt:1c09afeb706ab58f6aef3f896e582f47a2535989f75695366be43df357e76bf8"
+          },
+          "locator": "Full-year 2025 PMI / Smoke-Free Business / Combustibles table"
+        },
+        {
+          "observation_id": "1d6b38e0b744fdbe8ffc5114ce07787b5b56b52ba7ce6cc9ceb62d9594c5457b",
+          "component": "smoke_free_revenue_share",
+          "value": "0.415",
+          "unit": "ratio",
+          "scope": "smoke_free_share_of_company_net_revenue",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/1c/1c09afeb706ab58f6aef3f896e582f47a2535989f75695366be43df357e76bf8.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "1c09afeb706ab58f6aef3f896e582f47a2535989f75695366be43df357e76bf8",
+            "source_id": "industry-browser-excerpt:1c09afeb706ab58f6aef3f896e582f47a2535989f75695366be43df357e76bf8"
+          },
+          "locator": "Full-year 2025 PMI / Smoke-Free Business / Combustibles table"
+        },
+        {
+          "observation_id": "31512d5e706a6ef2b09e7433fe6d32e77ea3ed0e4ee0c8ba04e3b575d05b23dd",
+          "component": "pm_smoke_free_operating_income_2025",
+          "value": "6800000000",
+          "unit": "USD",
+          "scope": "smoke_free_business",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/e0/e08bde100ba0709d738d6d36190a5acf2e34c98db41296add4b54a5bd0aa1c7f.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "e08bde100ba0709d738d6d36190a5acf2e34c98db41296add4b54a5bd0aa1c7f",
+            "source_id": "industry-browser-excerpt:e08bde100ba0709d738d6d36190a5acf2e34c98db41296add4b54a5bd0aa1c7f"
+          },
+          "locator": "Philip Morris International Inc. Reports 2025 Fourth-Quarter and Full-Year Results, Segment Reporting"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "tobacco_driver_1",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "tobacco_driver_1__input_1",
+            "tobacco_driver_1__input_2"
+          ]
+        },
+        {
+          "parent_metric_id": "tobacco_driver_2",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "tobacco_driver_2__input_1",
+            "tobacco_driver_2__input_2"
+          ]
+        },
+        {
+          "parent_metric_id": "tobacco_driver_3",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "pharma",
+      "ticker": "NYSE:PFE",
+      "name": "Pfizer",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/pharma.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "f170467cc2ccc36110330707749f661454a19a14cedbb609c63b04a7701ae6dc",
+          "component": "pfe_eliquis_worldwide_revenue_fy24",
+          "value": "7366000000",
+          "unit": "USD",
+          "scope": "worldwide_eliquis_alliance_and_direct_revenue",
+          "period_start": "2024-01-01",
+          "period_end": "2024-12-31",
+          "source_path": "data/financial/objects/56/56e68b52724a184b19d1c4bf4ccb34ebb3986f157e587c8da87fff2db907b8be.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "56e68b52724a184b19d1c4bf4ccb34ebb3986f157e587c8da87fff2db907b8be",
+            "source_id": "industry-browser-excerpt:56e68b52724a184b19d1c4bf4ccb34ebb3986f157e587c8da87fff2db907b8be"
+          },
+          "locator": "Pfizer Inc. Form 10-K for the Fiscal Year Ended December 31, 2024, Item 7 MD&A Selected Product Discussion"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "pharma_driver_1",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "pharma_driver_2",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "pharma_driver_2__input_1",
+            "pharma_driver_2__input_2",
+            "pharma_driver_2__input_3"
+          ]
+        },
+        {
+          "parent_metric_id": "pharma_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "pharma_driver_3__input_1",
+            "pharma_driver_3__input_2",
+            "pharma_driver_3__input_3",
+            "pharma_driver_3__input_4",
+            "pharma_driver_3__input_5"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "biotech",
+      "ticker": "NASDAQ:MRNA",
+      "name": "Moderna",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/biotech.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "08d873a9e37efac8003b3b01707255f872b6e1b55f2eaafa9429251a4be7ef0a",
+          "component": "mrna_cash_investments_reported",
+          "value": "8100000000.0",
+          "unit": "USD",
+          "scope": "consolidated_cash_equivalents_and_investments",
+          "period_start": null,
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/80/80eb83fad1d171c43680846687e1334d23d834514526ef458c4f1a28b1e10f63.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "80eb83fad1d171c43680846687e1334d23d834514526ef458c4f1a28b1e10f63",
+            "source_id": "industry-browser-excerpt:80eb83fad1d171c43680846687e1334d23d834514526ef458c4f1a28b1e10f63"
+          },
+          "locator": "Cash Position paragraph, Dec.31 2025 actual, not 2026 outlook"
+        },
+        {
+          "observation_id": "bf6f65c4c561b70541c874311039e8f33e724cf4f34f892526d33a71d5003203",
+          "component": "mrna_monthly_cash_burn_2025",
+          "value": "200000000",
+          "unit": "USD",
+          "scope": "consolidated_cash_equivalents_and_investments",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/e9/e9522a029249e863e8b7d35a109fa3db4a3476b2e1af2648ebc80b5a5b7f158f.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "e9522a029249e863e8b7d35a109fa3db4a3476b2e1af2648ebc80b5a5b7f158f",
+            "source_id": "industry-browser-excerpt:e9522a029249e863e8b7d35a109fa3db4a3476b2e1af2648ebc80b5a5b7f158f"
+          },
+          "locator": "Moderna Reports Fourth Quarter and Full Year 2025 Financial Results, Cash Runway and Burn Rate"
+        },
+        {
+          "observation_id": "e517a43f0baee72bfd07b8e441847823568d09d58d7ac751064b6d30fa0a3192",
+          "component": "mrna_cash_runway_adjustments_2025",
+          "value": "0",
+          "unit": "USD",
+          "scope": "consolidated_cash_equivalents_and_investments",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/e9/e9522a029249e863e8b7d35a109fa3db4a3476b2e1af2648ebc80b5a5b7f158f.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "e9522a029249e863e8b7d35a109fa3db4a3476b2e1af2648ebc80b5a5b7f158f",
+            "source_id": "industry-browser-excerpt:e9522a029249e863e8b7d35a109fa3db4a3476b2e1af2648ebc80b5a5b7f158f"
+          },
+          "locator": "Moderna Reports Fourth Quarter and Full Year 2025 Financial Results, Cash Runway and Burn Rate"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "biotech_driver_1",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "biotech_driver_1__input_1",
+            "biotech_driver_1__input_2",
+            "biotech_driver_1__input_3",
+            "biotech_driver_1__input_4",
+            "biotech_driver_1__input_5"
+          ]
+        },
+        {
+          "parent_metric_id": "biotech_driver_2",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "biotech_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "biotech_driver_3__input_1",
+            "biotech_driver_3__input_2",
+            "biotech_driver_3__input_3",
+            "biotech_driver_3__input_4",
+            "biotech_driver_3__input_5"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "medical_devices",
+      "ticker": "NASDAQ:ISRG",
+      "name": "Intuitive Surgical",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/medical_devices.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "de07a693c44bdb063b04f76f8256bcc564473d44224a0fd54620746a39d56130",
+          "component": "da_vinci_placements",
+          "value": "532",
+          "unit": "systems",
+          "scope": "worldwide_da_vinci_including_leases",
+          "period_start": "2025-10-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/84/843b690a1ec561085d7624c8c249730d5742b6d6533f563d9aef4839c43e67f0.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "843b690a1ec561085d7624c8c249730d5742b6d6533f563d9aef4839c43e67f0",
+            "source_id": "industry-browser-excerpt:843b690a1ec561085d7624c8c249730d5742b6d6533f563d9aef4839c43e67f0"
+          },
+          "locator": "Fourth quarter 2025 business highlights; system placements and December 31 installed base"
+        },
+        {
+          "observation_id": "70d4914b395b6cec732d22e9e401cd7b158cf0013b2330c789b2f2cec69974e3",
+          "component": "da_vinci_installed_base",
+          "value": "11106",
+          "unit": "systems",
+          "scope": "worldwide_da_vinci",
+          "period_start": null,
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/84/843b690a1ec561085d7624c8c249730d5742b6d6533f563d9aef4839c43e67f0.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "843b690a1ec561085d7624c8c249730d5742b6d6533f563d9aef4839c43e67f0",
+            "source_id": "industry-browser-excerpt:843b690a1ec561085d7624c8c249730d5742b6d6533f563d9aef4839c43e67f0"
+          },
+          "locator": "Fourth quarter 2025 business highlights; system placements and December 31 installed base"
+        },
+        {
+          "observation_id": "543813c43ee5bd705e569e6078b8b0ce221ff82dfbb9e4078d80988353c8e2d2",
+          "component": "isrg_tradein_retirements_q4",
+          "value": "79",
+          "unit": "systems",
+          "scope": "worldwide_da_vinci",
+          "period_start": "2025-10-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/0f/0f44e0c2971898f558dd7f49cfe4600963e0eeadaebb6f26c243f47b19b4cd67.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "0f44e0c2971898f558dd7f49cfe4600963e0eeadaebb6f26c243f47b19b4cd67",
+            "source_id": "industry-browser-excerpt:0f44e0c2971898f558dd7f49cfe4600963e0eeadaebb6f26c243f47b19b4cd67"
+          },
+          "locator": "Intuitive Announces Fourth Quarter Earnings, da Vinci Surgical System Placements and Trade-in Walk"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "medical_devices_driver_1",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "medical_devices_driver_1__input_1",
+            "medical_devices_driver_1__input_2"
+          ]
+        },
+        {
+          "parent_metric_id": "medical_devices_driver_2",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "medical_devices_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "medical_devices_driver_3__input_1",
+            "medical_devices_driver_3__input_2"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "health_services",
+      "ticker": "NYSE:HCA",
+      "name": "HCA Healthcare",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/health_services.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "41d3dfed54de3094b3ae169b79b3249e972921350aad52509fb5467f6f8a1d99",
+          "component": "same_facility_admissions",
+          "value": "2254279",
+          "unit": "admissions",
+          "scope": "same_facility",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/82/827a93fbcacd26318cf46747a09f6f08810795435b717691f3c06694712f0666.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "827a93fbcacd26318cf46747a09f6f08810795435b717691f3c06694712f0666",
+            "source_id": "industry-browser-excerpt:827a93fbcacd26318cf46747a09f6f08810795435b717691f3c06694712f0666"
+          },
+          "locator": "Operating Statistics / Same Facility, annual 2025 column; annual consolidated income statement"
+        },
+        {
+          "observation_id": "ce16c6dcdcfb6a5851e05febd6a0411c56f3ba518f1e2928e90a14db4290ed6b",
+          "component": "same_facility_equivalent_admissions",
+          "value": "3987820",
+          "unit": "equivalent_admissions",
+          "scope": "same_facility",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/82/827a93fbcacd26318cf46747a09f6f08810795435b717691f3c06694712f0666.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "827a93fbcacd26318cf46747a09f6f08810795435b717691f3c06694712f0666",
+            "source_id": "industry-browser-excerpt:827a93fbcacd26318cf46747a09f6f08810795435b717691f3c06694712f0666"
+          },
+          "locator": "Operating Statistics / Same Facility, annual 2025 column; annual consolidated income statement"
+        },
+        {
+          "observation_id": "7fdabbb7202e33fc5731892cdde8ed10b9c315899a3b28107daec7c20a9a07b0",
+          "component": "same_facility_revenue_per_equivalent_admission",
+          "value": "18314",
+          "unit": "USD_per_equivalent_admission",
+          "scope": "same_facility",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/82/827a93fbcacd26318cf46747a09f6f08810795435b717691f3c06694712f0666.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "827a93fbcacd26318cf46747a09f6f08810795435b717691f3c06694712f0666",
+            "source_id": "industry-browser-excerpt:827a93fbcacd26318cf46747a09f6f08810795435b717691f3c06694712f0666"
+          },
+          "locator": "Operating Statistics / Same Facility, annual 2025 column; annual consolidated income statement"
+        },
+        {
+          "observation_id": "4ae7482b0140c9913b9b2155cba11f6a0579bcba888f4da28f1d812ced54ef28",
+          "component": "consolidated_salaries_benefits",
+          "value": "32859000000",
+          "unit": "USD",
+          "scope": "consolidated_all_facilities",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/82/827a93fbcacd26318cf46747a09f6f08810795435b717691f3c06694712f0666.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "827a93fbcacd26318cf46747a09f6f08810795435b717691f3c06694712f0666",
+            "source_id": "industry-browser-excerpt:827a93fbcacd26318cf46747a09f6f08810795435b717691f3c06694712f0666"
+          },
+          "locator": "Operating Statistics / Same Facility, annual 2025 column; annual consolidated income statement"
+        },
+        {
+          "observation_id": "bf7a3d72f16efaa2fa4aaab8034f4b486250476575bb545a5856910098344ac0",
+          "component": "consolidated_healthcare_revenue",
+          "value": "75600000000",
+          "unit": "USD",
+          "scope": "consolidated_all_facilities",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/82/827a93fbcacd26318cf46747a09f6f08810795435b717691f3c06694712f0666.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "827a93fbcacd26318cf46747a09f6f08810795435b717691f3c06694712f0666",
+            "source_id": "industry-browser-excerpt:827a93fbcacd26318cf46747a09f6f08810795435b717691f3c06694712f0666"
+          },
+          "locator": "Operating Statistics / Same Facility, annual 2025 column; annual consolidated income statement"
+        },
+        {
+          "observation_id": "a51e46c3ad5496b681507d533cd5c614b92d66f5ade9e64a39543845f832e5bd",
+          "component": "reported_salaries_benefits_revenue_ratio",
+          "value": "0.435",
+          "unit": "ratio",
+          "scope": "consolidated_all_facilities",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/82/827a93fbcacd26318cf46747a09f6f08810795435b717691f3c06694712f0666.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "827a93fbcacd26318cf46747a09f6f08810795435b717691f3c06694712f0666",
+            "source_id": "industry-browser-excerpt:827a93fbcacd26318cf46747a09f6f08810795435b717691f3c06694712f0666"
+          },
+          "locator": "Operating Statistics / Same Facility, annual 2025 column; annual consolidated income statement"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "health_services_driver_1",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "health_services_driver_2",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "health_services_driver_2__input_1",
+            "health_services_driver_2__input_2"
+          ]
+        },
+        {
+          "parent_metric_id": "health_services_driver_3",
+          "input_status": "input_complete",
+          "calculation_ready": false,
+          "missing_slot_ids": []
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "managed_care",
+      "ticker": "NYSE:UNH",
+      "name": "UnitedHealth Group",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/managed_care.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "57ba343670f12af11e58771b26c5cf090341fc8fb689b30674acda97cff7c566",
+          "component": "unh_reported_premium_revenue",
+          "value": "352229000000",
+          "unit": "USD",
+          "scope": "consolidated_reported_medical_care",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/7c/7c988bbb268995946b3c9ce56a34c4e7c2d736c419232681da55c784e506d4fb.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "7c988bbb268995946b3c9ce56a34c4e7c2d736c419232681da55c784e506d4fb",
+            "source_id": "industry-browser-excerpt:7c988bbb268995946b3c9ce56a34c4e7c2d736c419232681da55c784e506d4fb"
+          },
+          "locator": "Official FY2025 results PDF, adjusted MCR table page 20, reported annual column"
+        },
+        {
+          "observation_id": "d53a263c3f36db19957dbeaab2add4b0ecc77b42b63ebee9c3f91b215ce1c453",
+          "component": "unh_reported_medical_cost",
+          "value": "313995000000",
+          "unit": "USD",
+          "scope": "consolidated_reported_medical_care",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/7c/7c988bbb268995946b3c9ce56a34c4e7c2d736c419232681da55c784e506d4fb.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "7c988bbb268995946b3c9ce56a34c4e7c2d736c419232681da55c784e506d4fb",
+            "source_id": "industry-browser-excerpt:7c988bbb268995946b3c9ce56a34c4e7c2d736c419232681da55c784e506d4fb"
+          },
+          "locator": "Official FY2025 results PDF, adjusted MCR table page 20, reported annual column"
+        },
+        {
+          "observation_id": "d7887886067ea70df2fc3035799d7cd3b315722c5c220861a324cb1cbad62868",
+          "component": "unh_reported_mcr",
+          "value": "0.891",
+          "unit": "ratio",
+          "scope": "consolidated_reported_medical_care",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/7c/7c988bbb268995946b3c9ce56a34c4e7c2d736c419232681da55c784e506d4fb.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "7c988bbb268995946b3c9ce56a34c4e7c2d736c419232681da55c784e506d4fb",
+            "source_id": "industry-browser-excerpt:7c988bbb268995946b3c9ce56a34c4e7c2d736c419232681da55c784e506d4fb"
+          },
+          "locator": "Official FY2025 results PDF, adjusted MCR table page 20, reported annual column"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "managed_care_driver_1",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "managed_care_driver_2",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "managed_care_driver_2__input_1",
+            "managed_care_driver_2__input_2",
+            "managed_care_driver_2__input_3"
+          ]
+        },
+        {
+          "parent_metric_id": "managed_care_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "managed_care_driver_3__input_1",
+            "managed_care_driver_3__input_2"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "banks",
+      "ticker": "NYSE:JPM",
+      "name": "JPMorgan Chase",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/banks.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "8f86dfaff5ef0f1be38637678cb0353221cc81212ad2cdf452eb917fd6cf170d",
+          "component": "jpm_managed_net_interest_income",
+          "value": "95868000000",
+          "unit": "USD",
+          "scope": "firm_managed_tax_equivalent",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/42/42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002",
+            "source_id": "industry-browser-excerpt:42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002"
+          },
+          "locator": "2025 10-K net interest income/selected metrics/capital risk tables; footnote b for Q4 average LCR"
+        },
+        {
+          "observation_id": "2ea97a1c95563fa7dc38a75889bdc208b98d9d0f4b3250b7d5d39e24a272e979",
+          "component": "jpm_average_interest_earning_assets",
+          "value": "3834359000000",
+          "unit": "USD",
+          "scope": "firm_managed_tax_equivalent",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/42/42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002",
+            "source_id": "industry-browser-excerpt:42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002"
+          },
+          "locator": "2025 10-K net interest income/selected metrics/capital risk tables; footnote b for Q4 average LCR"
+        },
+        {
+          "observation_id": "d76459627b422ca523fc3d87dd2f1b109d2b61f73241380522587e00bd1010e4",
+          "component": "jpm_managed_net_yield",
+          "value": "0.0250",
+          "unit": "ratio",
+          "scope": "firm_managed_tax_equivalent",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/42/42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002",
+            "source_id": "industry-browser-excerpt:42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002"
+          },
+          "locator": "2025 10-K net interest income/selected metrics/capital risk tables; footnote b for Q4 average LCR"
+        },
+        {
+          "observation_id": "f8a59a030c9a50876bd75ba02159ddb931c28680bb93e61a7dabbb61a0aa9cf2",
+          "component": "jpm_firm_net_chargeoffs",
+          "value": "9849000000",
+          "unit": "USD",
+          "scope": "firm_retained_loans",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/42/42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002",
+            "source_id": "industry-browser-excerpt:42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002"
+          },
+          "locator": "2025 10-K net interest income/selected metrics/capital risk tables; footnote b for Q4 average LCR"
+        },
+        {
+          "observation_id": "a45493f80e503f5eae112850702575be3f09e06faea68e39cedf2d3331d1f81b",
+          "component": "jpm_firm_net_chargeoff_rate",
+          "value": "0.0074",
+          "unit": "ratio",
+          "scope": "firm_retained_loans",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/42/42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002",
+            "source_id": "industry-browser-excerpt:42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002"
+          },
+          "locator": "2025 10-K net interest income/selected metrics/capital risk tables; footnote b for Q4 average LCR"
+        },
+        {
+          "observation_id": "97431f446544baed890cf53eac66d6cc834631b12fb7d20ecb46fdd6fad15571",
+          "component": "jpm_standardized_cet1",
+          "value": "0.146",
+          "unit": "ratio",
+          "scope": "firm_standardized",
+          "period_start": null,
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/42/42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002",
+            "source_id": "industry-browser-excerpt:42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002"
+          },
+          "locator": "2025 10-K net interest income/selected metrics/capital risk tables; footnote b for Q4 average LCR"
+        },
+        {
+          "observation_id": "4eacb7663299613df0f4909251e2ea51700e135f595af3c4943210ecdbcf10aa",
+          "component": "jpm_q4_average_lcr",
+          "value": "1.11",
+          "unit": "ratio",
+          "scope": "firm_lcr_quarter_average",
+          "period_start": "2025-10-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/42/42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002",
+            "source_id": "industry-browser-excerpt:42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002"
+          },
+          "locator": "2025 10-K net interest income/selected metrics/capital risk tables; footnote b for Q4 average LCR"
+        },
+        {
+          "observation_id": "3e5fefc153b8de7b2430ef07039287080ebcee5009340165745e1748c66c5b55",
+          "component": "jpm_firm_average_retained_loans_2025",
+          "value": "1330946000000",
+          "unit": "USD",
+          "scope": "firm_retained_loans",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/8e/8e3c9f93db5504a764da21fef270b776b528130c8e2c7154197eb51a7755fcc5.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "8e3c9f93db5504a764da21fef270b776b528130c8e2c7154197eb51a7755fcc5",
+            "source_id": "industry-browser-excerpt:8e3c9f93db5504a764da21fef270b776b528130c8e2c7154197eb51a7755fcc5"
+          },
+          "locator": "JPMorgan Chase & Co. Form 10-K for the Year Ended December 31, 2025, Selected Financial Data / Retained Loans Table"
+        },
+        {
+          "observation_id": "85d5141604b09b8d1524009d58325fdd076978d5decf6ad53514f8f446965b39",
+          "component": "jpm_nsfr_ratio_2025",
+          "value": "1.16",
+          "unit": "ratio",
+          "scope": "firm_nsfr_ratio",
+          "period_start": "2025-10-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/06/06e21eb58e5d947e86a347627eafff4db3142eaf9474ed356271509b9cec2183.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "06e21eb58e5d947e86a347627eafff4db3142eaf9474ed356271509b9cec2183",
+            "source_id": "industry-browser-excerpt:06e21eb58e5d947e86a347627eafff4db3142eaf9474ed356271509b9cec2183"
+          },
+          "locator": "JPMorgan Chase & Co. 2025 Form 10-K, Item 7 Management's Discussion and Analysis, Liquidity Risk Management - NSFR"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "banks_driver_1",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "banks_driver_2",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "banks_driver_3",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "insurance",
+      "ticker": "NYSE:CB",
+      "name": "Chubb",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/insurance.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "aa1cf916fe846daa46b8309d86118dc8eaee7c9174be96606f2f1909847fe43f",
+          "component": "reported_pc_combined_ratio",
+          "value": "0.812",
+          "unit": "ratio",
+          "scope": "company_property_and_casualty_reported_includes_cats_and_prior_development",
+          "period_start": "2025-10-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/75/75841bc63d1fc63aef356fecb6bbdc277df39456225f451d56e1ab664b69ea89.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "75841bc63d1fc63aef356fecb6bbdc277df39456225f451d56e1ab664b69ea89",
+            "source_id": "industry-browser-excerpt:75841bc63d1fc63aef356fecb6bbdc277df39456225f451d56e1ab664b69ea89"
+          },
+          "locator": "Fourth quarter 2025 results highlights"
+        },
+        {
+          "observation_id": "abd1996b0a0229c16ad4229fb42b66919cd695b9f18c7986805a3469680bb4d7",
+          "component": "favorable_prior_period_reserve_development",
+          "value": "268000000",
+          "unit": "USD",
+          "scope": "issuer_reported_favorable_prior_period_development_positive_is_favorable",
+          "period_start": "2025-10-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/75/75841bc63d1fc63aef356fecb6bbdc277df39456225f451d56e1ab664b69ea89.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "75841bc63d1fc63aef356fecb6bbdc277df39456225f451d56e1ab664b69ea89",
+            "source_id": "industry-browser-excerpt:75841bc63d1fc63aef356fecb6bbdc277df39456225f451d56e1ab664b69ea89"
+          },
+          "locator": "Fourth quarter 2025 results highlights"
+        },
+        {
+          "observation_id": "3e2bc0b6d75d29a48ee2024a0f2ebfab1e2d93aa8bc3633d9ef87cf24efffd55",
+          "component": "cb_pc_loss_ratio_q4",
+          "value": "0.543",
+          "unit": "ratio",
+          "scope": "group_pc_excludes_life_includes_cats_ppd_crop_derivatives",
+          "period_start": "2025-10-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/12/12b7c2a0e4ed894ef51cc69f20b6e3073f154d6ad8976c642de2195e2e87a40a.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "12b7c2a0e4ed894ef51cc69f20b6e3073f154d6ad8976c642de2195e2e87a40a",
+            "source_id": "industry-browser-excerpt:12b7c2a0e4ed894ef51cc69f20b6e3073f154d6ad8976c642de2195e2e87a40a"
+          },
+          "locator": "Summary Consolidated Financial Data: P&C combined ratio rows, first numeric column Q4 2025; Regulation G combined-ratio definition"
+        },
+        {
+          "observation_id": "af66c5d22f9160e65086fae484915f12fabb84c76421a1e4e1fd4b88bcf0994c",
+          "component": "cb_pc_acquisition_ratio_q4",
+          "value": "0.189",
+          "unit": "ratio",
+          "scope": "group_pc_excludes_life_includes_cats_ppd_crop_derivatives",
+          "period_start": "2025-10-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/12/12b7c2a0e4ed894ef51cc69f20b6e3073f154d6ad8976c642de2195e2e87a40a.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "12b7c2a0e4ed894ef51cc69f20b6e3073f154d6ad8976c642de2195e2e87a40a",
+            "source_id": "industry-browser-excerpt:12b7c2a0e4ed894ef51cc69f20b6e3073f154d6ad8976c642de2195e2e87a40a"
+          },
+          "locator": "Summary Consolidated Financial Data: P&C combined ratio rows, first numeric column Q4 2025; Regulation G combined-ratio definition"
+        },
+        {
+          "observation_id": "f748673c6f544d69ed0864b5edf18a2dbb2d42e6d7b98dfb69da07b014e2f9b5",
+          "component": "cb_pc_admin_ratio_q4",
+          "value": "0.080",
+          "unit": "ratio",
+          "scope": "group_pc_excludes_life_includes_cats_ppd_crop_derivatives",
+          "period_start": "2025-10-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/12/12b7c2a0e4ed894ef51cc69f20b6e3073f154d6ad8976c642de2195e2e87a40a.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "12b7c2a0e4ed894ef51cc69f20b6e3073f154d6ad8976c642de2195e2e87a40a",
+            "source_id": "industry-browser-excerpt:12b7c2a0e4ed894ef51cc69f20b6e3073f154d6ad8976c642de2195e2e87a40a"
+          },
+          "locator": "Summary Consolidated Financial Data: P&C combined ratio rows, first numeric column Q4 2025; Regulation G combined-ratio definition"
+        },
+        {
+          "observation_id": "0cc2cdf246fc93cca490da7c01f0232682b5798e9bd621dde14a3427a98a1a26",
+          "component": "cb_pc_combined_ratio_q4",
+          "value": "0.812",
+          "unit": "ratio",
+          "scope": "group_pc_excludes_life_includes_cats_ppd_crop_derivatives",
+          "period_start": "2025-10-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/12/12b7c2a0e4ed894ef51cc69f20b6e3073f154d6ad8976c642de2195e2e87a40a.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "12b7c2a0e4ed894ef51cc69f20b6e3073f154d6ad8976c642de2195e2e87a40a",
+            "source_id": "industry-browser-excerpt:12b7c2a0e4ed894ef51cc69f20b6e3073f154d6ad8976c642de2195e2e87a40a"
+          },
+          "locator": "Summary Consolidated Financial Data: P&C combined ratio rows, first numeric column Q4 2025; Regulation G combined-ratio definition"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "insurance_driver_1",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "insurance_driver_2",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "insurance_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "insurance_driver_3__input_1",
+            "insurance_driver_3__input_2",
+            "insurance_driver_3__input_3",
+            "insurance_driver_3__input_4"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "asset_management",
+      "ticker": "NYSE:BLK",
+      "name": "BlackRock",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/asset_management.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "8bf59b5ceaacb55ee8ce859f394baa4011082dd601c0da9349485d29ad6d3b66",
+          "component": "net_client_flows",
+          "value": "698000000000",
+          "unit": "USD",
+          "scope": "company_reported_net_flows_including_cash_management",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/86/86ea1815654ccc802afbc066049cba284caa6c54fd7ca0cd9d1e0c97760e007f.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "86ea1815654ccc802afbc066049cba284caa6c54fd7ca0cd9d1e0c97760e007f",
+            "source_id": "industry-browser-excerpt:86ea1815654ccc802afbc066049cba284caa6c54fd7ca0cd9d1e0c97760e007f"
+          },
+          "locator": "Full year 2025 financial highlights"
+        },
+        {
+          "observation_id": "b32314dcafd555bfdb4d389d79e536fe997e3cad21a478fdcaf0afc765ddb593",
+          "component": "blk_gross_inflows_2025",
+          "value": "3215000000000",
+          "unit": "USD",
+          "scope": "company_reported_net_flows_including_cash_management",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/b5/b5dcfebfaf2e51adda312880cfa7dc576c5856977f9421bdd604cd66bae19802.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "b5dcfebfaf2e51adda312880cfa7dc576c5856977f9421bdd604cd66bae19802",
+            "source_id": "industry-browser-excerpt:b5dcfebfaf2e51adda312880cfa7dc576c5856977f9421bdd604cd66bae19802"
+          },
+          "locator": "BlackRock Reports Full Year 2025 Diluted EPS, Net New Business and Flow Component Walk"
+        },
+        {
+          "observation_id": "633783131103c77bec106c7229f1c1873be75d282b1d3c28e6ad5843a48da80b",
+          "component": "blk_gross_outflows_2025",
+          "value": "2502000000000",
+          "unit": "USD",
+          "scope": "company_reported_net_flows_including_cash_management",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/b5/b5dcfebfaf2e51adda312880cfa7dc576c5856977f9421bdd604cd66bae19802.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "b5dcfebfaf2e51adda312880cfa7dc576c5856977f9421bdd604cd66bae19802",
+            "source_id": "industry-browser-excerpt:b5dcfebfaf2e51adda312880cfa7dc576c5856977f9421bdd604cd66bae19802"
+          },
+          "locator": "BlackRock Reports Full Year 2025 Diluted EPS, Net New Business and Flow Component Walk"
+        },
+        {
+          "observation_id": "7f25d0defe46d2a628057838b3102b45d544d4d77a353f4004a8bfdcb035bfcc",
+          "component": "blk_capital_returned_2025",
+          "value": "15000000000",
+          "unit": "USD",
+          "scope": "company_reported_net_flows_including_cash_management",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/b5/b5dcfebfaf2e51adda312880cfa7dc576c5856977f9421bdd604cd66bae19802.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "b5dcfebfaf2e51adda312880cfa7dc576c5856977f9421bdd604cd66bae19802",
+            "source_id": "industry-browser-excerpt:b5dcfebfaf2e51adda312880cfa7dc576c5856977f9421bdd604cd66bae19802"
+          },
+          "locator": "BlackRock Reports Full Year 2025 Diluted EPS, Net New Business and Flow Component Walk"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "asset_management_driver_1",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "asset_management_driver_2",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "asset_management_driver_2__input_1",
+            "asset_management_driver_2__input_2"
+          ]
+        },
+        {
+          "parent_metric_id": "asset_management_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "asset_management_driver_3__input_1",
+            "asset_management_driver_3__input_2",
+            "asset_management_driver_3__input_3"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "payments",
+      "ticker": "NYSE:V",
+      "name": "Visa",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/payments.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "14f820dc228a95f9d34baaac98617459083ff8768c666bb923ddb3a74b8854e2",
+          "component": "visa_payments_volume_fy24",
+          "value": "13200000000000",
+          "unit": "USD",
+          "scope": "global_nominal_payments_volume_fy24",
+          "period_start": "2023-10-01",
+          "period_end": "2024-09-30",
+          "source_path": "data/financial/objects/3e/3e6a5bee8c9a12234c15fc29df36df06bddaec9d9f91581c7515f4afa9713984.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "3e6a5bee8c9a12234c15fc29df36df06bddaec9d9f91581c7515f4afa9713984",
+            "source_id": "industry-browser-excerpt:3e6a5bee8c9a12234c15fc29df36df06bddaec9d9f91581c7515f4afa9713984"
+          },
+          "locator": "Visa Inc. Annual Report on Form 10-K for the Fiscal Year Ended September 30, 2024, Item 7 MD&A and Item 8 Financial Statements"
+        },
+        {
+          "observation_id": "def42cef05a6a0e3c225dc31718bd8500b5c7eff708132a2f864dcd3216b0bc7",
+          "component": "visa_net_revenue_fy24",
+          "value": "35926000000",
+          "unit": "USD",
+          "scope": "consolidated_net_revenue_fy24",
+          "period_start": "2023-10-01",
+          "period_end": "2024-09-30",
+          "source_path": "data/financial/objects/3e/3e6a5bee8c9a12234c15fc29df36df06bddaec9d9f91581c7515f4afa9713984.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "3e6a5bee8c9a12234c15fc29df36df06bddaec9d9f91581c7515f4afa9713984",
+            "source_id": "industry-browser-excerpt:3e6a5bee8c9a12234c15fc29df36df06bddaec9d9f91581c7515f4afa9713984"
+          },
+          "locator": "Visa Inc. Annual Report on Form 10-K for the Fiscal Year Ended September 30, 2024, Item 7 MD&A and Item 8 Financial Statements"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "payments_driver_1",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "payments_driver_2",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "payments_driver_2__input_1",
+            "payments_driver_2__input_2"
+          ]
+        },
+        {
+          "parent_metric_id": "payments_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "payments_driver_3__input_1",
+            "payments_driver_3__input_2"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "software",
+      "ticker": "NASDAQ:DDOG",
+      "name": "Datadog",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/software.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "1a0b377482999f7a7d3d68e69c0afbe8630e158a8e8d22d8811bd56b3e74bdb8",
+          "component": "ddog_annual_sbc_expense",
+          "value": "750671000",
+          "unit": "USD",
+          "scope": "consolidated",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/e8/e859e3b67c7fc16eeba46924c6bba7acb305b97a19f987ee89cdfef3a252269f.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "e859e3b67c7fc16eeba46924c6bba7acb305b97a19f987ee89cdfef3a252269f",
+            "source_id": "industry-browser-excerpt:e859e3b67c7fc16eeba46924c6bba7acb305b97a19f987ee89cdfef3a252269f"
+          },
+          "locator": "Condensed Statements / SBC reconciliation; annual 2025 column, in thousands"
+        },
+        {
+          "observation_id": "c3523a50a0cc30c505d09105d9d15fdc56c2f2ce9e5d88b4e71fd49d7fe43b70",
+          "component": "ddog_weighted_diluted_eps_shares",
+          "value": "363471000",
+          "unit": "shares",
+          "scope": "consolidated",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/e8/e859e3b67c7fc16eeba46924c6bba7acb305b97a19f987ee89cdfef3a252269f.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "e859e3b67c7fc16eeba46924c6bba7acb305b97a19f987ee89cdfef3a252269f",
+            "source_id": "industry-browser-excerpt:e859e3b67c7fc16eeba46924c6bba7acb305b97a19f987ee89cdfef3a252269f"
+          },
+          "locator": "Condensed Statements / SBC reconciliation; annual 2025 column, in thousands"
+        },
+        {
+          "observation_id": "6dc1f9b1bc96aef4ceb1d2e55d207709316b052b1762357e3a5704953b1f14fc",
+          "component": "ddog_actual_shares_outstanding_ye24",
+          "value": "342118782",
+          "unit": "shares",
+          "scope": "class_a_and_b_actual_shares_outstanding",
+          "period_start": "2024-01-01",
+          "period_end": "2024-12-31",
+          "source_path": "data/financial/objects/75/75b11651c9a4b5075bbb6a703aa7d3f6de6c461da5bba54bcd7db943c987940c.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "75b11651c9a4b5075bbb6a703aa7d3f6de6c461da5bba54bcd7db943c987940c",
+            "source_id": "industry-browser-excerpt:75b11651c9a4b5075bbb6a703aa7d3f6de6c461da5bba54bcd7db943c987940c"
+          },
+          "locator": "Datadog, Inc. Form 10-K for the Year Ended December 31, 2024, Item 8 Consolidated Balance Sheets and Statements of Operations"
+        },
+        {
+          "observation_id": "bae4a3d081b65d640ce3086ca66b23f96f2b5e5365ad4fe4d2d9c62b8473a8e7",
+          "component": "ddog_annual_sbc_expense_2024",
+          "value": "570336000",
+          "unit": "USD",
+          "scope": "consolidated",
+          "period_start": "2024-01-01",
+          "period_end": "2024-12-31",
+          "source_path": "data/financial/objects/75/75b11651c9a4b5075bbb6a703aa7d3f6de6c461da5bba54bcd7db943c987940c.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "75b11651c9a4b5075bbb6a703aa7d3f6de6c461da5bba54bcd7db943c987940c",
+            "source_id": "industry-browser-excerpt:75b11651c9a4b5075bbb6a703aa7d3f6de6c461da5bba54bcd7db943c987940c"
+          },
+          "locator": "Datadog, Inc. Form 10-K for the Year Ended December 31, 2024, Item 8 Consolidated Balance Sheets and Statements of Operations"
+        },
+        {
+          "observation_id": "86a43fb684eb9d6e2270da74b51fa9b4b065b3ce2533be4ec00376ff4a065d9f",
+          "component": "ddog_weighted_diluted_eps_shares_2024",
+          "value": "358636000",
+          "unit": "shares",
+          "scope": "consolidated",
+          "period_start": "2024-01-01",
+          "period_end": "2024-12-31",
+          "source_path": "data/financial/objects/75/75b11651c9a4b5075bbb6a703aa7d3f6de6c461da5bba54bcd7db943c987940c.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "75b11651c9a4b5075bbb6a703aa7d3f6de6c461da5bba54bcd7db943c987940c",
+            "source_id": "industry-browser-excerpt:75b11651c9a4b5075bbb6a703aa7d3f6de6c461da5bba54bcd7db943c987940c"
+          },
+          "locator": "Datadog, Inc. Form 10-K for the Year Ended December 31, 2024, Item 8 Consolidated Balance Sheets and Statements of Operations"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "software_driver_1",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "software_driver_1__input_1",
+            "software_driver_1__input_2"
+          ]
+        },
+        {
+          "parent_metric_id": "software_driver_2",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "software_driver_2__input_1",
+            "software_driver_2__input_2",
+            "software_driver_2__input_3"
+          ]
+        },
+        {
+          "parent_metric_id": "software_driver_3",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "semiconductors",
+      "ticker": "NASDAQ:MU",
+      "name": "Micron Technology",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/semiconductors.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "d052ec9be19e6ec74aca358079be926ed18de793de31acfe9ff61e7f6663fadf",
+          "component": "mu_dram_annual_revenue_fy26",
+          "value": "100680000000",
+          "unit": "USD",
+          "scope": "dram_products_annual",
+          "period_start": "2025-08-29",
+          "period_end": "2026-09-03",
+          "source_path": "data/financial/objects/47/4752b86827c1fe8b01fc3b771dc16b125342070eaebf342091436fcaa678a827.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "4752b86827c1fe8b01fc3b771dc16b125342070eaebf342091436fcaa678a827",
+            "source_id": "industry-browser-excerpt:4752b86827c1fe8b01fc3b771dc16b125342070eaebf342091436fcaa678a827"
+          },
+          "locator": "Micron Technology, Inc. Reports Record Fiscal Fourth Quarter and Full Year 2026 Results, Consolidated Statements of Operations and Segment Revenue tables"
+        },
+        {
+          "observation_id": "16b33813c024a729dd04640347c648fd49acda5f0932510c4dd59b57e2e1111c",
+          "component": "mu_nand_annual_revenue_fy26",
+          "value": "31790000000",
+          "unit": "USD",
+          "scope": "nand_products_annual",
+          "period_start": "2025-08-29",
+          "period_end": "2026-09-03",
+          "source_path": "data/financial/objects/47/4752b86827c1fe8b01fc3b771dc16b125342070eaebf342091436fcaa678a827.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "4752b86827c1fe8b01fc3b771dc16b125342070eaebf342091436fcaa678a827",
+            "source_id": "industry-browser-excerpt:4752b86827c1fe8b01fc3b771dc16b125342070eaebf342091436fcaa678a827"
+          },
+          "locator": "Micron Technology, Inc. Reports Record Fiscal Fourth Quarter and Full Year 2026 Results, Consolidated Statements of Operations and Segment Revenue tables"
+        },
+        {
+          "observation_id": "ab71e4096a0d42bf3d150e641ec6de79863fe21326266f549007db8a1af9ee1d",
+          "component": "mu_dram_annual_bit_shipments_fy26",
+          "value": "96800000000",
+          "unit": "gigabits",
+          "scope": "dram_products_annual",
+          "period_start": "2025-08-29",
+          "period_end": "2026-09-03",
+          "source_path": "data/financial/objects/c3/c3d31c797e799359b6ea4fcf1dd1fad952e5f93bf98af8747f36126ce3d24415.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "c3d31c797e799359b6ea4fcf1dd1fad952e5f93bf98af8747f36126ce3d24415",
+            "source_id": "industry-browser-excerpt:c3d31c797e799359b6ea4fcf1dd1fad952e5f93bf98af8747f36126ce3d24415"
+          },
+          "locator": "Micron Technology Reports Full Year 2026 Results, DRAM Bit Shipments and Revenue Breakdown"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "semiconductors_driver_1",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "semiconductors_driver_1__input_1",
+            "semiconductors_driver_1__input_2",
+            "semiconductors_driver_1__input_3"
+          ]
+        },
+        {
+          "parent_metric_id": "semiconductors_driver_2",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "semiconductors_driver_2__input_1",
+            "semiconductors_driver_2__input_2"
+          ]
+        },
+        {
+          "parent_metric_id": "semiconductors_driver_3",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "semi_equipment",
+      "ticker": "TYO:8035",
+      "name": "Tokyo Electron",
+      "market": "JP",
+      "profile_path": "knowledge/companies/representatives-20261012m/semi_equipment.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "1fd814a5e9cc517e112ab5bd1b0a8f4a6f43004ed8d82dcbc6358d150c358e1d",
+          "component": "tel_annual_net_sales_fy24",
+          "value": "1830500000000",
+          "unit": "JPY",
+          "scope": "consolidated_net_sales_fy24",
+          "period_start": "2023-04-01",
+          "period_end": "2024-03-31",
+          "source_path": "data/financial/objects/00/00e9fe39c25de53cc7150ae5ac71e50df93f5031f8f4a3914d3fb6252d2264cd.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "00e9fe39c25de53cc7150ae5ac71e50df93f5031f8f4a3914d3fb6252d2264cd",
+            "source_id": "industry-browser-excerpt:00e9fe39c25de53cc7150ae5ac71e50df93f5031f8f4a3914d3fb6252d2264cd"
+          },
+          "locator": "Tokyo Electron Financial Results for the Fiscal Year Ended March 31, 2024, Consolidated Financial Results"
+        },
+        {
+          "observation_id": "1229e3b22aa780e997d748a24a2cc92e17ed8f0076f3681c422f1be611833ac1",
+          "component": "tel_annual_new_orders_fy24",
+          "value": "1848200000000",
+          "unit": "JPY",
+          "scope": "consolidated_net_sales_fy24",
+          "period_start": "2023-04-01",
+          "period_end": "2024-03-31",
+          "source_path": "data/financial/objects/29/290159e93041ff4a41a2cc26e0000d3aa2a9a4af185924150a80ce69c551ed77.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "290159e93041ff4a41a2cc26e0000d3aa2a9a4af185924150a80ce69c551ed77",
+            "source_id": "industry-browser-excerpt:290159e93041ff4a41a2cc26e0000d3aa2a9a4af185924150a80ce69c551ed77"
+          },
+          "locator": "Tokyo Electron Limited Financial Report for Fiscal Year Ended March 31, 2024, Orders and Net Sales Walk"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "semi_equipment_driver_1",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "semi_equipment_driver_2",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "semi_equipment_driver_2__input_1",
+            "semi_equipment_driver_2__input_2"
+          ]
+        },
+        {
+          "parent_metric_id": "semi_equipment_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "semi_equipment_driver_3__input_1",
+            "semi_equipment_driver_3__input_2",
+            "semi_equipment_driver_3__input_3"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "hardware",
+      "ticker": "TYO:6758",
+      "name": "Sony Group",
+      "market": "JP",
+      "profile_path": "knowledge/companies/representatives-20261012m/hardware.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "669eb460f1de89e3a3e3997ae3630676b4add837ff3a5d72a760554c32a5a156",
+          "component": "sony_ps5_fy2025_sellin",
+          "value": "16000000.0",
+          "unit": "systems",
+          "scope": "PS5_sellin_including_returned_refurbished",
+          "period_start": "2025-04-01",
+          "period_end": "2026-03-31",
+          "source_path": "data/financial/objects/98/98e3823d43eb8cd4a2d6e2c155172fb0961770f286f7e5ed4b8e05f47080f071.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "98e3823d43eb8cd4a2d6e2c155172fb0961770f286f7e5ed4b8e05f47080f071",
+            "source_id": "industry-browser-excerpt:98e3823d43eb8cd4a2d6e2c155172fb0961770f286f7e5ed4b8e05f47080f071"
+          },
+          "locator": "Worldwide PlayStation 5 Hardware Unit Sales, sell-in, FY2025 annual"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "hardware_driver_1",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "hardware_driver_2",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "hardware_driver_2__input_1",
+            "hardware_driver_2__input_2"
+          ]
+        },
+        {
+          "parent_metric_id": "hardware_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "hardware_driver_3__input_1",
+            "hardware_driver_3__input_2",
+            "hardware_driver_3__input_3"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "it_services",
+      "ticker": "NYSE:ACN",
+      "name": "Accenture",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/it_services.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "0845a0e4532741b8004a79d8d6e86332934eb6a2258933f67bfee34bdca0123f",
+          "component": "acn_annual_new_bookings",
+          "value": "84540000000.00",
+          "unit": "USD",
+          "scope": "consolidated",
+          "period_start": "2025-09-01",
+          "period_end": "2026-08-31",
+          "source_path": "data/financial/objects/b4/b4e74ba81e9956746c0d587bffed1d84a789d24a1be80c21d4e0bec5553551ff.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "b4e74ba81e9956746c0d587bffed1d84a789d24a1be80c21d4e0bec5553551ff",
+            "source_id": "industry-browser-excerpt:b4e74ba81e9956746c0d587bffed1d84a789d24a1be80c21d4e0bec5553551ff"
+          },
+          "locator": "Official FY2026 results PDF, page 4, annual bookings and revenues"
+        },
+        {
+          "observation_id": "561c6ea6519ab5a0e1b4ebc760dc8a94d078deb61d2b2b36c9080573f5d73a6e",
+          "component": "acn_consulting_new_bookings",
+          "value": "40860000000.00",
+          "unit": "USD",
+          "scope": "consulting",
+          "period_start": "2025-09-01",
+          "period_end": "2026-08-31",
+          "source_path": "data/financial/objects/b4/b4e74ba81e9956746c0d587bffed1d84a789d24a1be80c21d4e0bec5553551ff.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "b4e74ba81e9956746c0d587bffed1d84a789d24a1be80c21d4e0bec5553551ff",
+            "source_id": "industry-browser-excerpt:b4e74ba81e9956746c0d587bffed1d84a789d24a1be80c21d4e0bec5553551ff"
+          },
+          "locator": "Official FY2026 results PDF, page 4, annual bookings and revenues"
+        },
+        {
+          "observation_id": "20259f17e7a5eba72a3d5d2a4a9f2404e98fa5ee5f68bbe3df132a9fdf047c74",
+          "component": "acn_managed_new_bookings",
+          "value": "43670000000.00",
+          "unit": "USD",
+          "scope": "managed_services",
+          "period_start": "2025-09-01",
+          "period_end": "2026-08-31",
+          "source_path": "data/financial/objects/b4/b4e74ba81e9956746c0d587bffed1d84a789d24a1be80c21d4e0bec5553551ff.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "b4e74ba81e9956746c0d587bffed1d84a789d24a1be80c21d4e0bec5553551ff",
+            "source_id": "industry-browser-excerpt:b4e74ba81e9956746c0d587bffed1d84a789d24a1be80c21d4e0bec5553551ff"
+          },
+          "locator": "Official FY2026 results PDF, page 4, annual bookings and revenues"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "it_services_driver_1",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "it_services_driver_1__input_1",
+            "it_services_driver_1__input_2"
+          ]
+        },
+        {
+          "parent_metric_id": "it_services_driver_2",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "it_services_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "it_services_driver_3__input_1",
+            "it_services_driver_3__input_2"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "telecom",
+      "ticker": "NYSE:VZ",
+      "name": "Verizon",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/telecom.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "39a5c4f153d66cb1cd67c16e73007a18e78415c587da505a24527144c9050b1a",
+          "component": "vz_annual_total_capex",
+          "value": "17000000000.0",
+          "unit": "USD",
+          "scope": "consolidated_total_capex",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/27/2761c03d567092211093e4e1d0decb3961522afb5a3533bced9252f7d6bad978.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "2761c03d567092211093e4e1d0decb3961522afb5a3533bced9252f7d6bad978",
+            "source_id": "industry-browser-excerpt:2761c03d567092211093e4e1d0decb3961522afb5a3533bced9252f7d6bad978"
+          },
+          "locator": "Annual cash flow and capital expenditure paragraph"
+        },
+        {
+          "observation_id": "aa7795624f246f9e72665ac29ebf5bed54a937f69da92381b32b009261924def",
+          "component": "vz_total_postpaid_phone_churn_q4",
+          "value": "0.0102",
+          "unit": "ratio",
+          "scope": "total_wireless_retail_postpaid_phone",
+          "period_start": "2025-10-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/db/db2008deee36299b265dc4e1305311fdaf8119fb0f82d444bf1b754f184925d3.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "db2008deee36299b265dc4e1305311fdaf8119fb0f82d444bf1b754f184925d3",
+            "source_id": "industry-browser-excerpt:db2008deee36299b265dc4e1305311fdaf8119fb0f82d444bf1b754f184925d3"
+          },
+          "locator": "官方4Q25财务补充表第10页，Total Wireless Operating and Financial Statistics，3 Mos. Ended 12/31/25列；完整PDF已下载"
+        },
+        {
+          "observation_id": "48002e5c33b8dd77a25f1ea2517fbb75297342f354777b7a61ec164adf2d9ca0",
+          "component": "vz_core_prepaid_arpu_q4",
+          "value": "32.90",
+          "unit": "USD_per_connection",
+          "scope": "core_prepaid_excludes_safelink",
+          "period_start": "2025-10-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/db/db2008deee36299b265dc4e1305311fdaf8119fb0f82d444bf1b754f184925d3.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "db2008deee36299b265dc4e1305311fdaf8119fb0f82d444bf1b754f184925d3",
+            "source_id": "industry-browser-excerpt:db2008deee36299b265dc4e1305311fdaf8119fb0f82d444bf1b754f184925d3"
+          },
+          "locator": "官方4Q25财务补充表第10页，Total Wireless Operating and Financial Statistics，3 Mos. Ended 12/31/25列；完整PDF已下载"
+        },
+        {
+          "observation_id": "4b0097648cc5b2fd47303640e402220f2b9295983b797199d19e4ac7e955971a",
+          "component": "vz_q4_postpaid_phone_disconnects",
+          "value": "769284",
+          "unit": "connections",
+          "scope": "total_wireless_retail_postpaid_phone",
+          "period_start": "2025-10-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/80/80604ab6ce364bb46ba7ef7060103b1b48dc17c8d4fb49de183a9238e6c81d1b.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "80604ab6ce364bb46ba7ef7060103b1b48dc17c8d4fb49de183a9238e6c81d1b",
+            "source_id": "industry-browser-excerpt:80604ab6ce364bb46ba7ef7060103b1b48dc17c8d4fb49de183a9238e6c81d1b"
+          },
+          "locator": "Verizon Delivers Strong 2025 Results, Wireless Postpaid Phone Disconnects and Average Connections Walk"
+        },
+        {
+          "observation_id": "10ff97a610d5ea257a32bac09583041debe06a8602e3ad0cb703c216d2f8d6e7",
+          "component": "vz_q4_postpaid_phone_average_connections",
+          "value": "75420000",
+          "unit": "connections",
+          "scope": "total_wireless_retail_postpaid_phone",
+          "period_start": "2025-10-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/80/80604ab6ce364bb46ba7ef7060103b1b48dc17c8d4fb49de183a9238e6c81d1b.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "80604ab6ce364bb46ba7ef7060103b1b48dc17c8d4fb49de183a9238e6c81d1b",
+            "source_id": "industry-browser-excerpt:80604ab6ce364bb46ba7ef7060103b1b48dc17c8d4fb49de183a9238e6c81d1b"
+          },
+          "locator": "Verizon Delivers Strong 2025 Results, Wireless Postpaid Phone Disconnects and Average Connections Walk"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "telecom_driver_1",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "telecom_driver_1__input_1",
+            "telecom_driver_1__input_2",
+            "telecom_driver_1__input_3"
+          ]
+        },
+        {
+          "parent_metric_id": "telecom_driver_2",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "telecom_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "telecom_driver_3__input_1",
+            "telecom_driver_3__input_2",
+            "telecom_driver_3__input_3"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "digital_platforms",
+      "ticker": "NASDAQ:META",
+      "name": "Meta Platforms",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/digital_platforms.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "410ceb13c44a61921de44fe0d214eaaf8bdf632316e05841987070538e471d60",
+          "component": "family_daily_active_people",
+          "value": "3580000000",
+          "unit": "people",
+          "scope": "family_of_apps_deduplicated_people",
+          "period_start": "2025-12-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/54/54c699beee01fcf9814a020023f94ab30e6e74e822edc85f6d89878828365e8d.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "54c699beee01fcf9814a020023f94ab30e6e74e822edc85f6d89878828365e8d",
+            "source_id": "industry-browser-excerpt:54c699beee01fcf9814a020023f94ab30e6e74e822edc85f6d89878828365e8d"
+          },
+          "locator": "Fourth Quarter and Full Year 2025 Operational and Other Financial Highlights"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "digital_platforms_driver_1",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "digital_platforms_driver_2",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "digital_platforms_driver_2__input_1",
+            "digital_platforms_driver_2__input_2"
+          ]
+        },
+        {
+          "parent_metric_id": "digital_platforms_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "digital_platforms_driver_3__input_1",
+            "digital_platforms_driver_3__input_2"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "media_entertainment",
+      "ticker": "NASDAQ:NFLX",
+      "name": "Netflix",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/media_entertainment.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "e3938e9d9732862e5d35a8d58d4e2f2472cca0b449afddb470bd466033a29545",
+          "component": "nflx_content_asset_additions_cf",
+          "value": "-17096617000",
+          "unit": "USD",
+          "scope": "consolidated_content_cashflow",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/47/47ac5adff8750a569906291784594671aee190f33324344b15254d672785f29d.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "47ac5adff8750a569906291784594671aee190f33324344b15254d672785f29d",
+            "source_id": "industry-browser-excerpt:47ac5adff8750a569906291784594671aee190f33324344b15254d672785f29d"
+          },
+          "locator": "2025 10-K consolidated cash flows, annual 2025 column"
+        },
+        {
+          "observation_id": "ffe974a2804dcc4724e126b39c1fd3af7c98e4dc28c82cce02fa02ff7f0e65ae",
+          "component": "nflx_content_liability_change_cf",
+          "value": "-610838000",
+          "unit": "USD",
+          "scope": "consolidated_content_cashflow",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/47/47ac5adff8750a569906291784594671aee190f33324344b15254d672785f29d.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "47ac5adff8750a569906291784594671aee190f33324344b15254d672785f29d",
+            "source_id": "industry-browser-excerpt:47ac5adff8750a569906291784594671aee190f33324344b15254d672785f29d"
+          },
+          "locator": "2025 10-K consolidated cash flows, annual 2025 column"
+        },
+        {
+          "observation_id": "dd505876f3c053cd26ce85c9667644317255bd0b23271ab3fdde41f9fe4b956b",
+          "component": "nflx_content_amortization",
+          "value": "16422166000",
+          "unit": "USD",
+          "scope": "consolidated_content_cashflow",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/47/47ac5adff8750a569906291784594671aee190f33324344b15254d672785f29d.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "47ac5adff8750a569906291784594671aee190f33324344b15254d672785f29d",
+            "source_id": "industry-browser-excerpt:47ac5adff8750a569906291784594671aee190f33324344b15254d672785f29d"
+          },
+          "locator": "2025 10-K consolidated cash flows, annual 2025 column"
+        },
+        {
+          "observation_id": "b2d52a2169e9156184c0196bdd9fd5411e83bf69ef5bf1a70ec70c9d779a4ec6",
+          "component": "nflx_content_amortization_driver3",
+          "value": "16422166000",
+          "unit": "USD",
+          "scope": "consolidated_content_cashflow",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/d8/d8c0c310474860b376d573605e7dfe7dfa3efe7bc3ca386e1ed97fe2711a4c19.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "d8c0c310474860b376d573605e7dfe7dfa3efe7bc3ca386e1ed97fe2711a4c19",
+            "source_id": "industry-browser-excerpt:d8c0c310474860b376d573605e7dfe7dfa3efe7bc3ca386e1ed97fe2711a4c19"
+          },
+          "locator": "2025 10-K consolidated cash flows, annual 2025 column"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "media_entertainment_driver_1",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "media_entertainment_driver_1__input_1",
+            "media_entertainment_driver_1__input_2",
+            "media_entertainment_driver_1__input_3"
+          ]
+        },
+        {
+          "parent_metric_id": "media_entertainment_driver_2",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "media_entertainment_driver_3",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "regulated_utilities",
+      "ticker": "NYSE:DUK",
+      "name": "Duke Energy",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/regulated_utilities.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "a7e20f562b438db6a844b338f7ea5dad81f2a1c3d59fae93ff5ab4b53ddf7f50",
+          "component": "duk_carolinas_allowed_roe_2024",
+          "value": "0.098",
+          "unit": "ratio",
+          "scope": "duke_energy_carolinas_retail_allowed_roe",
+          "period_start": "2024-01-01",
+          "period_end": "2024-12-31",
+          "source_path": "data/financial/objects/01/011357fa7b8c5353145abe852694325cca45687812dc453aafda3fe691cdf74c.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "011357fa7b8c5353145abe852694325cca45687812dc453aafda3fe691cdf74c",
+            "source_id": "industry-browser-excerpt:011357fa7b8c5353145abe852694325cca45687812dc453aafda3fe691cdf74c"
+          },
+          "locator": "Duke Energy Corporation Annual Report on Form 10-K for the Year Ended December 31, 2024, Note 4 Regulatory Matters"
+        },
+        {
+          "observation_id": "b6a00c1a41cb30b870b3c297c986c1e59968b000b738046b52746c78ad33bc3f",
+          "component": "duk_carolinas_equity_capital_ratio_2024",
+          "value": "0.52",
+          "unit": "ratio",
+          "scope": "duke_energy_carolinas_retail_allowed_roe",
+          "period_start": "2024-01-01",
+          "period_end": "2024-12-31",
+          "source_path": "data/financial/objects/7a/7aeb3222b7dda990f466803c563e1fcc2adc161d792145e0f94de221dd1bbd5c.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "7aeb3222b7dda990f466803c563e1fcc2adc161d792145e0f94de221dd1bbd5c",
+            "source_id": "industry-browser-excerpt:7aeb3222b7dda990f466803c563e1fcc2adc161d792145e0f94de221dd1bbd5c"
+          },
+          "locator": "Duke Energy Corporation Form 10-K for the Year Ended December 31, 2025, Item 8 Note 4 Regulatory Matters, North Carolina Rate Decisions"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "regulated_utilities_driver_1",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "regulated_utilities_driver_1__input_1",
+            "regulated_utilities_driver_1__input_2",
+            "regulated_utilities_driver_1__input_3"
+          ]
+        },
+        {
+          "parent_metric_id": "regulated_utilities_driver_2",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "regulated_utilities_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "regulated_utilities_driver_3__input_1",
+            "regulated_utilities_driver_3__input_2",
+            "regulated_utilities_driver_3__input_3"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "merchant_power",
+      "ticker": "NASDAQ:CEG",
+      "name": "Constellation Energy",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/merchant_power.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "429970dacdfa24f123d9513938f6e8e92560d5a5eda08598a4c2d38964510784",
+          "component": "ceg_annual_operating_revenues_2024",
+          "value": "23568000000",
+          "unit": "USD",
+          "scope": "consolidated_operating_revenues_2024",
+          "period_start": "2024-01-01",
+          "period_end": "2024-12-31",
+          "source_path": "data/financial/objects/16/1634ae4e33493039b4cfdb0156ec9a2f97d2febcfd7213ab5866ea26901d6b2e.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "1634ae4e33493039b4cfdb0156ec9a2f97d2febcfd7213ab5866ea26901d6b2e",
+            "source_id": "industry-browser-excerpt:1634ae4e33493039b4cfdb0156ec9a2f97d2febcfd7213ab5866ea26901d6b2e"
+          },
+          "locator": "Constellation Energy Corporation Form 10-K for the Year Ended December 31, 2024, Item 8 Consolidated Statements of Operations"
+        },
+        {
+          "observation_id": "309c115d842ee2158f14badf19a21bb4c85d6bb670b1998d3794e3d0daf063e1",
+          "component": "ceg_annual_generation_mwh_2024",
+          "value": "121000000",
+          "unit": "MWh",
+          "scope": "consolidated_operating_revenues_2024",
+          "period_start": "2024-01-01",
+          "period_end": "2024-12-31",
+          "source_path": "data/financial/objects/13/1388d7cb4a9bd201c834956911812afcb2d56ad9c87281919105baaa21bc593d.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "1388d7cb4a9bd201c834956911812afcb2d56ad9c87281919105baaa21bc593d",
+            "source_id": "industry-browser-excerpt:1388d7cb4a9bd201c834956911812afcb2d56ad9c87281919105baaa21bc593d"
+          },
+          "locator": "Constellation Energy Corporation Form 10-K for the Year Ended December 31, 2024, Item 1 Business Generating Fleet"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "merchant_power_driver_1",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "merchant_power_driver_2",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "merchant_power_driver_2__input_1",
+            "merchant_power_driver_2__input_2",
+            "merchant_power_driver_2__input_3",
+            "merchant_power_driver_2__input_4"
+          ]
+        },
+        {
+          "parent_metric_id": "merchant_power_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "merchant_power_driver_3__input_1",
+            "merchant_power_driver_3__input_2"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "equity_reit",
+      "ticker": "NYSE:PLD",
+      "name": "Prologis",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/equity_reit.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "a9bcbf1138d229bda93cd3461cfa3f58111726eafef3643789011be326e1ba19",
+          "component": "cash_same_store_noi_growth",
+          "value": "0.057",
+          "unit": "ratio",
+          "scope": "prologis_share_cash_same_store_noi",
+          "period_start": "2025-10-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/f1/f1d3e930a8c5a681fea4de926fe64fc032dfafeef9d0c08efe98b26d52cd0c2c.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "f1d3e930a8c5a681fea4de926fe64fc032dfafeef9d0c08efe98b26d52cd0c2c",
+            "source_id": "industry-browser-excerpt:f1d3e930a8c5a681fea4de926fe64fc032dfafeef9d0c08efe98b26d52cd0c2c"
+          },
+          "locator": "OPERATING PERFORMANCE, 4Q25; Owned & Managed versus Prologis Share"
+        },
+        {
+          "observation_id": "c8f50f13ea132d4d5946e3cf18768adf5308ffb42755a9bfe2706723aaec086e",
+          "component": "owned_managed_average_occupancy",
+          "value": "0.953",
+          "unit": "ratio",
+          "scope": "owned_and_managed_operating_portfolio_average",
+          "period_start": "2025-10-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/f1/f1d3e930a8c5a681fea4de926fe64fc032dfafeef9d0c08efe98b26d52cd0c2c.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "f1d3e930a8c5a681fea4de926fe64fc032dfafeef9d0c08efe98b26d52cd0c2c",
+            "source_id": "industry-browser-excerpt:f1d3e930a8c5a681fea4de926fe64fc032dfafeef9d0c08efe98b26d52cd0c2c"
+          },
+          "locator": "OPERATING PERFORMANCE, 4Q25; Owned & Managed versus Prologis Share"
+        },
+        {
+          "observation_id": "c7bf9f367ca5c0d53801bded3a66eb5d3d03393841adf7d89593132a975d9a8d",
+          "component": "owned_managed_end_occupancy",
+          "value": "0.958",
+          "unit": "ratio",
+          "scope": "owned_and_managed_operating_portfolio_period_end",
+          "period_start": null,
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/f1/f1d3e930a8c5a681fea4de926fe64fc032dfafeef9d0c08efe98b26d52cd0c2c.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "f1d3e930a8c5a681fea4de926fe64fc032dfafeef9d0c08efe98b26d52cd0c2c",
+            "source_id": "industry-browser-excerpt:f1d3e930a8c5a681fea4de926fe64fc032dfafeef9d0c08efe98b26d52cd0c2c"
+          },
+          "locator": "OPERATING PERFORMANCE, 4Q25; Owned & Managed versus Prologis Share"
+        },
+        {
+          "observation_id": "5bc86980d540ee72ba9f59c972b37909eca00e5c87f86ddf0018036bdbe2b5d9",
+          "component": "pld_q4_same_store_cash_noi",
+          "value": "1281000000",
+          "unit": "USD",
+          "scope": "prologis_share_cash_same_store_noi",
+          "period_start": "2025-10-01",
+          "period_end": "2025-12-31",
+          "source_path": "data/financial/objects/ed/edf83371eb019919c9c214206249c9d43aadd91b6429dafb2b774ba9514ffd82.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "edf83371eb019919c9c214206249c9d43aadd91b6429dafb2b774ba9514ffd82",
+            "source_id": "industry-browser-excerpt:edf83371eb019919c9c214206249c9d43aadd91b6429dafb2b774ba9514ffd82"
+          },
+          "locator": "Prologis, Inc. Supplemental Information, 4Q25 Operating Performance, Same Store Analysis (Prologis Share)"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "equity_reit_driver_1",
+          "input_status": "input_complete",
+          "calculation_ready": true,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "equity_reit_driver_2",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "equity_reit_driver_2__input_1",
+            "equity_reit_driver_2__input_2"
+          ]
+        },
+        {
+          "parent_metric_id": "equity_reit_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "equity_reit_driver_3__input_1",
+            "equity_reit_driver_3__input_2",
+            "equity_reit_driver_3__input_3",
+            "equity_reit_driver_3__input_4",
+            "equity_reit_driver_3__input_5",
+            "equity_reit_driver_3__input_6"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "industry_id": "real_estate_services",
+      "ticker": "NYSE:HHH",
+      "name": "Howard Hughes Holdings",
+      "market": "US",
+      "profile_path": "knowledge/companies/representatives-20261012m/real_estate_services.md",
+      "security_identity_status": "candidate_requires_identity_review",
+      "research_status": "evidence_partial",
+      "facts": [
+        {
+          "observation_id": "10a0e359f29bc3e7fdb013ef32ffb77ac11fc968a275e266a79c1b4f30c4b77a",
+          "component": "hhh_mpc_land_sales_fy24",
+          "value": "453195000",
+          "unit": "USD",
+          "scope": "mpc_residential_land_sales_fy24",
+          "period_start": "2024-01-01",
+          "period_end": "2024-12-31",
+          "source_path": "data/financial/objects/47/47cbcbc19beae20ab14d8959fba2d24dc5e28f863ebe9c51d18fd4d7bdd5e9eb.json",
+          "source_ref": {
+            "revision": 1,
+            "sha256": "47cbcbc19beae20ab14d8959fba2d24dc5e28f863ebe9c51d18fd4d7bdd5e9eb",
+            "source_id": "industry-browser-excerpt:47cbcbc19beae20ab14d8959fba2d24dc5e28f863ebe9c51d18fd4d7bdd5e9eb"
+          },
+          "locator": "Howard Hughes Holdings Inc. Form 10-K for the Year Ended December 31, 2024, Item 8 Consolidated Statements of Operations"
+        }
+      ],
+      "drivers": [
+        {
+          "parent_metric_id": "real_estate_services_driver_1",
+          "input_status": "input_complete",
+          "calculation_ready": false,
+          "missing_slot_ids": []
+        },
+        {
+          "parent_metric_id": "real_estate_services_driver_2",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "real_estate_services_driver_2__input_1",
+            "real_estate_services_driver_2__input_2"
+          ]
+        },
+        {
+          "parent_metric_id": "real_estate_services_driver_3",
+          "input_status": "pending_input_binding",
+          "calculation_ready": false,
+          "missing_slot_ids": [
+            "real_estate_services_driver_3__input_1",
+            "real_estate_services_driver_3__input_2"
+          ]
+        }
+      ],
+      "valuation_status": "not_assessed",
+      "investment_stance": null,
+      "position_fraction": null
+    }
+  ]
+}

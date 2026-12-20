@@ -1,0 +1,11 @@
+{
+  "id": "nintendo-2026-annual-browser-pdf",
+  "entity_id": "JP:7974",
+  "search_url": "https://www.google.com/search?q=Nintendo+2026+financial+results+Japanese+GAAP+nintendo.co.jp",
+  "page_url": "https://www.nintendo.co.jp/ir/en/index.html",
+  "document_url": "https://www.nintendo.co.jp/ir/pdf/2026/annual2603e.pdf",
+  "format": "pdf",
+  "published_date": "2026-07-06",
+  "publication_precision": "date",
+  "verification_notes": "浏览器进入 Nintendo 官方 IR 页，Jul. 6 2026 行 Annual Report 2026（1.5MB）链接下载；仅日期精度，精确时刻未核实。"
+}

@@ -1,0 +1,90 @@
+{
+  "schema_version": "2.0.0",
+  "symbol": "UNH",
+  "market": "US",
+  "display_name": "联合健康",
+  "identity_status": "candidate_label_from_inventory",
+  "research_status": "evidence_partial",
+  "facts": [
+    {
+      "name": "年度报告保费收入",
+      "component": "unh_reported_premium_revenue",
+      "value": "352229000000",
+      "unit": "USD",
+      "currency": "USD",
+      "period_start": "2025-01-01",
+      "period_end": "2025-12-31",
+      "scope": "consolidated_reported_medical_care",
+      "fact_role": "formula_input",
+      "limitations": "报告口径，禁止与调整后医疗成本混配",
+      "source": {
+        "source_id": "industry-browser-excerpt:7c988bbb268995946b3c9ce56a34c4e7c2d736c419232681da55c784e506d4fb",
+        "revision": 1,
+        "sha256": "7c988bbb268995946b3c9ce56a34c4e7c2d736c419232681da55c784e506d4fb",
+        "source_path": "data/catalog/objects/7c/7c988bbb268995946b3c9ce56a34c4e7c2d736c419232681da55c784e506d4fb.blob",
+        "available_at": "2026-10-11T09:10:10+00:00",
+        "url": "https://www.unitedhealthgroup.com/newsroom/2026/2026-01-27-uhg-reports-2025-results-and-issues-2026-outlook.html",
+        "locator": "Official FY2025 results PDF, adjusted MCR table page 20, reported annual column"
+      }
+    },
+    {
+      "name": "年度报告医疗成本",
+      "component": "unh_reported_medical_cost",
+      "value": "313995000000",
+      "unit": "USD",
+      "currency": "USD",
+      "period_start": "2025-01-01",
+      "period_end": "2025-12-31",
+      "scope": "consolidated_reported_medical_care",
+      "fact_role": "formula_input",
+      "limitations": "报告口径，包括亏损合同调整影响；不能混配调整后保费",
+      "source": {
+        "source_id": "industry-browser-excerpt:7c988bbb268995946b3c9ce56a34c4e7c2d736c419232681da55c784e506d4fb",
+        "revision": 1,
+        "sha256": "7c988bbb268995946b3c9ce56a34c4e7c2d736c419232681da55c784e506d4fb",
+        "source_path": "data/catalog/objects/7c/7c988bbb268995946b3c9ce56a34c4e7c2d736c419232681da55c784e506d4fb.blob",
+        "available_at": "2026-10-11T09:10:10+00:00",
+        "url": "https://www.unitedhealthgroup.com/newsroom/2026/2026-01-27-uhg-reports-2025-results-and-issues-2026-outlook.html",
+        "locator": "Official FY2025 results PDF, adjusted MCR table page 20, reported annual column"
+      }
+    },
+    {
+      "name": "年度报告医疗成本率",
+      "component": "unh_reported_mcr",
+      "value": "0.891",
+      "unit": "ratio",
+      "currency": null,
+      "period_start": "2025-01-01",
+      "period_end": "2025-12-31",
+      "scope": "consolidated_reported_medical_care",
+      "fact_role": "reported_metric",
+      "limitations": "报告比例取整；调整后 88.9% 是另一口径",
+      "source": {
+        "source_id": "industry-browser-excerpt:7c988bbb268995946b3c9ce56a34c4e7c2d736c419232681da55c784e506d4fb",
+        "revision": 1,
+        "sha256": "7c988bbb268995946b3c9ce56a34c4e7c2d736c419232681da55c784e506d4fb",
+        "source_path": "data/catalog/objects/7c/7c988bbb268995946b3c9ce56a34c4e7c2d736c419232681da55c784e506d4fb.blob",
+        "available_at": "2026-10-11T09:10:10+00:00",
+        "url": "https://www.unitedhealthgroup.com/newsroom/2026/2026-01-27-uhg-reports-2025-results-and-issues-2026-outlook.html",
+        "locator": "Official FY2025 results PDF, adjusted MCR table page 20, reported annual column"
+      }
+    }
+  ],
+  "observation_snapshot_path": "data/financial/objects/c3/c35f041b136b532ec3310ba8d52cdf130e0aded1b9e5726fe6521411dc271c96.json",
+  "driver_snapshot_path": "data/financial/objects/09/09ab149882d379b5433054e39c8392f963336e0345f4ad8f1f6136733d446882.json",
+  "valuation": null,
+  "investment_stance": null,
+  "position_fraction": null,
+  "unknowns": [
+    "最新完整三表与匹配股数",
+    "业务分部、行业归属与竞争证据",
+    "库存/账期原始分子分母与公司风险附注",
+    "债务期限、利率、受限现金、再融资压力输入",
+    "全周期现金流、估值模型及显式情景假设"
+  ],
+  "limitations": [
+    "存在数据档案不等于完成公司深度研究",
+    "未取得证据的字段不推算，不自动输出买入线或评级",
+    "原文期间可能早于报告制作日，不能称为实时财务"
+  ]
+}

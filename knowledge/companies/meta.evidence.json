@@ -1,0 +1,48 @@
+{
+  "schema_version": "2.0.0",
+  "symbol": "META",
+  "market": "US",
+  "display_name": "Meta",
+  "identity_status": "candidate_label_from_inventory",
+  "research_status": "evidence_partial",
+  "facts": [
+    {
+      "name": "十二月平均每日活跃人数",
+      "component": "family_daily_active_people",
+      "value": "3580000000",
+      "unit": "people",
+      "currency": null,
+      "period_start": "2025-12-01",
+      "period_end": "2025-12-31",
+      "scope": "family_of_apps_deduplicated_people",
+      "fact_role": "reported_metric",
+      "limitations": "仅限公司披露的范围与期间；不能据此宣称驱动完整",
+      "source": {
+        "source_id": "industry-browser-excerpt:54c699beee01fcf9814a020023f94ab30e6e74e822edc85f6d89878828365e8d",
+        "revision": 1,
+        "sha256": "54c699beee01fcf9814a020023f94ab30e6e74e822edc85f6d89878828365e8d",
+        "source_path": "data/catalog/objects/54/54c699beee01fcf9814a020023f94ab30e6e74e822edc85f6d89878828365e8d.blob",
+        "available_at": "2026-10-11T04:24:56+00:00",
+        "url": "https://investor.atmeta.com/investor-news/press-release-details/2026/Meta-Reports-Fourth-Quarter-and-Full-Year-2025-Results/default.aspx",
+        "locator": "Fourth Quarter and Full Year 2025 Operational and Other Financial Highlights"
+      }
+    }
+  ],
+  "observation_snapshot_path": "data/financial/objects/c3/c35f041b136b532ec3310ba8d52cdf130e0aded1b9e5726fe6521411dc271c96.json",
+  "driver_snapshot_path": "data/financial/objects/09/09ab149882d379b5433054e39c8392f963336e0345f4ad8f1f6136733d446882.json",
+  "valuation": null,
+  "investment_stance": null,
+  "position_fraction": null,
+  "unknowns": [
+    "最新完整三表与匹配股数",
+    "业务分部、行业归属与竞争证据",
+    "库存/账期原始分子分母与公司风险附注",
+    "债务期限、利率、受限现金、再融资压力输入",
+    "全周期现金流、估值模型及显式情景假设"
+  ],
+  "limitations": [
+    "存在数据档案不等于完成公司深度研究",
+    "未取得证据的字段不推算，不自动输出买入线或评级",
+    "原文期间可能早于报告制作日，不能称为实时财务"
+  ]
+}

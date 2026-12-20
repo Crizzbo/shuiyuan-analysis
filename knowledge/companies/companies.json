@@ -1,0 +1,157 @@
+{
+  "schema_version": "2.0.0",
+  "title": "公司证据档案与缺口索引",
+  "companies_count": 15,
+  "companies": [
+    {
+      "company_id": "7974_nintendo",
+      "ticker": "TYO:7974",
+      "market": "JP",
+      "profile_path": "knowledge/companies/7974_nintendo.md",
+      "evidence_path": "knowledge/companies/7974_nintendo.evidence.json",
+      "research_status": "evidence_missing",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "company_id": "7203_toyota",
+      "ticker": "TYO:7203",
+      "market": "JP",
+      "profile_path": "knowledge/companies/7203_toyota.md",
+      "evidence_path": "knowledge/companies/7203_toyota.evidence.json",
+      "research_status": "evidence_partial",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "company_id": "8035_tokyo_electron",
+      "ticker": "TYO:8035",
+      "market": "JP",
+      "profile_path": "knowledge/companies/8035_tokyo_electron.md",
+      "evidence_path": "knowledge/companies/8035_tokyo_electron.evidence.json",
+      "research_status": "evidence_partial",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "company_id": "6758_sony",
+      "ticker": "TYO:6758",
+      "market": "JP",
+      "profile_path": "knowledge/companies/6758_sony.md",
+      "evidence_path": "knowledge/companies/6758_sony.evidence.json",
+      "research_status": "evidence_partial",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "company_id": "aapl",
+      "ticker": "NASDAQ:AAPL",
+      "market": "US",
+      "profile_path": "knowledge/companies/aapl.md",
+      "evidence_path": "knowledge/companies/aapl.evidence.json",
+      "research_status": "evidence_missing",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "company_id": "msft",
+      "ticker": "NASDAQ:MSFT",
+      "market": "US",
+      "profile_path": "knowledge/companies/msft.md",
+      "evidence_path": "knowledge/companies/msft.evidence.json",
+      "research_status": "evidence_missing",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "company_id": "meta",
+      "ticker": "NASDAQ:META",
+      "market": "US",
+      "profile_path": "knowledge/companies/meta.md",
+      "evidence_path": "knowledge/companies/meta.evidence.json",
+      "research_status": "evidence_partial",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "company_id": "lmt",
+      "ticker": "NYSE:LMT",
+      "market": "US",
+      "profile_path": "knowledge/companies/lmt.md",
+      "evidence_path": "knowledge/companies/lmt.evidence.json",
+      "research_status": "evidence_partial",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "company_id": "eog",
+      "ticker": "NYSE:EOG",
+      "market": "US",
+      "profile_path": "knowledge/companies/eog.md",
+      "evidence_path": "knowledge/companies/eog.evidence.json",
+      "research_status": "evidence_partial",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "company_id": "jpm",
+      "ticker": "NYSE:JPM",
+      "market": "US",
+      "profile_path": "knowledge/companies/jpm.md",
+      "evidence_path": "knowledge/companies/jpm.evidence.json",
+      "research_status": "evidence_partial",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "company_id": "unh",
+      "ticker": "NYSE:UNH",
+      "market": "US",
+      "profile_path": "knowledge/companies/unh.md",
+      "evidence_path": "knowledge/companies/unh.evidence.json",
+      "research_status": "evidence_partial",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "company_id": "cost",
+      "ticker": "NASDAQ:COST",
+      "market": "US",
+      "profile_path": "knowledge/companies/cost.md",
+      "evidence_path": "knowledge/companies/cost.evidence.json",
+      "research_status": "evidence_partial",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "company_id": "ddog",
+      "ticker": "NASDAQ:DDOG",
+      "market": "US",
+      "profile_path": "knowledge/companies/ddog.md",
+      "evidence_path": "knowledge/companies/ddog.evidence.json",
+      "research_status": "evidence_partial",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "company_id": "stx",
+      "ticker": "NASDAQ:STX",
+      "market": "US",
+      "profile_path": "knowledge/companies/stx.md",
+      "evidence_path": "knowledge/companies/stx.evidence.json",
+      "research_status": "evidence_partial",
+      "investment_stance": null,
+      "position_fraction": null
+    },
+    {
+      "company_id": "mu",
+      "ticker": "NASDAQ:MU",
+      "market": "US",
+      "profile_path": "knowledge/companies/mu.md",
+      "evidence_path": "knowledge/companies/mu.evidence.json",
+      "research_status": "evidence_partial",
+      "investment_stance": null,
+      "position_fraction": null
+    }
+  ]
+}

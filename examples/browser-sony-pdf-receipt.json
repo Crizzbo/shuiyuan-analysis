@@ -1,0 +1,11 @@
+{
+  "id": "sony-fy2025-20f-browser-pdf",
+  "entity_id": "JP:6758:CIK313838",
+  "search_url": "https://www.google.com/search?q=Sony+2025+20-F+XBRL+zip+sony.com",
+  "page_url": "https://www.sony.com/en/SonyInfo/IR/library/sec.html",
+  "document_url": "https://www.sony.com/en/SonyInfo/IR/library/FY2025_20F_PDF.pdf",
+  "format": "pdf",
+  "published_date": null,
+  "publication_precision": "unknown",
+  "verification_notes": "浏览器搜索进入 Sony 官方 SEC Filings 页，FY2025 行 PDF [PDF:884KB] 下载；财年标识不等同于报告结束年份，发布时间未核实。"
+}

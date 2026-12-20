@@ -1,0 +1,132 @@
+{
+  "schema_version": "2.0.0",
+  "symbol": "DDOG",
+  "market": "US",
+  "display_name": "Datadog",
+  "identity_status": "candidate_label_from_inventory",
+  "research_status": "evidence_partial",
+  "facts": [
+    {
+      "name": "年度股权激励费用（扣资本化）",
+      "component": "ddog_annual_sbc_expense",
+      "value": "750671000",
+      "unit": "USD",
+      "currency": "USD",
+      "period_start": "2025-01-01",
+      "period_end": "2025-12-31",
+      "scope": "consolidated",
+      "fact_role": "formula_input",
+      "limitations": "仅费用部分，资本化股权激励待补；不能独立生成稀释率",
+      "source": {
+        "source_id": "industry-browser-excerpt:e859e3b67c7fc16eeba46924c6bba7acb305b97a19f987ee89cdfef3a252269f",
+        "revision": 1,
+        "sha256": "e859e3b67c7fc16eeba46924c6bba7acb305b97a19f987ee89cdfef3a252269f",
+        "source_path": "data/catalog/objects/e8/e859e3b67c7fc16eeba46924c6bba7acb305b97a19f987ee89cdfef3a252269f.blob",
+        "available_at": "2026-10-11T09:10:10+00:00",
+        "url": "https://investors.datadoghq.com/news-releases/news-release-details/datadog-announces-fourth-quarter-and-fiscal-year-2025-financial",
+        "locator": "Condensed Statements / SBC reconciliation; annual 2025 column, in thousands"
+      }
+    },
+    {
+      "name": "年度 EPS 加权稀释股数",
+      "component": "ddog_weighted_diluted_eps_shares",
+      "value": "363471000",
+      "unit": "shares",
+      "currency": null,
+      "period_start": "2025-01-01",
+      "period_end": "2025-12-31",
+      "scope": "consolidated",
+      "fact_role": "context_sample",
+      "limitations": "EPS 加权股数不是期末实际发行股数，禁止用于期初期末稀释计算",
+      "source": {
+        "source_id": "industry-browser-excerpt:e859e3b67c7fc16eeba46924c6bba7acb305b97a19f987ee89cdfef3a252269f",
+        "revision": 1,
+        "sha256": "e859e3b67c7fc16eeba46924c6bba7acb305b97a19f987ee89cdfef3a252269f",
+        "source_path": "data/catalog/objects/e8/e859e3b67c7fc16eeba46924c6bba7acb305b97a19f987ee89cdfef3a252269f.blob",
+        "available_at": "2026-10-11T09:10:10+00:00",
+        "url": "https://investors.datadoghq.com/news-releases/news-release-details/datadog-announces-fourth-quarter-and-fiscal-year-2025-financial",
+        "locator": "Condensed Statements / SBC reconciliation; annual 2025 column, in thousands"
+      }
+    },
+    {
+      "name": "Datadog 2024 年末实际发行普通股总股数",
+      "component": "ddog_actual_shares_outstanding_ye24",
+      "value": "342118782",
+      "unit": "shares",
+      "currency": null,
+      "period_start": "2024-01-01",
+      "period_end": "2024-12-31",
+      "scope": "class_a_and_b_actual_shares_outstanding",
+      "fact_role": "formula_input",
+      "limitations": "资产负债表期末实际发行 Class A 与 Class B 普通股合计股数（342,118,782 股）；解决加权股数与实际股数差异",
+      "source": {
+        "source_id": "industry-browser-excerpt:75b11651c9a4b5075bbb6a703aa7d3f6de6c461da5bba54bcd7db943c987940c",
+        "revision": 1,
+        "sha256": "75b11651c9a4b5075bbb6a703aa7d3f6de6c461da5bba54bcd7db943c987940c",
+        "source_path": "data/catalog/objects/75/75b11651c9a4b5075bbb6a703aa7d3f6de6c461da5bba54bcd7db943c987940c.blob",
+        "available_at": "2026-10-12T04:25:00+00:00",
+        "url": "https://investors.datadoghq.com/news-releases/news-release-details/datadog-announces-fourth-quarter-and-fiscal-year-2025-financial",
+        "locator": "Datadog, Inc. Form 10-K for the Year Ended December 31, 2024, Item 8 Consolidated Balance Sheets and Statements of Operations"
+      }
+    },
+    {
+      "name": "Datadog 2024 年股权激励费用（净额口径）",
+      "component": "ddog_annual_sbc_expense_2024",
+      "value": "570336000",
+      "unit": "USD",
+      "currency": "USD",
+      "period_start": "2024-01-01",
+      "period_end": "2024-12-31",
+      "scope": "consolidated",
+      "fact_role": "formula_input",
+      "limitations": "2024 全年费用化股权激励支出（570,336 thousand USD）；净费用口径",
+      "source": {
+        "source_id": "industry-browser-excerpt:75b11651c9a4b5075bbb6a703aa7d3f6de6c461da5bba54bcd7db943c987940c",
+        "revision": 1,
+        "sha256": "75b11651c9a4b5075bbb6a703aa7d3f6de6c461da5bba54bcd7db943c987940c",
+        "source_path": "data/catalog/objects/75/75b11651c9a4b5075bbb6a703aa7d3f6de6c461da5bba54bcd7db943c987940c.blob",
+        "available_at": "2026-10-12T04:25:00+00:00",
+        "url": "https://investors.datadoghq.com/news-releases/news-release-details/datadog-announces-fourth-quarter-and-fiscal-year-2025-financial",
+        "locator": "Datadog, Inc. Form 10-K for the Year Ended December 31, 2024, Item 8 Consolidated Balance Sheets and Statements of Operations"
+      }
+    },
+    {
+      "name": "Datadog 2024 年 EPS 加权稀释股数",
+      "component": "ddog_weighted_diluted_eps_shares_2024",
+      "value": "358636000",
+      "unit": "shares",
+      "currency": null,
+      "period_start": "2024-01-01",
+      "period_end": "2024-12-31",
+      "scope": "consolidated",
+      "fact_role": "context_sample",
+      "limitations": "2024 全年 EPS 加权稀释股数（358,636 thousand 股）；同报告期间稀释基数",
+      "source": {
+        "source_id": "industry-browser-excerpt:75b11651c9a4b5075bbb6a703aa7d3f6de6c461da5bba54bcd7db943c987940c",
+        "revision": 1,
+        "sha256": "75b11651c9a4b5075bbb6a703aa7d3f6de6c461da5bba54bcd7db943c987940c",
+        "source_path": "data/catalog/objects/75/75b11651c9a4b5075bbb6a703aa7d3f6de6c461da5bba54bcd7db943c987940c.blob",
+        "available_at": "2026-10-12T04:25:00+00:00",
+        "url": "https://investors.datadoghq.com/news-releases/news-release-details/datadog-announces-fourth-quarter-and-fiscal-year-2025-financial",
+        "locator": "Datadog, Inc. Form 10-K for the Year Ended December 31, 2024, Item 8 Consolidated Balance Sheets and Statements of Operations"
+      }
+    }
+  ],
+  "observation_snapshot_path": "data/financial/objects/c3/c35f041b136b532ec3310ba8d52cdf130e0aded1b9e5726fe6521411dc271c96.json",
+  "driver_snapshot_path": "data/financial/objects/09/09ab149882d379b5433054e39c8392f963336e0345f4ad8f1f6136733d446882.json",
+  "valuation": null,
+  "investment_stance": null,
+  "position_fraction": null,
+  "unknowns": [
+    "最新完整三表与匹配股数",
+    "业务分部、行业归属与竞争证据",
+    "库存/账期原始分子分母与公司风险附注",
+    "债务期限、利率、受限现金、再融资压力输入",
+    "全周期现金流、估值模型及显式情景假设"
+  ],
+  "limitations": [
+    "存在数据档案不等于完成公司深度研究",
+    "未取得证据的字段不推算，不自动输出买入线或评级",
+    "原文期间可能早于报告制作日，不能称为实时财务"
+  ]
+}

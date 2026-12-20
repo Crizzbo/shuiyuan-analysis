@@ -1,0 +1,6 @@
+{"schema_version":"1.0.0","jobs":[
+ {"id":"jp-tdnet-20261105-p003","provider":"tdnet","dataset":"index","params":{"date":"2026-11-05","page":"003"}},
+ {"id":"jp-tdnet-79740-2027q2-xbrl","provider":"tdnet","dataset":"document","params":{"url":"https://www.release.tdnet.info/inbs/081220261027557139.zip"}},
+ {"id":"jp-tdnet-20261110-p006","provider":"tdnet","dataset":"index","params":{"date":"2026-11-10","page":"006"}},
+ {"id":"jp-tdnet-99840-2027q2-xbrl","provider":"tdnet","dataset":"document","params":{"url":"https://www.release.tdnet.info/inbs/081220261109569352.zip"}}
+]}

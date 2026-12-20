@@ -1,0 +1,216 @@
+{
+  "schema_version": "2.0.0",
+  "symbol": "JPM",
+  "market": "US",
+  "display_name": "摩根大通",
+  "identity_status": "candidate_label_from_inventory",
+  "research_status": "evidence_partial",
+  "facts": [
+    {
+      "name": "年度税当量管理口径净利息收入",
+      "component": "jpm_managed_net_interest_income",
+      "value": "95868000000",
+      "unit": "USD",
+      "currency": "USD",
+      "period_start": "2025-01-01",
+      "period_end": "2025-12-31",
+      "scope": "firm_managed_tax_equivalent",
+      "fact_role": "formula_input",
+      "limitations": "管理税当量口径而非 GAAP 报告口径；分母使用同表生息资产",
+      "source": {
+        "source_id": "industry-browser-excerpt:42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002",
+        "revision": 1,
+        "sha256": "42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002",
+        "source_path": "data/catalog/objects/42/42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002.blob",
+        "available_at": "2026-10-11T09:10:10+00:00",
+        "url": "https://www.sec.gov/Archives/edgar/data/19617/000162828026008131/jpm-20251231.htm",
+        "locator": "2025 10-K net interest income/selected metrics/capital risk tables; footnote b for Q4 average LCR"
+      }
+    },
+    {
+      "name": "年度平均生息资产",
+      "component": "jpm_average_interest_earning_assets",
+      "value": "3834359000000",
+      "unit": "USD",
+      "currency": "USD",
+      "period_start": "2025-01-01",
+      "period_end": "2025-12-31",
+      "scope": "firm_managed_tax_equivalent",
+      "fact_role": "formula_input",
+      "limitations": "不是期末总资产，也不是剔除 Markets 资产",
+      "source": {
+        "source_id": "industry-browser-excerpt:42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002",
+        "revision": 1,
+        "sha256": "42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002",
+        "source_path": "data/catalog/objects/42/42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002.blob",
+        "available_at": "2026-10-11T09:10:10+00:00",
+        "url": "https://www.sec.gov/Archives/edgar/data/19617/000162828026008131/jpm-20251231.htm",
+        "locator": "2025 10-K net interest income/selected metrics/capital risk tables; footnote b for Q4 average LCR"
+      }
+    },
+    {
+      "name": "年度管理口径净息收益率",
+      "component": "jpm_managed_net_yield",
+      "value": "0.0250",
+      "unit": "ratio",
+      "currency": null,
+      "period_start": "2025-01-01",
+      "period_end": "2025-12-31",
+      "scope": "firm_managed_tax_equivalent",
+      "fact_role": "reported_metric",
+      "limitations": "完全税当量口径；取整披露比例",
+      "source": {
+        "source_id": "industry-browser-excerpt:42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002",
+        "revision": 1,
+        "sha256": "42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002",
+        "source_path": "data/catalog/objects/42/42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002.blob",
+        "available_at": "2026-10-11T09:10:10+00:00",
+        "url": "https://www.sec.gov/Archives/edgar/data/19617/000162828026008131/jpm-20251231.htm",
+        "locator": "2025 10-K net interest income/selected metrics/capital risk tables; footnote b for Q4 average LCR"
+      }
+    },
+    {
+      "name": "年度全集团净核销额",
+      "component": "jpm_firm_net_chargeoffs",
+      "value": "9849000000",
+      "unit": "USD",
+      "currency": "USD",
+      "period_start": "2025-01-01",
+      "period_end": "2025-12-31",
+      "scope": "firm_retained_loans",
+      "fact_role": "formula_input",
+      "limitations": "匹配平均留存贷款分母待补；不能使用批发业务单独分母",
+      "source": {
+        "source_id": "industry-browser-excerpt:42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002",
+        "revision": 1,
+        "sha256": "42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002",
+        "source_path": "data/catalog/objects/42/42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002.blob",
+        "available_at": "2026-10-11T09:10:10+00:00",
+        "url": "https://www.sec.gov/Archives/edgar/data/19617/000162828026008131/jpm-20251231.htm",
+        "locator": "2025 10-K net interest income/selected metrics/capital risk tables; footnote b for Q4 average LCR"
+      }
+    },
+    {
+      "name": "年度全集团净核销率",
+      "component": "jpm_firm_net_chargeoff_rate",
+      "value": "0.0074",
+      "unit": "ratio",
+      "currency": null,
+      "period_start": "2025-01-01",
+      "period_end": "2025-12-31",
+      "scope": "firm_retained_loans",
+      "fact_role": "reported_metric",
+      "limitations": "报告比例；平均留存贷款原始输入尚缺",
+      "source": {
+        "source_id": "industry-browser-excerpt:42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002",
+        "revision": 1,
+        "sha256": "42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002",
+        "source_path": "data/catalog/objects/42/42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002.blob",
+        "available_at": "2026-10-11T09:10:10+00:00",
+        "url": "https://www.sec.gov/Archives/edgar/data/19617/000162828026008131/jpm-20251231.htm",
+        "locator": "2025 10-K net interest income/selected metrics/capital risk tables; footnote b for Q4 average LCR"
+      }
+    },
+    {
+      "name": "期末集团标准法 CET1 比率",
+      "component": "jpm_standardized_cet1",
+      "value": "0.146",
+      "unit": "ratio",
+      "currency": null,
+      "period_start": null,
+      "period_end": "2025-12-31",
+      "scope": "firm_standardized",
+      "fact_role": "reported_metric",
+      "limitations": "标准法集团而非银行子公司或高级法；风险资产及资本分子待补",
+      "source": {
+        "source_id": "industry-browser-excerpt:42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002",
+        "revision": 1,
+        "sha256": "42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002",
+        "source_path": "data/catalog/objects/42/42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002.blob",
+        "available_at": "2026-10-11T09:10:10+00:00",
+        "url": "https://www.sec.gov/Archives/edgar/data/19617/000162828026008131/jpm-20251231.htm",
+        "locator": "2025 10-K net interest income/selected metrics/capital risk tables; footnote b for Q4 average LCR"
+      }
+    },
+    {
+      "name": "第四季度平均流动性覆盖率",
+      "component": "jpm_q4_average_lcr",
+      "value": "1.11",
+      "unit": "ratio",
+      "currency": null,
+      "period_start": "2025-10-01",
+      "period_end": "2025-12-31",
+      "scope": "firm_lcr_quarter_average",
+      "fact_role": "reported_metric",
+      "limitations": "脚注限定第四季度平均，不能登记为全年平均；NSFR 实际值仍缺",
+      "source": {
+        "source_id": "industry-browser-excerpt:42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002",
+        "revision": 1,
+        "sha256": "42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002",
+        "source_path": "data/catalog/objects/42/42baa8a1e82c79809619213d8b6cf8e7a6c8a83fec002cc1a4b6c08b81c6d002.blob",
+        "available_at": "2026-10-11T09:10:10+00:00",
+        "url": "https://www.sec.gov/Archives/edgar/data/19617/000162828026008131/jpm-20251231.htm",
+        "locator": "2025 10-K net interest income/selected metrics/capital risk tables; footnote b for Q4 average LCR"
+      }
+    },
+    {
+      "name": "摩根大通 2025 全年全集团平均留存贷款",
+      "component": "jpm_firm_average_retained_loans_2025",
+      "value": "1330946000000",
+      "unit": "USD",
+      "currency": "USD",
+      "period_start": "2025-01-01",
+      "period_end": "2025-12-31",
+      "scope": "firm_retained_loans",
+      "fact_role": "formula_input",
+      "limitations": "全财年合并全集团平均留存贷款（1,330,946 million USD）；与全集团净核销额完全同口径同期间",
+      "source": {
+        "source_id": "industry-browser-excerpt:8e3c9f93db5504a764da21fef270b776b528130c8e2c7154197eb51a7755fcc5",
+        "revision": 1,
+        "sha256": "8e3c9f93db5504a764da21fef270b776b528130c8e2c7154197eb51a7755fcc5",
+        "source_path": "data/catalog/objects/8e/8e3c9f93db5504a764da21fef270b776b528130c8e2c7154197eb51a7755fcc5.blob",
+        "available_at": "2026-10-12T04:40:00+00:00",
+        "url": "https://www.sec.gov/Archives/edgar/data/19617/000162828026008131/jpm-20251231.htm",
+        "locator": "JPMorgan Chase & Co. Form 10-K for the Year Ended December 31, 2025, Selected Financial Data / Retained Loans Table"
+      }
+    },
+    {
+      "name": "摩根大通 2025 年末全集团净稳定资金比率 NSFR",
+      "component": "jpm_nsfr_ratio_2025",
+      "value": "1.16",
+      "unit": "ratio",
+      "currency": null,
+      "period_start": "2025-10-01",
+      "period_end": "2025-12-31",
+      "scope": "firm_nsfr_ratio",
+      "fact_role": "formula_input",
+      "limitations": "2025 年末全集团净稳定资金比率 NSFR（116%）；巴塞尔 III 监管流动性指标，与标准化 CET1 14.6% 同年末截面",
+      "source": {
+        "source_id": "industry-browser-excerpt:06e21eb58e5d947e86a347627eafff4db3142eaf9474ed356271509b9cec2183",
+        "revision": 1,
+        "sha256": "06e21eb58e5d947e86a347627eafff4db3142eaf9474ed356271509b9cec2183",
+        "source_path": "data/catalog/objects/06/06e21eb58e5d947e86a347627eafff4db3142eaf9474ed356271509b9cec2183.blob",
+        "available_at": "2026-10-12T04:55:00+00:00",
+        "url": "https://www.sec.gov/Archives/edgar/data/19617/000162828026008131/jpm-20251231.htm",
+        "locator": "JPMorgan Chase & Co. 2025 Form 10-K, Item 7 Management's Discussion and Analysis, Liquidity Risk Management - NSFR"
+      }
+    }
+  ],
+  "observation_snapshot_path": "data/financial/objects/c3/c35f041b136b532ec3310ba8d52cdf130e0aded1b9e5726fe6521411dc271c96.json",
+  "driver_snapshot_path": "data/financial/objects/09/09ab149882d379b5433054e39c8392f963336e0345f4ad8f1f6136733d446882.json",
+  "valuation": null,
+  "investment_stance": null,
+  "position_fraction": null,
+  "unknowns": [
+    "最新完整三表与匹配股数",
+    "业务分部、行业归属与竞争证据",
+    "库存/账期原始分子分母与公司风险附注",
+    "债务期限、利率、受限现金、再融资压力输入",
+    "全周期现金流、估值模型及显式情景假设"
+  ],
+  "limitations": [
+    "存在数据档案不等于完成公司深度研究",
+    "未取得证据的字段不推算，不自动输出买入线或评级",
+    "原文期间可能早于报告制作日，不能称为实时财务"
+  ]
+}

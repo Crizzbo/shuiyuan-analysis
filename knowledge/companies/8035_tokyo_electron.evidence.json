@@ -1,0 +1,69 @@
+{
+  "schema_version": "2.0.0",
+  "symbol": "8035",
+  "market": "JP",
+  "display_name": "东京电子",
+  "identity_status": "candidate_label_from_inventory",
+  "research_status": "evidence_partial",
+  "facts": [
+    {
+      "name": "东京电子 FY2024 半导体制造装置为主合并净销售额",
+      "component": "tel_annual_net_sales_fy24",
+      "value": "1830500000000",
+      "unit": "JPY",
+      "currency": "JPY",
+      "period_start": "2023-04-01",
+      "period_end": "2024-03-31",
+      "scope": "consolidated_net_sales_fy24",
+      "fact_role": "formula_input",
+      "limitations": "全财年合并净销售额（以半导体制造设备为主，十亿日元口径）；匹配新增订单待核",
+      "source": {
+        "source_id": "industry-browser-excerpt:00e9fe39c25de53cc7150ae5ac71e50df93f5031f8f4a3914d3fb6252d2264cd",
+        "revision": 1,
+        "sha256": "00e9fe39c25de53cc7150ae5ac71e50df93f5031f8f4a3914d3fb6252d2264cd",
+        "source_path": "data/catalog/objects/00/00e9fe39c25de53cc7150ae5ac71e50df93f5031f8f4a3914d3fb6252d2264cd.blob",
+        "available_at": "2026-10-12T04:10:00+00:00",
+        "url": "https://www.tel.com/ir/library/report/",
+        "locator": "Tokyo Electron Financial Results for the Fiscal Year Ended March 31, 2024, Consolidated Financial Results"
+      }
+    },
+    {
+      "name": "东京电子 FY2024 全财年合并半导体制造设备新签订单额",
+      "component": "tel_annual_new_orders_fy24",
+      "value": "1848200000000",
+      "unit": "JPY",
+      "currency": "JPY",
+      "period_start": "2023-04-01",
+      "period_end": "2024-03-31",
+      "scope": "consolidated_net_sales_fy24",
+      "fact_role": "formula_input",
+      "limitations": "FY2024 全财年合并新签订单总额（1,848.2 billion JPY）；与净销售额 1,830.5 billion JPY 同财年同口径",
+      "source": {
+        "source_id": "industry-browser-excerpt:290159e93041ff4a41a2cc26e0000d3aa2a9a4af185924150a80ce69c551ed77",
+        "revision": 1,
+        "sha256": "290159e93041ff4a41a2cc26e0000d3aa2a9a4af185924150a80ce69c551ed77",
+        "source_path": "data/catalog/objects/29/290159e93041ff4a41a2cc26e0000d3aa2a9a4af185924150a80ce69c551ed77.blob",
+        "available_at": "2026-10-12T05:02:00+00:00",
+        "url": "https://www.tel.com/ir/library/report/",
+        "locator": "Tokyo Electron Limited Financial Report for Fiscal Year Ended March 31, 2024, Orders and Net Sales Walk"
+      }
+    }
+  ],
+  "observation_snapshot_path": "data/financial/objects/c3/c35f041b136b532ec3310ba8d52cdf130e0aded1b9e5726fe6521411dc271c96.json",
+  "driver_snapshot_path": "data/financial/objects/09/09ab149882d379b5433054e39c8392f963336e0345f4ad8f1f6136733d446882.json",
+  "valuation": null,
+  "investment_stance": null,
+  "position_fraction": null,
+  "unknowns": [
+    "最新完整三表与匹配股数",
+    "业务分部、行业归属与竞争证据",
+    "库存/账期原始分子分母与公司风险附注",
+    "债务期限、利率、受限现金、再融资压力输入",
+    "全周期现金流、估值模型及显式情景假设"
+  ],
+  "limitations": [
+    "存在数据档案不等于完成公司深度研究",
+    "未取得证据的字段不推算，不自动输出买入线或评级",
+    "原文期间可能早于报告制作日，不能称为实时财务"
+  ]
+}

@@ -1,29 +1,9 @@
 {
   "title": "官方财报底账缺失企业 AI 浏览器补数任务清单",
-  "created_at": "2026-11-06T05:18:22.535523+00:00",
+  "created_at": "2026-12-18T07:56:52.853244+00:00",
   "policy": "坚决执行真实数据准则。未取得官方权威财务三表原文前严禁生成伪造报表。本清单供 AI 浏览器专项补数使用。",
-  "total_pending_companies": 72,
+  "total_pending_companies": 99,
   "tasks": [
-    {
-      "ticker": "UNKNOWN_CO",
-      "market": "US",
-      "company_name": "UNKNOWN_CO",
-      "cik": "",
-      "jpx_code": "",
-      "official_search_url": "https://www.sec.gov/edgar/searchedgar/companysearch?company=UNKNOWN_CO",
-      "target_filing": "SEC EDGAR Form 10-K / Form 10-Q 官方原始披露原文 (PDF/XBRL)",
-      "required_line_items": [
-        "营业收入 (Revenue / Operating Revenue)",
-        "营业利润 (Operating Income / Operating Profit)",
-        "净利润 (Net Income)",
-        "资产总计 (Total Assets)",
-        "负债合计 (Total Liabilities)",
-        "股东权益合计 (Total Stockholders' Equity)",
-        "经营现金流量净额 (Operating Cash Flow)",
-        "存货与周转天数 (Inventory & DIO)"
-      ],
-      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
-    },
     {
       "ticker": "HONA",
       "market": "US",
@@ -42,7 +22,9 @@
         "经营现金流量净额 (Operating Cash Flow)",
         "存货与周转天数 (Inventory & DIO)"
       ],
-      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库",
+      "status": "VERIFIED",
+      "updated_at": "2026-11-30T12:59:06Z"
     },
     {
       "ticker": "8001",
@@ -82,7 +64,10 @@
         "经营现金流量净额 (Operating Cash Flow)",
         "存货与周转天数 (Inventory & DIO)"
       ],
-      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库",
+      "status": "VERIFIED",
+      "updated_at": "2026-11-28T13:34:05Z",
+      "verified_source": "SEC EDGAR CompanyFacts Official XBRL"
     },
     {
       "ticker": "EA",
@@ -102,7 +87,10 @@
         "经营现金流量净额 (Operating Cash Flow)",
         "存货与周转天数 (Inventory & DIO)"
       ],
-      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库",
+      "status": "VERIFIED",
+      "updated_at": "2026-11-28T13:34:05Z",
+      "verified_source": "SEC EDGAR CompanyFacts Official XBRL"
     },
     {
       "ticker": "4755",
@@ -1432,6 +1420,626 @@
       "jpx_code": "",
       "official_search_url": "https://www.sec.gov/edgar/browse/?CIK=0001103838",
       "target_filing": "SEC EDGAR Form 10-K / Form 10-Q 官方原始披露原文 (PDF/XBRL)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "6191",
+      "market": "JP",
+      "company_name": "エアトリ",
+      "cik": "",
+      "jpx_code": "6191",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "2705",
+      "market": "JP",
+      "company_name": "大戸屋ホールディングス",
+      "cik": "",
+      "jpx_code": "2705",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "9110",
+      "market": "JP",
+      "company_name": "ＮＳユナイテッド海運",
+      "cik": "",
+      "jpx_code": "9110",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "9831",
+      "market": "JP",
+      "company_name": "ヤマダホールディングス",
+      "cik": "",
+      "jpx_code": "9831",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "6062",
+      "market": "JP",
+      "company_name": "チャーム・ケア・コーポレーション",
+      "cik": "",
+      "jpx_code": "6062",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "4684",
+      "market": "JP",
+      "company_name": "オービック",
+      "cik": "",
+      "jpx_code": "4684",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "8163",
+      "market": "JP",
+      "company_name": "ＳＲＳホールディングス",
+      "cik": "",
+      "jpx_code": "8163",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "4417",
+      "market": "JP",
+      "company_name": "グローバルセキュリティエキスパート",
+      "cik": "",
+      "jpx_code": "4417",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "4258",
+      "market": "JP",
+      "company_name": "網屋",
+      "cik": "",
+      "jpx_code": "4258",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "4958",
+      "market": "JP",
+      "company_name": "長谷川香料",
+      "cik": "",
+      "jpx_code": "4958",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "7630",
+      "market": "JP",
+      "company_name": "壱番屋",
+      "cik": "",
+      "jpx_code": "7630",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "9616",
+      "market": "JP",
+      "company_name": "共立メンテナンス",
+      "cik": "",
+      "jpx_code": "9616",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "212A",
+      "market": "JP",
+      "company_name": "フィットイージー",
+      "cik": "",
+      "jpx_code": "212A",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "4972",
+      "market": "JP",
+      "company_name": "綜研化学",
+      "cik": "",
+      "jpx_code": "4972",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "9735",
+      "market": "JP",
+      "company_name": "セコム",
+      "cik": "",
+      "jpx_code": "9735",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "6418",
+      "market": "JP",
+      "company_name": "日本金銭機械",
+      "cik": "",
+      "jpx_code": "6418",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "4044",
+      "market": "JP",
+      "company_name": "セントラル硝子",
+      "cik": "",
+      "jpx_code": "4044",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "4680",
+      "market": "JP",
+      "company_name": "ラウンドワン",
+      "cik": "",
+      "jpx_code": "4680",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "9632",
+      "market": "JP",
+      "company_name": "スバル興業",
+      "cik": "",
+      "jpx_code": "9632",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "4722",
+      "market": "JP",
+      "company_name": "フューチャー",
+      "cik": "",
+      "jpx_code": "4722",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "8876",
+      "market": "JP",
+      "company_name": "リログループ",
+      "cik": "",
+      "jpx_code": "8876",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "3968",
+      "market": "JP",
+      "company_name": "セグエグループ",
+      "cik": "",
+      "jpx_code": "3968",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "4613",
+      "market": "JP",
+      "company_name": "関西ペイント",
+      "cik": "",
+      "jpx_code": "4613",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "7296",
+      "market": "JP",
+      "company_name": "エフ・シー・シー",
+      "cik": "",
+      "jpx_code": "7296",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "6145",
+      "market": "JP",
+      "company_name": "ＮＩＴＴＯＫＵ",
+      "cik": "",
+      "jpx_code": "6145",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "2175",
+      "market": "JP",
+      "company_name": "エス・エム・エス",
+      "cik": "",
+      "jpx_code": "2175",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "4475",
+      "market": "JP",
+      "company_name": "ＨＥＮＮＧＥ",
+      "cik": "",
+      "jpx_code": "4475",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "2612",
+      "market": "JP",
+      "company_name": "かどや製油",
+      "cik": "",
+      "jpx_code": "2612",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "7780",
+      "market": "JP",
+      "company_name": "メニコン",
+      "cik": "",
+      "jpx_code": "7780",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "1961",
+      "market": "JP",
+      "company_name": "三機工業",
+      "cik": "",
+      "jpx_code": "1961",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
+      "required_line_items": [
+        "营业收入 (Revenue / Operating Revenue)",
+        "营业利润 (Operating Income / Operating Profit)",
+        "净利润 (Net Income)",
+        "资产总计 (Total Assets)",
+        "负债合计 (Total Liabilities)",
+        "股东权益合计 (Total Stockholders' Equity)",
+        "经营现金流量净额 (Operating Cash Flow)",
+        "存货与周转天数 (Inventory & DIO)"
+      ],
+      "replenishment_action": "由 AI 浏览器打开官方监管页面，核对后下载原版财报并调用 scripts/import_browser_source.py 登记入库"
+    },
+    {
+      "ticker": "4847",
+      "market": "JP",
+      "company_name": "インテリジェント　ウェイブ",
+      "cik": "",
+      "jpx_code": "4847",
+      "official_search_url": "https://www.release.tdnet.info/inbs/I_main_00.html",
+      "target_filing": "东证 TDnet 決算短信 / EDINET 有価証券報告書官方原文 (PDF)",
       "required_line_items": [
         "营业收入 (Revenue / Operating Revenue)",
         "营业利润 (Operating Income / Operating Profit)",

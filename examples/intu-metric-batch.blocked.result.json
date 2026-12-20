@@ -1,0 +1,61 @@
+{
+  "schema_version": "1.0.0",
+  "entity_id": "INTU",
+  "industry_id": "software",
+  "as_of": "2026-10-11T00:00:00Z",
+  "is_synthetic": false,
+  "binding_version": "1.0.0",
+  "results": [
+    {
+      "metric_id": "operating_margin",
+      "status": "blocked",
+      "value": null,
+      "reason": "operating_income 缺失或有多个候选，必须明确选择"
+    },
+    {
+      "metric_id": "roe",
+      "status": "blocked",
+      "value": null,
+      "reason": "common_net_income 缺失或有多个候选，必须明确选择"
+    },
+    {
+      "metric_id": "software_driver_1",
+      "status": "blocked",
+      "value": null,
+      "reason": "尚无经明确口径的执行绑定，不能用相似公式替代"
+    },
+    {
+      "metric_id": "software_driver_2",
+      "status": "blocked",
+      "value": null,
+      "reason": "尚无经明确口径的执行绑定，不能用相似公式替代"
+    },
+    {
+      "metric_id": "software_driver_3",
+      "status": "blocked",
+      "value": null,
+      "reason": "尚无经明确口径的执行绑定，不能用相似公式替代"
+    }
+  ],
+  "blocked_metric_ids": [
+    "operating_margin",
+    "roe",
+    "software_driver_1",
+    "software_driver_2",
+    "software_driver_3"
+  ],
+  "missing_industry_driver_ids": [
+    "software_driver_1",
+    "software_driver_2",
+    "software_driver_3"
+  ],
+  "research_readiness": {
+    "S1": "pending_industry_evidence",
+    "S2": "blocked",
+    "S3": "pending_transmission_evidence",
+    "S4": "pending_valuation_inputs",
+    "S5": "pending_risk_evidence",
+    "S6": "pending_monitoring_plan"
+  },
+  "research_export_status": "staging_only_raw_facts_not_registered_as_research_observations"
+}

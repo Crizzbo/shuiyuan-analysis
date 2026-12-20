@@ -1,0 +1,4 @@
+{"schema_version":"1.0.0","jobs":[
+ {"id":"jp-tdnet-20261105-p005","provider":"tdnet","dataset":"index","params":{"date":"2026-11-05","page":"005"}},
+ {"id":"jp-tdnet-72030-2027q2-xbrl","provider":"tdnet","dataset":"document","params":{"url":"https://www.release.tdnet.info/inbs/081220261030561115.zip"}}
+]}

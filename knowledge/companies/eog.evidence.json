@@ -1,0 +1,195 @@
+{
+  "schema_version": "2.0.0",
+  "symbol": "EOG",
+  "market": "US",
+  "display_name": "EOG 资源",
+  "identity_status": "candidate_label_from_inventory",
+  "research_status": "evidence_partial",
+  "facts": [
+    {
+      "name": "原油凝析油综合实现售价",
+      "component": "eog_crude_realized_price",
+      "value": "65.63",
+      "unit": "USD_per_Bbl",
+      "currency": "USD",
+      "period_start": "2025-01-01",
+      "period_end": "2025-12-31",
+      "scope": "composite_crude_condensate",
+      "fact_role": "reported_metric",
+      "limitations": "按产品单独保存；套保排除规则待完整脚注核对，不代替收入和销售量输入",
+      "source": {
+        "source_id": "industry-browser-excerpt:31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb",
+        "revision": 1,
+        "sha256": "31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb",
+        "source_path": "data/catalog/objects/31/31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb.blob",
+        "available_at": "2026-10-11T09:10:10+00:00",
+        "url": "https://investors.eogresources.com/2026-02-24-EOG-Resources-Reports-Fourth-Quarter-and-Full-Year-2025-Results-Announces-2026-Capital-Plan",
+        "locator": "Volumes and Prices / Revenues, Costs and Margins per Boe; annual 2025 column"
+      }
+    },
+    {
+      "name": "天然气综合实现售价",
+      "component": "eog_gas_realized_price",
+      "value": "3.02",
+      "unit": "USD_per_Mcf",
+      "currency": "USD",
+      "period_start": "2025-01-01",
+      "period_end": "2025-12-31",
+      "scope": "composite_natural_gas",
+      "fact_role": "reported_metric",
+      "limitations": "Mcf 不是 MMBtu；套保口径待完整脚注核对",
+      "source": {
+        "source_id": "industry-browser-excerpt:31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb",
+        "revision": 1,
+        "sha256": "31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb",
+        "source_path": "data/catalog/objects/31/31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb.blob",
+        "available_at": "2026-10-11T09:10:10+00:00",
+        "url": "https://investors.eogresources.com/2026-02-24-EOG-Resources-Reports-Fourth-Quarter-and-Full-Year-2025-Results-Announces-2026-Capital-Plan",
+        "locator": "Volumes and Prices / Revenues, Costs and Margins per Boe; annual 2025 column"
+      }
+    },
+    {
+      "name": "租赁及井运营成本",
+      "component": "eog_lease_well_cost",
+      "value": "1675000000",
+      "unit": "USD",
+      "currency": "USD",
+      "period_start": "2025-01-01",
+      "period_end": "2025-12-31",
+      "scope": "consolidated_reported_sales_cost_schedule",
+      "fact_role": "formula_input",
+      "limitations": "分别保存成本项目；现金性、生产税归属及开采范围待核，不自动求和为开采现金成本",
+      "source": {
+        "source_id": "industry-browser-excerpt:31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb",
+        "revision": 1,
+        "sha256": "31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb",
+        "source_path": "data/catalog/objects/31/31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb.blob",
+        "available_at": "2026-10-11T09:10:10+00:00",
+        "url": "https://investors.eogresources.com/2026-02-24-EOG-Resources-Reports-Fourth-Quarter-and-Full-Year-2025-Results-Announces-2026-Capital-Plan",
+        "locator": "Volumes and Prices / Revenues, Costs and Margins per Boe; annual 2025 column"
+      }
+    },
+    {
+      "name": "集输加工运输成本",
+      "component": "eog_gather_processing_cost",
+      "value": "2134000000",
+      "unit": "USD",
+      "currency": "USD",
+      "period_start": "2025-01-01",
+      "period_end": "2025-12-31",
+      "scope": "consolidated_reported_sales_cost_schedule",
+      "fact_role": "formula_input",
+      "limitations": "分别保存成本项目；现金性、生产税归属及开采范围待核，不自动求和为开采现金成本",
+      "source": {
+        "source_id": "industry-browser-excerpt:31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb",
+        "revision": 1,
+        "sha256": "31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb",
+        "source_path": "data/catalog/objects/31/31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb.blob",
+        "available_at": "2026-10-11T09:10:10+00:00",
+        "url": "https://investors.eogresources.com/2026-02-24-EOG-Resources-Reports-Fourth-Quarter-and-Full-Year-2025-Results-Announces-2026-Capital-Plan",
+        "locator": "Volumes and Prices / Revenues, Costs and Margins per Boe; annual 2025 column"
+      }
+    },
+    {
+      "name": "GAAP 管理费用",
+      "component": "eog_gaap_ga_cost",
+      "value": "820000000",
+      "unit": "USD",
+      "currency": "USD",
+      "period_start": "2025-01-01",
+      "period_end": "2025-12-31",
+      "scope": "consolidated_reported_sales_cost_schedule",
+      "fact_role": "formula_input",
+      "limitations": "分别保存成本项目；现金性、生产税归属及开采范围待核，不自动求和为开采现金成本",
+      "source": {
+        "source_id": "industry-browser-excerpt:31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb",
+        "revision": 1,
+        "sha256": "31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb",
+        "source_path": "data/catalog/objects/31/31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb.blob",
+        "available_at": "2026-10-11T09:10:10+00:00",
+        "url": "https://investors.eogresources.com/2026-02-24-EOG-Resources-Reports-Fourth-Quarter-and-Full-Year-2025-Results-Announces-2026-Capital-Plan",
+        "locator": "Volumes and Prices / Revenues, Costs and Margins per Boe; annual 2025 column"
+      }
+    },
+    {
+      "name": "非所得税税费",
+      "component": "eog_production_other_tax",
+      "value": "1234000000",
+      "unit": "USD",
+      "currency": "USD",
+      "period_start": "2025-01-01",
+      "period_end": "2025-12-31",
+      "scope": "consolidated_reported_sales_cost_schedule",
+      "fact_role": "formula_input",
+      "limitations": "分别保存成本项目；现金性、生产税归属及开采范围待核，不自动求和为开采现金成本",
+      "source": {
+        "source_id": "industry-browser-excerpt:31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb",
+        "revision": 1,
+        "sha256": "31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb",
+        "source_path": "data/catalog/objects/31/31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb.blob",
+        "available_at": "2026-10-11T09:10:10+00:00",
+        "url": "https://investors.eogresources.com/2026-02-24-EOG-Resources-Reports-Fourth-Quarter-and-Full-Year-2025-Results-Announces-2026-Capital-Plan",
+        "locator": "Volumes and Prices / Revenues, Costs and Margins per Boe; annual 2025 column"
+      }
+    },
+    {
+      "name": "成本表油当量销售量",
+      "component": "eog_sales_equivalent_volume",
+      "value": "449800000.0",
+      "unit": "Boe",
+      "currency": null,
+      "period_start": "2025-01-01",
+      "period_end": "2025-12-31",
+      "scope": "consolidated_reported_sales_cost_schedule",
+      "fact_role": "formula_input",
+      "limitations": "销售量不能替代储量表含实物权益产量；是否匹配开采成本待核",
+      "source": {
+        "source_id": "industry-browser-excerpt:31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb",
+        "revision": 1,
+        "sha256": "31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb",
+        "source_path": "data/catalog/objects/31/31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb.blob",
+        "available_at": "2026-10-11T09:10:10+00:00",
+        "url": "https://investors.eogresources.com/2026-02-24-EOG-Resources-Reports-Fourth-Quarter-and-Full-Year-2025-Results-Announces-2026-Capital-Plan",
+        "locator": "Volumes and Prices / Revenues, Costs and Margins per Boe; annual 2025 column"
+      }
+    },
+    {
+      "name": "报告单位现金运营成本",
+      "component": "eog_reported_cash_operating_cost",
+      "value": "10.28",
+      "unit": "USD_per_Boe",
+      "currency": "USD",
+      "period_start": "2025-01-01",
+      "period_end": "2025-12-31",
+      "scope": "LOE_plus_GPT_plus_GA_excluding_production_tax",
+      "fact_role": "scope_mismatch_sample",
+      "limitations": "公司定义包括管理费但排除生产税，与项目单位开采现金成本并非自动等价",
+      "source": {
+        "source_id": "industry-browser-excerpt:31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb",
+        "revision": 1,
+        "sha256": "31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb",
+        "source_path": "data/catalog/objects/31/31c7a62023a11e7226fdfc5d16d2ce67fd12a01dfd7af1151a366479fdb6eadb.blob",
+        "available_at": "2026-10-11T09:10:10+00:00",
+        "url": "https://investors.eogresources.com/2026-02-24-EOG-Resources-Reports-Fourth-Quarter-and-Full-Year-2025-Results-Announces-2026-Capital-Plan",
+        "locator": "Volumes and Prices / Revenues, Costs and Margins per Boe; annual 2025 column"
+      }
+    }
+  ],
+  "observation_snapshot_path": "data/financial/objects/c3/c35f041b136b532ec3310ba8d52cdf130e0aded1b9e5726fe6521411dc271c96.json",
+  "driver_snapshot_path": "data/financial/objects/09/09ab149882d379b5433054e39c8392f963336e0345f4ad8f1f6136733d446882.json",
+  "valuation": null,
+  "investment_stance": null,
+  "position_fraction": null,
+  "unknowns": [
+    "最新完整三表与匹配股数",
+    "业务分部、行业归属与竞争证据",
+    "库存/账期原始分子分母与公司风险附注",
+    "债务期限、利率、受限现金、再融资压力输入",
+    "全周期现金流、估值模型及显式情景假设"
+  ],
+  "limitations": [
+    "存在数据档案不等于完成公司深度研究",
+    "未取得证据的字段不推算，不自动输出买入线或评级",
+    "原文期间可能早于报告制作日，不能称为实时财务"
+  ]
+}
