@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-14.1",
+  "version": "2026-12-20.1",
   "说明": "知识库业务说法规则，由 financial_reporting/knowledge_presentation.py 读入一次。知识库源文件（knowledge/）里的编号、状态码、版本号、存放位置属于技术信息；这里登记它们各自的业务说法，以及文档里哪些内容算技术信息。页面只显示业务说法，技术信息单独放进“技术信息”。数据里出现这里没有登记的代号时接口直接报错，不拿原代号顶替。分类里标了 technical 的是写给数据维护用的技术资料：不进“全部”，也不参与默认搜索，只在点开该分类时出现。新增资料只需在 documents 里加一行；company_default_metrics 是个股页在所属商业模式的指标不足时补充展示的通用指标（填指标编号）。改动请升级 version。",
   "all_label": "全部",
   "categories": [
@@ -9,6 +9,7 @@
     {"key": "metric", "label": "指标词典"},
     {"key": "macro", "label": "宏观传导"},
     {"key": "company_dossier", "label": "公司档案"},
+    {"key": "market_mechanics", "label": "交易机制与事件"},
     {"key": "data_rules", "label": "数据规范", "technical": true}
   ],
   "documents": [
@@ -22,7 +23,8 @@
     {"id": "fw-radar", "path": "knowledge/framework/radar_causal_mechanisms.md", "category": "methodology", "fallback_title": "突发事件的因果传导"},
     {"id": "macro-cycles", "path": "knowledge/macro/macro_cycles.md", "category": "macro", "fallback_title": "宏观经济与信贷周期研究框架"},
     {"id": "fw-common", "path": "knowledge/framework/common.md", "category": "data_rules", "fallback_title": "共同研究规则"},
-    {"id": "fw-classification", "path": "knowledge/framework/classification.md", "category": "data_rules", "fallback_title": "行业与业务归类规则"}
+    {"id": "fw-classification", "path": "knowledge/framework/classification.md", "category": "data_rules", "fallback_title": "行业与业务归类规则"},
+    {"id": "mm-index-inclusion", "path": "knowledge/market_mechanics/index_inclusion.md", "category": "market_mechanics", "fallback_title": "指数纳入与剔除"}
   ],
   "company_default_metrics": ["roe", "fcf", "operating_margin", "net_debt", "inventory_days", "capex_intensity"],
   "labels": {
