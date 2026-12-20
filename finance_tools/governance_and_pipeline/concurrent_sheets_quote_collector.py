@@ -50,6 +50,7 @@ from finance_tools.governance_and_pipeline.market_quote_verifier import (
     VerifiedQuote,
     is_production_data_root,
 )
+from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from finance_tools.governance_and_pipeline.company_names import display_name
 from finance_tools.governance_and_pipeline.universe_definitions import (
@@ -401,21 +402,8 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
                     return dt_utc.isoformat().replace("+00:00", "Z")
                 except Exception:
                     pass
-            try:
-                from zoneinfo import ZoneInfo
-                if market == "US":
-                    tz_obj = ZoneInfo("America/New_York")
-                elif market == "JP":
-                    tz_obj = ZoneInfo("Asia/Tokyo")
-                else:
-                    tz_obj = timezone.utc
-            except Exception:
-                if market == "US":
-                    tz_obj = timezone(timedelta(hours=-5))
-                elif market == "JP":
-                    tz_obj = timezone(timedelta(hours=9))
-                else:
-                    tz_obj = timezone.utc
+            # 没有写明时区的表格时间按交易所当地时间解读；时区取自交易所日历，未登记的市场按 UTC
+            tz_obj = ExchangeCalendarEngine.get_market_tz(market) if ExchangeCalendarEngine.has_market(market) else timezone.utc
             dt_local = datetime(
                 int(date_std[:4]), int(date_std[5:7]), int(date_std[8:10]),
                 hour, int(m_str), int(s_str), tzinfo=tz_obj,
@@ -443,14 +431,7 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
     @staticmethod
     def session_close_utc(market: str, day_iso: str) -> datetime:
         """该交易日常规收盘时刻（UTC，按交易所日历含提前收盘日）。"""
-        from datetime import date as _date
-
-        from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
-
-        day = _date.fromisoformat(day_iso)
-        hhmm = ExchangeCalendarEngine.regular_close_clock(market, day)
-        tz = ExchangeCalendarEngine.get_market_tz(market)
-        return datetime(day.year, day.month, day.day, hhmm // 100, hhmm % 100, tzinfo=tz).astimezone(timezone.utc)
+        return ExchangeCalendarEngine.session_close(market, day_iso).astimezone(timezone.utc)
 
     def _fetch_via_yahoo_spark_batch(
         self,
@@ -475,12 +456,10 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
             else:
                 yahoo_map.setdefault(ysym, []).append(item)
 
-        batch_data: Dict[str, Dict[str, Any]] = {}
-        if yahoo_map:
-            try:
-                batch_data = fetch_yahoo_spark_batch(list(yahoo_map.keys()), range_str="1mo", timeout=12)
-            except Exception:
-                batch_data = {}
+        # 断网、限流等上游整体失败直接抛出，由分片重试处理；重试用尽后该分片记为失败（不再吞成“无报价”算成功）
+        batch_data: Dict[str, Dict[str, Any]] = (
+            fetch_yahoo_spark_batch(list(yahoo_map.keys()), range_str="1mo", timeout=12) if yahoo_map else {}
+        )
 
         results: List[Dict[str, Any]] = []
         for item in unmapped_items:
@@ -569,18 +548,18 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
             rows = json.loads(res.stdout)
             if not rows or len(rows) < 2:
                 raise ValueError("Google Sheets 返回行数为空")
-        except Exception:
-            # 宿主 CLI 不可用或表格读取失败时，无缝改用 Yahoo 公开批量接口拉取真实报价（绝不伪造价格）
+        except Exception as exc:
+            # 宿主 CLI 不可用或表格读取失败时改用公开批量接口；读表失败的原因随结果带出，写进采集收据
             live_items = self._fetch_via_yahoo_spark_batch(shard)
             return {
                 "shard_id": shard.shard_id,
                 "status": "success",
                 "mode": "live_yahoo_spark_batch_fallback",
+                "fallback_reason": f"{type(exc).__name__}: {exc}",
                 "items": live_items,
             }
 
         results = []
-        now_utc = datetime.now(timezone.utc)
 
         # 建立 ticker 到原元数据的索引
         meta_by_ticker = {item["ticker"].upper(): item for item in shard.tickers}
@@ -627,9 +606,18 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
             # 交易时间解析
             raw_tradetime = str(r[11]).strip() if len(r) > 11 else ""
             parsed_time = self.parse_sheet_tradetime(raw_tradetime, mkt)
-            if not parsed_time:
-                session = QuoteFreshnessGateway.resolve_latest_market_session(mkt, now_utc)
-                parsed_time = session.timestamp_iso
+            if not parsed_time:  # 没有真实成交时间就不收这个价格，不拿推断的交易时段补位；随后由公开接口补齐
+                results.append({
+                    "ticker": ticker,
+                    "full_symbol": raw_sym,
+                    "company_name": comp_name,
+                    "price": None,
+                    "currency": curr,
+                    "market": mkt,
+                    "is_na": True,
+                    "na_reason": f"MISSING_TRADETIME({raw_tradetime or '空'})",
+                })
+                continue
 
             # 数值安全解析辅助
             def _parse_float(val: Any, default: Optional[float] = None) -> Optional[float]:
@@ -652,8 +640,8 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
                 "volume": int(_parse_float(r[5], 0.0) or 0) if len(r) > 5 else 0,
                 "pe": _parse_float(r[6], None) if len(r) > 6 else None,
                 "eps": _parse_float(r[7], None) if len(r) > 7 else None,
-                "high52": _parse_float(r[8], round(price_val * 1.15, 2)) if len(r) > 8 else round(price_val * 1.15, 2),
-                "low52": _parse_float(r[9], round(price_val * 0.75, 2)) if len(r) > 9 else round(price_val * 0.75, 2),
+                "high52": _parse_float(r[8], None) if len(r) > 8 else None,
+                "low52": _parse_float(r[9], None) if len(r) > 9 else None,
                 "tradetime": parsed_time,
                 "datadelay": 0,
                 "is_na": False,
@@ -735,6 +723,8 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
                 try:
                     res = fut.result()
                     successful_shards += 1
+                    if res.get("fallback_reason"):
+                        errors.append(f"分片 {shard.shard_id} 表格读取失败，已改用公开批量接口：{res['fallback_reason']}")
                     items = res.get("items", [])
                     all_records.extend(items)
                     shard.status = "completed"
@@ -752,16 +742,18 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
             t = rec["ticker"]
             if rec.get("is_na") or rec.get("price") is None:
                 failed_tickers += 1
-                errors.append(f"标的 {t} Google Sheets 返回 {rec.get('na_reason', '#N/A')}，已跳过虚假填充")
+                errors.append(f"标的 {t} 没有拿到报价（{rec.get('na_reason') or '#N/A'}），未填充")
                 continue
             p = float(rec["price"])
             curr = rec["currency"]
             comp_name = rec["company_name"]
             mkt = rec.get("market", "US")
 
-            # 动态生成符合当前交易时段的会话时间戳 (优先使用交易所实际 tradetime，未取得时使用会话时间)
-            session_info = QuoteFreshnessGateway.resolve_latest_market_session(mkt, now_utc)
-            quote_ts = rec.get("tradetime") or session_info.timestamp_iso
+            quote_ts = rec.get("tradetime")
+            if not quote_ts:  # 报价时间只用来源给出的真实成交时间；没有就拒收，不拿推断的交易时段补位
+                failed_tickers += 1
+                errors.append(f"标的 {t} 缺少成交时间，拒收")
+                continue
             try:
                 # 执行美分级/日元权威精度与新鲜度归档
                 verified = self.verifier.archive_verified_quote(
@@ -833,12 +825,11 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
         if not rows:
             return {"imported": 0, "errors": ["文件内容为空"]}
 
-        header = rows[0]
-        # 寻找列索引
+        # 列位置与在线读表一致：A 代码、C 价格、K 币种、L 成交时间；B 列是旧表遗留的名字，不读
         ticker_col = 0
         price_col = 2
-        name_col = 1
         curr_col = 10
+        tradetime_col = 11
 
         now_utc = datetime.now(timezone.utc)
         time_slug = now_utc.strftime("%Y%m%dT%H%M%S_%fZ")
@@ -855,22 +846,25 @@ class ConcurrentSheetsQuoteCollector(_ConcurrentSheetsStreamMixin):
 
             # 提取纯代码 (移除 NASDAQ:, NYSE:, TYO:)
             clean_ticker = raw_sym.split(":")[-1].strip().upper()
-            comp_name = row[name_col].strip() if len(row) > name_col else clean_ticker
+            mkt = QuoteFreshnessGateway.market_of_ticker(clean_ticker)
+            comp_name = display_name(clean_ticker, mkt)
+            raw_time = row[tradetime_col].strip() if len(row) > tradetime_col else ""
+            quote_ts = self.parse_sheet_tradetime(raw_time, mkt)
+            if not quote_ts:
+                import_errors.append(f"第 {r_idx} 行标的 {clean_ticker} 缺少可解析的成交时间（L 列：{raw_time or '空'}），拒收")
+                continue
             curr = row[curr_col].strip().upper() if len(row) > curr_col and row[curr_col].strip() else ("JPY" if QuoteFreshnessGateway.market_of_ticker(clean_ticker) == "JP" else "USD")
 
             try:
                 # 价格解析 (去除逗号与货币符号)
                 p_str = re.sub(r"[^\d.]", "", raw_price)
                 price_val = float(p_str)
-                mkt = QuoteFreshnessGateway.market_of_ticker(clean_ticker)
-                session_info = QuoteFreshnessGateway.resolve_latest_market_session(mkt, now_utc)
-
                 self.verifier.archive_verified_quote(
                     ticker=clean_ticker,
                     company_name=comp_name,
                     price=price_val,
                     currency=curr,
-                    quote_timestamp_iso=session_info.timestamp_iso,
+                    quote_timestamp_iso=quote_ts,
                     source_label="google_sheets_imported_csv",
                     market=mkt,
                     time_slug=time_slug,

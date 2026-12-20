@@ -10,15 +10,15 @@
     "description_zh": "涵盖微创手术机器人、心血管介入植入耗材、高端医学影像设备及生命科学实验室分析仪器研发制造企业。"
   },
   "economic_structure": {
-    "typical_cogs_ratio": 0.45,
+    "typical_cogs_ratio": 0.40,
     "typical_markup_ratio": 1.25,
     "capex_intensity": "中等偏高",
     "operating_leverage_exposure": "中等偏高经营杠杆",
-    "typical_gross_margin_range": [0.50, 0.70]
+    "typical_gross_margin_range": [0.52, 0.65]
   },
   "financial_guardrails": {
-    "dio_healthy_days": 85.0,
-    "dio_warning_days": 150.0,
+    "dio_healthy_days": 123.0,
+    "dio_warning_days": 224.0,
     "rd_capitalization_max_allowed": 0.05,
     "top_customer_concentration_redline": 0.25,
     "debt_covenant_buffer_minimum_ratio": 0.20
@@ -61,5 +61,28 @@
       "大型医疗设备长期维保与软件升级合约收入跨期确认是否符合履约义务进度",
       "向各级医药代理商支付的高额学术推广费用与技术咨询费的合规性穿透审查"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-14",
+    "fiscal_years": [2025, 2026],
+    "gross_margin": {
+      "verified": true,
+      "sample_n": 21,
+      "tickers": ["ABT", "DHR", "ISRG", "MDT", "SYK", "BSX", "BDX", "EW", "A", "IQV", "WAT", "IDXX", "ILMN", "RMD", "DXCM", "MTD", "GEHC", "WST", "GH", "STE", "ZBH"],
+      "median_pct": 60.1,
+      "basis_zh": "同行 21 家 2025~2026 财年年报，毛利率中间一半"
+    },
+    "inventory": {
+      "verified": true,
+      "sample_n": 20,
+      "tickers": ["ABT", "DHR", "ISRG", "MDT", "SYK", "BSX", "BDX", "EW", "A", "WAT", "IDXX", "ILMN", "RMD", "DXCM", "MTD", "GEHC", "WST", "GH", "STE", "ZBH"],
+      "basis_zh": "同行 20 家 2025~2026 财年年报，健康线取中位数，警戒线取最慢的十分之一"
+    },
+    "cogs_ratio": {
+      "verified": true,
+      "basis_zh": "同行 21 家 2025~2026 财年年报毛利率中位数换算"
+    },
+    "hand_set_zh": "加价率、研发资本化上限、大客户集中度红线、债务契约缓冲为经验值，未经财报核对"
   }
 }

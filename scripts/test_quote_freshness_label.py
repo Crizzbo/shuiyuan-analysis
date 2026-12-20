@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels  # noqa: E402
+from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels, quote_data_status  # noqa: E402
 from financial_reporting.watersource_terminal_service import WatersourceTerminalService  # noqa: E402
 from scripts.test_support.fixtures import freeze_quote_clock, project_temp  # noqa: E402
 from scripts.test_terminal_refresh_performance import write_quote  # noqa: E402
@@ -44,6 +44,38 @@ class TestFreshnessLabel(unittest.TestCase):
         live = freshness_label("FRESH", "2026-12-07T15:31:00Z", "US", LABELS)
         self.assertEqual(live["text_zh"], "盘中 · 2026-12-07 10:31 美东时间")
         self.assertEqual(live["tone"], "live")
+
+    def test_each_session_has_its_own_label(self):
+        """盘前、午间休市、盘后的报价各有自己的标注，不再一律写成“盘中”。"""
+        for status, stamp, market, expected in (
+            ("PRE_MARKET", "2026-12-15T09:51:00Z", "US", "盘前 · 2026-12-15 04:51 美东时间"),
+            ("AFTER_HOURS", "2026-12-14T22:30:00Z", "US", "盘后 · 2026-12-14 17:30 美东时间"),
+            ("LUNCH_BREAK", "2026-12-15T03:00:00Z", "JP", "午间休市 · 2026-12-15 12:00 东京时间"),
+        ):
+            with self.subTest(status=status):
+                label = freshness_label(status, stamp, market, LABELS)
+                self.assertEqual((label["status"], label["text_zh"], label["tone"]), (status, expected, "live"))
+
+    def test_status_comes_from_the_session_table(self):
+        for session, expected in (("regular_trading", "FRESH"), ("pre_market", "PRE_MARKET"),
+                                  ("lunch_break", "LUNCH_BREAK"), ("after_hours", "AFTER_HOURS"),
+                                  ("previous_close_baseline", "PREVIOUS_CLOSE")):
+            with self.subTest(session=session):
+                self.assertEqual(quote_data_status(True, session, LABELS), expected)
+                self.assertIn(expected, LABELS["statuses"])  # 每个状态都有标签
+        self.assertEqual(quote_data_status(False, "regular_trading", LABELS), "STALE_BLOCKED")
+        # 表里没有的时段不猜：页面显示“时效未知”
+        unknown = quote_data_status(True, "some_new_session", LABELS)
+        self.assertEqual(freshness_label(unknown, "2026-12-15T09:51:00Z", "US", LABELS)["label_zh"], "时效未知")
+
+    def test_status_is_derived_in_one_place(self):
+        """从核验结果得出行情状态只有 quote_data_status 一处，各处不再自己写“不是前收盘就算盘中”。"""
+        mixins = ROOT / "financial_reporting" / "terminal_mixins"
+        for name in ("_quotes_ohlcv_mixin.py", "quotes_mixin.py"):
+            source = (mixins / name).read_text(encoding="utf-8")
+            self.assertIn("quote_data_status(", source, name)
+            self.assertNotIn('"previous_close_baseline" else "FRESH"', source, name)  # 旧写法：不是前收盘就算盘中
+            self.assertNotIn('"FRESH" if verified', source, name)  # 旧写法：不是盘中就算前收盘
 
     def test_stale_and_unknown_are_not_called_previous_close(self):
         stale = freshness_label("STALE_BLOCKED", "2026-11-20T21:00:00Z", "US", LABELS)

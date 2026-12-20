@@ -148,7 +148,7 @@ class InformationPipelineBoardEngine:
         return {
             "is_running": self._is_running,
             "status_code": "RUNNING" if self._is_running else "PAUSED",
-            "status_label": "运行中 (Active)" if self._is_running else "已暂停 (Paused)",
+            "status_label": "运行中" if self._is_running else "已暂停",
             "stop_reason": self._stop_reason,
             "last_state_change_utc": self._last_state_change_utc,
             "active_tasks_count": active_count,
@@ -236,7 +236,7 @@ class InformationPipelineBoardEngine:
             ProcessStageStatus.PENDING.value: "进入待接入排队",
             ProcessStageStatus.INGESTING.value: "正在抓取外部事实",
             ProcessStageStatus.PROCESSING.value: "正在执行特征运算",
-            ProcessStageStatus.COMPLETED.value: "已完成并落盘底账",
+            ProcessStageStatus.COMPLETED.value: "已完成并保存",
             ProcessStageStatus.BLOCKED.value: f"遭遇异常阻断: {error_message or '未知错误'}",
             ProcessStageStatus.RETRYING.value: "进入自动重试序列",
         }.get(new_status.value, new_status.value)

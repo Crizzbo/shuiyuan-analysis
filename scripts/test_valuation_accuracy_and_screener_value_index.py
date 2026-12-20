@@ -7,15 +7,21 @@ import json
 from pathlib import Path
 import sys
 import unittest
+from unittest import mock
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from financial_core.engines.debt_strain import STRAIN_LABEL_ZH
 from financial_core.engines.sec_edgar_collector import OfficialSecEdgarCollector
-from financial_reporting.screener_valuation_indexer import load_screener_valuation_index
+from financial_reporting.ai_research_agent import AIEngineAdapter
+from financial_reporting.screener_valuation_indexer import (
+    _index_path, current_rule_stamp, load_screener_valuation_index,
+)
 from financial_reporting.watersource_terminal_service import WatersourceTerminalService
 from scripts.serve_watersource_terminal import WatersourceRequestHandler, _inspect_env
+from scripts.test_support.fixtures import project_temp
 from scripts.test_support.frozen_clock import OUT_OF_UNIVERSE_BATCH, pinned_to_quote_archive
 
 
@@ -128,10 +134,10 @@ class TestValuationAccuracyAndScreenerValueIndex(unittest.TestCase):
         c_bhc, r_bhc = self.svc.auto_calculate_company_valuation("BHC", skip_ledger_verify=True)
         self.assertEqual(c_bhc, 200)
         bhc_corridor = r_bhc["data"]["valuation_corridor"]
-        # 高杠杆防护：有息负债约为市值 6 倍，悲观情景下债务吞没全部股权价值（有限责任下界 0），中性价低于现价。
-        # 2026-12-06 起估值改用最近四个季度，中性价随官方季报现金流变化，不再写死金额门槛。
-        self.assertEqual(float(bhc_corridor["conservative_floor"]["value_per_share"]), 0.0)
-        self.assertLess(float(bhc_corridor["margin_of_safety_pct"]), 0.0)
+        # 高杠杆防护：净负债约为市值 5 倍以上、营业利润刚够付利息。合理价随季报变化照常给出，
+        # 但标“偿债吃紧”，不说“低估”（2026-12-17.2 起，leverage.debt_strain）。
+        self.assertEqual(r_bhc["data"]["underlying_facts"]["debt_strain"]["label_zh"], STRAIN_LABEL_ZH)
+        self.assertNotIn(bhc_corridor["verdict_grade"], ("DEEPLY_UNDERVALUED", "FAIR_TO_UNDERVALUED"))
 
         c_sony, r_sony = self.svc.auto_calculate_company_valuation("6758", skip_ledger_verify=True)
         self.assertEqual(c_sony, 200)
@@ -159,7 +165,18 @@ class TestValuationAccuracyAndScreenerValueIndex(unittest.TestCase):
         self.assertEqual(c_tm, 422)
 
     def test_03_screener_value_quality_sort_and_refresh_endpoint(self) -> None:
-        """POST 刷新索引接口与 GET 价值共振选股筛选契约验证."""
+        """POST 刷新索引接口与 GET 价值共振选股筛选契约验证（索引写在临时副本，不动正式列表页数据）."""
+        real_index = _index_path(PROJECT_ROOT / "data")
+        before = real_index.read_bytes()
+        temp_index = project_temp(self, "screener-refresh-") / real_index.name
+        # 副本里的记录盖上当前规则版本：刚升估值参数版本、正式索引还没重算时，本测试也不受影响
+        payload = json.loads(before)
+        for record in payload["records"].values():
+            record.update(current_rule_stamp(), verdict_rules_version=AIEngineAdapter.VERDICT_RULES_VERSION)
+        temp_index.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        patcher = mock.patch("financial_reporting.screener_valuation_indexer._index_path", return_value=temp_index)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         c_post, r_post = _dispatch_http(
             self.server, "POST", "/api/pipeline/refresh-value-index", {"tickers": ["CLMB"]}
         )
@@ -182,6 +199,7 @@ class TestValuationAccuracyAndScreenerValueIndex(unittest.TestCase):
             self.assertGreater(float(cand["margin_of_safety_pct"]), 0.0)
             self.assertIn(cand["fundamental_rating"], ("买入", "审慎增持"))
             self.assertGreaterEqual(int(cand.get("affordable_shares") or 0), 1)
+        self.assertEqual(real_index.read_bytes(), before)
 
 
 if __name__ == "__main__":

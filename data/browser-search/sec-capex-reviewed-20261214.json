@@ -1,0 +1,575 @@
+{
+ "schema_version": "1.0.0",
+ "observed_at": "2026-12-14T00:00:00Z",
+ "archive_kind": "manual_browser_visible_excerpt",
+ "说明": "AI 浏览器打开 SEC 官方年报的 XBRL 报表页（R*.htm），逐行抄录现金流量表可见数字。这几家用公司自定义科目报资本开支，SEC 汇总数据（companyfacts）里没有。只有 role 为 capex_part 的数相加作资本开支；采集时须与同期 cfo_check 的经营现金流一致才用。",
+ "sources": [
+  {
+   "cik": "0001163165",
+   "ticker": "COP",
+   "company_name": "ConocoPhillips",
+   "form": "10-K",
+   "accession": "0001163165-26-000009",
+   "source_url": "https://www.sec.gov/Archives/edgar/data/1163165/000116316526000009/R7.htm",
+   "locator": "2025 财年 10-K，XBRL 报表页 R7「Consolidated Statement of Cash Flows」，金额单位美元，12 Months Ended 列",
+   "excerpts": [
+    "Consolidated Statement of Cash Flows - USD ($) | 12 Months Ended | Dec. 31, 2025 Dec. 31, 2024 Dec. 31, 2023",
+    "Net Cash Provided by Operating Activities 19,796,000,000 20,124,000,000 19,965,000,000",
+    "Capital expenditures and investments (12,553,000,000) (12,118,000,000) (11,248,000,000)",
+    "Depreciation, depletion and amortization 11,500,000,000 9,599,000,000 8,270,000,000"
+   ],
+   "observations": [
+    {
+     "component": "operating_cash_flow",
+     "role": "cfo_check",
+     "name_zh": "经营活动现金流量净额",
+     "limitation_zh": "用来核对与 SEC 汇总数据同口径同期间",
+     "raw_unit": "USD",
+     "unit": "USD",
+     "raw_value": "19,796,000,000",
+     "value": "19796000000",
+     "conversion": "none",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "consolidated",
+     "excerpt_indices": [
+      0,
+      1
+     ]
+    },
+    {
+     "component": "capital_expenditures_and_investments",
+     "role": "capex_part",
+     "name_zh": "资本开支与投资",
+     "limitation_zh": "现金流量表“Capital expenditures and investments”一行，行名含“投资”，可能包括对联营企业的投入；不扣资产出售收入",
+     "raw_unit": "USD",
+     "unit": "USD",
+     "raw_value": "(12,553,000,000)",
+     "value": "12553000000",
+     "conversion": "none",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "consolidated",
+     "excerpt_indices": [
+      0,
+      2
+     ]
+    },
+    {
+     "component": "operating_cash_flow",
+     "role": "cfo_check",
+     "name_zh": "经营活动现金流量净额",
+     "limitation_zh": "用来核对与 SEC 汇总数据同口径同期间",
+     "raw_unit": "USD",
+     "unit": "USD",
+     "raw_value": "20,124,000,000",
+     "value": "20124000000",
+     "conversion": "none",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "consolidated",
+     "excerpt_indices": [
+      0,
+      1
+     ]
+    },
+    {
+     "component": "capital_expenditures_and_investments",
+     "role": "capex_part",
+     "name_zh": "资本开支与投资",
+     "limitation_zh": "现金流量表“Capital expenditures and investments”一行，行名含“投资”，可能包括对联营企业的投入；不扣资产出售收入",
+     "raw_unit": "USD",
+     "unit": "USD",
+     "raw_value": "(12,118,000,000)",
+     "value": "12118000000",
+     "conversion": "none",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "consolidated",
+     "excerpt_indices": [
+      0,
+      2
+     ]
+    },
+    {
+     "component": "operating_cash_flow",
+     "role": "cfo_check",
+     "name_zh": "经营活动现金流量净额",
+     "limitation_zh": "用来核对与 SEC 汇总数据同口径同期间",
+     "raw_unit": "USD",
+     "unit": "USD",
+     "raw_value": "19,965,000,000",
+     "value": "19965000000",
+     "conversion": "none",
+     "period_start": "2023-01-01",
+     "period_end": "2023-12-31",
+     "period_type": "annual",
+     "scope": "consolidated",
+     "excerpt_indices": [
+      0,
+      1
+     ]
+    },
+    {
+     "component": "capital_expenditures_and_investments",
+     "role": "capex_part",
+     "name_zh": "资本开支与投资",
+     "limitation_zh": "现金流量表“Capital expenditures and investments”一行，行名含“投资”，可能包括对联营企业的投入；不扣资产出售收入",
+     "raw_unit": "USD",
+     "unit": "USD",
+     "raw_value": "(11,248,000,000)",
+     "value": "11248000000",
+     "conversion": "none",
+     "period_start": "2023-01-01",
+     "period_end": "2023-12-31",
+     "period_type": "annual",
+     "scope": "consolidated",
+     "excerpt_indices": [
+      0,
+      2
+     ]
+    }
+   ]
+  },
+  {
+   "cik": "0001534701",
+   "ticker": "PSX",
+   "company_name": "Phillips 66",
+   "form": "10-K",
+   "accession": "0001534701-26-000006",
+   "source_url": "https://www.sec.gov/Archives/edgar/data/1534701/000153470126000006/R7.htm",
+   "locator": "2025 财年 10-K，XBRL 报表页 R7「Consolidated Statement of Cash Flows」，金额单位百万美元，12 Months Ended 列",
+   "excerpts": [
+    "Consolidated Statement of Cash Flows - USD ($) $ in Millions | 12 Months Ended | Dec. 31, 2025 Dec. 31, 2024 Dec. 31, 2023",
+    "Net Cash Provided by Operating Activities 4,962 4,191 7,029",
+    "Capital expenditures and investments (2,233) (1,859) (2,155)",
+    "Depreciation and amortization 3,251 2,363 1,977"
+   ],
+   "observations": [
+    {
+     "component": "operating_cash_flow",
+     "role": "cfo_check",
+     "name_zh": "经营活动现金流量净额",
+     "limitation_zh": "用来核对与 SEC 汇总数据同口径同期间",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "4,962",
+     "value": "4962000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "consolidated",
+     "excerpt_indices": [
+      0,
+      1
+     ]
+    },
+    {
+     "component": "capital_expenditures_and_investments",
+     "role": "capex_part",
+     "name_zh": "资本开支与投资",
+     "limitation_zh": "现金流量表“Capital expenditures and investments”一行，含对联营企业的投资，不扣资产出售收入",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "2,233",
+     "value": "2233000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "consolidated",
+     "excerpt_indices": [
+      0,
+      2
+     ]
+    },
+    {
+     "component": "operating_cash_flow",
+     "role": "cfo_check",
+     "name_zh": "经营活动现金流量净额",
+     "limitation_zh": "用来核对与 SEC 汇总数据同口径同期间",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "4,191",
+     "value": "4191000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "consolidated",
+     "excerpt_indices": [
+      0,
+      1
+     ]
+    },
+    {
+     "component": "capital_expenditures_and_investments",
+     "role": "capex_part",
+     "name_zh": "资本开支与投资",
+     "limitation_zh": "现金流量表“Capital expenditures and investments”一行，含对联营企业的投资，不扣资产出售收入",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "1,859",
+     "value": "1859000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "consolidated",
+     "excerpt_indices": [
+      0,
+      2
+     ]
+    },
+    {
+     "component": "operating_cash_flow",
+     "role": "cfo_check",
+     "name_zh": "经营活动现金流量净额",
+     "limitation_zh": "用来核对与 SEC 汇总数据同口径同期间",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "7,029",
+     "value": "7029000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2023-01-01",
+     "period_end": "2023-12-31",
+     "period_type": "annual",
+     "scope": "consolidated",
+     "excerpt_indices": [
+      0,
+      1
+     ]
+    },
+    {
+     "component": "capital_expenditures_and_investments",
+     "role": "capex_part",
+     "name_zh": "资本开支与投资",
+     "limitation_zh": "现金流量表“Capital expenditures and investments”一行，含对联营企业的投资，不扣资产出售收入",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "2,155",
+     "value": "2155000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2023-01-01",
+     "period_end": "2023-12-31",
+     "period_type": "annual",
+     "scope": "consolidated",
+     "excerpt_indices": [
+      0,
+      2
+     ]
+    }
+   ]
+  },
+  {
+   "cik": "0000753308",
+   "ticker": "NEE",
+   "company_name": "NextEra Energy, Inc.",
+   "form": "10-K",
+   "accession": "0000753308-26-000015",
+   "source_url": "https://www.sec.gov/Archives/edgar/data/753308/000075330826000015/R8.htm",
+   "locator": "2025 财年 10-K，XBRL 报表页 R8「CONSOLIDATED STATEMENTS OF CASH FLOWS」NEE 合并部分（页面下半为子公司 FPL，未用），金额单位百万美元，12 Months Ended 列",
+   "excerpts": [
+    "CONSOLIDATED STATEMENTS OF CASH FLOWS - USD ($) $ in Millions | 12 Months Ended | Dec. 31, 2025 Dec. 31, 2024 Dec. 31, 2023",
+    "Net cash provided by operating activities 12,485 13,260 11,301",
+    "Capital expenditures of FPL (8,719) (7,992) (9,302)",
+    "Independent power and other investments of NEER (15,332) (16,215) (15,565)",
+    "Nuclear fuel purchases (553) (399) (185)",
+    "Other capital expenditures (2) (123) (61)",
+    "Depreciation and amortization 6,580 5,462 5,879"
+   ],
+   "observations": [
+    {
+     "component": "operating_cash_flow",
+     "role": "cfo_check",
+     "name_zh": "经营活动现金流量净额",
+     "limitation_zh": "用来核对与 SEC 汇总数据同口径同期间",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "12,485",
+     "value": "12485000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "consolidated",
+     "excerpt_indices": [
+      0,
+      1
+     ]
+    },
+    {
+     "component": "capex_fpl",
+     "role": "capex_part",
+     "name_zh": "佛罗里达电力（FPL）资本开支",
+     "limitation_zh": "四行相加作资本开支，不扣出售独立电站等收入（另列一行 Sale of independent power and other investments of NEER）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "8,719",
+     "value": "8719000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "consolidated",
+     "excerpt_indices": [
+      0,
+      2
+     ]
+    },
+    {
+     "component": "capex_neer",
+     "role": "capex_part",
+     "name_zh": "NextEra 能源资源（NEER）独立电站及其他投资",
+     "limitation_zh": "四行相加作资本开支，不扣出售独立电站等收入（另列一行 Sale of independent power and other investments of NEER）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "15,332",
+     "value": "15332000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "consolidated",
+     "excerpt_indices": [
+      0,
+      3
+     ]
+    },
+    {
+     "component": "nuclear_fuel",
+     "role": "capex_part",
+     "name_zh": "核燃料采购",
+     "limitation_zh": "四行相加作资本开支，不扣出售独立电站等收入（另列一行 Sale of independent power and other investments of NEER）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "553",
+     "value": "553000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "consolidated",
+     "excerpt_indices": [
+      0,
+      4
+     ]
+    },
+    {
+     "component": "other_capex",
+     "role": "capex_part",
+     "name_zh": "其他资本开支",
+     "limitation_zh": "四行相加作资本开支，不扣出售独立电站等收入（另列一行 Sale of independent power and other investments of NEER）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "2",
+     "value": "2000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "consolidated",
+     "excerpt_indices": [
+      0,
+      5
+     ]
+    },
+    {
+     "component": "operating_cash_flow",
+     "role": "cfo_check",
+     "name_zh": "经营活动现金流量净额",
+     "limitation_zh": "用来核对与 SEC 汇总数据同口径同期间",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "13,260",
+     "value": "13260000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "consolidated",
+     "excerpt_indices": [
+      0,
+      1
+     ]
+    },
+    {
+     "component": "capex_fpl",
+     "role": "capex_part",
+     "name_zh": "佛罗里达电力（FPL）资本开支",
+     "limitation_zh": "四行相加作资本开支，不扣出售独立电站等收入（另列一行 Sale of independent power and other investments of NEER）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "7,992",
+     "value": "7992000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "consolidated",
+     "excerpt_indices": [
+      0,
+      2
+     ]
+    },
+    {
+     "component": "capex_neer",
+     "role": "capex_part",
+     "name_zh": "NextEra 能源资源（NEER）独立电站及其他投资",
+     "limitation_zh": "四行相加作资本开支，不扣出售独立电站等收入（另列一行 Sale of independent power and other investments of NEER）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "16,215",
+     "value": "16215000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "consolidated",
+     "excerpt_indices": [
+      0,
+      3
+     ]
+    },
+    {
+     "component": "nuclear_fuel",
+     "role": "capex_part",
+     "name_zh": "核燃料采购",
+     "limitation_zh": "四行相加作资本开支，不扣出售独立电站等收入（另列一行 Sale of independent power and other investments of NEER）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "399",
+     "value": "399000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "consolidated",
+     "excerpt_indices": [
+      0,
+      4
+     ]
+    },
+    {
+     "component": "other_capex",
+     "role": "capex_part",
+     "name_zh": "其他资本开支",
+     "limitation_zh": "四行相加作资本开支，不扣出售独立电站等收入（另列一行 Sale of independent power and other investments of NEER）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "123",
+     "value": "123000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "consolidated",
+     "excerpt_indices": [
+      0,
+      5
+     ]
+    },
+    {
+     "component": "operating_cash_flow",
+     "role": "cfo_check",
+     "name_zh": "经营活动现金流量净额",
+     "limitation_zh": "用来核对与 SEC 汇总数据同口径同期间",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "11,301",
+     "value": "11301000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2023-01-01",
+     "period_end": "2023-12-31",
+     "period_type": "annual",
+     "scope": "consolidated",
+     "excerpt_indices": [
+      0,
+      1
+     ]
+    },
+    {
+     "component": "capex_fpl",
+     "role": "capex_part",
+     "name_zh": "佛罗里达电力（FPL）资本开支",
+     "limitation_zh": "四行相加作资本开支，不扣出售独立电站等收入（另列一行 Sale of independent power and other investments of NEER）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "9,302",
+     "value": "9302000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2023-01-01",
+     "period_end": "2023-12-31",
+     "period_type": "annual",
+     "scope": "consolidated",
+     "excerpt_indices": [
+      0,
+      2
+     ]
+    },
+    {
+     "component": "capex_neer",
+     "role": "capex_part",
+     "name_zh": "NextEra 能源资源（NEER）独立电站及其他投资",
+     "limitation_zh": "四行相加作资本开支，不扣出售独立电站等收入（另列一行 Sale of independent power and other investments of NEER）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "15,565",
+     "value": "15565000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2023-01-01",
+     "period_end": "2023-12-31",
+     "period_type": "annual",
+     "scope": "consolidated",
+     "excerpt_indices": [
+      0,
+      3
+     ]
+    },
+    {
+     "component": "nuclear_fuel",
+     "role": "capex_part",
+     "name_zh": "核燃料采购",
+     "limitation_zh": "四行相加作资本开支，不扣出售独立电站等收入（另列一行 Sale of independent power and other investments of NEER）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "185",
+     "value": "185000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2023-01-01",
+     "period_end": "2023-12-31",
+     "period_type": "annual",
+     "scope": "consolidated",
+     "excerpt_indices": [
+      0,
+      4
+     ]
+    },
+    {
+     "component": "other_capex",
+     "role": "capex_part",
+     "name_zh": "其他资本开支",
+     "limitation_zh": "四行相加作资本开支，不扣出售独立电站等收入（另列一行 Sale of independent power and other investments of NEER）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "61",
+     "value": "61000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2023-01-01",
+     "period_end": "2023-12-31",
+     "period_type": "annual",
+     "scope": "consolidated",
+     "excerpt_indices": [
+      0,
+      5
+     ]
+    }
+   ]
+  }
+ ]
+}

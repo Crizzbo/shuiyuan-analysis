@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { api } from '../../services/api'
 import type { TradePositionItem, TraderWorkspaceSummary, WatchlistMonitorItem } from '../../types/api'
 import { getErrorMessage, showToast } from '../../utils/toast'
-import { ConfirmButton, FreshnessBadge, Sparkline, ValuationIndexPill } from '../common'
+import { ConfirmButton, DebtStrainPill, FreshnessBadge, Sparkline, ValuationIndexPill } from '../common'
 import { currencySymbol, formatMoney, formatNumber, formatPct, changeToneClass } from '../../utils/format'
 import { valuationIndexNote, valuationIndexState } from '../../utils/valuationIndex'
 import { mosBadge } from '../../utils/marketTone'
@@ -189,7 +189,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
       a.download = 'watersource_trader_workspace_backup.json'
       a.click()
       URL.revokeObjectURL(url)
-      showToast({ type: 'success', title: '交易工作区备份已导出', message: '已保存自选股、预警阈值与持仓台账 JSON 备份' })
+      showToast({ type: 'success', title: '交易工作区备份已导出', message: '已保存自选股、预警阈值与持仓记录的备份文件' })
     } catch (err) {
       showToast({ type: 'error', title: '导出工作区失败', message: getErrorMessage(err) })
     }
@@ -293,7 +293,6 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
               {visibleItems.map((row) => {
-                const isUp = (row.change_percent ?? 0) >= 0
                 const pxStr = formatMoney(row.price, row.market)
                 const pivStr = formatMoney(row.pivot_price, row.market)
                 const editingAlert = alertEditTicker === row.ticker
@@ -332,11 +331,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                         <div className="text-xs font-bold text-[var(--text-primary)]">{pxStr}</div>
                         <div
                           className={`text-xs font-bold ${
-                            row.change_percent == null
-                              ? 'text-[var(--text-muted)]'
-                              : isUp
-                                ? 'text-rose-600 dark:text-rose-400'
-                                : 'text-blue-600 dark:text-sky-400'
+                            row.change_percent == null ? 'text-[var(--text-muted)]' : changeToneClass(row.change_percent)
                           }`}
                         >
                           {formatPct(row.change_percent, { digits: 2, signed: true })}
@@ -371,9 +366,9 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                         >
                           {row.dist_to_pivot_pct == null
                             ? row.above_ma50 === true
-                              ? '站上MA50'
+                              ? '站上50日均线'
                               : row.above_ma50 === false
-                                ? '破MA50'
+                                ? '跌破50日均线'
                                 : '—'
                             : `距 ${formatPct(row.dist_to_pivot_pct, { signed: true })}`}
                         </div>
@@ -428,16 +423,17 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                           {row.alert_zh}
                         </span>
                         <ValuationIndexPill item={row} className="text-xs" />
+                        <DebtStrainPill strain={row.debt_strain} className="text-xs" />
                         {row.margin_of_safety_pct != null && Number.isFinite(row.margin_of_safety_pct) && (
                           <span
-                            title={`估值基准 ${formatMoney(row.fair_value, row.market)} · ROIC ${formatPct(row.roic_pct)} · ${valuationIndexNote(row)}`}
+                            title={`估值基准 ${formatMoney(row.fair_value, row.market)} · 投入资本回报率 ${formatPct(row.roic_pct)} · ${valuationIndexNote(row)}`}
                             className={`text-xs font-mono px-1 py-0.2 rounded border ${
-                              valuationIndexState(row) !== 'UNVERIFIED' && (row.margin_of_safety_pct >= 15 || row.margin_of_safety_pct < -15)
+                              valuationIndexState(row) !== 'UNVERIFIED' && !row.debt_strain && (row.margin_of_safety_pct >= 15 || row.margin_of_safety_pct < -15)
                                 ? mosBadge(row.margin_of_safety_pct)
                                   : 'bg-slate-50 dark:bg-slate-800/70 text-[var(--text-muted)] border-[var(--border-color)]'
                             }`}
                           >
-                            MoS {formatPct(row.margin_of_safety_pct, { digits: 0, signed: true })}
+                            安全边际 {formatPct(row.margin_of_safety_pct, { digits: 0, signed: true })}
                           </span>
                         )}
                       </div>
@@ -510,7 +506,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                   <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-[var(--text-secondary)]">
                     {wsSummary.win_rate_pct != null && (
                       <span className="text-emerald-700 dark:text-emerald-300 font-bold">
-                        胜率 {formatPct(wsSummary.win_rate_pct)} · 均R {formatNumber(wsSummary.avg_r_multiple, { digits: 2 })}R
+                        胜率 {formatPct(wsSummary.win_rate_pct)} · 平均盈亏比 {formatNumber(wsSummary.avg_r_multiple, { digits: 2 })} 倍
                       </span>
                     )}
                     {wsSummary.us.deployed_capital > 0 && (
@@ -530,7 +526,6 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
               {openPositions.length > 0 && (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
                   {openPositions.map((pos) => {
-                    const isProfit = (pos.unrealized_pnl ?? 0) >= 0
                     return (
                       <div
                         key={pos.position_id}
@@ -554,12 +549,12 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                           </div>
                           <div className="text-xs font-mono text-[var(--text-muted)]">
                             成本 {formatMoney(pos.entry_price, pos.market)} → 现价 {formatMoney(pos.current_price, pos.market)} · 止损 {formatMoney(pos.stop_price, pos.market)}
-                            {pos.chandelier_stop_price ? ` · 22D ${formatMoney(pos.chandelier_stop_price, pos.market)}` : ''}
+                            {pos.chandelier_stop_price ? ` · 跟踪止损 ${formatMoney(pos.chandelier_stop_price, pos.market)}` : ''}
                           </div>
                         </div>
                         <div className="text-right font-mono shrink-0 flex items-center gap-2">
                           <div>
-                            <div className={`text-xs font-bold ${changeToneClass(isProfit)}`}>
+                            <div className={`text-xs font-bold ${changeToneClass(pos.unrealized_pnl ?? 0)}`}>
                               {formatMoney(pos.unrealized_pnl, pos.market, { signed: true })}
                             </div>
                             <div className="text-xs text-[var(--text-muted)]">
@@ -583,7 +578,6 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
               {showClosedJournal && closedPositions.length > 0 && (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 pt-1">
                   {closedPositions.map((pos) => {
-                    const isWin = (pos.unrealized_pnl ?? 0) > 0
                     return (
                       <div
                         key={pos.position_id}
@@ -601,7 +595,7 @@ export const WatchlistMonitorCard: React.FC<WatchlistMonitorCardProps> = ({
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
                           <div className="text-right">
-                            <div className={`font-bold ${changeToneClass(isWin)}`}>
+                            <div className={`font-bold ${changeToneClass(pos.unrealized_pnl ?? 0)}`}>
                               {formatMoney(pos.unrealized_pnl, pos.market, { signed: true })}
                             </div>
                             <div className="text-[var(--text-muted)]">

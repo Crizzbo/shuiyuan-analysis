@@ -25,6 +25,7 @@ except ImportError:
 ROOT = Path(__file__).resolve().parents[2]
 PRODUCTION_DATA_ROOT = ROOT / "data"
 
+from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from finance_tools.governance_and_pipeline.data_readiness_tracker import is_excluded_quote
 
@@ -146,24 +147,19 @@ class MarketQuoteVerifier:
             return f'=INDEX(GOOGLEFINANCE("{symbol}", "{attribute}", TODAY()), 2, 2)'
 
     @staticmethod
-    def inspect_session(timestamp_iso: str) -> str:
-        """依据 ISO 或带时区时间戳解析市场时段状态。"""
+    def inspect_session(timestamp_iso: str, market: str = "US") -> str:
+        """deprecated：某一时刻该市场所处的交易时段（盘前、盘中、午间休市、盘后；不在任何时段内为前收盘基准）。
+
+        此前按世界时的小时数猜测，只适用于美股夏令时。现在由交易所日历作答，保留给旧调用方；
+        归档流程不再调用它，报价的时段以 QuoteFreshnessGateway.verify_quote 的结果为准。
+        """
         try:
             dt, _ = QuoteFreshnessGateway.parse_iso_or_tz_timestamp(timestamp_iso)
         except Exception as e:
             raise QuoteVerificationError(f"无效的时间戳格式: {timestamp_iso}, 原因: {e}")
 
-        # 简单时段启发式识别 (可结合真实交易所日历深入扩展)
-        hour_utc = dt.astimezone(timezone.utc).hour
-        # 美股交易时间 (UTC 13:30 - 20:00，对应 EDT 09:30 - 16:00)
-        if 13 <= hour_utc < 20:
-            return "regular_trading"
-        elif 8 <= hour_utc < 13:
-            return "pre_market"
-        elif 20 <= hour_utc < 24:
-            return "after_hours"
-        else:
-            return "previous_close_baseline"
+        phase = ExchangeCalendarEngine.get_session_status(market, dt).session_phase
+        return "previous_close_baseline" if phase.startswith("CLOSED") else phase.lower()
 
     def archive_verified_quote(
         self,
@@ -201,8 +197,6 @@ class MarketQuoteVerifier:
                 ts_iso = parsed_utc.isoformat().replace("+00:00", "Z")
             except ValueError:
                 pass
-        session_type = self.inspect_session(ts_iso)
-
         slug = time_slug or now_utc.strftime("%Y%m%dT%H%M%S_%fZ")
         archive_file = self.raw_dir / f"{slug}_{ticker_clean}_market_quote.json"
         counter = 1
@@ -210,17 +204,15 @@ class MarketQuoteVerifier:
             archive_file = self.raw_dir / f"{time_slug}_{ticker_clean}_market_quote_v{counter}.json"
             counter += 1
 
-        # 执行 QuoteFreshnessGateway 前置核验
+        # 执行 QuoteFreshnessGateway 前置核验。允许的最长滞后由门禁按交易所日历决定
+        # （周末、长假期间放宽，平日 24 小时），这里不再另按钟点猜测时段去改它
         mkt = market or QuoteFreshnessGateway.market_of_ticker(ticker_clean)
-        is_weekend = now_utc.weekday() in (5, 6)
-        staleness_limit = 96.0 if (is_weekend or session_type == "previous_close_baseline") else None
         gateway_res = QuoteFreshnessGateway.verify_quote(
             price=price,
             currency=currency,
             quote_timestamp=ts_iso,
             market=mkt,
             current_time_iso=now_utc.isoformat(),
-            max_staleness_hours=staleness_limit,
         )
         session_type = gateway_res.session_status
 

@@ -1,6 +1,18 @@
 import type { MarketQuoteItem } from './common'
 import type { CompanyKnowledgeContext } from './intelligence'
 import type { TraderPositionContext } from './trader'
+import type { DebtStrain } from '../utils/valuationIndex'
+
+export interface ProspectusSummary {
+  period_end: string
+  source_url: string
+  /** 金额单位：百万（原币种） */
+  columns: string[]
+  rows: { key: string; label_zh: string; values: (number | null)[] }[]
+  notes_zh: string[]
+  valuation_note_zh: string
+  disclosure_zh?: string
+}
 
 export interface CandidateItem {
   ticker: string
@@ -61,6 +73,7 @@ export interface CandidateItem {
   latest_quarter_frame?: string | null
   latest_quarter_yoy_pct?: number | null
   latest_quarter_op_margin_pct?: number | null
+  debt_strain?: DebtStrain | null
   fundamental_rating?: string | null
   fundamental_stance?: string | null
 }
@@ -196,6 +209,8 @@ export interface CompanyAnalysisData {
       capex_intensity: string
       operating_leverage_exposure: string
       typical_gross_margin_range_pct: number[]
+      /** 本行业不比毛利率的原因（银行、保险、资管、公用事业等）；有值时不显示毛利率区间与加价率 */
+      gross_margin_not_applicable_zh?: string | null
     } | null
     supply_chain_dynamics?: {
       upstream_bottlenecks: string[]
@@ -226,10 +241,28 @@ export interface CompanyAnalysisData {
       gross_margin_status?: 'ABOVE' | 'WITHIN' | 'BELOW' | 'CYCLICAL' | 'UNDISCLOSED' | 'NOT_APPLICABLE' | null
       industry_gross_margin_range_pct?: [number, number] | null
       cost_of_revenue_basis?: string | null
+      revenue_basis?: string | null
       actual_dio_days?: number | null
       dio_verdict?: string | null
       dio_status?: 'HEALTHY' | 'SLOW' | 'WARNING' | 'PROCESS_INVENTORY' | null
       industry_dio_warning_days?: number | null
+      /** 区间与存货线的来源：同行几家哪年年报，或未经财报核对 */
+      gross_margin_range_basis_zh?: string | null
+      dio_benchmark_basis_zh?: string | null
+      /** 与规模最接近的同行逐项比较：只标高低，不下结论 */
+      peer_comparison?: {
+        peer_tickers: string[]
+        company_fiscal_year?: number | null
+        basis_zh: string
+        rows: {
+          key: string
+          label_zh: string
+          company: number | null
+          peer_median: number | null
+          peer_count: number
+          position: 'ABOVE' | 'BELOW' | 'EQUAL' | null
+        }[]
+      } | null
     } | null
   }
   industry_peers?: IndustryPeerItem[]
@@ -327,6 +360,8 @@ export interface CompanyAnalysisData {
       metrics?: Record<string, number>
       balance_sheet_abs_diff?: number
       balance_sheet_rel_pct?: number
+      /** 刚上市、还没有年报的公司：招股书摘要，只展示，不进入估值 */
+      prospectus?: ProspectusSummary
       scheduled_calculation?: { roa: number; period: string; source_filing: string; source_path: string; input_sha256: string } | null
       latest_quarter?: {
         frame: string
@@ -454,6 +489,8 @@ export interface CompanyAnalysisData {
     recent_events: {
       event_id: string
       title: string
+      /** 后端整理过的可读标题（SEC 申报的原始标题是表单号加公司登记名） */
+      display_title?: string
       category: string
       category_zh?: string
       severity: string
@@ -680,6 +717,7 @@ export interface AutomatedValuationData {
     /** 三表来源标记与是否为认可的官方来源（人工整理资料为 UNVERIFIED / false） */
     filing_provenance?: string
     filing_verified?: boolean
+    debt_strain?: DebtStrain | null
     period_end: string
     free_cash_flow: number
     free_cash_flow_formatted: string
@@ -811,6 +849,8 @@ export interface FinanceModelItem {
   executive_takeaway?: string
   core_param_reflection?: string
   parameter_interpretations?: ModelParameterInterpretation[]
+  /** 状态为 CALCULATED_ESTIMATED 时，列出按代理变量或固定假设估算的输入 */
+  estimated_inputs?: string[]
 }
 
 export interface ComprehensiveFinanceSuiteData {
@@ -819,6 +859,8 @@ export interface ComprehensiveFinanceSuiteData {
   total_models: number
   executed_count: number
   verified_count: number
+  estimated_count?: number
+  calculated_count?: number
   total_execution_ms: number
   categories_covered: string[]
   models: FinanceModelItem[]

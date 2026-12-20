@@ -269,7 +269,7 @@ class AIEngineAdapter:
     """AI 推理引擎适配器 (支持 Live 实时调用与离线确定性回放)."""
 
     # 研判档位规则版本：fact_based_verdict 或回放取档方式改动时更新；列表页估值索引里旧版本算出的档位不再展示
-    VERDICT_RULES_VERSION = "2026-12-07"
+    VERDICT_RULES_VERSION = "2026-12-17"
 
     @staticmethod
     def _resolve_industry_profile(
@@ -349,6 +349,10 @@ class AIEngineAdapter:
         else:
             rating = "谨慎防守"
             stance = f"{basis} · 亏损/现金流承压防守"
+        strain = (audited_facts or {}).get("debt_strain")
+        if strain:  # 偿债吃紧（financial_core/engines/debt_strain.py）：不给买入类档位，更低的档位不上调
+            rating = "中性观察" if rating == "审慎增持" else rating
+            stance = f"{basis} · {strain['note_zh']}"
         return {
             "rating": rating,
             "stance": stance,
@@ -629,7 +633,11 @@ class AIEngineAdapter:
 
         gm_range = getattr(prof, "typical_gross_margin_range", None) if prof else None
         gm_benchmark_note = ""
-        if gm_pct is not None and isinstance(gm_range, (tuple, list)) and len(gm_range) == 2:
+        from financial_core.engines.industry_taxonomy_bridge import IndustryTaxonomyBridge
+        gm_not_applicable = IndustryTaxonomyBridge.gross_margin_not_applicable_reason(getattr(prof, "industry_id", "") or "") if prof else None
+        if gm_pct is not None and gm_not_applicable:
+            gm_benchmark_note = f"实测毛利率 {gm_pct:.1f}%（本行业不比毛利率：{gm_not_applicable}）"
+        elif gm_pct is not None and isinstance(gm_range, (tuple, list)) and len(gm_range) == 2:
             lo_pct, hi_pct = float(gm_range[0]) * 100.0, float(gm_range[1]) * 100.0
             if gm_pct > hi_pct:
                 gm_benchmark_note = f"实测毛利率 {gm_pct:.1f}% 显著优于 {industry_name} 参考中枢 ({lo_pct:.0f}%~{hi_pct:.0f}%)，具备高毛利定价溢价特征"

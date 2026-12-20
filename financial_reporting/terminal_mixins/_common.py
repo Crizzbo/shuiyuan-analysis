@@ -332,11 +332,7 @@ def resolve_verified_archive_quote_fallback(
         return None
     if (target_day - session_day).days > 4:
         return None
-    close_clock = ExchangeCalendarEngine.regular_close_clock(market, session_day)
-    close_iso = datetime.combine(
-        session_day, time(close_clock // 100, close_clock % 100),
-        ExchangeCalendarEngine.get_market_tz(market),
-    ).isoformat()
+    close_iso = ExchangeCalendarEngine.session_close(market, session_day).isoformat()
     verified = UnifiedDataCollectionGateway.verify_and_prepare_quote(
         clean_ticker, market, bar_close, close_iso, currency=currency, max_staleness_hours=96.0
     )
@@ -419,6 +415,142 @@ def sec_primary_listing(data_dir: Path) -> Dict[str, str]:
     return _PRIMARY_LISTING_CACHE[key]
 
 
+_SIZE_RANK_CACHE: Dict[Tuple[str, int], Dict[str, int]] = {}
+
+
+def sec_size_rank(data_dir: Path) -> Dict[str, int]:
+    """股票代码 → 公司规模名次（0 最大）。
+
+    取 SEC 官方 company_tickers 名单的公司顺序（SEC 按市值排序），同一家公司（CIK）的各个代码用同一个名次。
+    只是名次，不是市值本身；按文件修改时间缓存。
+    """
+    path = data_dir / "universe" / "sec_company_tickers.json"
+    try:
+        key = (str(path), path.stat().st_mtime_ns)
+    except OSError:
+        return {}
+    if key not in _SIZE_RANK_CACHE:
+        rank_of_cik: Dict[Any, int] = {}
+        ranks: Dict[str, int] = {}
+        for row in (_safe_read_json(path, {}) or {}).values():
+            if isinstance(row, dict) and row.get("ticker") and row.get("cik_str") is not None:
+                ranks[str(row["ticker"]).upper()] = rank_of_cik.setdefault(row["cik_str"], len(rank_of_cik))
+        _SIZE_RANK_CACHE.clear()
+        _SIZE_RANK_CACHE[key] = ranks
+    return _SIZE_RANK_CACHE[key]
+
+
+_TICKER_CIK_CACHE: Dict[Tuple[str, int], Dict[str, int]] = {}
+_LATEST_YEAR_CACHE: Dict[Tuple[str, int], Optional[Dict[str, Any]]] = {}
+
+
+def sec_ticker_cik(data_dir: Path) -> Dict[str, int]:
+    """股票代码 → CIK（SEC 官方 company_tickers 名单），按文件修改时间缓存。
+
+    控股载体更迭的公司（例如埃克森美孚 2026 年新设控股公司，新 CIK 名下暂无年报）改指向报送年报的主体，
+    与 TieredUniverseManager.CIK_OVERRIDES 同一份名单。
+    """
+    from financial_core.engines.tiered_universe_manager import TieredUniverseManager
+
+    path = data_dir / "universe" / "sec_company_tickers.json"
+    try:
+        key = (str(path), path.stat().st_mtime_ns)
+    except OSError:
+        return {}
+    if key not in _TICKER_CIK_CACHE:
+        _TICKER_CIK_CACHE.clear()
+        _TICKER_CIK_CACHE[key] = {
+            str(row["ticker"]).upper(): int(row["cik_str"])
+            for row in (_safe_read_json(path, {}) or {}).values()
+            if isinstance(row, dict) and row.get("ticker") and row.get("cik_str") is not None
+        }
+        for tk, cik in TieredUniverseManager.CIK_OVERRIDES.items():
+            _TICKER_CIK_CACHE[key][tk.upper()] = int(cik)
+    return _TICKER_CIK_CACHE[key]
+
+
+def latest_annual_metrics(data_dir: Path, ticker: str) -> Optional[Dict[str, Any]]:
+    """该公司最近一个完整财年的官方年报走势行（sec_history_extractor，与公司页“近几年走势”同一来源）。
+
+    按财报文件修改时间缓存；没有归档的官方财报返回 None。
+    """
+    from financial_core.engines.sec_edgar_collector import OfficialSecEdgarCollector
+    from financial_core.engines.sec_history_extractor import extract_multi_year_history
+
+    cik = sec_ticker_cik(data_dir).get(str(ticker).upper())
+    if cik is None:
+        return None
+    path = data_dir / "official_filings" / "sec" / f"CIK{cik:010d}.json"
+    try:
+        key = (str(path), path.stat().st_mtime_ns)
+    except OSError:
+        return None
+    if key not in _LATEST_YEAR_CACHE:
+        try:
+            rows = extract_multi_year_history(OfficialSecEdgarCollector, _safe_read_json(path, {}) or {})
+        except Exception:  # 单家同行财报解析失败不影响公司页，跳过这一家
+            rows = []
+        _LATEST_YEAR_CACHE[key] = rows[-1] if rows else None
+    return _LATEST_YEAR_CACHE[key]
+
+
+def build_peer_metric_comparison(
+    data_dir: Path,
+    clean_ticker: str,
+    industry_id: str,
+    candidates: List[str],
+    config: Dict[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """本公司与规模最接近的同行逐项比较（同行规则见 config/industry_peer_exclusions.json 的 peer_metrics）。
+
+    candidates 已按规模由近到远排好；取前 max_peers 家有官方年报的同行，各项取中位数，只标高于、低于或持平，
+    不下结论。同行不足 min_peers 家的项不比较。
+    """
+    import statistics
+
+    own = latest_annual_metrics(data_dir, clean_ticker)
+    if not own or not config:
+        return None
+    omit = set((config.get("omit_by_industry") or {}).get(industry_id) or [])
+    metrics = [m for m in config["metrics"] if m["key"] not in omit]
+    peers: Dict[str, Dict[str, Any]] = {}
+    # 同行最近年报比本公司早太多年的不比（如已退市、多年没交年报的公司），见 peer_metrics.max_fiscal_year_lag
+    max_lag = config.get("max_fiscal_year_lag")
+    own_year = own.get("fiscal_year")
+    for tk in candidates:
+        if len(peers) >= int(config["max_peers"]):
+            break
+        row = latest_annual_metrics(data_dir, tk)
+        if row and isinstance(max_lag, (int, float)) and max_lag >= 0 and isinstance(own_year, int):
+            peer_year = row.get("fiscal_year")
+            if not isinstance(peer_year, int) or own_year - peer_year > max_lag:
+                continue
+        if row:
+            peers[tk] = row
+    if len(peers) < int(config["min_peers"]):
+        return None
+    tol = float(config["equal_tolerance_points"])
+    rows: List[Dict[str, Any]] = []
+    for m in metrics:
+        values = [float(r[m["key"]]) for r in peers.values() if isinstance(r.get(m["key"]), (int, float))]
+        mine = own.get(m["key"])
+        median = round(statistics.median(values), 1) if len(values) >= int(config["min_peers"]) else None
+        if not isinstance(mine, (int, float)) and median is None:
+            continue  # 本公司与同行都没有这项数，不列空行
+        position = None
+        if isinstance(mine, (int, float)) and median is not None:
+            position = "EQUAL" if abs(mine - median) <= tol else ("ABOVE" if mine > median else "BELOW")
+        rows.append({"key": m["key"], "label_zh": m["label_zh"],
+                     "company": round(float(mine), 1) if isinstance(mine, (int, float)) else None,
+                     "peer_median": median, "peer_count": len(values), "position": position})
+    return {
+        "peer_tickers": list(peers),
+        "company_fiscal_year": own.get("fiscal_year"),
+        "rows": rows,
+        "basis_zh": config["basis_zh"].format(n=len(peers)),
+    }
+
+
 def build_industry_peers_and_benchmark(
     svc: Any,
     clean_ticker: str,
@@ -429,15 +561,19 @@ def build_industry_peers_and_benchmark(
     dio_days: Optional[float],
     limit: int = 8,
     cost_basis: Optional[str] = None,
+    revenue_basis: Optional[str] = None,
 ) -> Tuple[List[Dict[str, Any]], Optional[Dict[str, Any]]]:
     """抽取同细分行业可比竞对公司快照，并将标的实际毛利/DIO与行业经济基线对标.
 
     gross_margin_status：ABOVE 高于常态带、WITHIN 带内、BELOW 低于下沿、CYCLICAL 周期行业（只列数不判断）、
-    UNDISCLOSED 营业成本未披露、NOT_APPLICABLE 主营在知识库里没有合适基准（config/industry_peer_exclusions.json）；dio_status：HEALTHY、SLOW、WARNING、PROCESS_INVENTORY（矿山工艺库存，不按积压判断）。
+    UNDISCLOSED 营业成本未披露、NOT_APPLICABLE 主营在知识库里没有合适基准或该行业主要成本不记在营业成本里（config/industry_peer_exclusions.json）；dio_status：HEALTHY、SLOW、WARNING、PROCESS_INVENTORY（矿山工艺库存，不按积压判断）。
     周期行业名单与说明取估值参数 cyclical 节（与周期估值规则同一份名单）。
     """
     from financial_core.engines.industry_taxonomy_bridge import IndustryTaxonomyBridge
-    from financial_core.engines.sec_xbrl_tags import COGS_BASIS_EXCL_DA
+    from financial_core.engines.sec_xbrl_tags import (
+        COGS_BASIS_EXCL_DA, COGS_BASIS_FILING_STATEMENT_EXCERPT, COGS_BASIS_SAME_LINE_OPERATING_COSTS,
+        REVENUE_BASIS_CONTRACT_PLUS_LEASE,
+    )
     from financial_core.engines.valuation_params import load_valuation_params
 
     exclusions = _safe_read_json(ROOT / "config" / "industry_peer_exclusions.json", {})
@@ -451,6 +587,7 @@ def build_industry_peers_and_benchmark(
     bridge = IndustryTaxonomyBridge()
     rep_tickers = set(bridge.get_representative_tickers(ind_rep.industry_id, limit=None))
     peers: List[Dict[str, Any]] = []
+    size_ranked_tickers: List[str] = []
     if hasattr(svc, "_get_full_universe_index") and rep_tickers:
         universe = svc._get_full_universe_index() or []
         listing = _sec_listing_registry(Path(svc.data_dir))
@@ -493,9 +630,19 @@ def build_industry_peers_and_benchmark(
                 p["ticker"],
             )
         )
-        # 兼顾行业蓝筹标杆 (representative_tickers) 与高 RS 二阶段突破挑战者
-        bench_set = set(getattr(ind_rep, "representative_tickers", ()) or ())
-        bench_peers = [p for p in peers if p["ticker"] in bench_set][: max(1, limit // 2)]
+        # 一半是规模最接近的同行（按 SEC 名单的市值名次，名次之比越接近 1 越近），一半是高 RS 二阶段突破挑战者。
+        # 原来“标杆”取行业代表名单的前 8 个，而那份名单按字母排，可口可乐的同行里没有百事、杜克能源的没有新纪元能源。
+        # 没有名次（日股、标的本身不在名单）时沿用行业代表名单
+        size_rank = sec_size_rank(Path(svc.data_dir))
+        own_rank = size_rank.get(clean_ticker)
+        if own_rank is not None:
+            ranked = [p for p in peers if p["market"] == market and p["ticker"] in size_rank]
+            ranked.sort(key=lambda p: (abs(math.log((size_rank[p["ticker"]] + 1) / (own_rank + 1))), p["ticker"]))
+            size_ranked_tickers = [p["ticker"] for p in ranked]
+            bench_peers = ranked[: max(1, limit // 2)]
+        else:
+            bench_set = set(getattr(ind_rep, "representative_tickers", ()) or ())
+            bench_peers = [p for p in peers if p["ticker"] in bench_set][: max(1, limit // 2)]
         used = {p["ticker"] for p in bench_peers}
         extra_peers = [p for p in peers if p["ticker"] not in used][: max(0, limit - len(bench_peers))]
         peers = (bench_peers + extra_peers)[:limit]
@@ -505,10 +652,15 @@ def build_industry_peers_and_benchmark(
     gm_rng = eco.get("typical_gross_margin_range_pct") or [20.0, 50.0]
     cyclical = load_valuation_params()["cyclical"]
     industry_id = getattr(ind_rep, "industry_id", "") or ""
+    # 区间与存货线的来源（scripts/refresh_industry_benchmarks.py 写入知识库）：同行几家哪年年报，或未经财报核对
+    kb_source = (_safe_read_json(ROOT / "data" / "industry_knowledge" / f"{industry_id}.json", {}) or {}).get("benchmark_source") or {}
     actual_gm_pct: Optional[float] = None
     gm_verdict: Optional[str] = None
     gm_status: Optional[str] = None
-    if rev is not None and rev > 0 and cogs is None:
+    gm_not_applicable = ((exclusions.get("gross_margin_not_applicable") or {}).get("industries") or {}).get(industry_id)
+    if gm_not_applicable and rev is not None and rev > 0:
+        gm_status, gm_verdict = "NOT_APPLICABLE", gm_not_applicable
+    elif rev is not None and rev > 0 and cogs is None:
         gm_status, gm_verdict = "UNDISCLOSED", "营业成本未披露，无法与行业对比"
     elif rev is not None and rev > 0 and cogs is not None and cogs >= 0:
         actual_gm_pct = round(((rev - cogs) / rev) * 100.0, 1)
@@ -516,17 +668,23 @@ def build_industry_peers_and_benchmark(
             gm_status = "CYCLICAL"
             gm_verdict = (f"{actual_gm_pct:.1f}%，行业常态 {gm_rng[0]:.0f}%~{gm_rng[1]:.0f}%；"
                           f"{cyclical['benchmark_gross_margin_note_zh']}")
-        elif actual_gm_pct >= gm_rng[1]:
+        elif actual_gm_pct > gm_rng[1]:  # 区间两端都算区间内
             gm_status = "ABOVE"
-            gm_verdict = f"领先行业常态上沿 ({actual_gm_pct:.1f}% vs {gm_rng[0]:.0f}%~{gm_rng[1]:.0f}%)，具备强定价溢价"
+            gm_verdict = f"高于行业常态区间上沿 ({actual_gm_pct:.1f}% vs {gm_rng[0]:.0f}%~{gm_rng[1]:.0f}%，区间仅供参考)"
         elif actual_gm_pct >= gm_rng[0]:
             gm_status = "WITHIN"
-            gm_verdict = f"处于行业常态毛利带 ({actual_gm_pct:.1f}% vs {gm_rng[0]:.0f}%~{gm_rng[1]:.0f}%)"
+            gm_verdict = f"处于行业常态区间内 ({actual_gm_pct:.1f}% vs {gm_rng[0]:.0f}%~{gm_rng[1]:.0f}%，区间仅供参考)"
         else:
             gm_status = "BELOW"
-            gm_verdict = f"低于行业下沿 ({actual_gm_pct:.1f}% < {gm_rng[0]:.0f}%)，需警惕成本挤压或竞争恶化"
+            gm_verdict = f"低于行业常态区间下沿 ({actual_gm_pct:.1f}% vs {gm_rng[0]:.0f}%~{gm_rng[1]:.0f}%，区间仅供参考)"
         if cost_basis == COGS_BASIS_EXCL_DA:
             gm_verdict += "（营业成本不含折旧摊销，毛利率比常规口径偏高）"
+        if cost_basis == COGS_BASIS_SAME_LINE_OPERATING_COSTS:
+            gm_verdict += "（本年年报把营业成本列在“营业成本与费用”名下，往年两者是同一个数）"
+        if cost_basis == COGS_BASIS_FILING_STATEMENT_EXCERPT:
+            gm_verdict += "（SEC 汇总数据只有分段成本，营业成本按官方年报利润表页面摘录的分段成本合计）"
+        if revenue_basis == REVENUE_BASIS_CONTRACT_PLUS_LEASE:
+            gm_verdict += "（年报没有总营收，营业收入按客户合同收入加租金收入合计）"
 
     dio_verdict: Optional[str] = None
     dio_status: Optional[str] = None
@@ -546,17 +704,24 @@ def build_industry_peers_and_benchmark(
             dio_status = "WARNING"
             dio_verdict = f"库存积压预警 ({dio_days:.0f} 天 > 警戒线 {dio_warn:.0f} 天)"
 
+    peer_comparison = build_peer_metric_comparison(
+        Path(svc.data_dir), clean_ticker, industry_id, size_ranked_tickers, exclusions.get("peer_metrics") or {},
+    ) if size_ranked_tickers else None
     benchmark = {
+        "peer_comparison": peer_comparison,
         "actual_gross_margin_pct": actual_gm_pct,
         "gross_margin_verdict": gm_verdict,
         "gross_margin_status": gm_status,
-        "industry_gross_margin_range_pct": [gm_rng[0], gm_rng[1]],
+        "industry_gross_margin_range_pct": None if gm_status == "NOT_APPLICABLE" else [gm_rng[0], gm_rng[1]],
         "cost_of_revenue_basis": cost_basis,
+        "revenue_basis": revenue_basis,
         "actual_dio_days": round(dio_days, 1) if dio_days is not None else None,
         "dio_verdict": dio_verdict,
         "dio_status": dio_status,
         "industry_dio_warning_days": dio_warn or None,
-    } if (gm_status is not None or dio_days is not None) else None
+        "gross_margin_range_basis_zh": (kb_source.get("gross_margin") or {}).get("basis_zh"),
+        "dio_benchmark_basis_zh": (kb_source.get("inventory") or {}).get("basis_zh") if dio_warn else None,
+    } if (gm_status is not None or dio_days is not None or peer_comparison is not None) else None
     return peers, benchmark
 
 
@@ -566,10 +731,18 @@ def detect_sec_adr_share_mismatch(
     cash: float,
     revenue: float,
     fcf: float,
+    is_financial: bool = False,
 ) -> Optional[str]:
-    """检测 20-F/40-F 海外存托凭证底层普通股股本与 ADR 交易市价之间的量级错配."""
+    """检测 20-F/40-F 海外存托凭证底层普通股股本与 ADR 交易市价之间的量级错配.
+
+    银行、保险的现金和经营现金流本来就是业务的一部分，常超过市值，只比营收。
+    """
     is_adr_form = any(tag in str(source_filing or "").upper() for tag in ("20-F", "40-F"))
     if not is_adr_form or market_equity <= 0:
+        return None
+    if is_financial:
+        if revenue > market_equity * 6.0:
+            return f"推算市值 (${market_equity / 1e6:.1f}M) 与营收 (${revenue / 1e6:.1f}M) 量级悬殊"
         return None
     if cash > market_equity * 1.25 or revenue > market_equity * 6.0 or abs(fcf) > market_equity * 0.55:
         return (

@@ -37,14 +37,31 @@ import type {
   TerminalTasksConfigData,
   TickerSparklineData,
   TraderWorkspaceData,
+  ValuationParamChange,
+  ValuationParamChangeResult,
+  ValuationParamsCatalog,
   ValuationCompanyItem,
   WatchlistMonitorData,
 } from '../types/api'
 
-import type { StockAnalysisData } from '../types/stockAnalysis'
+import type { StockAnalysisData, StockOptionCheck, StockOptionInput } from '../types/stockAnalysis'
 
 const BASE_URL = '' // 相对路径，由 Vite proxy 或 Python 网关同源处理
 
+function failed<T>(code: string, message: string, status: string): ApiResponse<T> {
+  return {
+    ok: false,
+    data: {} as T,
+    meta: { as_of: '', updated_at: '', source: '', status },
+    error: { code, message },
+  }
+}
+
+/**
+ * 读取失败时返回 ok:false（不抛异常，取消请求除外），data 是空对象。
+ * 页面拿到 ok:false 不能把空对象当成“没有数据”或“0”显示，要提示读取失败；
+ * 只要成功数据的地方可以用 ensureOk 把失败转成异常，交给已有的 catch 提示。
+ */
 async function request<T>(endpoint: string, options?: RequestInit): Promise<ApiResponse<T>> {
   const url = `${BASE_URL}${endpoint}`
   const headers = {
@@ -53,30 +70,68 @@ async function request<T>(endpoint: string, options?: RequestInit): Promise<ApiR
     ...(options?.headers || {}),
   }
 
+  let res: Response
   try {
-    const res = await fetch(url, { ...options, headers })
-    const json = (await res.json()) as ApiResponse<T>
-    if (!res.ok && !json.error) {
-      return {
-        ok: false,
-        data: {} as T,
-        meta: { as_of: '', updated_at: '', source: '', status: 'ERROR' },
-        error: { code: `HTTP_${res.status}`, message: `请求失败: ${res.statusText}` },
-      }
-    }
-    return json
+    res = await fetch(url, { ...options, headers })
   } catch (err: unknown) {
     if (err instanceof DOMException && err.name === 'AbortError') {
       throw err
     }
-    const errorMsg = err instanceof Error ? err.message : '网络连接异常'
-    return {
-      ok: false,
-      data: {} as T,
-      meta: { as_of: '', updated_at: '', source: '', status: 'NETWORK_ERROR' },
-      error: { code: 'NETWORK_ERROR', message: errorMsg },
-    }
+    return failed<T>('NETWORK_ERROR', '连不上服务，请确认服务正在运行后重试', 'NETWORK_ERROR')
   }
+
+  let json: ApiResponse<T> | null = null
+  try {
+    json = (await res.json()) as ApiResponse<T>
+  } catch (err: unknown) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err
+    }
+    json = null
+  }
+  // 网关或代理返回的错误页不是 JSON，不把英文解析错误显示给用户
+  if (json === null || typeof json !== 'object') {
+    return failed<T>(`HTTP_${res.status}`, `服务返回的内容无法读取（状态 ${res.status}）`, 'ERROR')
+  }
+  if (!res.ok && json.ok !== false) {
+    return failed<T>(`HTTP_${res.status}`, json.error?.message || `请求失败（状态 ${res.status}）`, 'ERROR')
+  }
+  // 三个分批更新报价的旧接口直接返回 {status:'success', data}，没有 ok 字段；
+  // 页面按“整包就是 data”来读（res.data.data），这里补成标准格式，否则会被当成读取失败
+  if (res.ok && json.ok === undefined && (json as { status?: unknown }).status === 'success') {
+    return {
+      ok: true,
+      data: json as unknown as T,
+      meta: { as_of: '', updated_at: '', source: '', status: 'OK' },
+      error: null,
+    } as ApiResponse<T>
+  }
+  if (json.ok === false && !json.error?.message) {
+    return { ...json, error: { code: json.error?.code || 'ERROR', message: '请求没有成功' } }
+  }
+  return json
+}
+
+/** 读取失败时抛出带中文说明的异常；成功时返回 data */
+export class ApiRequestError extends Error {
+  code: string
+  constructor(code: string, message: string) {
+    super(message)
+    this.name = 'ApiRequestError'
+    this.code = code
+  }
+}
+
+export function ensureOk<T>(res: ApiResponse<T>): T {
+  if (!res.ok) {
+    throw new ApiRequestError(res.error?.code || 'ERROR', res.error?.message || '读取失败')
+  }
+  return res.data
+}
+
+/** 读取失败时的说明文字；成功时返回 null */
+export function loadErrorOf(res: { ok: boolean; error?: { message?: string } | null }): string | null {
+  return res.ok ? null : res.error?.message || '读取失败'
 }
 
 export const api = {
@@ -257,6 +312,13 @@ export const api = {
   getStockAnalysis: (ticker: string, signal?: AbortSignal) =>
     request<StockAnalysisData>(`/api/stock/analysis?ticker=${encodeURIComponent(ticker)}`, { signal }),
 
+  // 核算用户填写的一张期权合约（只读）；条款不合规时 error.message 是给用户看的中文原因
+  checkStockOption: (ticker: string, input: StockOptionInput, signal?: AbortSignal) =>
+    request<StockOptionCheck>(
+      `/api/stock/option-check?${new URLSearchParams({ ticker, ...input }).toString()}`,
+      { signal }
+    ),
+
   getCompanyAnalysis: (ticker: string, signal?: AbortSignal) =>
     request<CompanyAnalysisData>(`/api/analytics/company?ticker=${encodeURIComponent(ticker)}`, { signal }),
 
@@ -310,6 +372,16 @@ export const api = {
 
   // 10. 系统配置与合规
   getSettings: (signal?: AbortSignal) => request<SettingsData>('/api/settings', { signal }),
+
+  // 10b. 估值参数页：各行业参数、出处与检验依据；修改存为本机修改
+  getValuationParams: (signal?: AbortSignal) =>
+    request<ValuationParamsCatalog>('/api/valuation-params', { signal }),
+
+  updateValuationParam: (change: ValuationParamChange) =>
+    request<ValuationParamChangeResult>('/api/valuation-params', {
+      method: 'POST',
+      body: JSON.stringify(change),
+    }),
 
   // 11. 终端后台任务与定时调度
   getTerminalTasks: (signal?: AbortSignal) =>

@@ -14,6 +14,8 @@ from typing import Optional, Dict, Any, Tuple
 import re
 from zoneinfo import ZoneInfo
 
+from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
+
 
 @dataclass(frozen=True)
 class QuoteSnapshot:
@@ -44,11 +46,8 @@ FreshnessAudit = QuoteSnapshot
 class QuoteFreshnessVerifier:
     """买方级行情时效性与时区核验器."""
 
-    MARKET_TIMEZONES = {
-        "US": ZoneInfo("America/New_York"),
-        "CN": ZoneInfo("Asia/Shanghai"),
-        "JP": ZoneInfo("Asia/Tokyo"),
-    }
+    # 可以成交的时段；午间休市、夜间、周末、休市日都归为闭市。时段由交易所日历判断，这里不写时刻
+    TRADABLE_PHASES = ("PRE_MARKET", "REGULAR_TRADING", "AFTER_HOURS")
 
     CURRENCY_SYMBOLS = {
         "USD": "$",
@@ -59,7 +58,7 @@ class QuoteFreshnessVerifier:
     @classmethod
     def infer_market(cls, ticker: str, market_hint: Optional[str] = None) -> Tuple[str, str]:
         """根据标的代码推断市场归属与基准币种."""
-        if market_hint and market_hint.upper() in cls.MARKET_TIMEZONES:
+        if market_hint and ExchangeCalendarEngine.has_market(market_hint):
             m = market_hint.upper()
             curr = "USD" if m == "US" else ("CNY" if m == "CN" else "JPY")
             return m, curr
@@ -138,77 +137,17 @@ class QuoteFreshnessVerifier:
         )
 
     @classmethod
-    def get_actual_market_session(cls, market: str, dt_local: datetime) -> Tuple[str, str]:
-        """根据交易所当地时间与营业日历，严谨判定该时刻的真实交易时段状态.
-        
+    def get_actual_market_session(cls, market: str, moment: datetime) -> Tuple[str, str]:
+        """某一时刻该市场的真实交易时段，由交易所日历作答（节假日、提前收盘日、夏令时都以日历为准）.
+
         Returns:
             (session_type, reason_desc)
             session_type 可取: 'regular_trading', 'pre_market', 'after_hours', 'closed'
         """
-        # 1. 周末法定休市检测
-        if dt_local.weekday() in (5, 6):
-            return "closed", "周末法定休市"
-
-        # 2. 主要法定节假日判定 (月, 日)
-        md = (dt_local.month, dt_local.day)
-        if market == "US":
-            if md in [(1, 1), (6, 19), (7, 4), (12, 25)]:
-                return "closed", "美股法定节假日休市"
-        elif market == "CN":
-            if md in [(1, 1), (5, 1)] or (dt_local.month == 10 and 1 <= dt_local.day <= 7):
-                return "closed", "A股法定节假日休市"
-        elif market == "JP":
-            if md in [(1, 1), (1, 2), (1, 3)]:
-                return "closed", "东证新年休市日"
-
-        # 3. 交易所当地钟点营业区间检测 (自午夜起的分钟数)
-        minutes = dt_local.hour * 60 + dt_local.minute
-
-        if market == "US":
-            # 美东时间 EDT/EST:
-            # 04:00 - 09:30 (240 - 570): pre_market 盘前
-            # 09:30 - 16:00 (570 - 960): regular_trading 盘中常规
-            # 16:00 - 20:00 (960 - 1200): after_hours 盘后
-            # 20:00 - 04:00 (次日): closed 夜间休市
-            if 570 <= minutes < 960:
-                return "regular_trading", "美股常规交易时段 (09:30-16:00 EDT/EST)"
-            elif 240 <= minutes < 570:
-                return "pre_market", "美股盘前交易时段 (04:00-09:30 EDT/EST)"
-            elif 960 <= minutes < 1200:
-                return "after_hours", "美股盘后交易时段 (16:00-20:00 EDT/EST)"
-            else:
-                return "closed", "美股夜间休市时段 (20:00-04:00)"
-
-        elif market == "CN":
-            # 北京时间 CST:
-            # 09:15 - 09:30 (555 - 570): pre_market 开盘集合竞价
-            # 09:30 - 11:30 (570 - 690): regular_trading 早盘连续竞价
-            # 11:30 - 13:00 (690 - 780): closed 中午休市
-            # 13:00 - 15:00 (780 - 900): regular_trading 午盘连续竞价
-            # 15:00 - 09:15 (次日): closed 闭市结算
-            if (570 <= minutes < 690) or (780 <= minutes < 900):
-                return "regular_trading", "A股连续竞价交易时段 (09:30-11:30 / 13:00-15:00 CST)"
-            elif 555 <= minutes < 570:
-                return "pre_market", "A股开盘集合竞价时段 (09:15-09:30 CST)"
-            elif 690 <= minutes < 780:
-                return "closed", "A股中午休市时段 (11:30-13:00 CST)"
-            else:
-                return "closed", "A股闭市结算时段 (15:00-09:15)"
-
-        elif market == "JP":
-            # 东京时间 JST:
-            # 09:00 - 11:30 (540 - 690): regular_trading 前场
-            # 11:30 - 12:30 (690 - 750): closed 中午休市
-            # 12:30 - 15:30 (750 - 930): regular_trading 后场
-            # 15:30 - 09:00 (次日): closed 闭市结算
-            if (540 <= minutes < 690) or (750 <= minutes < 930):
-                return "regular_trading", "东证盘中交易时段 (09:00-11:30 / 12:30-15:30 JST)"
-            elif 690 <= minutes < 750:
-                return "closed", "东证中午休市时段 (11:30-12:30 JST)"
-            else:
-                return "closed", "东证闭市结算时段 (15:30-09:00)"
-
-        return "closed", "默认闭市时段"
+        status = ExchangeCalendarEngine.get_session_status(market, moment)
+        name = ExchangeCalendarEngine.market_hours(market)["name_zh"]
+        session = status.session_phase.lower() if status.session_phase in cls.TRADABLE_PHASES else "closed"
+        return session, f"{name}{status.session_label_zh}（交易所当地时间 {status.local_time_str}）"
 
     @classmethod
     def verify_and_build_snapshot(
@@ -222,7 +161,7 @@ class QuoteFreshnessVerifier:
     ) -> QuoteSnapshot:
         """核心方法：严格核验并构建不可变的行情凭据 (QuoteSnapshot)."""
         market, currency = cls.infer_market(ticker, market_hint)
-        tz = cls.MARKET_TIMEZONES[market]
+        tz = ExchangeCalendarEngine.get_market_tz(market)
 
         # 当前时刻 (允许注入模拟时钟用于单元测试)
         now_dt = clock_override or datetime.now(timezone.utc)
@@ -272,7 +211,7 @@ class QuoteFreshnessVerifier:
         is_same_day = (parsed_quote_dt.date() == now_local.date())
         is_weekend = (now_local.weekday() in (5, 6))
 
-        # 真实计算交易所当地时钟的时段状态
+        # 行情采样时刻与此刻各自所处的时段，都由交易所日历作答
         actual_quote_session, actual_quote_reason = cls.get_actual_market_session(market, parsed_quote_dt)
         actual_now_session, actual_now_reason = cls.get_actual_market_session(market, now_local)
 
@@ -322,7 +261,28 @@ class QuoteFreshnessVerifier:
                 session_notice=notice,
             )
 
-        # 判定 3: 同一交易日内有效交易时段 (盘中常规、盘前、盘后)
+        # 判定 3: 行情所在的时段已经结束（此刻处在另一时段或已闭市）-> 只能作为收盘基准。
+        # 收盘整点的报价属于盘中；收盘之后再看到它，它就是当日收盘价，不是延迟的盘中行情
+        if actual_now_session != actual_quote_session:
+            return QuoteSnapshot(
+                ticker=ticker,
+                price=price,
+                currency=currency,
+                quote_timestamp_str=quote_timestamp_str,
+                market=market,
+                market_session="closed",
+                is_live=False,
+                freshness_grade="PREVIOUS_CLOSE",
+                delay_minutes=round(delay_mins, 1),
+                as_of_local_time=parsed_quote_dt.strftime("%Y-%m-%d %H:%M:%S %Z"),
+                display_badge="【前收盘基准·时段已结束】",
+                session_notice=(
+                    f"时效说明：行情时间戳 {parsed_quote_dt.strftime('%Y-%m-%d %H:%M:%S %Z')} 采自{actual_quote_reason}，"
+                    f"此刻为{actual_now_reason}，该时段已经结束。本分析以这笔报价作为收盘基准，不作为实时行情。"
+                ),
+            )
+
+        # 判定 4: 行情与此刻同处一个可成交的时段 (盘中常规、盘前、盘后)
         effective_session = actual_quote_session
         if delay_mins <= 20.0:
             sess_label = {
@@ -367,21 +327,3 @@ class QuoteFreshnessVerifier:
                 display_badge=badge,
                 session_notice=notice,
             )
-
-        # 盘前前或已收盘
-        badge = "【收盘结算基准】"
-        notice = f"行情说明：当前交易日已收盘或尚未开市，基于收盘价格基准分析。"
-        return QuoteSnapshot(
-            ticker=ticker,
-            price=price,
-            currency=currency,
-            quote_timestamp_str=quote_timestamp_str,
-            market=market,
-            market_session="closed",
-            is_live=False,
-            freshness_grade="PREVIOUS_CLOSE",
-            delay_minutes=round(delay_mins, 1),
-            as_of_local_time=parsed_quote_dt.strftime("%Y-%m-%d %H:%M:%S %Z"),
-            display_badge=badge,
-            session_notice=notice,
-        )

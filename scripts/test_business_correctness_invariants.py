@@ -40,7 +40,7 @@ class TestBusinessCorrectnessPstack(unittest.TestCase):
 
     def test_01_owner_fcf_calibration_guards_sbc_intangibles_and_wc_spikes(self) -> None:
         """不变量 1: 真实股东自由现金流 (Owner FCF) 防虚胖三重校准."""
-        # 1a. 高 SBC (>18% FCF) 必须全额扣减，避免把员工股权稀释算作股东现金流
+        # 1a. SBC 必须全额扣减，避免把员工股权稀释算作股东现金流
         diag_sbc = []
         fcf_after_sbc, intang_flag, sbc_flag = calibrate_owner_fcf(
             fcf=100_000_000.0,
@@ -57,7 +57,7 @@ class TestBusinessCorrectnessPstack(unittest.TestCase):
         self.assertFalse(intang_flag)
         self.assertEqual(fcf_after_sbc, 75_000_000.0)
 
-        # 1b. 低 SBC (<=18% FCF) 不触发扣减
+        # 1b. 低 SBC 同样全额扣减（参数 owner_fcf.sbc_deduct_above_fcf_share = 0，2026-12-14.11 起取消 18% 门槛）
         diag_low_sbc = []
         fcf_unchanged, _, sbc_flag_low = calibrate_owner_fcf(
             fcf=100_000_000.0,
@@ -66,12 +66,12 @@ class TestBusinessCorrectnessPstack(unittest.TestCase):
             depreciation=10_000_000.0,
             capex=-10_000_000.0,
             intangible_capex=None,
-            sbc=10_000_000.0,  # 10% <= 18%
+            sbc=10_000_000.0,  # 10%
             currency_symbol="$",
             diagnostics=diag_low_sbc,
         )
-        self.assertFalse(sbc_flag_low)
-        self.assertEqual(fcf_unchanged, 100_000_000.0)
+        self.assertTrue(sbc_flag_low)
+        self.assertEqual(fcf_unchanged, 90_000_000.0)
 
         # 1c. 单期营运资金异常脉冲 (FCF > 3.5x NetIncome 且非高折旧驱动) 必须向稳态收敛
         diag_wc = []
@@ -447,7 +447,7 @@ class TestBusinessCorrectnessPstack(unittest.TestCase):
         gld_dcf = next(m for m in gld_s25.get("models", []) if m.get("model_id") == "multistage_dcf")
         self.assertEqual(gld_dcf.get("status"), "NOT_APPLICABLE_NON_CORPORATE")
         gld_bl = next(m for m in gld_s25.get("models", []) if m.get("model_id") == "black_litterman")
-        self.assertEqual(gld_bl.get("status"), "CALCULATED_VERIFIED")
+        self.assertEqual(gld_bl.get("status"), "CALCULATED_ESTIMATED")  # 基准权重与观点置信度为设定值
         self.assertEqual(
             [m["model_id"] for m in gld_s25.get("models", []) if m.get("status") == "REQUIRES_FILING_DATA"],
             [],

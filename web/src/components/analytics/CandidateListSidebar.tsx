@@ -2,9 +2,9 @@ import type { FormEvent } from 'react'
 import type { CandidatesData } from '../../types/api'
 import { Pagination } from '../Pagination'
 import { mosBadge, trendBadge } from '../../utils/marketTone'
-import { ValuationIndexPill } from '../common'
+import { DebtStrainPill, ValuationIndexPill } from '../common'
 import { valuationIndexNote, valuationIndexState } from '../../utils/valuationIndex'
-import { formatMoney, formatMultiple, formatNumber, formatPct } from '../../utils/format'
+import { changeToneClass, formatMoney, formatMultiple, formatNumber, formatPct } from '../../utils/format'
 
 interface CandidateListSidebarProps {
   candidatesData: CandidatesData | null
@@ -23,7 +23,8 @@ interface CandidateListSidebarProps {
   searchQuery: string
   currentPage: number
   loadingCandidates: boolean
-  recollectingTicker: boolean
+  /** 这只股票是否正在更新数据（按代码判断，不影响其他股票的按钮） */
+  isRecollecting: (ticker: string) => boolean
   onMarketChange: (m: 'ALL' | 'US' | 'JP') => void
   onAssetCategoryChange: (cat: string) => void
   onSepaStageChange: (stage: 'ALL' | 'PIVOT_READY' | 'WATCHLIST' | 'STAGE2') => void
@@ -45,10 +46,10 @@ interface CandidateListSidebarProps {
 
 const ASSET_CATEGORIES = [
   { id: 'ALL', label: '全部分类' },
-  { id: 'Growth_Equity', label: '成长动量' },
-  { id: 'Broad_Or_Sector_ETF', label: '核心ETF' },
-  { id: 'Gold_And_Commodity', label: '黄金大宗' },
-  { id: 'Dividend_And_Defensive', label: '红利防御' },
+  { id: 'Growth_Equity', label: '普通股票' },
+  { id: 'Broad_Or_Sector_ETF', label: '指数与行业基金' },
+  { id: 'Gold_And_Commodity', label: '贵金属与商品' },
+  { id: 'Dividend_And_Defensive', label: '高股息股' },
 ] as const
 
 export function CandidateListSidebar({
@@ -68,7 +69,7 @@ export function CandidateListSidebar({
   searchQuery,
   currentPage,
   loadingCandidates,
-  recollectingTicker,
+  isRecollecting,
   onMarketChange,
   onAssetCategoryChange,
   onSepaStageChange,
@@ -94,10 +95,10 @@ export function CandidateListSidebar({
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse" />
-            标的资产池索引
+            股票列表
           </span>
           <span className="text-xs font-mono text-[var(--text-muted)]">
-            {candidatesData?.total ? `共 ${formatNumber(candidatesData.total)} 家` : '加载中…'}
+            {candidatesData?.total ? `共 ${formatNumber(candidatesData.total)} 只` : '加载中…'}
           </span>
         </div>
 
@@ -141,9 +142,9 @@ export function CandidateListSidebar({
         {/* SEPA 趋势筛选 + 自选/财报就绪快捷切换 + 排序 */}
         <div className="flex flex-wrap items-center gap-1 pt-0.5">
           {([
-            { id: 'ALL', label: '全态' },
-            { id: 'PIVOT_READY', label: `SEPA枢轴${candidatesData?.sepa_pivot_count ? ` (${candidatesData.sepa_pivot_count})` : ''}` },
-            { id: 'WATCHLIST', label: `观察池${candidatesData?.sepa_watchlist_count ? ` (${candidatesData.sepa_watchlist_count})` : ''}` },
+            { id: 'ALL', label: '全部走势' },
+            { id: 'PIVOT_READY', label: `临近突破${candidatesData?.sepa_pivot_count ? ` (${candidatesData.sepa_pivot_count})` : ''}` },
+            { id: 'WATCHLIST', label: `处于上升趋势${candidatesData?.sepa_watchlist_count ? ` (${candidatesData.sepa_watchlist_count})` : ''}` },
           ] as const).map(s => (
             <button
               key={s.id}
@@ -166,9 +167,9 @@ export function CandidateListSidebar({
                 ? 'bg-emerald-600 text-white border-emerald-600'
                 : 'bg-[var(--surface-color)] text-[var(--text-secondary)] border-[var(--border-color)] hover:text-emerald-700'
             }`}
-            title="仅筛选已具备完整官方三表（可自动DCF）的标的"
+            title="只看官方财报三张表齐全、可以测算估值的股票"
           >
-            可DCF财报
+            财报齐全
           </button>
           <button
             type="button"
@@ -178,9 +179,9 @@ export function CandidateListSidebar({
                 ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
                 : 'bg-[var(--surface-color)] text-[var(--text-secondary)] border-[var(--border-color)] hover:text-teal-700'
             }`}
-            title="仅筛选安全边际>0%、ROIC跑赢WACC且基本面评级为买入/审慎增持的标的"
+            title="只看测算价值高于现价、资本回报率高于资金成本，且基本面评级为买入或审慎增持的股票"
           >
-            价值共振{candidatesData?.value_quality_count != null ? `(${candidatesData.value_quality_count})` : ''}
+            低估且质地好{candidatesData?.value_quality_count != null ? `(${candidatesData.value_quality_count})` : ''}
           </button>
           <button
             type="button"
@@ -190,9 +191,9 @@ export function CandidateListSidebar({
                 ? 'bg-amber-600 text-white border-amber-600 shadow-sm'
                 : 'bg-[var(--surface-color)] text-[var(--text-secondary)] border-[var(--border-color)] hover:text-amber-700'
             }`}
-            title="仅筛选最新 SEC 10-Q 单季营收同比增速 ≥ 10% 的加速增长标的"
+            title="只看最新一季营收同比增长不低于 10% 的股票"
           >
-            ⚡单季加速{candidatesData?.q_yoy_accelerated_count != null ? `(${candidatesData.q_yoy_accelerated_count})` : ''}
+            最新一季营收增≥10%{candidatesData?.q_yoy_accelerated_count != null ? `(${candidatesData.q_yoy_accelerated_count})` : ''}
           </button>
           <button
             type="button"
@@ -211,18 +212,18 @@ export function CandidateListSidebar({
             onChange={e => onSortByChange(e.target.value)}
             className="ml-auto text-xs rounded border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-secondary)] px-1.5 py-0.5 cursor-pointer"
           >
-            <option value="default">排序: 综合优先</option>
-            <option value="value_quality">排序: 价值与ROIC共振</option>
-            <option value="q_yoy_desc">排序: 单季营收YoY加速</option>
-            <option value="mos_desc">排序: 安全边际降序</option>
-            <option value="roic_desc">排序: ROIC降序</option>
-            <option value="affordable_vcp">排序: 预算VCP优选</option>
-            <option value="sepa_pivot_near">排序: 临近突破枢轴</option>
-            <option value="rs_desc">排序: RS相对强度</option>
-            <option value="filing_first">排序: 财报优先</option>
-            <option value="quote_first">排序: 报价优先</option>
-            <option value="change_desc">排序: 涨跌降序</option>
-            <option value="ticker_asc">排序: 代码A-Z</option>
+            <option value="default">排序：综合</option>
+            <option value="value_quality">排序：低估且质地好优先</option>
+            <option value="q_yoy_desc">排序：最新一季营收增速从高到低</option>
+            <option value="mos_desc">排序：低估幅度从大到小</option>
+            <option value="roic_desc">排序：资本回报率从高到低</option>
+            <option value="affordable_vcp">排序：预算内且波动收缩优先</option>
+            <option value="sepa_pivot_near">排序：离突破点从近到远</option>
+            <option value="rs_desc">排序：相对强度从高到低</option>
+            <option value="filing_first">排序：有财报的优先</option>
+            <option value="quote_first">排序：有行情的优先</option>
+            <option value="change_desc">排序：涨幅从高到低</option>
+            <option value="ticker_asc">排序：代码 A 到 Z</option>
           </select>
         </div>
 
@@ -295,7 +296,7 @@ export function CandidateListSidebar({
             <span className="text-[var(--text-muted)] truncate">目标: {searchQuery.trim().toUpperCase()}</span>
             <button
               type="button"
-              disabled={recollectingTicker}
+              disabled={isRecollecting(searchQuery)}
               onClick={() => void onRecollectStock(searchQuery.trim().toUpperCase())}
               className="px-2 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 hover:bg-sky-100 font-medium cursor-pointer border border-sky-200 dark:border-sky-800 shrink-0"
             >
@@ -310,11 +311,11 @@ export function CandidateListSidebar({
         {loadingCandidates ? (
           <div className="p-8 text-center text-xs text-[var(--text-muted)] space-y-2">
             <div className="w-5 h-5 border-2 border-sky-500 border-t-transparent rounded-full animate-spin mx-auto" />
-            <div>正在检索资产池索引…</div>
+            <div>正在读取股票列表…</div>
           </div>
         ) : !candidatesData?.candidates || candidatesData.candidates.length === 0 ? (
           <div className="p-8 text-center text-xs text-[var(--text-muted)]">
-            未检索到符合条件的标的
+            没有符合条件的股票
           </div>
         ) : (
           candidatesData.candidates.map(item => {
@@ -371,11 +372,7 @@ export function CandidateListSidebar({
                         </span>
                         {item.change_percent != null && Number.isFinite(item.change_percent) && (
                           <span
-                            className={`text-xs font-bold ${
-                              item.change_percent >= 0
-                                ? 'text-rose-600 dark:text-rose-400'
-                                : 'text-blue-600 dark:text-sky-400'
-                            }`}
+                            className={`text-xs font-bold ${changeToneClass(item.change_percent)}`}
                           >
                             {item.change_percent >= 0 ? '+' : ''}{formatPct(Number(item.change_percent), { digits: 2 })}
                           </span>
@@ -416,10 +413,11 @@ export function CandidateListSidebar({
                       </span>
                     )}
                     <ValuationIndexPill item={item} />
+                    <DebtStrainPill strain={item.debt_strain} />
                     {item.margin_of_safety_pct != null && (
                       <span
                         className={`px-1.5 py-0.2 rounded font-bold border ${
-                          valuationIndexState(item) === 'UNVERIFIED'
+                          valuationIndexState(item) === 'UNVERIFIED' || item.debt_strain
                             ? 'bg-slate-50 dark:bg-slate-800/70 text-[var(--text-muted)] border-[var(--border-color)] opacity-70'
                             : item.margin_of_safety_pct > 0
                             ? mosBadge(item.margin_of_safety_pct)
@@ -500,7 +498,7 @@ export function CandidateListSidebar({
                             : 'text-[var(--text-muted)]'
                         }`}
                       >
-                        距枢轴 {item.dist_to_pivot_pct >= 0 ? '+' : ''}{formatPct(Number(item.dist_to_pivot_pct), { digits: 1 })}
+                        距突破点 {item.dist_to_pivot_pct >= 0 ? '+' : ''}{formatPct(Number(item.dist_to_pivot_pct), { digits: 1 })}
                       </span>
                     )}
                   </div>
@@ -513,27 +511,27 @@ export function CandidateListSidebar({
                     </span>
                     {item.asset_category === 'Gold_And_Commodity' ? (
                       <span className="px-1.5 py-0.2 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-mono text-xs font-bold">
-                        黄金大宗
+                        贵金属与商品
                       </span>
                     ) : item.asset_category === 'Broad_Or_Sector_ETF' ? (
                       <span className="px-1.5 py-0.2 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-mono text-xs font-bold">
-                        核心ETF
+                        指数与行业基金
                       </span>
                     ) : item.asset_category === 'Dividend_And_Defensive' ? (
                       <span className="px-1.5 py-0.2 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-mono text-xs font-bold">
-                        红利防御
+                        高股息股
                       </span>
                     ) : item.sepa_stage === 'PIVOT_READY' ? (
                       <span className="px-1.5 py-0.2 rounded bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 font-mono text-xs font-bold">
-                        SEPA枢轴就绪
+                        临近突破
                       </span>
                     ) : item.sepa_stage === 'WATCHLIST' ? (
                       <span className="px-1.5 py-0.2 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-mono text-xs font-bold">
-                        二阶形态观察
+                        处于上升趋势
                       </span>
                     ) : (
                       <span className="px-1.5 py-0.2 rounded bg-cyan-50 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-800 font-mono text-xs">
-                        个股追踪
+                        普通股票
                       </span>
                     )}
                   </div>
@@ -553,7 +551,7 @@ export function CandidateListSidebar({
         totalPages={candidatesData?.total_pages || 1}
         totalItems={candidatesData?.total || 0}
         onPageChange={onPageChange}
-        itemName="标的"
+        itemName="只"
         compact={true}
       />
     </div>

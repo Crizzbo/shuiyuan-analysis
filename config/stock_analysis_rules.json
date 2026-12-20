@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-13.4",
+  "version": "2026-12-20.1",
   "说明": "个股分析主干的唯一规则表（financial_core/stock_analysis/rules.py 读取并校验）。新增一项读数：在 readings 追加一项，并在 financial_core/stock_analysis/readings.py 登记同名计算函数，页面无需改动。行业阈值不写在这里，一律取自 data/industry_knowledge 的行业档案。statements 取值：OFFICIAL＝只接受官方财报底账；ANY＝人工整理的财报也可计算但标注“未核对”；NONE＝不需要财报。改动请升级 version。",
   "financial_industries": ["banks", "insurance"],
   "groups": [
@@ -8,7 +8,9 @@
     {"id": "risk", "label": "偿债与风险", "hint": "账上现金能否覆盖债务，以及股价波动有多大"},
     {"id": "disclosure", "label": "监管申报", "hint": "只看这家公司依法提交的申报；公司博客与媒体报道不进入判断"},
     {"id": "trend", "label": "价格与趋势", "hint": "只用过去一年的日线价格计算"},
-    {"id": "valuation", "label": "估值", "hint": "现金流折现给出的合理价值区间，以及现价隐含的增长预期"}
+    {"id": "valuation", "label": "估值", "hint": "现金流折现给出的合理价值区间，以及现价隐含的增长预期"},
+    {"id": "timing", "label": "回到合理价要多久", "hint": "为什么有差距、哪天能验证、各期限内碰到合理价的机会；机会大小还没有历史样本核对"},
+    {"id": "event_moves", "label": "财报前后的涨跌", "hint": "历次定期财报申报日前后两个交易日的实际涨跌，和当时平时两天的涨跌对照；只用本地日线"}
   ],
   "readings": [
     {"id": "industry_gross_margin", "group": "industry", "label": "毛利率对比行业", "unit": "pct", "company_only": true, "statements": "ANY"},
@@ -26,7 +28,9 @@
     {"id": "recent_disclosures", "group": "disclosure", "label": "近期申报事项", "unit": "docs", "company_only": true, "statements": "NONE", "own_gap": true},
     {"id": "trend_structure", "group": "trend", "label": "均线趋势结构", "unit": "count", "company_only": false, "statements": "NONE"},
     {"id": "fair_value_range", "group": "valuation", "label": "合理价值区间", "unit": "price", "company_only": true, "statements": "OFFICIAL"},
-    {"id": "implied_growth", "group": "valuation", "label": "现价隐含的增长预期", "unit": "pct", "company_only": true, "statements": "OFFICIAL"}
+    {"id": "implied_growth", "group": "valuation", "label": "现价隐含的增长预期", "unit": "pct", "company_only": true, "statements": "OFFICIAL"},
+    {"id": "value_convergence", "group": "timing", "label": "离中性情景价还差多少", "unit": "pct", "company_only": true, "statements": "OFFICIAL"},
+    {"id": "earnings_moves", "group": "event_moves", "label": "财报前后两天通常涨跌多少", "unit": "pct", "company_only": true, "statements": "OFFICIAL"}
   ],
   "thresholds": {
     "bars_stale_after_days": 7,
@@ -41,6 +45,39 @@
     "events_kept": 60,
     "disclosure_lookback_days": 90
   },
+  "convergence": {
+    "说明": "回到合理价要多久（readings.value_convergence）。horizons_days：列出机会的期限（日历日），可对照期权到期日；volatility_window：算波动用的交易日数，约一年；statement_stale_days：估值所用财报截止日距今超过这么多天就提示估值可能过时；gap_doubt_ratio：现价在三种情景区间之外超过这个倍数，就提示更可能是估值方法或数据不适合这家公司；report_new_after_days：推算出的财报日要比本地最近一次申报晚这么多天，才算下一期（避免把已收录的一期再算一遍）；report_overdue_grace_days：推算日过了这么多天本地还没收录，就提示可能已发布未入库。paces：回到中性情景价的几种快慢，从快到慢排列；half_life_days 为没有新波动时差距收回一半要多少天（为空表示市场不认这个估值、只靠波动碰到，最多一种且放最后）；这些速度是假设，还没有历史样本核对。pace_chances：每种快慢下列出碰到的机会到这些比例的日子；pace_max_days：超过这么多天写“N 年内不到”，与期权到期日上限一致。",
+    "horizons_days": [30, 60, 90, 180, 365],
+    "volatility_window": 250,
+    "statement_stale_days": 200,
+    "gap_doubt_ratio": 2.0,
+    "report_new_after_days": 20,
+    "report_overdue_grace_days": 7,
+    "paces": [
+      {"label": "乐观", "half_life_days": 183, "assumption": "没有新波动时，差距每半年收回一半"},
+      {"label": "悲观", "half_life_days": 730, "assumption": "没有新波动时，差距每两年收回一半"},
+      {"label": "市场不认这个估值", "half_life_days": null, "assumption": "差距不会自己收回，只靠波动碰到"}
+    ],
+    "pace_chances": [0.5, 0.75],
+    "pace_max_days": 1100,
+    "fiscal_periods": {"Q1": "第一季报", "Q2": "第二季报", "Q3": "第三季报", "FY": "年报"}
+  },
+  "event_moves": {
+    "说明": "财报前后两天通常涨跌多少（financial_core/stock_analysis/event_moves.py），期权核算里也用来对照权利金。事件日为定期财报申报日，窗口为申报日前一个交易日收盘到后一个交易日收盘。baseline_days：每次事件之前取多少个交易日的日涨跌当作“平时”（避开更早的事件窗口），也用于期权核算里“现在的平时波动”；recent_events：读数统计最近几次；min_events：完整窗口少于这么多次就不下结论。",
+    "baseline_days": 60,
+    "recent_events": 8,
+    "min_events": 3
+  },
+  "option_check": {
+    "说明": "核算一张期权合约（financial_core/stock_analysis/option_check.py）。tree_steps：美式期权二叉树的步数（引擎另做一次两倍步数并外推）；max_days：到期日最多在今天之后多少个日历日；volatility_bounds：从权利金反推波动时的搜索范围（年化，小数）；volatility_tolerance：反推波动的精度；dividend_stale_days：所用每股股息记录的截止日距今超过这么多天，就按已停止分红计算；dividend_mismatch_ratio：股息按最近一季×4 折算，最近一个财年报的数字与它相差超过这个倍数时，把财年口径也写出来请用户核对（特别股息、减派、拆股或公司报法不同）；dividend_yield_max：按股价折算的年股息率高于这个比例就判为股价或股息记录有误，不做核算。",
+    "tree_steps": 100,
+    "max_days": 1100,
+    "volatility_bounds": [0.01, 5.0],
+    "volatility_tolerance": 0.0001,
+    "dividend_stale_days": 550,
+    "dividend_mismatch_ratio": 1.5,
+    "dividend_yield_max": 0.2
+  },
   "statement_items": {
     "revenue": "营业收入",
     "cost_of_revenue": "营业成本",
@@ -52,6 +89,7 @@
     "total_assets": "总资产",
     "stockholders_equity": "股东权益",
     "cash": "现金",
+    "short_term_investments": "短期投资",
     "total_debt": "有息负债",
     "short_term_debt": "短期有息负债",
     "long_term_debt": "长期有息负债",
@@ -91,7 +129,8 @@
     "disclosure_stances": {"alert": "要立即核对", "watch": "需关注", "neutral": "例行事项"},
     "financial_not_applicable": "银行与保险公司的资产、负债和现金流以存贷款与保险准备金为主，这项按一般企业的口径计算没有意义",
     "debt_basis_notes": {
-      "NOT_REPORTED": "财报没有列示任何有息负债科目，这里按没有有息负债计算",
+      "NOT_REPORTED": "财报没有列示有息负债科目，却有利息费用，有息负债未知",
+      "NONE_EVIDENT": "财报没有列示有息负债科目，利息费用也很少，按没有有息负债计算",
       "SINGLE_INSTRUMENT": "财报只按单项债务工具列示，有息负债取其中最大的一组，合计可能偏低",
       "NONCURRENT_ONLY": "财报只列示了一年以上的有息负债，一年内到期的部分按没有计算",
       "CURRENT_ONLY": "财报只列示了一年内到期的有息负债，一年以上的部分按没有计算"

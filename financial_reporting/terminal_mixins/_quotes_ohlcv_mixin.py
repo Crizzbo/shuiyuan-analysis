@@ -22,7 +22,7 @@ from finance_tools.governance_and_pipeline.company_names import company_identity
 from finance_tools.governance_and_pipeline.market_close_store import close_quotes, close_root, load_latest_market_close
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 from financial_reporting.market_regime_rules import daily_history_is_current, load_regime_rules
-from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels
+from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels, quote_data_status
 
 from ._common import (
     JP_CORE_EQUITIES,
@@ -492,7 +492,8 @@ class _QuotesOhlcvMixin:
                 if prev is None or ts_prefix >= prev[0]:
                     item = dict(q_obj)
                     item["_file_ts_prefix"] = ts_prefix
-                    item["_file_name"] = fp.name
+                    # 出处存项目内相对路径，与收盘汇总同一写法；日报入账按它找归档文件
+                    item["_file_name"] = fp.relative_to(self.data_dir.parent).as_posix()
                     item["_source"] = source_name
                     item["_acquired_at"] = acquired_at
                     latest_by_ticker[ticker] = (ts_prefix, item, acquired_at)
@@ -519,6 +520,7 @@ class _QuotesOhlcvMixin:
         is_weekend = now_utc.weekday() in (5, 6)
         now_iso_cur = now_utc.isoformat()
         ohlcv_index = self._load_ohlcv_archive_index()
+        freshness_labels = load_freshness_labels()
 
         formatted_quotes: Dict[str, Dict[str, Any]] = {}
         for ticker, (_, obj, acq) in latest_by_ticker.items():
@@ -538,10 +540,7 @@ class _QuotesOhlcvMixin:
             staleness = verified.get("session_status", "stale_blocked")
             if is_valid and (obj.get("session_type") == "previous_close_baseline" or is_weekend):
                 staleness = "previous_close_baseline"
-            data_status = (
-                "STALE_BLOCKED" if not is_valid else
-                "PREVIOUS_CLOSE" if staleness == "previous_close_baseline" else "FRESH"
-            )
+            data_status = quote_data_status(is_valid, staleness, freshness_labels)
             raw_prev = obj.get("previous_close")
             prev_close = (
                 float(raw_prev)
@@ -731,7 +730,7 @@ class _QuotesOhlcvMixin:
             is_non_corp = AssetClassClassifier.is_non_corporate_instrument(tk, classify_name)
 
             cur_px = q.get("price") if (q.get("is_valid") and isinstance(q.get("price"), (int, float)) and q["price"] > 0) else None
-            can_alert = cur_px is not None and q.get("data_status") in ("FRESH", "PREVIOUS_CLOSE")
+            can_alert = cur_px is not None  # 有通过时效核验的价格才可设提醒（cur_px 已要求 is_valid）
 
             prev_c = q.get("previous_close")
             if (prev_c is None or prev_c <= 0) and len(bars) >= 2:
@@ -790,6 +789,7 @@ class _QuotesOhlcvMixin:
                 not is_non_corp
                 and vrec.get("valuation_status") == "OK"
                 and vrec.get("filing_verified") is True  # 财报未经官方来源核实的估值不触发价值买区
+                and not vrec.get("debt_strain")  # 偿债吃紧的公司不触发价值买区
                 and mos_pct is not None
                 and mos_pct >= 15.0
             )
@@ -873,6 +873,7 @@ class _QuotesOhlcvMixin:
                 "filing_verified": vrec.get("filing_verified"),
                 "period_end": vrec.get("period_end"),
                 "valuation_buy_zone": val_buy_zone,
+                "debt_strain": vrec.get("debt_strain"),
                 "alert_above": a_above_val,
                 "alert_below": a_below_val,
                 "alert_triggered": alert_triggered,

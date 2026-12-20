@@ -70,7 +70,7 @@ class _Pipeline(unittest.TestCase):
 
     def _publish(self, market, day, *, svc, data_dir, now):
         self.briefing_calls.append((market, day))
-        return {"cards": ["8035"], "ledger_entries": 6}
+        return {"status": "SUCCESS", "cards": ["8035"], "ledger_entries": 6}
 
     def _settle(self, market):
         self.settle_calls.append(market)
@@ -157,6 +157,18 @@ class TestRunClosePipeline(_Pipeline):
         self.assertIn("跳过采集", result["message"])
         self.assertEqual(self.merge_calls, [("JP", "2026-12-04T07:01:00+00:00")])  # 用已存在的收盘汇总并入
 
+    def test_local_briefing_with_failed_upload_keeps_close_eligible_for_retry(self):
+        self._close("2026-12-04T07:01:00+00:00")
+        briefing = {
+            "status": "PARTIAL_SUCCESS", "cards": ["8035"], "ledger_entries": 6,
+            "artifacts": [{"cloud_delivery_status": "UPLOAD_FAILED", "pdf_status": "VERIFIED"}],
+        }
+        status, result = self._run(None, publish=lambda *_a, **_k: briefing)
+        self.assertEqual(status, "PARTIAL_SUCCESS")
+        self.assertEqual(result["briefing"], briefing)
+        self.assertIn("日报交付待完成，下个整点重试", result["message"])
+        self.assertEqual((self.settle_calls, self.index_calls), (["JP"], ["JP"]))
+
     def test_missing_calibration_retries_but_single_snapshot_failure_does_not(self):
         self._close("2026-12-04T07:01:00+00:00")
         self.assertEqual(self._run(None, calibration=False)[0], "PARTIAL_SUCCESS")  # 下个整点重试
@@ -186,8 +198,9 @@ class TestSchedulerSkipsCompletedDays(unittest.TestCase):
                 conn.execute("UPDATE runs SET status=? WHERE run_id=?", (status, row["run_id"]))
 
         finish(enqueue("16"), "BLOCKED")  # 收盘价未公布
-        finish(enqueue("17"), "SUCCESS")  # 下个整点重试成功
-        self.assertIsNone(enqueue("18"))  # 当日已完成，不再排队
+        finish(enqueue("17"), "PARTIAL_SUCCESS")  # 日报上传失败
+        finish(enqueue("18"), "SUCCESS")  # 下个整点重试成功
+        self.assertIsNone(enqueue("19"))  # 当日已完成，不再排队
 
 
 if __name__ == "__main__":

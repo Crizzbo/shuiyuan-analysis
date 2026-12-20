@@ -13,8 +13,10 @@ import json
 import sys
 import unittest
 from dataclasses import replace
+from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from typing import List
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -27,6 +29,7 @@ from financial_core.stock_analysis import (  # noqa: E402
 from financial_core.engines.forensics_and_trailing_exit_engine import (  # noqa: E402
     BENEISH_PARTS, ForensicsAndTrailingExitEngine, beneish_m_score,
 )
+from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine  # noqa: E402
 from financial_core.stock_analysis.models import realized_volatility  # noqa: E402
 from financial_core.stock_analysis.readings import RUNNERS, check_registry  # noqa: E402
 from financial_core.stock_analysis.rules import RULES_PATH  # noqa: E402
@@ -49,11 +52,21 @@ SEMIS = IndustryRef(mapped=True, industry_id="semiconductors", name="半导体",
                     customer_concentration_redline=0.25, rd_capitalization_max=0.05)
 
 
+def trading_days(count: int, last: str = "2026-12-11") -> List[str]:
+    """截至 last（含）的最近 count 个美股交易日，旧的在前。"""
+    days, d = [], date.fromisoformat(last)
+    while len(days) < count:
+        if ExchangeCalendarEngine.is_trading_day("US", d):
+            days.append(d.isoformat())
+        d -= timedelta(days=1)
+    return days[::-1]
+
+
 def make_bars(count: int, step: float) -> BarsFact:
-    """构造一段单边行情：step 为正是一路上涨，为负是一路下跌。"""
+    """构造一段单边行情：step 为正是一路上涨，为负是一路下跌。日期是截至 2026-12-11 的真实美股交易日。"""
     start = 100.0 if step > 0 else 100.0 + abs(step) * count
-    bars = tuple(Bar(f"2026-01-{i:03d}", p, p * 1.01, p * 0.99, p, 1000.0)
-                 for i, p in ((i, start + step * i) for i in range(count)))
+    bars = tuple(Bar(day, p, p * 1.01, p * 0.99, p, 1000.0)
+                 for day, p in ((day, start + step * i) for i, day in enumerate(trading_days(count))))
     return BarsFact(state=FactState.AVAILABLE, bars=bars, as_of="2026-12-11", source="测试日线")
 
 
@@ -262,7 +275,14 @@ class TestStockAnalysisTrunk(unittest.TestCase):
         plain = by_id(make_pack())["net_cash"]
         self.assertAlmostEqual(plain.value, 100.0)
         self.assertEqual([i.label for i in plain.inputs], ["现金", "有息负债"])
-        self.assertIn("有价证券未计入", plain.caveat)
+        self.assertIn("只计现金及现金等价物", plain.caveat)
+        # 财报单列短期投资时与现金一起抵减有息负债，输入明细里列出
+        with_sti = make_pack(statements=replace(make_pack().statements,
+                                                current={**make_pack().statements.current, "short_term_investments": 50.0}))
+        sti_reading = by_id(with_sti)["net_cash"]
+        self.assertAlmostEqual(sti_reading.value, 150.0)
+        self.assertEqual([i.label for i in sti_reading.inputs], ["现金", "有息负债", "短期投资"])
+        self.assertNotIn("只计现金", sti_reading.caveat or "")
         self.assertNotIn("偏低", plain.caveat)
         # 摘录说明合计只来自单项债务工具：读数照登记的说明写进使用限制
         partial = by_id(make_pack(statements=replace(make_pack().statements, debt_basis="SINGLE_INSTRUMENT")))["net_cash"]
@@ -426,7 +446,7 @@ class TestFactPackAdapters(unittest.TestCase):
         self.assertEqual((dict(partial.items), partial.debt_basis), ({"cash": 250.0, "diluted_shares": 98.0}, ""))
         full = _latest_balance({"quarter_end_items": ["cash", "total_debt", "shares"],
                                 "quarter_source": "SEC EDGAR 10-Q (accn: 0001-26-000075) 季度末资产负债表"}, lambda table: nf)
-        self.assertEqual(full.source, "SEC EDGAR 10-Q（文件编号 0001-26-000075） 季度末资产负债表")
+        self.assertEqual(full.source, "美国证监会 10-Q 季报（文件编号 0001-26-000075） 季度末资产负债表")
         self.assertEqual(set(full.items), {"cash", "diluted_shares", "total_debt", "short_term_debt", "long_term_debt"})
         self.assertEqual((full.period_end, full.debt_basis), ("2026-07-26", "CURRENT_PLUS_NONCURRENT"))
         self.assertIsNone(_latest_balance(None, lambda table: nf))

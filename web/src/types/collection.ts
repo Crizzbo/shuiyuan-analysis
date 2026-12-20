@@ -202,12 +202,13 @@ export interface SettingsData {
 
 export interface DataTypeInventoryMap {
   universe: { total: number; us_count: number; jp_count: number; us_companies?: number; label: string; unit: string }
-  filings: { total: number; covered_companies: number; universe_companies?: number; coverage_pct?: number; pending_replenishment: number; label: string; unit: string }
-  quotes: { total: number; active_pool: number; precision_pass_rate_pct: number; label: string; unit: string }
-  screening: { total_chunks: number; us_chunks: number; jp_chunks: number; results: number; label: string; unit: string }
-  macro: { total_series: number; label: string; unit: string }
+  // 以下 null 表示后端取不到真实数（显示“—”），不是 0
+  filings: { total: number; covered_companies: number; universe_companies?: number; coverage_pct?: number; pending_replenishment: number | null; label: string; unit: string }
+  quotes: { total: number; active_pool: number; precision_pass_rate_pct: number | null; label: string; unit: string }
+  screening: { total_chunks: number | null; us_chunks: number | null; jp_chunks: number | null; results: number | null; label: string; unit: string }
+  macro: { total_series: number | null; label: string; unit: string }
   events: { channels: number; processed_hashes: number; p0_p1_triggers: number; label: string; unit: string }
-  ledger: { total: number; active: number; resolved: number; unique_tickers: number; label: string; unit: string }
-  knowledge: { sectors: number; industries: number; models: number; metrics: number; label: string; unit: string }
+  ledger: { total: number | null; active: number | null; resolved: number | null; unique_tickers: number | null; label: string; unit: string }
+  knowledge: { sectors: number | null; industries: number | null; models: number | null; metrics: number | null; label: string; unit: string }
 }
 

@@ -61,5 +61,26 @@
       "个人代理人渠道虚假保单套取高额首年佣金后的第二年断缴退保率真实性穿透",
       "向离岸未经评级再保机构分保时的信用履约担保与资本代持合规性审验"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-14",
+    "fiscal_years": [2025],
+    "gross_margin": {
+      "verified": false,
+      "not_applicable": true,
+      "sample_n": 0,
+      "basis_zh": "本行业不比毛利率：保险公司的主要成本是赔付与准备金，不记在营业成本里，毛利率不适用"
+    },
+    "inventory": {
+      "verified": false,
+      "sample_n": 0,
+      "basis_zh": "本行业不设存货周转基准"
+    },
+    "cogs_ratio": {
+      "verified": false,
+      "basis_zh": "未经财报核对，与毛利率参考区间保持一致"
+    },
+    "hand_set_zh": "加价率、研发资本化上限、大客户集中度红线、债务契约缓冲为经验值，未经财报核对"
   }
 }

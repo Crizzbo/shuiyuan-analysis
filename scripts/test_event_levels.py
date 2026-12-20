@@ -34,7 +34,10 @@ class TestEventLevels(unittest.TestCase):
             text = (WEB_SRC / name).read_text(encoding="utf-8")
             for label in labels:
                 self.assertNotIn(label, text, f"{name} 里重复写了级别名称 {label}")
-            self.assertIn("EVENT_LEVELS", text)
+        # 级别筛选只留在事件情报页顶部的统计卡上，统计卡从 EVENT_LEVELS 取级别名称；
+        # 消息列表里的级别标签由 getSeverityBadge 给出，不再单独列一排级别按钮。
+        tab = (WEB_SRC / "components" / "IntelligenceTab.tsx").read_text(encoding="utf-8")
+        self.assertIn("EVENT_LEVELS", tab)
 
     def test_event_page_makes_no_claims_of_its_own(self) -> None:
         banned = ("权威", "实时追踪", "熔断", "隔离池", "官方核实事件", "已完成核验与存证")

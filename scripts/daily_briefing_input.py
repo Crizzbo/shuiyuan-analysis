@@ -12,7 +12,7 @@
 - 市场整体估值：当日市场校准 data/snapshots/market_calibration/；
 - 要闻：事件雷达中已核实、且来自本市场官方机构的事件；趋势状态：全市场初筛结果。
 规则参数见 config/daily_briefing_params.json。生成的输入文件同一交易日只写一次（data/ 只追加），
-重跑时直接复用，保证账本入账内容不变。
+重跑时直接复用。旧版未写完的输入保留原位，恢复件只追加到同日的 .recovered 目录。
 """
 
 from __future__ import annotations
@@ -21,15 +21,18 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 import json
+import os
 from pathlib import Path
 import sqlite3
 import sys
+from tempfile import TemporaryDirectory
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from financial_core.engines.debt_strain import STRAIN_LABEL_ZH  # noqa: E402
 from financial_core.engines.forensics_and_trailing_exit_engine import ForensicsAndTrailingExitEngine  # noqa: E402
 from financial_core.engines.valuation_params import is_official_filing  # noqa: E402
 from finance_tools.governance_and_pipeline.macro_snapshot import MacroReading, load_macro_snapshot  # noqa: E402
@@ -54,10 +57,10 @@ def load_params() -> Dict[str, Any]:
     return params
 
 
-def rating_for(price: float, safe_entry: float, optimistic: float, params: Dict[str, Any]) -> str:
-    """按现价落在估值区间的哪一段评级：不高于安全买入价 / 不高于乐观价 / 高于乐观价。"""
+def rating_for(price: float, safe_entry: float, optimistic: float, params: Dict[str, Any], *, debt_strained: bool = False) -> str:
+    """按现价落在估值区间的哪一段评级：不高于安全买入价 / 不高于乐观价 / 高于乐观价；偿债吃紧的公司最高只给持有。"""
     rule = params["rating_by_corridor"]
-    if price <= safe_entry:
+    if price <= safe_entry and not debt_strained:
         return rule["at_or_below_safe_entry"]
     return rule["up_to_optimistic"] if price <= optimistic else rule["above_optimistic"]
 
@@ -248,17 +251,25 @@ def _dimension_zh(item: str) -> str:
     return item.split("(")[0].strip()
 
 
+def debt_strain(snap: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """估值快照里的偿债吃紧结论（financial_core/engines/debt_strain.py）；不吃紧、缺数或旧快照返回 None。"""
+    return ((snap.get("valuation") or {}).get("underlying_facts") or {}).get("debt_strain")
+
+
 def red_flags(snap: Dict[str, Any], params: Dict[str, Any]) -> Tuple[Optional[str], Optional[str]]:
     """风险红旗（日报参数 red_flags，方案 A）。返回 (拦截原因, 提示)；都为 None 表示未亮灯或快照里没有探针结果。
 
     - 拦截：违约距离落入财务困境级或濒临违约级（模型自身判级）；或财务造假筛查超过可疑线，
       且连续两年财报下亮了核心异常项（应收账款、利润与现金流背离、资产资本化）之一；
+    - 拦截：偿债吃紧（估值结果 underlying_facts.debt_strain，与列表页同一份结论）；
     - 只提示：造假筛查超线但没有核心异常项（多为营收高增长推高分数），或只有单期财报。
-    阈值取公开文献标准，未经本项目历史样本校准。
+    违约距离与造假筛查的阈值取公开文献标准，未经本项目历史样本校准。
     """
+    strain = debt_strain(snap)
+    strain_text = strain["note_zh"] if strain else None
     probes = snap.get("risk_probes") or {}
     if probes.get("status") != "RECORDED":
-        return None, None
+        return strain_text, None
     rule = params["red_flags"]
     blocks: List[str] = []
     notes: List[str] = []
@@ -280,7 +291,8 @@ def red_flags(snap: Dict[str, Any], params: Dict[str, Any]) -> Tuple[Optional[st
                       else "未见具体异常项（这类情况多由营收高增长推高分数）")
             notes.append(f"{head}，但{detail}，不拦截，留意即可")
     basis = rule["basis_zh"]
-    return ("风险红旗：" + "；".join(blocks) + f"（{basis}）" if blocks else None,
+    flag_text = "风险红旗：" + "；".join(blocks) + f"（{basis}）" if blocks else None
+    return ("。".join(t for t in (strain_text, flag_text) if t) or None,
             "风险提示：" + "；".join(notes) + f"（{basis}）" if notes else None)
 
 
@@ -327,13 +339,16 @@ def valuation_card(snap: Dict[str, Any], params: Dict[str, Any], trend: Optional
     safe_basis = (f"中性公允价打 {discount_pct} 折" if safe == discounted
                   else f"悲观情景价值，已高于中性公允价打 {discount_pct} 折")
     mos = corridor["margin_of_safety_pct"]
-    rating = rating_for(price, safe, target["value_per_share"], params)
+    strain = debt_strain(snap)
+    rating = rating_for(price, safe, target["value_per_share"], params, debt_strained=strain is not None)
     implied = (corridor.get("market_implied_growth") or {}).get("text")
     facts = v["underlying_facts"]
     capex_note = growth_capex_note(facts)
     margin = (facts["operating_income"] / facts["revenue"] * 100) if facts.get("revenue") and facts.get("operating_income") else None
     basis = "同类公司历史规律" if v["capital_cost_wacc"].get("growth_basis") == "OFFICIAL_BASE_RATES" else "公司自身历史增速"
-    if price <= safe:
+    if strain:
+        action = f"{strain['note_zh']}。"
+    elif price <= safe:
         action = f"现价 {money(price, market)} 已低于安全买入价 {price2(safe, market)}，可分批建仓；跌破悲观底价 {price2(floor['value_per_share'], market)} 时复核估值假设。"
     else:
         action = f"现价高于安全买入价 {price2(safe, market)}（还差 {gap(safe, price)}），等待回落后再分批买入。"
@@ -353,7 +368,8 @@ def valuation_card(snap: Dict[str, Any], params: Dict[str, Any], trend: Optional
         "company_name": v.get("company_name") or snap["ticker"],
         "current_price": f"{money(price, market)} [{snap['quote']['timestamp_iso']} 收盘基准]",
         "quote_source_path": snap["quote"]["source_file"],
-        "margin_of_safety_trigger": f"{price2(safe, market)} 以下分批建仓（{safe_basis}）",
+        "margin_of_safety_trigger": (f"{price2(safe, market)} 仅供参考（{strain['label_zh']}，不设买入价）" if strain
+                                     else f"{price2(safe, market)} 以下分批建仓（{safe_basis}）"),
         "rating": f"{RATING_ZH[rating]} ({rating})",
         "business_intro": (
             f"{v.get('industry_name_zh') or '行业未分类'}。{basis_label(facts)}营收 {big_money(facts.get('revenue'), market)}"
@@ -431,8 +447,9 @@ def screening_checkup_item(pick: Dict[str, Any], snap: Optional[Dict[str, Any]],
     elif corridor.get("base_fair_value"):
         card = valuation_card(snap, params, None)
         floor, base, target = (corridor[k]["value_per_share"] for k in ("conservative_floor", "base_fair_value", "optimistic_target"))
-        rating = rating_for(snap["quote"]["price"], card["_safe_entry"], target, params)
-        verdict_key = rating
+        strained = debt_strain(snap) is not None
+        rating = rating_for(snap["quote"]["price"], card["_safe_entry"], target, params, debt_strained=strained)
+        verdict_key = "DEBT_STRAINED" if strained and rating == "HOLD" else rating
         implied = (corridor.get("market_implied_growth") or {}).get("text") or ""
         valuation = (f"估值评级{RATING_ZH[rating]}：悲观 {price2(floor, market)} / 中性 {price2(base, market)} / 乐观 {price2(target, market)}，"
                      f"安全买入价 {price2(card['_safe_entry'], market)}。{implied}")
@@ -482,7 +499,7 @@ def screening_checkup(intake: Dict[str, Any], snapshots: Dict[str, Dict[str, Any
     items = [screening_checkup_item(p, snapshots.get(p["ticker"]), market, params) for p in intake["selected"]]
     counts = Counter(i["verdict_code"] for i in items)
     parts = [f"{label} {counts[key]} 只" for key, label in (
-        ("BUY", "趋势与估值一致"), ("HOLD", "估值不便宜"), ("REDUCE", "超出乐观情景"), ("RELATIVE", "亏损期无价格区间"),
+        ("BUY", "趋势与估值一致"), ("HOLD", "估值不便宜"), ("REDUCE", "超出乐观情景"), ("DEBT_STRAINED", STRAIN_LABEL_ZH), ("RELATIVE", "亏损期无价格区间"),
         ("NO_VALUATION", "暂无估值"), ("NEEDS_FILING", "缺官方财报")) if counts[key]]
     skipped = intake.get("skipped") or {}
     return {
@@ -635,14 +652,39 @@ def build_briefing_input(
     return data
 
 
-def write_once(path: Path, payload: Dict[str, Any]) -> bool:
-    """同一交易日的日报输入只写一次；已存在返回 False（重跑沿用，保证入账内容不变）。"""
-    path.parent.mkdir(parents=True, exist_ok=True)
+def resolve_briefing_input_path(path: Path) -> Path:
+    """有效原件固定沿用，旧版损坏原件由同日追加的恢复件接替。"""
     try:
-        with path.open("x", encoding="utf-8", newline="\n") as stream:
-            json.dump(payload, stream, ensure_ascii=False, indent=2)
-    except FileExistsError:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return path
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        payload = None
+    if isinstance(payload, dict):
+        return path
+    return path.parent / ".recovered" / path.name
+
+
+def write_once(path: Path, payload: Dict[str, Any]) -> bool:
+    """先写完并同步临时文件，再原子创建目标，保留并发写入者的第一份完整输入。"""
+    if path.exists():
         return False
+    serialized = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False).encode("utf-8")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".briefing-", dir=path.parent) as directory:
+        staged = Path(directory) / path.name
+        with staged.open("wb") as stream:
+            stream.write(serialized)
+            stream.flush()
+            os.fsync(stream.fileno())
+        try:
+            # Windows 重命名拒绝已有目标；POSIX 以硬链接原子创建同一文件的新名称。
+            if os.name == "nt":
+                staged.rename(path)
+            else:
+                os.link(staged, path)
+        except FileExistsError:
+            return False
     return True
 
 
@@ -667,7 +709,7 @@ def publish_daily_briefing(
         from scripts.cloud_daily_pipeline import run_pipeline
     now = now or datetime.now(timezone.utc)
     params = load_params()
-    path = Path(data_dir) / "briefings" / day / f"{market}_briefing_input.json"
+    path = resolve_briefing_input_path(Path(data_dir) / "briefings" / day / f"{market}_briefing_input.json")
     created = False
     if not path.is_file():
         quotes, _as_of = svc._read_latest_raw_quotes()

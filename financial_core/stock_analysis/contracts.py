@@ -87,6 +87,7 @@ class BarsFact:
     bars: Tuple[Bar, ...] = ()
     as_of: Optional[str] = None  # 最后一根日线的日期
     source: str = ""
+    splits: Tuple[str, ...] = ()  # 这段日线里登记过的拆股生效日；日线未必已复权，统计涨跌时跳过跨这些日子的涨跌
 
 
 @dataclass(frozen=True)
@@ -187,6 +188,8 @@ class IndustryRef:
     name: str = ""
     sector_name: str = ""
     gross_margin_range: Optional[Tuple[float, float]] = None
+    # 本行业不比毛利率的原因（config/industry_peer_exclusions.json 的 gross_margin_not_applicable 节）
+    gross_margin_not_applicable_reason: Optional[str] = None
     inventory_healthy_days: Optional[float] = None
     inventory_warning_days: Optional[float] = None
     customer_concentration_redline: Optional[float] = None
@@ -197,6 +200,94 @@ class IndustryRef:
     bear_triggers: Tuple[str, ...] = ()
     red_flags: Tuple[str, ...] = ()
     pricing_power: str = ""
+
+
+@dataclass(frozen=True)
+class ReportFiling:
+    """一次定期财报申报（季报或年报），取自官方财报底账里各科目的申报记录。"""
+
+    filed: str          # 申报日（YYYY-MM-DD）
+    form: str           # 表格类型，如 10-Q、10-K、20-F
+    fiscal_period: str  # 财年内的期别：Q1 / Q2 / Q3 / FY
+
+
+@dataclass(frozen=True)
+class ReportsFact:
+    """这家公司历次定期财报的申报日，旧的在前；用来推算下一次财报大约哪天发布。"""
+
+    state: FactState
+    items: Tuple[ReportFiling, ...] = ()
+    source: str = ""
+
+
+@dataclass(frozen=True)
+class DividendFact:
+    """官方财报底账里的每股股息（美国公司 10-K、10-Q 里以美元计的记录）；没有可用记录时 state 为 MISSING。
+
+    同一期间取最近一次申报的数字：公司拆股后，新财报会把往期数字改成拆股后口径。
+    登记过的拆股在申报之后才生效的，取数边界已按比例换算，并在 split_note 里说明。
+    """
+
+    state: FactState
+    quarter_per_share: Optional[float] = None  # 最近一个季度（约 3 个月）的每股股息
+    quarter_end: Optional[str] = None
+    year_per_share: Optional[float] = None     # 最近一个完整财年报的每股股息（可能含特别股息，也有公司报的是每季派息额）
+    year_end: Optional[str] = None
+    split_note: str = ""
+    source: str = ""
+
+
+@dataclass(frozen=True)
+class OptionContract:
+    """用户填写的一张期权合约。格式在取数边界校验一次，主干内部直接信任。"""
+
+    kind: str                     # "call" 认购 / "put" 认沽
+    strike: float                 # 行权价
+    expiry: str                   # 到期日（YYYY-MM-DD）
+    premium: float                # 每股权利金
+    spot: Optional[float] = None  # 看到权利金时的股价；不填时用系统行情
+
+
+@dataclass(frozen=True)
+class CalendarEvent:
+    """事件日历里的一项：今后可能让股价跳一下的日子。日期随某件事而定的（如业绩发布后第二个交易日）date 为空，when 写触发条件。"""
+
+    kind: str               # 事件类别标识（事件日历登记表的 kinds）
+    label: str              # 类别中文名，如“限售股解禁”
+    title: str              # 这一项说的是什么
+    date: Optional[str]     # YYYY-MM-DD；日期未定时为空
+    company: bool           # 这家公司自己的事件；否则是全市场的日程
+    when: str = ""          # 时刻或触发条件
+    hint: str = ""          # 可能怎么影响股价（一句）
+    knowledge_id: str = ""  # 对应的“交易机制与事件”知识卡片
+    source_name: str = ""   # 原文发布方；按规则推算的日子为空
+    source_title: str = ""
+    source_url: str = ""
+    source_date: str = ""
+
+
+@dataclass(frozen=True)
+class CalendarFact:
+    """今天起登记的事件：日期已定的按日期排好，日期未定的在最后。"""
+
+    state: FactState
+    items: Tuple[CalendarEvent, ...] = ()
+    checked_on: Optional[str] = None     # 登记表最近一次核对原文的日期
+    covered_until: Optional[str] = None  # 全市场日程录到哪天为止，之后的未录入
+    market_days: int = 0                 # 个股页列出今后多少天内的全市场事件
+    note: str = ""                       # 这家公司事件的说明（来源、利益关系）
+
+
+@dataclass(frozen=True)
+class ReleasesFact:
+    """登记过的例行业绩发布日（官方临时报告里“经营业绩”一项的申报日），旧的在前；只用于统计财报前后的涨跌。
+    业绩预告、预期修正等非例行发布另列，不算进去。没登记的公司改用定期报告的申报日。"""
+
+    state: FactState
+    dates: Tuple[str, ...] = ()
+    source: str = ""       # 来源说明，如“美国证监会 EDGAR：……”
+    url: str = ""          # 原文列表地址
+    off_cycle: int = 0     # 非例行发布的次数（已排除）
 
 
 @dataclass(frozen=True)
@@ -212,6 +303,11 @@ class FactPack:
     valuation: ValuationFact
     industry: IndustryRef
     generated_at: str
+    reports: ReportsFact = ReportsFact(FactState.MISSING)
+    dividend: DividendFact = DividendFact(FactState.MISSING)
+    calendar: CalendarFact = CalendarFact(FactState.MISSING)
+    history: BarsFact = BarsFact(FactState.MISSING)  # 更早的多年日线，只用于统计历次财报前后的涨跌
+    releases: ReleasesFact = ReleasesFact(FactState.MISSING)  # 登记过的例行业绩发布日
 
 
 @dataclass(frozen=True)

@@ -60,7 +60,7 @@ export function TradingSessionBar({
             </span>
             <span className="text-[var(--text-muted)] hidden sm:inline">|</span>
             <span className="text-[var(--text-muted)]">
-              统计基准交易日: <span className="text-[var(--text-primary)] font-bold">{benchmarkDate || '—'}</span> ({benchmarkNote || '全量官方收盘统计'})
+              统计基准交易日: <span className="text-[var(--text-primary)] font-bold">{benchmarkDate || '—'}</span>{benchmarkNote ? ` (${benchmarkNote})` : ''}
             </span>
           </div>
         </div>

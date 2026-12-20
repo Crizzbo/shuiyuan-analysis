@@ -1,5 +1,5 @@
 import type { HolisticMarketSynthesis, MarketQuoteItem, MarketRegimeData, QuoteFreshness } from '../../types/api'
-import { MISSING_VALUE, formatMoney } from '../../utils/format'
+import { MISSING_VALUE, changeBadgeClass, directionFromFlag, formatMoney } from '../../utils/format'
 import { MarketVerdictPanel } from './MarketVerdictPanel'
 import {
   CompassIcon,
@@ -104,7 +104,7 @@ export function MacroCompassCard({
       <div className="space-y-3 pt-1">
         <div className="flex items-center justify-between text-xs font-semibold text-[var(--text-secondary)]">
           <div className="flex items-center gap-1.5">
-            <span>双市场核心基准指数 (Benchmark Indices)</span>
+            <span>美日核心基准指数</span>
             <span className="text-xs text-[var(--text-muted)] font-normal hidden sm:inline">
               · 点击右上角感叹号图标聚焦查看详细图表说明
             </span>
@@ -113,8 +113,7 @@ export function MacroCompassCard({
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {benchmarkIndices.map((idx) => {
             const q = idx.quote
-            const noDirection = idx.is_up == null  // 没有涨跌读数：不着涨跌色
-            const isUp = idx.is_up === true
+            const dir = directionFromFlag(idx.is_up, idx.change_pct)  // 没有涨跌读数为 null：不着涨跌色；恰好为 0 为平
             const chgPct = idx.change_pct || MISSING_VALUE
 
             return (
@@ -130,15 +129,16 @@ export function MacroCompassCard({
                   }
                 }}
                 title={onSelectTicker ? `点击下钻分析 ${idx.ticker} (${idx.nameZh})` : undefined}
-                className={`ice-block ${noDirection ? '' : isUp ? 'flame-surge' : 'frost-crystal'} ${onSelectTicker ? 'cursor-pointer hover:ring-1 hover:ring-sky-400/60' : ''} rounded-xl p-3.5 flex flex-col justify-between transition-all group relative`}
+                className={`ice-block ${dir === 'up' ? 'flame-surge' : dir === 'down' ? 'frost-crystal' : ''} ${onSelectTicker ? 'cursor-pointer hover:ring-1 hover:ring-sky-400/60' : ''} rounded-xl p-3.5 flex flex-col justify-between transition-all group relative`}
               >
                 <div>
-                  <div className="flex items-center justify-between gap-1">
+                  {/* 时效标签带日期，卡片窄时整组换到下一行，不把右侧说明图标挤出卡片 */}
+                  <div className="flex flex-wrap items-center justify-between gap-1">
                     <span className="font-mono font-bold text-xs text-[var(--text-primary)] group-hover:text-sky-700 dark:group-hover:text-sky-300 transition-colors">
                       {idx.ticker}
                     </span>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-1.5 shrink-0 ml-auto">
                       <FreshnessBadge freshness={idx.freshness} />
 
                       <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
@@ -190,9 +190,9 @@ export function MacroCompassCard({
 
                   <div className="flex items-center justify-between gap-2 mt-1 text-xs font-mono font-bold">
                     <span className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded border shrink-0 ${
-                      noDirection ? 'border-[var(--border-color)] text-[var(--text-muted)]' : isUp ? 'flame-badge font-black' : 'frost-badge font-bold'
+                      dir === null ? 'border-[var(--border-color)] text-[var(--text-muted)]' : `${changeBadgeClass(dir)} ${dir === 'up' ? 'font-black' : 'font-bold'}`
                     }`}>
-                      {noDirection ? null : isUp ? <TrendUpIcon className="w-2.5 h-2.5 stroke-[3] text-rose-600" /> : <TrendDownIcon className="w-2.5 h-2.5 stroke-[3] text-blue-600" />}
+                      {dir === 'up' ? <TrendUpIcon className="w-2.5 h-2.5 stroke-[3] text-rose-600" /> : dir === 'down' ? <TrendDownIcon className="w-2.5 h-2.5 stroke-[3] text-blue-600" /> : null}
                       <span>{chgPct}</span>
                     </span>
                     {(() => {
@@ -203,14 +203,14 @@ export function MacroCompassCard({
                         ? idx.sparkline_dates
                         : q?.sparkline_dates
                       return sparkData && sparkData.length >= 3 ? (
-                        <div className="shrink-0 flex flex-col items-end" title={idx.sparkline_period || '近期收盘走势'}>
+                        <div className="shrink-0 flex flex-col items-end" title={idx.sparkline_period || '走势区间未提供'}>
                           <Sparkline
                             data={sparkData}
                             dates={sparkDates}
                             currencySymbol={idx.symbol}
                             width={68}
                             height={22}
-                            trend={isUp ? 'up' : 'down'}
+                            trend={dir === 'up' ? 'up' : dir === 'down' ? 'down' : 'neutral'}
                             showAnchor={false}
                           />
                         </div>
@@ -228,7 +228,7 @@ export function MacroCompassCard({
       <div className="space-y-2.5 pt-2 border-t border-[var(--border-color)]/50">
         <div className="flex items-center justify-between text-xs font-semibold text-[var(--text-secondary)]">
           <div className="flex items-center gap-1.5">
-            <span>宏观流动性、无风险利率与恐慌情绪指标 (Macro Liquidity & Volatility)</span>
+            <span>宏观流动性、无风险利率与恐慌情绪指标</span>
             <span className="text-xs text-[var(--text-muted)] font-normal hidden sm:inline">
               · 点击右上角感叹号图标展开宏观影响解析
             </span>

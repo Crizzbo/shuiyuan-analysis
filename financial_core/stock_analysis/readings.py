@@ -9,15 +9,16 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
+import math
 from statistics import fmean
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from ..engines._sepa_contracts import SepaAdaptiveParams
 from ..engines.forensics_and_trailing_exit_engine import BENEISH_PARTS, BENEISH_WARNING_LINE, beneish_m_score
 from ..engines.merton_default_engine import MertonStructuralDefaultEngine
-from .contracts import FactPack, FactState, InputUsed, Reading, ReadingState, StatementGrade, Verdict
-from .models import realized_volatility
+from .contracts import FactPack, FactState, InputUsed, Reading, ReadingState, ReportsFact, StatementGrade, Verdict
+from .models import days_to_reach, realized_volatility, touch_chance
 from .rules import ReadingRule, RuleBook
 
 Runner = Callable[[FactPack, ReadingRule, RuleBook], Reading]
@@ -117,6 +118,8 @@ def industry_gross_margin(pack: FactPack, rule: ReadingRule, rules: RuleBook) ->
     ind = pack.industry
     if not ind.mapped or ind.gross_margin_range is None:
         return not_applicable(rule, "这家公司还没有归入具体行业，没有可对照的行业毛利率区间")
+    if ind.gross_margin_not_applicable_reason:
+        return not_applicable(rule, f"本行业不比毛利率：{ind.gross_margin_not_applicable_reason}")
     low, high = ind.gross_margin_range
     reference = f"{ind.name}典型毛利率 {percent(low, 0)}～{percent(high, 0)}"
     cur, _, lacking, used = _take(pack, rules, ("revenue", "gross_profit"))
@@ -287,12 +290,21 @@ def net_cash(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Reading:
     cur, lacking, used, debt_basis = _position(pack, rules, ("cash", "total_debt"))
     if lacking:
         return missing(rule, lacking)
+    # 短期投资取自与现金同一期的报表（季末数齐全时用季末，否则用年报），取不到就只计现金并写明
+    snap = pack.statements.latest
+    same_period = snap.items if (snap is not None and all(k in snap.items for k in ("cash", "total_debt"))) else pack.statements.current
+    sti = same_period.get("short_term_investments")
+    liquid = cur["cash"]
+    if sti is not None:
+        liquid += float(sti)
+        used.append(InputUsed(rules.statement_items["short_term_investments"], float(sti), "money", used[0].as_of, used[0].source))
     # 合计的口径在财报摘录处统一得出；合计可能不完整时，摘录会给出得出方式，这里照登记的说明写明
-    caveats = ["只计现金及现金等价物，短期理财与有价证券未计入", rules.labels["debt_basis_notes"].get(debt_basis, "")]
-    value = cur["cash"] - cur["total_debt"]
+    caveats = ["" if sti is not None else "财报未单列短期投资，只计现金及现金等价物",
+               rules.labels["debt_basis_notes"].get(debt_basis, "")]
+    value = liquid - cur["total_debt"]
     verdict, text = (Verdict.GOOD, "账上现金多于有息负债") if value >= 0 else (Verdict.NEUTRAL, "有息负债多于账上现金")
     return computed(pack, rule, value, verdict, text, inputs=used, caveats=caveats, as_of=used[0].as_of,
-                    explanation="现金及现金等价物减有息负债，取最近一期资产负债表")
+                    explanation="现金及现金等价物加短期投资，减有息负债，取最近一期资产负债表")
 
 
 @register("recent_disclosures")
@@ -483,3 +495,189 @@ def implied_growth(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Readin
                     explanation=f"按与合理价值区间相同的折现率 {percent(val.discount_rate)}、同一份净负债与股数反推："
                                 "要撑住现价，未来 5 年自由现金流每年需要增长多少",
                     inputs=[InputUsed("股价", val.price, "price", val.as_of, val.source), *_valuation_inputs(val)])
+
+
+# ---------------------------------------------------------------- 回到合理价要多久
+
+def chance_text(chance: float) -> str:
+    """机会的写法：四舍五入后是 0 的写“不到 1%”，不写成 0%（机会很小，但不是没有）。页面直接显示这段文字。"""
+    return "不到 1%" if chance < 0.005 else percent(chance, 0)
+
+
+def about_chance(chance: float) -> str:
+    """句子里的机会：“约 30%”或“不到 1%”。"""
+    return chance_text(chance) if chance < 0.005 else f"约 {chance_text(chance)}"
+
+
+CHANCE_CAVEAT = ("碰到的机会只按过去一年的涨跌幅度计算，不含涨跌方向的判断；"
+                 "系统还没有历史样本核对这些机会准不准，只作参考")
+NO_SCHEDULE_NOTE = "本地的财报申报记录不足一年，推算不出下次财报日"
+
+
+def days_text(days: int) -> str:
+    return "今天" if days == 0 else f"{days} 天后"
+
+
+def report_schedule(reports: ReportsFact, today: date, cfg: dict) -> List[dict]:
+    """按去年同季的申报日推算下几期财报，按日期排好；每条带状态（status）与页面上的时间说法（when）：
+    overdue  推算日已过宽限期、本地仍未收录——估值没反映这份财报；
+    recent   推算日已过、还在宽限期内——可能已发布、本地尚未收录，不算今后的验证点；
+    upcoming 今天及以后（估计）。
+
+    每次申报日加 364 天（同一星期几）即下一年同季的大致日子；只看最近一次申报往前一年多的记录，
+    推算日要比本地最近一次申报晚 report_new_after_days 天，才算还没收录的新一期。
+    """
+    if not reports.items:
+        return []
+    filed = [(date.fromisoformat(r.filed), r) for r in reports.items]
+    latest = max(d for d, _ in filed)
+    names = cfg["fiscal_periods"]
+    expected: Dict[date, dict] = {}
+    for day, r in filed:
+        guess = day + timedelta(days=364)
+        if (latest - day).days <= 400 and guess > latest + timedelta(days=int(cfg["report_new_after_days"])):
+            expected[guess] = {"date": guess.isoformat(), "label": names.get(r.fiscal_period, r.form),
+                               "basis": f"按去年 {r.filed} 的申报日推算"}
+    grace = today - timedelta(days=int(cfg["report_overdue_grace_days"]))
+    schedule = []
+    for day in sorted(expected):
+        days = (day - today).days
+        if day < grace:
+            status, when = "overdue", "应已发布，本地未收录"
+        elif day < today:
+            status, when = "recent", f"推算日已过 {-days} 天，可能已发布、本地尚未收录"
+        else:
+            status, when = "upcoming", f"估计 · {days_text(days)}"
+        schedule.append({**expected[day], "status": status, "when": when})
+    return schedule
+
+
+def pace_wording(cfg: dict) -> Tuple[str, str, str]:
+    """快慢的说明文字，名称都取自规则表：(有拉力的几种，如“乐观、悲观”；没有拉力的那种；使用限制)。"""
+    pulled = "、".join(p["label"] for p in cfg["paces"] if p["half_life_days"])
+    unpulled = next((p["label"] for p in cfg["paces"] if not p["half_life_days"]), "")
+    return pulled, unpulled, (f"{pulled}的回归速度是假设，还没有历史样本核对" if pulled else "")
+
+
+def pace_note(cfg: dict) -> str:
+    pulled, unpulled, _ = pace_wording(cfg)
+    note = f"{pulled}指差距收回的快慢，不指涨跌：股价高于估值时，回得快就是跌得快。" if pulled else ""
+    return note + "每种快慢都叠加了同样的波动" + (f"，所以“{unpulled}”也有机会碰到" if unpulled else "")
+
+
+def beyond_text(max_days: int) -> str:
+    """超过上限时的写法：满一年按年写。"""
+    return f"{round(max_days / 365)} 年内不到" if max_days >= 365 else f"{max_days} 天内不到"
+
+
+def pace_rows(price: float, anchor: float, vol: float, today: date, cfg: dict) -> List[dict]:
+    """回到中性情景价的快慢：每种快慢下，碰到的机会到各比例（如 50%、75%）的日子；超过上限写“N 年内不到”。
+
+    天数取整到当天结束（向上取整），即“到这一天为止，机会已到这个比例”。
+    """
+    cap, rows = int(cfg["pace_max_days"]), []
+    for pace in cfg["paces"]:
+        points = []
+        for chance in cfg["pace_chances"]:
+            days = math.ceil(days_to_reach(price, anchor, vol, chance, pace["half_life_days"]))
+            if days > cap:
+                points.append({"chance": chance, "days": None, "date": None, "text": beyond_text(cap)})
+            else:
+                day = (today + timedelta(days=days)).isoformat()
+                points.append({"chance": chance, "days": days, "date": day, "text": f"约 {day}（{days_text(days)}）"})
+        rows.append({"label": pace["label"], "assumption": pace["assumption"], "points": points})
+    return rows
+
+
+def pace_sentence(rows: List[dict], target_label: str) -> str:
+    """结论句里的快慢：碰到中性情景价的机会到第一个比例的日子，每种快慢一个。"""
+    first = rows[0]["points"][0]["chance"]
+    return f"碰到{target_label}的机会到 {percent(first, 0)}：" + "，".join(
+        r["label"] + (f"约 {r['points'][0]['date']}" if r["points"][0]["date"] else f" {r['points'][0]['text']}") for r in rows)
+
+
+def recent_report_parts(schedule: List[dict]) -> List[str]:
+    """结论句里推算日刚过、可能已发布的财报（不算今后的验证点，但读者要知道）。"""
+    return [f"{e['label']}推算约在 {e['date']}，可能已发布、本地尚未收录" for e in schedule if e["status"] == "recent"]
+
+
+def valuation_doubts(pack: FactPack, price: float, today: date, schedule: List[dict], cfg: dict) -> List[str]:
+    """估值本身可能不可靠的原因：财报太旧、应已发布的财报没收录、股价远在三种情景区间之外。"""
+    val, doubts = pack.valuation, []
+    period_end = val.period_end or pack.statements.period_end
+    if period_end and (today - date.fromisoformat(period_end[:10])).days > cfg["statement_stale_days"]:
+        doubts.append(f"估值用的是截至 {period_end[:10]} 的财报，距今 {(today - date.fromisoformat(period_end[:10])).days} 天，可能没反映最近的经营变化")
+    for item in (e for e in schedule if e["status"] == "overdue"):
+        doubts.append(f"按往年节奏，{item['label']}约在 {item['date']} 发布，本地财报还没有收录；估值和下面的时间都没反映这份财报")
+    ratio = max(price / val.high, val.low / price)
+    if ratio > cfg["gap_doubt_ratio"]:
+        side = "高于乐观" if price > val.high else "低于保守"
+        doubts.append(f"现价{side}情景价 {ratio:.1f} 倍，差距大到更可能是估值方法或数据不适合这家公司，先核对估值再看时间")
+    return doubts
+
+
+@register("value_convergence")
+def value_convergence(pack: FactPack, rule: ReadingRule, rules: RuleBook) -> Reading:
+    """离中性情景价还差多少、差距从哪来、哪天能验证、各期限内碰到的机会。"""
+    cfg, val = rules.convergence, pack.valuation
+    if val.state is FactState.MISSING or None in (val.low, val.base, val.high):
+        return missing(rule, [val.blocked_reason or "现金流折现估值结果"])
+    if pack.quote.state is FactState.MISSING or pack.quote.price is None:
+        return missing(rule, ["行情"])
+    window = int(cfg["volatility_window"])
+    vol = realized_volatility([b.close for b in pack.bars.bars], window, rules.thresholds["trading_days_per_year"])
+    if vol is None:
+        return missing(rule, [f"至少 {window + 1} 个交易日的日线"])
+    if vol <= 0:
+        return missing(rule, [f"有涨跌的日线（最近 {window} 个交易日收盘价一直没变，算不出波动）"])
+
+    price, today = pack.quote.price, date.fromisoformat(pack.generated_at[:10])
+    gap = val.base / price - 1.0
+    # 先看离现价更近的情景边界，再看中性情景价
+    targets = [("中性情景价", val.base)]
+    if price < val.low:
+        targets.insert(0, ("保守情景价", val.low))
+    elif price > val.high:
+        targets.insert(0, ("乐观情景价", val.high))
+    schedule = report_schedule(pack.reports, today, cfg)
+    horizons = []
+    for days in cfg["horizons_days"]:
+        until = today + timedelta(days=days)
+        chances = [(label, touch_chance(price, target, vol, days)) for label, target in targets]
+        horizons.append({
+            "days": days, "until": until.isoformat(),
+            "chances": [{"label": label, "chance": c, "text": chance_text(c)} for label, c in chances],
+            "checkpoints": [f"{e['label']}（约 {e['date']}）" for e in schedule
+                            if e["status"] == "upcoming" and e["date"] <= until.isoformat()],
+        })
+    doubts = valuation_doubts(pack, price, today, schedule, cfg)
+    paces = pace_rows(price, val.base, vol, today, cfg)
+
+    move = "涨" if gap >= 0 else "跌"
+    parts = [f"现价要{move} {percent(abs(gap))} 才到中性情景价", *recent_report_parts(schedule)]
+    nxt = next((e for e in schedule if e["status"] == "upcoming"), None)
+    if nxt:
+        parts.append(f"下一个验证点是{nxt['label']}，约 {nxt['date']}（{days_text((date.fromisoformat(nxt['date']) - today).days)}）")
+    parts.append(pace_sentence(paces, "中性情景价"))
+    verdict_text = ("估值可信度低（见展开）；" if doubts else "") + "；".join(parts)
+    detail = {"convergence": {
+        "direction": "up" if gap >= 0 else "down", "price": price, "volatility": vol, "volatility_window": window,
+        "targets": [{"label": label, "price": target, "move": target / price - 1.0} for label, target in targets],
+        "cause": val.implied_growth_note, "doubts": doubts, "doubts_title": "估值可信度低，先核对再看时间",
+        "schedule": schedule, "schedule_note": "" if schedule else NO_SCHEDULE_NOTE, "horizons": horizons,
+        "pace_target": {"label": "中性情景价", "price": val.base, "move": gap},
+        "pace_columns": [f"机会到 {percent(c, 0)}" for c in cfg["pace_chances"]], "paces": paces, "pace_note": pace_note(cfg),
+    }}
+    stale = STALE_QUOTE_CAVEAT if pack.quote.state is FactState.STALE else ""
+    return computed(
+        pack, rule, gap, Verdict.NONE, verdict_text, as_of=pack.quote.as_of, detail=detail,
+        caveats=[stale, _bars_caveat(pack), CHANCE_CAVEAT, pace_wording(cfg)[2]],
+        explanation=(f"差距＝中性情景价相对现价还要涨跌多少；碰到的机会＝假设没有任何新消息，股价按最近 {window} 个交易日的"
+                     "涨跌幅度随机波动，期限内至少碰到一次目标价的机会；回到中性情景价的快慢＝在同样的波动之上，"
+                     "假设股价被拉向中性情景价（各种快慢的含义见表），算碰到的机会到各比例的日子；"
+                     "下次财报日按去年同季的申报日推算，公司官宣前都是估计"),
+        inputs=[InputUsed("股价", price, "price", pack.quote.as_of, pack.quote.source),
+                InputUsed("中性情景每股价值", val.base, "price", val.as_of, val.source),
+                InputUsed(f"最近 {window} 个交易日的年化波动率", vol, "pct", pack.bars.as_of, pack.bars.source),
+                InputUsed("历次定期财报申报日", float(len(pack.reports.items)), "docs", None, pack.reports.source)],
+    )

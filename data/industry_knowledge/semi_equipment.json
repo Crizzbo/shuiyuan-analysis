@@ -61,5 +61,25 @@
       "设备质保期保修维护费用计提比例是否与历史实际返修索赔成本匹配",
       "附带回购承诺或无条件退货条款的特殊销售合同穿透"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-14",
+    "fiscal_years": [2025, 2026],
+    "gross_margin": {
+      "verified": false,
+      "sample_n": 5,
+      "basis_zh": "未经财报核对（样本不足）"
+    },
+    "inventory": {
+      "verified": false,
+      "sample_n": 5,
+      "basis_zh": "未经财报核对（样本不足）"
+    },
+    "cogs_ratio": {
+      "verified": false,
+      "basis_zh": "未经财报核对，与毛利率参考区间保持一致"
+    },
+    "hand_set_zh": "加价率、研发资本化上限、大客户集中度红线、债务契约缓冲为经验值，未经财报核对"
   }
 }

@@ -16,7 +16,6 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 import uuid
-from zoneinfo import ZoneInfo
 
 from data_ingestion.core import Archive, encode, project_path
 from finance_tools.events_and_verification.event_radar_collector import EventRadarCollector, RadarDatabaseManager
@@ -33,8 +32,14 @@ from scripts.ingest_data import read, run_plan
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 TOKYO = timezone(timedelta(hours=9))
-NEW_YORK = ZoneInfo("America/New_York")
-MARKET_SESSIONS = {"US": (NEW_YORK, 800, 930), "JP": (TOKYO, 730, 900)}
+NEW_YORK = ExchangeCalendarEngine.get_market_tz("US")
+# 开盘前采集窗口：每个交易日从这一刻（交易所当地时间）起到开盘为止，该市场的日线采集任务到期。
+# 起点是任务排程参数，不是市场时段；窗口的终点就是开盘时刻，它与时区都取自交易所日历。
+DAILY_COLLECT_WINDOW_START = {"US": 800, "JP": 730}
+MARKET_SESSIONS = {
+    market: (ExchangeCalendarEngine.get_market_tz(market), start, ExchangeCalendarEngine.regular_open_clock(market))
+    for market, start in DAILY_COLLECT_WINDOW_START.items()
+}
 # 任务清单只在 config/scheduler_tasks.json 定义一次；下面几个名字是它的几种查法，供调度器各处沿用
 TASK_REGISTRY = load_task_registry()
 TASKS = {task.id: (task.name, task.schedule) for task in TASK_REGISTRY.tasks}

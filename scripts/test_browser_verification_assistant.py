@@ -10,10 +10,12 @@
 7. 异常边界防御 (不存在的事件 ID 处理与容错)。
 """
 
+from contextlib import closing
 from datetime import datetime, timezone
 import json
 from pathlib import Path
 import shutil
+import sqlite3
 import sys
 import unittest
 
@@ -48,7 +50,9 @@ class TestBrowserVerificationAssistant(unittest.TestCase):
         shutil.rmtree(cls.test_dir, ignore_errors=True)
 
     def setUp(self):
-        # 准备基准测试事件
+        # 准备基准测试事件；重复入库不再清掉核验结果，每个用例先清空事件表，免得上个用例的核验留到下一个
+        with closing(sqlite3.connect(self.db_path)) as conn, conn:
+            conn.execute("DELETE FROM radar_events")
         self.now_iso = datetime.now(timezone.utc).isoformat()
 
         # 1. 待核实传闻事件 (P1 级, 来自社交快讯 Tier 4, 触发熔断)

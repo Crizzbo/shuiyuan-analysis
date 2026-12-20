@@ -10,11 +10,11 @@
     "description_zh": "涵盖基础操作系统、数据库、云基础设施、网络安全、企业级 SaaS 订阅软件及生成式 AI 应用软件。"
   },
   "economic_structure": {
-    "typical_cogs_ratio": 0.25,
+    "typical_cogs_ratio": 0.23,
     "typical_markup_ratio": 1.45,
     "capex_intensity": "纯轻资产研发",
     "operating_leverage_exposure": "弱经营杠杆",
-    "typical_gross_margin_range": [0.70, 0.85]
+    "typical_gross_margin_range": [0.71, 0.81]
   },
   "financial_guardrails": {
     "dio_healthy_days": 0.0,
@@ -61,5 +61,28 @@
       "应收账款周转天数 (DSO) 异常拉长，表明为了粉饰营收放宽信用账期让客户延期付款",
       "未开票收入 (Unbilled Receivables) 异常飙升"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-14",
+    "fiscal_years": [2025, 2026],
+    "gross_margin": {
+      "verified": true,
+      "sample_n": 21,
+      "tickers": ["MSFT", "PLTR", "PANW", "CRWD", "SAP", "SHOP", "CRM", "NOW", "FTNT", "NET", "SNOW", "DDOG", "SNPS", "ADBE", "TEAM", "ADSK", "VEEV", "TWLO", "OKTA", "ZS", "MDB"],
+      "median_pct": 76.8,
+      "basis_zh": "同行 21 家 2025~2026 财年年报，毛利率中间一半只有 8 个百分点，两端各放宽，补足到 10 个百分点",
+      "widened_to_min_width": true
+    },
+    "inventory": {
+      "verified": false,
+      "sample_n": 5,
+      "basis_zh": "本行业不设存货周转基准"
+    },
+    "cogs_ratio": {
+      "verified": true,
+      "basis_zh": "同行 21 家 2025~2026 财年年报毛利率中位数换算"
+    },
+    "hand_set_zh": "加价率、研发资本化上限、大客户集中度红线、债务契约缓冲为经验值，未经财报核对"
   }
 }

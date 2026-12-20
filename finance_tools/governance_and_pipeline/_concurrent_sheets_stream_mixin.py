@@ -245,8 +245,9 @@ class _ConcurrentSheetsStreamMixin:
         if cp_path.exists():
             try:
                 return json.loads(cp_path.read_text(encoding="utf-8"))
-            except Exception:
-                pass
+            except (OSError, ValueError) as exc:  # 读坏时不静默换成全新状态，否则下次保存会抹掉历史进度
+                raise RuntimeError(f"断点文件 {cp_path.name} 读不出来（{exc}）；为免覆盖已有进度已停止，"
+                                   "请核对或移走该文件后重跑") from exc
 
         # 默认全新状态
         chunk_files = sorted(list((PROJECT_ROOT / "data" / "universe" / "chunks").glob("chunk_*.json")))
@@ -303,8 +304,8 @@ class _ConcurrentSheetsStreamMixin:
                         "currency": "USD" if mkt == "US" else "JPY",
                     }
                 return universe
-            except Exception:
-                pass
+            except (OSError, ValueError, AttributeError) as exc:  # 分块文件坏了就停下，不改用另一批股票
+                raise ValueError(f"分块文件 {chunk_file.name} 读不出来（{exc}），不改用其他名单") from exc
 
         # 若分块超出 100 (全盘 14,897 标的按 100/批扩展)
         try:
@@ -359,12 +360,14 @@ class _ConcurrentSheetsStreamMixin:
         )
 
         # 更新检查点
+        # 有分片失败的分块不登记完成；下一个待采分块是编号最小的未完成分块（失败的会被重采）
         checkpoint = self.get_stream_chunk_status()
         comp_set = set(checkpoint.get("completed_chunks", []))
-        comp_set.add(chunk_num)
-        checkpoint["completed_chunks"] = sorted(list(comp_set))
+        if result.failed_shards == 0:
+            comp_set.add(chunk_num)
+        checkpoint["completed_chunks"] = sorted(comp_set)
         checkpoint["last_processed_chunk"] = chunk_num
-        checkpoint["next_chunk_to_process"] = max(comp_set) + 1 if comp_set else chunk_num + 1
+        checkpoint["next_chunk_to_process"] = next(n for n in range(1, len(comp_set) + 2) if n not in comp_set)
 
         # 记录分块收据
         chunk_records = checkpoint.setdefault("chunk_records", {})
@@ -373,6 +376,8 @@ class _ConcurrentSheetsStreamMixin:
             "item_count": len(chunk_universe),
             "successful_tickers": result.successful_tickers,
             "failed_tickers": result.failed_tickers,
+            "failed_shards": result.failed_shards,
+            "completed": result.failed_shards == 0,
             "elapsed_seconds": round(result.elapsed_seconds, 2),
             "completed_at": datetime.now(timezone.utc).isoformat(),
             "receipt_file": result.receipt_file,
@@ -572,13 +577,18 @@ class _ConcurrentSheetsStreamMixin:
                     dry_run=dry_run,
                     max_workers=workers,
                 )
-                successful_shards += 1
+                # collect_all 把分片失败记在结果里而不抛出；失败的分片如实计入失败、不登记完成
+                shard_ok = res.failed_shards == 0
+                if shard_ok:
+                    successful_shards += 1
+                    completed_shards.add(shard.shard_id)
+                else:
+                    failed_shards += 1
                 total_tickers_collected += res.successful_tickers
                 total_tickers_failed += res.failed_tickers
                 if res.errors:
                     errors.extend(res.errors)
 
-                completed_shards.add(shard.shard_id)
                 checkpoint["completed_shards"] = sorted(list(completed_shards))
                 checkpoint["last_processed_shard"] = shard.shard_id
                 checkpoint["total_tickers_archived"] = total_tickers_collected
@@ -588,11 +598,13 @@ class _ConcurrentSheetsStreamMixin:
                 summary = {
                     "shard_index": s_idx,
                     "shard_id": shard.shard_id,
-                    "status": "success",
+                    "status": "success" if shard_ok else "failed",
                     "collected": res.successful_tickers,
                     "failed": res.failed_tickers,
                     "elapsed": round(res.elapsed_seconds, 2),
                 }
+                if not shard_ok:
+                    summary["error"] = res.errors[0] if res.errors else "原因未记录"
                 shard_summaries.append(summary)
 
                 if on_progress:

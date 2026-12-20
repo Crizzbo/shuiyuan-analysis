@@ -185,7 +185,8 @@ def pdf_must_be_created_by_current_run(work):
     html.write_text("<html>audit</html>", encoding="utf-8")
     pdf.write_bytes(b"%PDF-1.4\n" + b"older run" * 200)
     # 外部进程报告退出码 0，本次实际没有生成文件。
-    with patch.object(cloud_daily_pipeline.subprocess, "run", return_value=CompletedProcess([], 0)):
+    with patch("scripts.convert_html_to_pdf.subprocess.run", return_value=CompletedProcess([], 0)), \
+            patch("scripts.convert_html_to_pdf.RENDER_TIMEOUT_SECONDS", 0):  # 不等待不会出现的文件
         ok = cloud_daily_pipeline.compile_html_to_pdf(html, pdf, "unused")
     return require(not ok, "渲染器未生成新文件，旧 PDF 仍被记录为本次成功")
 
@@ -223,19 +224,41 @@ def workflow_interpolation(_):
 
 
 
-@check("C02", "cloud", "P1", "scripts/_scheduler_config.py", 'FT-11')
-def workflow_schedule(_):
+@check("C02", "cloud", "P1", "scripts/terminal_scheduler.py", 'FT-11')
+def workflow_schedule(work):
     from datetime import datetime
-    from scripts._scheduler_config import briefing_slots
+    from scripts.terminal_scheduler import TerminalScheduler
 
-    def slots(clock):
-        return dict(briefing_slots(datetime.fromisoformat(clock)))
+    for market, holiday, early, ready, same_hour, retry, later in (
+        ("JP", "2026-11-23T16:30:00+09:00", "2026-12-04T15:59:59+09:00", "2026-12-04T16:00:00+09:00",
+         "2026-12-04T16:45:00+09:00", "2026-12-04T17:00:00+09:00", "2026-12-04T18:00:00+09:00"),
+        ("US", "2026-11-26T17:00:00-05:00", "2026-12-04T16:29:59-05:00", "2026-12-04T16:30:00-05:00",
+         "2026-12-04T16:45:00-05:00", "2026-12-04T17:00:00-05:00", "2026-12-04T18:00:00-05:00"),
+    ):
+        task = f"{market}_CLOSE"
 
-    return require(
-        slots("2026-10-16T06:59:00+09:00") == {}
-        and slots("2026-10-16T07:00:00+09:00") == {"US_BRIEFING": "2026-10-15"}
-        and slots("2026-10-16T16:00:00+09:00") == {"US_BRIEFING": "2026-10-15", "JP_BRIEFING": "2026-10-16"}
-        and "US_BRIEFING" not in slots("2026-11-27T09:00:00+09:00")
-        and "JP_BRIEFING" not in slots("2026-11-23T16:00:00+09:00"),
-        "本地美日收盘日报时段或休市判定不正确",
-    )
+        def unexpected_run(_run):
+            raise AssertionError("调度探针只应入队，不能执行外部收盘作业")
+
+        scheduler = TerminalScheduler(work / market, None, handlers={task: unexpected_run})
+
+        def queued_at(clock):
+            scheduler._enqueue_due(datetime.fromisoformat(clock))
+            with scheduler._connect() as conn:
+                return {row["slot"]: row["status"] for row in conn.execute("SELECT slot,status FROM runs")}
+
+        def finish(slot, status):
+            with scheduler._connect() as conn:
+                conn.execute("UPDATE runs SET status=? WHERE slot=?", (status, slot))
+
+        first = "2026-12-04@2026-12-04T16"
+        second = "2026-12-04@2026-12-04T17"
+        require(queued_at(holiday) == {}, f"{market} 休市日误入队")
+        require(queued_at(early) == {}, f"{market} 收盘等待期误入队")
+        require(queued_at(ready) == {first: "QUEUED"}, f"{market} 收盘等待期结束时缺少真实任务")
+        finish(first, "PARTIAL_SUCCESS")
+        require(queued_at(same_hour) == {first: "PARTIAL_SUCCESS"}, f"{market} 同小时重复入队")
+        require(queued_at(retry) == {first: "PARTIAL_SUCCESS", second: "QUEUED"}, f"{market} 下个整点未重试")
+        finish(second, "SUCCESS")
+        require(queued_at(later) == {first: "PARTIAL_SUCCESS", second: "SUCCESS"}, f"{market} 已成功的交易日仍在重试")
+    return "实际美日收盘任务通过休市、等待期、去重及部分成功后重试核验"

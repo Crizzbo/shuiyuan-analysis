@@ -22,6 +22,7 @@ from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels
 from financial_reporting.valuation_anchor import corridor_anchor
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
+from financial_reporting.prospectus_facts import load_prospectus_summary
 
 from ._common import (
     _safe_read_json,
@@ -221,6 +222,10 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
             "balance_sheet_balanced": nf.is_balanced,
             "metrics": metrics_dict,
         }
+        # 刚上市、还没有年报的公司展示招股书摘要；不进入估值
+        prospectus = None if nf.has_audited_statement else load_prospectus_summary(self.data_dir, clean_ticker)
+        if prospectus:
+            financial_probe.update(prospectus=prospectus, source_filing=prospectus["source_label_zh"])
         if nf.balance_diff is not None:
             financial_probe["balance_sheet_abs_diff"] = nf.balance_diff
         if nf.balance_rel_ratio is not None:
@@ -257,7 +262,13 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
             gw=gw,
         )
 
+        auto_val_res, auto_valuation_issue, valuation_source = self.resolve_display_valuation(
+            clean_ticker, quotes_map=quotes_map, as_of_iso=as_of_iso, market=market
+        )
+        if prospectus:
+            auto_valuation_issue = prospectus["valuation_note_zh"]
         audited_facts_for_ai = {
+            "debt_strain": ((auto_val_res or {}).get("underlying_facts") or {}).get("debt_strain"),
             "revenue": num_rev,
             "gross_profit": num_gp,
             "operating_income": num_ebit,
@@ -303,7 +314,7 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
             floor_v = None
             fair_v = None
             target_v = None
-            if not nf.adr_currency_blocked and market in ("US", "JP") and num_fcf is not None and num_shares is not None and num_fcf > 0 and num_shares > 0:
+            if not nf.adr_currency_blocked and not nf.adr_ratio_unregistered and market in ("US", "JP") and num_fcf is not None and num_shares is not None and num_fcf > 0 and num_shares > 0:
                 net_cash_ps = ((num_cash or 0.0) - (num_debt or 0.0)) / num_shares
                 fcf_ps = num_fcf / num_shares
                 mults = (16.0, 22.0, 28.0) if market == "JP" else (18.0, 25.0, 32.0)
@@ -373,9 +384,6 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
             as_of_iso=as_of_iso,
             gw=gw,
         )
-        auto_val_res, auto_valuation_issue, valuation_source = self.resolve_display_valuation(
-            clean_ticker, quotes_map=quotes_map, as_of_iso=as_of_iso, market=market
-        )
         reverse_dcf_probe, inventory_probe = build_reverse_dcf_and_dio_probes(
             market=market,
             expected_ccy=expected_ccy,
@@ -429,7 +437,11 @@ class TerminalCompanyAnalysisMixin(_CompanyScreenerMixin):
             float(actual_dio_val) if isinstance(actual_dio_val, (int, float)) else None,
             limit=8,
             cost_basis=(nf.normalized_table or {}).get("cost_of_revenue_basis"),
+            revenue_basis=(nf.normalized_table or {}).get("revenue_basis"),
         )
+        # 存货快慢与行业对标同一句结论（按本行业健康线与警戒线），公司页各处不再各说各的
+        if isinstance(inventory_probe, dict) and isinstance(company_vs_industry, dict) and company_vs_industry.get("dio_verdict"):
+            inventory_probe["dio_health"] = company_vs_industry["dio_verdict"]
         display_quote = quote_info or archive_quote_fallback or {
             "ticker": clean_ticker,
             "market": market,

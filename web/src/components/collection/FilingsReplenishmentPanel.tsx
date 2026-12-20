@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../services/api'
 import type { ReplenishmentTaskItem } from '../../types/api'
 import { getErrorMessage, showToast } from '../../utils/toast'
+import { LoadErrorNotice } from '../common'
 
 type ReplenishmentFilter = 'ALL' | 'PENDING' | 'PRIORITIZED' | 'VERIFIED' | 'COMPLETED' | 'IGNORED'
 type MarketFilter = 'ALL' | 'US' | 'JP'
@@ -56,6 +57,7 @@ export function FilingsReplenishmentPanel({
     free_cash_flow: '',
   })
   const [submittingImport, setSubmittingImport] = useState(false)
+  const [listError, setListError] = useState<string | null>(null)
 
   const loadPaged = useCallback(
     async (signal?: AbortSignal) => {
@@ -71,7 +73,9 @@ export function FilingsReplenishmentPanel({
           },
           signal
         )
-        if (!signal?.aborted && res.ok && res.data) {
+        if (signal?.aborted) return
+        setListError(res.ok && res.data ? null : res.error?.message || '请求没有成功')
+        if (res.ok && res.data) {
           setPagedItems(res.data.items as ReplenishmentTaskItem[])
           setTotalItems(res.data.total ?? res.data.items.length)
           setTotalPages(res.data.total_pages ?? 1)
@@ -81,7 +85,7 @@ export function FilingsReplenishmentPanel({
         }
       } catch (err) {
         if (!signal?.aborted) {
-          showToast({ type: 'error', title: '加载补数清单失败', message: getErrorMessage(err) })
+          setListError(getErrorMessage(err))
         }
       } finally {
         if (!signal?.aborted) setLoading(false)
@@ -243,21 +247,21 @@ export function FilingsReplenishmentPanel({
               onChange={(e) => setImportMarket(e.target.value as 'US' | 'JP')}
               className="px-2.5 py-1.5 rounded-lg border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-primary)]"
             >
-              <option value="US">US 美股 (SEC EDGAR)</option>
-              <option value="JP">JP 日股 (EDINET/TDnet)</option>
+              <option value="US">美股（美国证监会披露）</option>
+              <option value="JP">日股（东京证券交易所与金融厅披露）</option>
             </select>
             <input
               type="text"
               value={publishedDate}
               onChange={(e) => setPublishedDate(e.target.value)}
-              placeholder="披露日期 YYYY-MM-DD"
+              placeholder="披露日期，如 2026-03-31"
               className="px-2.5 py-1.5 rounded-lg border border-[var(--border-color)] bg-[var(--surface-color)] font-mono text-[var(--text-primary)]"
             />
             <input
               type="text"
               value={sourceUrl}
               onChange={(e) => setSourceUrl(e.target.value)}
-              placeholder="官方监管 URL"
+              placeholder="官方披露网页地址"
               className="px-2.5 py-1.5 rounded-lg border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-primary)]"
             />
           </div>
@@ -268,7 +272,7 @@ export function FilingsReplenishmentPanel({
                 type="text"
                 value={relativePath}
                 onChange={(e) => setRelativePath(e.target.value)}
-                placeholder="项目内相对路径 (例: data/browser-search/originals/8035.pdf)"
+                placeholder="项目内的文件位置，如 data/browser-search/originals/8035.pdf"
                 className="px-2.5 py-1.5 rounded-lg border border-[var(--border-color)] bg-[var(--surface-color)] font-mono text-[var(--text-primary)]"
               />
               <input
@@ -285,20 +289,20 @@ export function FilingsReplenishmentPanel({
                 type="text"
                 value={fiscalPeriod}
                 onChange={(e) => setFiscalPeriod(e.target.value)}
-                placeholder="财报期如 FY2025"
+                placeholder="财报年度，如 2025 财年"
                 className="px-2 py-1.5 rounded-lg border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-primary)]"
               />
               {(
                 [
-                  ['revenue', '营收 Revenue'],
-                  ['net_income', '净利润 Net Income'],
-                  ['total_assets', '总资产 Assets'],
-                  ['total_liabilities', '总负债 Liabilities'],
-                  ['shareholders_equity', '股东权益 Equity'],
+                  ['revenue', '营业收入'],
+                  ['net_income', '净利润'],
+                  ['total_assets', '总资产'],
+                  ['total_liabilities', '总负债'],
+                  ['shareholders_equity', '股东权益'],
                   ['cash_and_equivalents', '现金及等价物'],
-                  ['total_debt', '有息债务 Total Debt'],
-                  ['operating_cash_flow', '经营现金流 OCF'],
-                  ['free_cash_flow', '自由现金流 FCF'],
+                  ['total_debt', '有息债务'],
+                  ['operating_cash_flow', '经营现金流'],
+                  ['free_cash_flow', '自由现金流'],
                 ] as const
               ).map(([field, label]) => (
                 <input
@@ -314,7 +318,7 @@ export function FilingsReplenishmentPanel({
           )}
 
           <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
-            <span>严格遵循本地相对路径沙箱与 Assets = Liabilities + Equity 刚性平账校验</span>
+            <span>只接受项目内的文件，登记前会核对总资产是否等于总负债加股东权益</span>
             <button
               type="button"
               disabled={submittingImport}
@@ -380,15 +384,21 @@ export function FilingsReplenishmentPanel({
               setSearch(e.target.value)
               setPage(1)
             }}
-            placeholder="搜索代码 / 公司 / CIK..."
+            placeholder="搜索代码、公司或美国证监会编号…"
             className="px-2.5 py-1 text-xs rounded-lg border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-primary)] placeholder-[var(--text-muted)] font-mono focus:outline-none focus:border-sky-500 w-48"
           />
           <span className="text-xs text-[var(--text-muted)] font-mono">
-            共 {totalItems} 条
+            共 {listError && pagedItems.length === 0 ? '—' : totalItems} 条
           </span>
         </div>
       </div>
 
+      <LoadErrorNotice
+        message={listError}
+        subject="补财报清单"
+        hasStaleData={pagedItems.length > 0}
+        onRetry={() => void loadPaged()}
+      />
       <div className="overflow-x-auto rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] shadow-2xs">
         <table className="w-full text-left text-xs border-collapse">
           <thead>
@@ -411,7 +421,7 @@ export function FilingsReplenishmentPanel({
             ) : pagedItems.length === 0 ? (
               <tr>
                 <td colSpan={6} className="py-6 text-center text-[var(--text-muted)] font-sans">
-                  当前筛选条件下暂无待补数记录
+                  {listError ? '补财报清单没有读到，暂时无法显示' : '当前筛选条件下暂无待补数记录'}
                 </td>
               </tr>
             ) : (

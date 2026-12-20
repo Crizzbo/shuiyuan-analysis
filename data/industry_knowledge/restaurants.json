@@ -10,7 +10,7 @@
     "description_zh": "涵盖全球西式快餐、现制咖啡茶饮、连锁披萨外送及大型中式正餐餐饮连锁企业。"
   },
   "economic_structure": {
-    "typical_cogs_ratio": 0.62,
+    "typical_cogs_ratio": 0.75,
     "typical_markup_ratio": 1.18,
     "capex_intensity": "中等偏高",
     "operating_leverage_exposure": "高经营杠杆",
@@ -61,5 +61,25 @@
       "直营门店长期租赁合同使用权资产与租赁负债折现计量的会计处理审慎性",
       "向加盟商销售专用调味包与半成品物料的加价率合理性及关联交易公允性穿透审查"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-14",
+    "fiscal_years": [2025, 2026],
+    "gross_margin": {
+      "verified": false,
+      "sample_n": 3,
+      "basis_zh": "未经财报核对（样本不足）"
+    },
+    "inventory": {
+      "verified": false,
+      "sample_n": 2,
+      "basis_zh": "未经财报核对（样本不足）"
+    },
+    "cogs_ratio": {
+      "verified": false,
+      "basis_zh": "未经财报核对，与毛利率参考区间保持一致"
+    },
+    "hand_set_zh": "加价率、研发资本化上限、大客户集中度红线、债务契约缓冲为经验值，未经财报核对"
   }
 }

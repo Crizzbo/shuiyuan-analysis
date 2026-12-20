@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, Mapping, Tuple
@@ -55,6 +55,90 @@ class RuleBook:
     asset_class_labels: Mapping[str, str]
     labels: Mapping[str, Any]
     financial_industries: Tuple[str, ...] = ()  # 归入这些行业的公司按金融类处理
+    convergence: Mapping[str, Any] = field(default_factory=dict)  # 回到合理价要多久：期限、波动窗口、估值可信度的核对线
+    option_check: Mapping[str, Any] = field(default_factory=dict)  # 核算期权合约：二叉树步数、到期日上限、反推波动的范围
+    event_moves: Mapping[str, Any] = field(default_factory=dict)  # 财报前后的涨跌：平时波动的取样天数、统计最近几次、至少几次
+
+
+CONVERGENCE_NUMBERS = ("volatility_window", "statement_stale_days", "gap_doubt_ratio", "report_new_after_days",
+                       "report_overdue_grace_days", "pace_max_days")
+
+
+def _check_paces(raw: Dict[str, Any]) -> None:
+    """回到中性情景价的快慢：每种都有名称和中文假设；半程天数为正整数、从快到慢排列；
+    为空（市场不认这个估值）最多一种且放最后；机会比例在 0 和 1 之间、从小到大。"""
+    paces = raw.get("paces")
+    if not isinstance(paces, list) or not paces or not all(
+            isinstance(p, dict) and all(isinstance(p.get(k), str) and p.get(k) for k in ("label", "assumption")) for p in paces):
+        raise ValueError("convergence.paces 必须列出至少一种快慢，每种都有 label 与 assumption")
+    halves = [p.get("half_life_days") for p in paces]
+    numbers = [h for h in halves if h is not None]
+    if (not all(isinstance(h, int) and not isinstance(h, bool) and h > 0 for h in numbers) or numbers != sorted(set(numbers))
+            or halves.count(None) > 1 or (None in halves and halves[-1] is not None)):
+        raise ValueError("convergence.paces 的 half_life_days 必须是从快到慢的正整数天数；为空的最多一种且放最后")
+    chances = raw.get("pace_chances")
+    if (not isinstance(chances, list) or not chances or chances != sorted(set(chances))
+            or not all(isinstance(c, (int, float)) and not isinstance(c, bool) and 0 < c < 1 for c in chances)):
+        raise ValueError("convergence.pace_chances 必须是从小到大、在 0 和 1 之间的机会比例")
+
+
+def _parse_convergence(raw: Any) -> Dict[str, Any]:
+    """回到合理价要多久的配置：数值必须为正，期限从短到长，财报期别都有中文名，快慢写法见 _check_paces。"""
+    if not isinstance(raw, dict):
+        raise ValueError("个股分析规则表缺少 convergence")
+    for key in CONVERGENCE_NUMBERS:
+        value = raw.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+            raise ValueError(f"convergence.{key} 缺失或不是正数")
+    horizons = raw.get("horizons_days")
+    if (not isinstance(horizons, list) or not horizons or not all(isinstance(d, int) and d > 0 for d in horizons)
+            or horizons != sorted(set(horizons))):
+        raise ValueError("convergence.horizons_days 必须是从短到长、不重复的正整数天数")
+    periods = raw.get("fiscal_periods")
+    if not isinstance(periods, dict) or not {"Q1", "Q2", "Q3", "FY"} <= set(periods) or not all(isinstance(v, str) and v for v in periods.values()):
+        raise ValueError("convergence.fiscal_periods 必须给出 Q1、Q2、Q3、FY 的中文名")
+    _check_paces(raw)
+    return dict(raw)
+
+
+EVENT_MOVES_NUMBERS = ("baseline_days", "recent_events", "min_events")
+
+
+def _parse_event_moves(raw: Any) -> Dict[str, Any]:
+    """财报前后涨跌的配置：三个数都是正整数，统计的最近次数不少于最少次数。"""
+    if not isinstance(raw, dict):
+        raise ValueError("个股分析规则表缺少 event_moves")
+    for key in EVENT_MOVES_NUMBERS:
+        value = raw.get(key)
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise ValueError(f"event_moves.{key} 缺失或不是正整数")
+    if raw["recent_events"] < raw["min_events"]:
+        raise ValueError("event_moves.recent_events 不能少于 min_events")
+    return dict(raw)
+
+
+OPTION_CHECK_NUMBERS = ("tree_steps", "max_days", "volatility_tolerance", "dividend_stale_days", "dividend_mismatch_ratio",
+                        "dividend_yield_max")
+
+
+def _parse_option_check(raw: Any) -> Dict[str, Any]:
+    """核算期权合约的配置：数值必须为正，二叉树步数在 10 到 500 之间，反推波动的范围从小到大，
+    股息口径差距的倍数大于 1，股息率上限小于 1。"""
+    if not isinstance(raw, dict):
+        raise ValueError("个股分析规则表缺少 option_check")
+    for key in OPTION_CHECK_NUMBERS:
+        value = raw.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+            raise ValueError(f"option_check.{key} 缺失或不是正数")
+    if not isinstance(raw["tree_steps"], int) or not 10 <= raw["tree_steps"] <= 500:
+        raise ValueError("option_check.tree_steps 必须是 10 到 500 之间的整数")
+    bounds = raw.get("volatility_bounds")
+    if (not isinstance(bounds, list) or len(bounds) != 2 or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in bounds)
+            or not 0 < bounds[0] < bounds[1]):
+        raise ValueError("option_check.volatility_bounds 必须是从小到大的两个正数")
+    if raw["dividend_mismatch_ratio"] <= 1 or raw["dividend_yield_max"] >= 1:
+        raise ValueError("option_check.dividend_mismatch_ratio 必须大于 1，dividend_yield_max 必须小于 1")
+    return dict(raw)
 
 
 def parse_rules(raw: Dict[str, Any]) -> RuleBook:
@@ -129,7 +213,9 @@ def parse_rules(raw: Dict[str, Any]) -> RuleBook:
         version=version, groups=groups, readings=tuple(readings), thresholds=dict(thresholds),
         statement_items=dict(raw["statement_items"]), credit_grades=dict(credit_grades),
         trend_checks=dict(raw["trend_checks"]), asset_class_labels=dict(raw["asset_class_labels"]), labels=dict(labels),
-        financial_industries=tuple(financial),
+        financial_industries=tuple(financial), convergence=_parse_convergence(raw.get("convergence")),
+        option_check=_parse_option_check(raw.get("option_check")),
+        event_moves=_parse_event_moves(raw.get("event_moves")),
     )
 
 

@@ -17,7 +17,7 @@ from financial_core.pipeline.information_pipeline_board_engine import MACRO_INDI
 from finance_tools.governance_and_pipeline.company_names import display_name
 from finance_tools.governance_and_pipeline.data_readiness_tracker import is_excluded_quote
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
-from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels
+from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels, quote_data_status
 
 from ._common import (
     JP_CORE_EQUITIES,
@@ -238,6 +238,7 @@ class TerminalQuotesMixin(_QuotesOhlcvMixin, _QuotesMacroMixin):
         collected_items: List[Dict[str, Any]] = []
         success_count = 0
         failed_count = 0
+        labels = load_freshness_labels()  # 行情状态与时效标签同出 config/quote_freshness_labels.json
 
         for ticker in cleaned_tickers:
             market = QuoteFreshnessGateway.market_of_ticker(ticker)
@@ -321,7 +322,7 @@ class TerminalQuotesMixin(_QuotesOhlcvMixin, _QuotesMacroMixin):
                     "staleness_status": verified.session_type,
                     "is_valid": verified.is_valid,
                     "is_fresh_today": verified.is_fresh_today,
-                    "data_status": "FRESH" if verified.session_type == "regular_trading" else "PREVIOUS_CLOSE",
+                    "data_status": quote_data_status(verified.is_valid, verified.session_type, labels),
                     "source_file": verified.source_file,
                     "sha256_hash": verified.sha256_hash,
                     "status": "success",
@@ -349,7 +350,6 @@ class TerminalQuotesMixin(_QuotesOhlcvMixin, _QuotesMacroMixin):
 
         # 时效标签按 config/quote_freshness_labels.json 生成；未入账的行只标状态（核验失败 / 已过期 / 暂无行情），
         # 不附日期：其 timestamp_iso 是本次采集的交易时段时间，不是某笔行情的成交时间
-        labels = load_freshness_labels()
         for item in collected_items:
             item["freshness"] = freshness_label(item.get("data_status"),
                                                 item.get("timestamp_iso") if item.get("is_valid") else None,
@@ -432,7 +432,10 @@ class TerminalQuotesMixin(_QuotesOhlcvMixin, _QuotesMacroMixin):
         from finance_tools.governance_and_pipeline.concurrent_sheets_quote_collector import ConcurrentSheetsQuoteCollector
 
         collector = ConcurrentSheetsQuoteCollector(data_root=self.root / "data")
-        status = collector.get_stream_chunk_status()
+        try:
+            status = collector.get_stream_chunk_status()
+        except RuntimeError as exc:
+            return self.error_envelope("CHECKPOINT_UNREADABLE", str(exc), status_code=500)
         return 200, {
             "status": "success",
             "data": status,
@@ -481,8 +484,12 @@ class TerminalQuotesMixin(_QuotesOhlcvMixin, _QuotesMacroMixin):
             except Exception:
                 pass
 
-        return 200, {
-            "status": "success",
-            "message": f"成功完成 {market} 市场全盘万家标的流式抽取，共处理 {result['successful_shards']}/{result['total_shards']} 个分片，入账 {result['total_tickers_collected']} 条权威报价",
-            "data": result,
-        }
+        done = f"完成 {result['successful_shards']}/{result['total_shards']} 批，保存 {result['total_tickers_collected']} 条报价"
+        if result["failed_shards"]:
+            first = result["errors"][0] if result["errors"] else "原因未记录"
+            return 200, {
+                "status": "partial",
+                "message": f"全市场报价没有全部更新：{done}，{result['failed_shards']} 批失败（{first}）",
+                "data": result,
+            }
+        return 200, {"status": "success", "message": f"全市场报价更新完成：{done}", "data": result}

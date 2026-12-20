@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-14.1",
+  "version": "2026-12-20.3",
   "说明": "知识库业务说法规则，由 financial_reporting/knowledge_presentation.py 读入一次。知识库源文件（knowledge/）里的编号、状态码、版本号、存放位置属于技术信息；这里登记它们各自的业务说法，以及文档里哪些内容算技术信息。页面只显示业务说法，技术信息单独放进“技术信息”。数据里出现这里没有登记的代号时接口直接报错，不拿原代号顶替。分类里标了 technical 的是写给数据维护用的技术资料：不进“全部”，也不参与默认搜索，只在点开该分类时出现。新增资料只需在 documents 里加一行；company_default_metrics 是个股页在所属商业模式的指标不足时补充展示的通用指标（填指标编号）。改动请升级 version。",
   "all_label": "全部",
   "categories": [
@@ -9,6 +9,7 @@
     {"key": "metric", "label": "指标词典"},
     {"key": "macro", "label": "宏观传导"},
     {"key": "company_dossier", "label": "公司档案"},
+    {"key": "market_mechanics", "label": "交易机制与事件"},
     {"key": "data_rules", "label": "数据规范", "technical": true}
   ],
   "documents": [
@@ -22,7 +23,31 @@
     {"id": "fw-radar", "path": "knowledge/framework/radar_causal_mechanisms.md", "category": "methodology", "fallback_title": "突发事件的因果传导"},
     {"id": "macro-cycles", "path": "knowledge/macro/macro_cycles.md", "category": "macro", "fallback_title": "宏观经济与信贷周期研究框架"},
     {"id": "fw-common", "path": "knowledge/framework/common.md", "category": "data_rules", "fallback_title": "共同研究规则"},
-    {"id": "fw-classification", "path": "knowledge/framework/classification.md", "category": "data_rules", "fallback_title": "行业与业务归类规则"}
+    {"id": "fw-classification", "path": "knowledge/framework/classification.md", "category": "data_rules", "fallback_title": "行业与业务归类规则"},
+    {"id": "mm-index-inclusion", "path": "knowledge/market_mechanics/index_inclusion.md", "category": "market_mechanics", "fallback_title": "指数纳入与剔除"},
+    {"id": "mm-russell-reconstitution", "path": "knowledge/market_mechanics/russell_reconstitution.md", "category": "market_mechanics", "fallback_title": "罗素指数重组"},
+    {"id": "mm-month-quarter-end-rebalancing", "path": "knowledge/market_mechanics/month_quarter_end_rebalancing.md", "category": "market_mechanics", "fallback_title": "月末、季末再平衡"},
+    {"id": "mm-japan-index-changes", "path": "knowledge/market_mechanics/japan_index_changes.md", "category": "market_mechanics", "fallback_title": "日本指数调整"},
+    {"id": "mm-ipo-lockup-expiry", "path": "knowledge/market_mechanics/ipo_lockup_expiry.md", "category": "market_mechanics", "fallback_title": "新股限售期解禁"},
+    {"id": "mm-equity-offerings", "path": "knowledge/market_mechanics/equity_offerings.md", "category": "market_mechanics", "fallback_title": "增发、定向配售与可转债发行"},
+    {"id": "mm-share-buybacks", "path": "knowledge/market_mechanics/share_buybacks.md", "category": "market_mechanics", "fallback_title": "公司回购"},
+    {"id": "mm-insider-trading-filings", "path": "knowledge/market_mechanics/insider_trading_filings.md", "category": "market_mechanics", "fallback_title": "内部人买卖申报"},
+    {"id": "mm-post-earnings-drift", "path": "knowledge/market_mechanics/post_earnings_drift.md", "category": "market_mechanics", "fallback_title": "财报公布与财报后漂移"},
+    {"id": "mm-guidance-changes", "path": "knowledge/market_mechanics/guidance_changes.md", "category": "market_mechanics", "fallback_title": "业绩指引上调、下调与预警"},
+    {"id": "mm-quiet-period-initiations", "path": "knowledge/market_mechanics/quiet_period_initiations.md", "category": "market_mechanics", "fallback_title": "新股静默期结束与分析师集中首次覆盖"},
+    {"id": "mm-analyst-rating-changes", "path": "knowledge/market_mechanics/analyst_rating_changes.md", "category": "market_mechanics", "fallback_title": "分析师评级上调、下调与目标价调整"},
+    {"id": "mm-options-expiration", "path": "knowledge/market_mechanics/options_expiration.md", "category": "market_mechanics", "fallback_title": "期权月度到期与季度集中到期"},
+    {"id": "mm-pinning-dealer-hedging", "path": "knowledge/market_mechanics/pinning_dealer_hedging.md", "category": "market_mechanics", "fallback_title": "做市商对冲与到期日“钉住”行权价"},
+    {"id": "mm-earnings-implied-volatility", "path": "knowledge/market_mechanics/earnings_implied_volatility.md", "category": "market_mechanics", "fallback_title": "财报前隐含波动率抬升、财报后回落"},
+    {"id": "mm-short-interest-squeeze", "path": "knowledge/market_mechanics/short_interest_squeeze.md", "category": "market_mechanics", "fallback_title": "卖空比例、借券费用与逼空"},
+    {"id": "mm-stock-splits", "path": "knowledge/market_mechanics/stock_splits.md", "category": "market_mechanics", "fallback_title": "拆股与合股"},
+    {"id": "mm-dividends-ex-date", "path": "knowledge/market_mechanics/dividends_ex_date.md", "category": "market_mechanics", "fallback_title": "分红与除息日"},
+    {"id": "mm-spin-offs", "path": "knowledge/market_mechanics/spin_offs.md", "category": "market_mechanics", "fallback_title": "分拆上市"},
+    {"id": "mm-mergers-acquisitions", "path": "knowledge/market_mechanics/mergers_acquisitions.md", "category": "market_mechanics", "fallback_title": "并购"},
+    {"id": "mm-fomc-meetings", "path": "knowledge/market_mechanics/fomc_meetings.md", "category": "market_mechanics", "fallback_title": "美联储议息会议"},
+    {"id": "mm-cpi-jobs-releases", "path": "knowledge/market_mechanics/cpi_jobs_releases.md", "category": "market_mechanics", "fallback_title": "通胀与就业数据发布日"},
+    {"id": "mm-tax-loss-january-effect", "path": "knowledge/market_mechanics/tax_loss_january_effect.md", "category": "market_mechanics", "fallback_title": "年末税损卖出与一月效应"},
+    {"id": "mm-boj-yen-carry", "path": "knowledge/market_mechanics/boj_yen_carry.md", "category": "market_mechanics", "fallback_title": "日本央行会议与日元套息交易平仓"}
   ],
   "company_default_metrics": ["roe", "fcf", "operating_margin", "net_debt", "inventory_days", "capex_intensity"],
   "labels": {
@@ -76,7 +101,7 @@
     }
   },
   "document_rules": {
-    "说明": "title_code_suffix：标题里括号中的编号；code_annotation：正文里括号中只有一个代号或项目路径的技术标注（能查到名称的编号先换成名称，剩下的才去掉）；header_patterns：文档开头的版本状态行（可捕获 version、status、date）；system_note_prefixes：以这些字样开头的句子是写给系统看的说明；technical_section_headings：标题含这些字样的章节是取数与查证用的指引（到哪份披露文件的哪一节找数、检索词、数据商代码、自动取数模板）。这五类都从业务正文里分出去。",
+    "说明": "title_code_suffix：标题里括号中的编号；code_annotation：正文里括号中只有一个代号或项目路径的技术标注（能查到名称的编号先换成名称，剩下的才去掉）；header_patterns：文档开头的版本状态行（可捕获 version、status、date）；system_note_prefixes：以这些字样开头的句子是写给系统看的说明；technical_section_headings：标题含这些字样的章节是取数与查证用的指引（到哪份披露文件的哪一节找数、检索词、数据商代码、自动取数模板），以及交易机制卡片的原文来源表（英文原题与网址）。这五类都从业务正文里分出去。",
     "title_code_suffix": "\\s*[（(]\\s*[a-z][a-z0-9_]*\\s*[)）]",
     "code_annotation": "\\s*[（(]\\s*(?:`[a-z][A-Za-z0-9_./-]*`|`[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+`|[a-z][a-z0-9]*(?:_[a-z0-9]+)+|(?:knowledge|data|config|schemas)/[\\w./-]*)\\s*[)）]",
     "header_patterns": [
@@ -84,6 +109,6 @@
       "^版本[:：]\\s*V?(?P<version>[0-9.]+)[^|]*\\|\\s*更新时间[:：]\\s*(?P<date>[0-9]{4}-[0-9]{2}-[0-9]{2})"
     ],
     "system_note_prefixes": ["本文档为", "本文件为", "本矩阵供"],
-    "technical_section_headings": ["官方监管情报精准搜索关键字", "AI 浏览器"]
+    "technical_section_headings": ["官方监管情报精准搜索关键字", "AI 浏览器", "原文来源"]
   }
 }

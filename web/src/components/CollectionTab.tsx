@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type {
   BatchQuoteCollectedItem,
+  BatchQuotesResponseData,
   CollectionOverviewData,
   MarketArchiveItem,
   MarketReconciliationMap,
@@ -16,11 +17,19 @@ import { getErrorMessage, showToast } from '../utils/toast'
 import { TaskBoard } from './collection/TaskBoard'
 import { DataInventoryOverview } from './collection/DataInventoryOverview'
 import { TaskChainCard } from './collection/TaskChainCard'
-import { BatchQuotesWorkbench, type BatchQuotesResultState } from './collection/BatchQuotesWorkbench'
+import { BatchQuotesWorkbench } from './collection/BatchQuotesWorkbench'
 import { KlineCalibrationPanel } from './collection/KlineCalibrationPanel'
 import { FilingsReplenishmentPanel } from './collection/FilingsReplenishmentPanel'
-import { DatabaseIcon, LayersIcon, ZapIcon } from './common'
+import { ConfirmDialog, DatabaseIcon, LayersIcon, LoadErrorNotice, PageHeader, ZapIcon } from './common'
 import { formatNumber } from '../utils/format'
+
+const REPLENISHMENT_STATUS_ZH: Record<string, string> = {
+  PENDING: '待补充',
+  PRIORITIZED: '高优先补数',
+  VERIFIED: '已核验',
+  COMPLETED: '已补齐',
+  IGNORED: '已忽略',
+}
 
 interface CollectionTabProps {
   refreshKey?: number
@@ -48,8 +57,9 @@ export function CollectionTab({
 
   const [batchTickersInput, setBatchTickersInput] = useState('')
   const [runningBatchCollect, setRunningBatchCollect] = useState(false)
-  const [batchProgress, setBatchProgress] = useState<number | null>(null)
-  const [batchResult, setBatchResult] = useState<BatchQuotesResultState | null>(null)
+  // 输入框为空时点主按钮会采集整个名单，先弹确认框
+  const [confirmFullRun, setConfirmFullRun] = useState(false)
+  const [batchResult, setBatchResult] = useState<BatchQuotesResponseData | null>(null)
   const [quoteFilter, setQuoteFilter] = useState<'ALL' | 'US' | 'JP' | 'UP_ONLY'>('ALL')
 
   const [streamStatus, setStreamStatus] = useState<StreamChunkStatusData | null>(null)
@@ -58,6 +68,7 @@ export function CollectionTab({
   const [selectedFullUniverseMarket, setSelectedFullUniverseMarket] = useState<'ALL' | 'US' | 'JP'>('ALL')
 
   const [replenishmentItems, setReplenishmentItems] = useState<ReplenishmentTaskItem[]>([])
+  const [collectionError, setCollectionError] = useState<string | null>(null)
   const [updatingReplenishmentTicker, setUpdatingReplenishmentTicker] = useState<string | null>(null)
 
   const usUniverseCount = reconciliation?.us?.universe_count ?? overview?.data_type_inventory?.universe?.us_count ?? 0
@@ -88,6 +99,16 @@ export function CollectionTab({
       if (streamRes.ok && streamRes.data?.data) {
         setStreamStatus(streamRes.data.data)
       }
+      // 哪一块没读到就如实说出来，避免页面把读取失败当成“0 条”展示
+      const failedParts = [
+        [ovRes, '采集概况'],
+        [schedRes, '后台任务'],
+        [archRes, '行情存档'],
+        [streamRes, '分批更新进度'],
+      ]
+        .filter(([res]) => !(res as { ok: boolean }).ok)
+        .map(([, label]) => label as string)
+      setCollectionError(failedParts.length ? `${failedParts.join('、')}没有读到` : null)
     },
     []
   )
@@ -104,7 +125,7 @@ export function CollectionTab({
         if (!signal?.aborted) applyCollectionBundle(bundle)
       } catch (err) {
         if (!signal?.aborted) {
-          showToast({ type: 'error', title: '加载采集中心失败', message: getErrorMessage(err) })
+          setCollectionError(getErrorMessage(err))
         }
       }
     },
@@ -124,7 +145,7 @@ export function CollectionTab({
       })
       .catch((err) => {
         if (!controller.signal.aborted) {
-          showToast({ type: 'error', title: '加载采集中心失败', message: getErrorMessage(err) })
+          setCollectionError(getErrorMessage(err))
         }
       })
     return () => controller.abort()
@@ -158,90 +179,70 @@ export function CollectionTab({
   const handleFullUniverseCollect = async (market: 'ALL' | 'US' | 'JP' = selectedFullUniverseMarket) => {
     setRunningBatchCollect(true)
     setRunningFullUniverse(true)
-    setBatchProgress(15)
     const totUni = formatNumber(usUniverseCount + jpUniverseCount)
     const mktName =
       market === 'ALL'
-        ? `美日全量 (${totUni} 家)`
+        ? `美日全部 ${totUni} 只`
         : market === 'US'
-        ? `美股全量 (${formatNumber(usUniverseCount)} 家)`
-        : `日股全量 (${formatNumber(jpUniverseCount)} 家)`
+        ? `美股全部 ${formatNumber(usUniverseCount)} 只`
+        : `日股全部 ${formatNumber(jpUniverseCount)} 只`
     showToast({
       type: 'info',
-      title: `默认一键跑完全盘: ${mktName}`,
-      message: '正在分批切片（每表 50 只）并流式并发入账，边渲染边存证...',
+      title: `开始更新整个市场的报价：${mktName}`,
+      message: '正在按每批 50 只分批更新报价，每批完成就保存…',
     })
-    const timer = window.setInterval(() => {
-      setBatchProgress((prev) => (prev === null || prev >= 90 ? prev : prev + 15))
-    }, 400)
+    // 后台整批跑完才返回，没有逐批进度可读，页面只显示“进行中”，不按时间编造百分比
     try {
       const res = await api.streamCollectFullUniverse(market, 50, undefined, false)
-      window.clearInterval(timer)
-      setBatchProgress(100)
       if (res.ok && res.data?.data) {
+        // 全市场结果只走后端返回的这一份（含完成时间与失败批次），不再改装成“批量更新结果”、拿浏览器时钟当保存时间
         const streamData = res.data.data
         setStreamResult(streamData)
-        setBatchResult({
-          total_requested: streamData.total_universe_tickers || streamData.total_tickers_collected,
-          total_collected: streamData.total_tickers_collected,
-          success_count: streamData.total_tickers_collected,
-          failed_count: streamData.total_tickers_failed || 0,
-          collected_at: new Date().toISOString(),
-          market_session_note: `全盘流式覆盖完成: 处理 ${streamData.successful_shards}/${streamData.total_shards} 分片，入账 ${streamData.total_tickers_collected} 只标的`,
-          items: [],
-        })
-        const doneMsg = `已入账 ${formatNumber(streamData.total_tickers_collected)} 条报价`
+        const partial = streamData.failed_shards > 0
         showToast({
-          type: 'success',
-          title: '全盘万家标的抽取成功',
-          message: res.data.message || doneMsg,
+          type: partial ? 'warning' : 'success',
+          title: partial ? '全市场报价没有全部更新' : '全市场报价更新完成',
+          message: res.data.message,
         })
         void loadData()
         onCollectionComplete?.()
       } else {
         showToast({
           type: 'error',
-          title: '全盘抽取未完全成功',
-          message: res.error?.message || '全盘抽取过程中遇到错误',
+          title: '全市场报价没有全部更新',
+          message: res.error?.message || '可以再点一次重新更新',
         })
       }
     } catch (err) {
-      window.clearInterval(timer)
-      showToast({ type: 'error', title: '全盘抽取请求异常', message: getErrorMessage(err) })
+      showToast({ type: 'error', title: '全市场报价更新没有完成', message: getErrorMessage(err) })
     } finally {
-      window.setTimeout(() => {
-        setRunningBatchCollect(false)
-        setRunningFullUniverse(false)
-        setBatchProgress(null)
-      }, 500)
+      setRunningBatchCollect(false)
+      setRunningFullUniverse(false)
     }
   }
 
+  const closeFullRunConfirm = useCallback(() => setConfirmFullRun(false), [])
+
   const handleBatchCollect = async () => {
     if (parsedTickerList.length === 0) {
-      await handleFullUniverseCollect(selectedFullUniverseMarket)
+      // 没填代码 = 采集整个名单，耗时长，先让用户确认
+      setConfirmFullRun(true)
       return
     }
     setRunningBatchCollect(true)
-    setBatchProgress(15)
     showToast({
       type: 'info',
       title: `启动指定行情报价同步 (${parsedTickerList.length} 只标的)`,
-      message: '正在通过 Google Sheets 并发调度引擎拉取最新报价并执行时效验真...',
+      message: '正在拉取最新报价，并核对报价是否过期…',
     })
-    const timer = window.setInterval(() => {
-      setBatchProgress((prev) => (prev === null || prev >= 85 ? prev : prev + 25))
-    }, 200)
     try {
       const res = await api.batchCollectQuotes(parsedTickerList, true)
-      window.clearInterval(timer)
-      setBatchProgress(100)
       if (res.ok && res.data) {
         setBatchResult(res.data)
         showToast({
           type: 'success',
-          title: `批量行情同步完成 (成功 ${res.data.success_count}/${res.data.total_requested})`,
-          message: `时效状态: ${res.data.market_session_note || '已安全落盘'}`,
+          title: `报价更新完成（成功 ${res.data.success_count} / ${res.data.total_requested} 只）`,
+          message: `时效状态: ${res.data.market_session_note || '未提供'}`,
         })
         void loadData()
         onCollectionComplete?.()
@@ -249,13 +250,9 @@ export function CollectionTab({
         showToast({ type: 'error', title: '批量采集失败', message: res.error?.message || '服务端异常' })
       }
     } catch (err) {
-      window.clearInterval(timer)
       showToast({ type: 'error', title: '采集网络异常', message: getErrorMessage(err) })
     } finally {
-      window.setTimeout(() => {
-        setRunningBatchCollect(false)
-        setBatchProgress(null)
-      }, 300)
+      setRunningBatchCollect(false)
     }
   }
 
@@ -297,7 +294,7 @@ export function CollectionTab({
         showToast({
           type: 'success',
           title: `任务已提交: ${task.name || task.id}${cleanTicker ? ` (${cleanTicker})` : ''}`,
-          message: `正在后台队列执行 (Run ID: ${res.data?.run_id?.slice(0, 8) || 'QUEUED'})`,
+          message: '已排入后台，完成后这里会自动刷新。',
         })
         window.setTimeout(() => void loadData(), 1500)
       } else {
@@ -331,7 +328,7 @@ export function CollectionTab({
     try {
       const res = await api.updateCollectionStatus({ target: 'replenishment', ticker, status: newStatus, market })
       if (res.ok) {
-        showToast({ type: 'success', title: `状态更新成功: ${ticker}`, message: `财报补数状态已更新为: ${newStatus}` })
+        showToast({ type: 'success', title: `状态更新成功: ${ticker}`, message: `财报补数状态已更新为：${REPLENISHMENT_STATUS_ZH[newStatus] ?? '已更新'}` })
         setReplenishmentItems((prev) =>
           prev.map((item) => (item.ticker === ticker ? { ...item, status: newStatus as ReplenishmentTaskItem['status'] } : item))
         )
@@ -410,37 +407,56 @@ export function CollectionTab({
 
   const tasks = schedulerInfo?.tasks || []
 
+  const fullRunCount =
+    selectedFullUniverseMarket === 'ALL'
+      ? usUniverseCount + jpUniverseCount
+      : selectedFullUniverseMarket === 'US'
+        ? usUniverseCount
+        : jpUniverseCount
+  const fullRunScope = { ALL: '美股和日股', US: '美股', JP: '日股' }[selectedFullUniverseMarket]
+  const fullRunMessage = `没有填写股票代码，将采集${fullRunScope}的整个名单${
+    fullRunCount > 0 ? `，约 ${formatNumber(fullRunCount)} 家` : '（名单家数还没有读到）'
+  }，每批 50 只分批更新报价，耗时较长。确定开始吗？只想更新几只股票的话，请先在输入框里填写代码。`
+
   return (
     <div className="p-4 md:p-6 max-w-[1600px] mx-auto space-y-6">
-      <div className="ice-panel rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-xl font-black text-[var(--text-primary)] tracking-tight flex items-center gap-2">
-              <span className="p-1.5 rounded-lg bg-sky-100/80 dark:bg-sky-900/50 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-sky-500/30">
-                <DatabaseIcon className="w-5 h-5" />
-              </span>
-              采集中心
-            </h1>
-          </div>
-          <p className="text-xs text-[var(--text-secondary)]">
-            行情、日线、官方财报、利率与消息的采集现状，以及各项后台任务的排程与执行记录。
-          </p>
-        </div>
-
-        {/* 调度现状取自调度接口的真实状态，与首页任务条用同一句话 */}
-        <div className="flex flex-wrap items-center gap-2.5 text-[13px]">
-          <span className="text-[var(--text-secondary)]">{schedulerSummary(schedulerInfo)}</span>
-          <button
-            type="button"
-            disabled={togglingAutomatic || !schedulerInfo?.automatic_available}
-            title={schedulerInfo && !schedulerInfo.automatic_available ? '本服务以只手动执行的方式启动，不能打开自动调度' : undefined}
-            onClick={() => void handleToggleAutomatic()}
-            className="px-3 py-1.5 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] hover:border-sky-400 text-[var(--text-secondary)] text-[13px] font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-          >
-            {schedulerInfo?.automatic_enabled ? '关闭自动调度' : '打开自动调度'}
-          </button>
-        </div>
-      </div>
+      <ConfirmDialog
+        open={confirmFullRun}
+        title="采集整个名单？"
+        message={fullRunMessage}
+        confirmLabel="开始采集整个名单"
+        onCancel={closeFullRunConfirm}
+        onConfirm={() => {
+          setConfirmFullRun(false)
+          void handleFullUniverseCollect(selectedFullUniverseMarket)
+        }}
+      />
+      <LoadErrorNotice
+        message={collectionError}
+        subject="采集中心"
+        hasStaleData={overview !== null}
+        onRetry={() => void loadData()}
+      />
+      <PageHeader
+        icon={<DatabaseIcon />}
+        title="采集中心"
+        description="行情、日线、官方财报、利率与消息的采集现状，以及各项后台任务的排程与执行记录。"
+        actions={
+          /* 调度现状取自调度接口的真实状态，与首页任务条用同一句话 */
+          <>
+            <span className="text-xs text-[var(--text-secondary)]">{schedulerSummary(schedulerInfo)}</span>
+            <button
+              type="button"
+              disabled={togglingAutomatic || !schedulerInfo?.automatic_available}
+              title={schedulerInfo && !schedulerInfo.automatic_available ? '本服务以只手动执行的方式启动，不能打开自动调度' : undefined}
+              onClick={() => void handleToggleAutomatic()}
+              className="px-3 py-1.5 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] hover:border-sky-400 text-[var(--text-secondary)] text-xs font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            >
+              {schedulerInfo?.automatic_enabled ? '关闭自动调度' : '打开自动调度'}
+            </button>
+          </>
+        }
+      />
 
       <TaskChainCard info={schedulerInfo} onChanged={() => void loadData()} onNavigateToLogsRun={onNavigateToLogsRun} />
 
@@ -464,7 +480,7 @@ export function CollectionTab({
               }`}
             >
               <ZapIcon className="w-3.5 h-3.5" />
-              <span>批量行情同步工作台</span>
+              <span>批量更新报价</span>
             </button>
 
             <button
@@ -477,7 +493,7 @@ export function CollectionTab({
               }`}
             >
               <LayersIcon className="w-3.5 h-3.5" />
-              <span>日线时序自动保鲜</span>
+              <span>日线补齐</span>
               {reconciliation?.us && (
                 <span className={`text-xs px-1.5 py-0.2 rounded-full font-mono ${
                   operationTab === 'reconciliation'
@@ -499,7 +515,7 @@ export function CollectionTab({
               }`}
             >
               <DatabaseIcon className="w-3.5 h-3.5" />
-              <span>待补充权威财报清单</span>
+              <span>待补官方财报</span>
               <span className={`text-xs px-1.5 py-0.2 rounded-full font-mono ${
                 operationTab === 'filings_queue'
                   ? 'bg-white/20 text-white'
@@ -511,9 +527,9 @@ export function CollectionTab({
           </div>
 
           <div className="text-xs text-[var(--text-muted)] font-mono">
-            {operationTab === 'quotes' && '数据分类: 实时行情与收盘报价'}
-            {operationTab === 'reconciliation' && '数据分类: 核心投研池自动保鲜 + 全盘背景 250 日 OHLCV 归档'}
-            {operationTab === 'filings_queue' && '数据分类: SEC EDGAR / TDnet 官方权威财报原档'}
+            {operationTab === 'quotes' && '数据分类：实时行情与收盘报价'}
+            {operationTab === 'reconciliation' && '数据分类：重点研究股票自动更新，全市场近 250 个交易日日线归档'}
+            {operationTab === 'filings_queue' && '数据分类：美国证监会与东京证券交易所的官方财报原文'}
           </div>
         </div>
 
@@ -526,7 +542,6 @@ export function CollectionTab({
             selectedMarket={selectedFullUniverseMarket}
             runningBatchCollect={runningBatchCollect}
             runningFullUniverse={runningFullUniverse}
-            batchProgress={batchProgress}
             batchResult={batchResult}
             filteredQuotes={filteredCollectedQuotes}
             quoteFilter={quoteFilter}

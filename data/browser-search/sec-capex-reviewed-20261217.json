@@ -1,0 +1,498 @@
+{
+  "schema_version": "1.0.0",
+  "observed_at": "2026-12-17T09:20:00Z",
+  "archive_kind": "manual_browser_visible_excerpt",
+  "说明": "AI 浏览器打开 SEC 官方 40-F 附件 99.3 合并现金流量表，逐行抄录可见数字。金属流公司把买合同的付款和折耗都记在自定义科目里，SEC 汇总数据取不到。role 为 capex_part 的数相加作资本开支，depreciation 作折旧；采集时须与同期 cfo_check 的经营现金流一致才用。",
+  "sources": [
+    {
+      "cik": "0001323404",
+      "ticker": "WPM",
+      "company_name": "Wheaton Precious Metals Corp.",
+      "form": "40-F",
+      "accession": "0001193125-26-134908",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/1323404/000119312526134908/d56281dex993.htm",
+      "locator": "2025 财年，年报附件 99.3「Consolidated Statements of Cash Flows」，2025 列，单位千美元",
+      "excerpts": [
+        "Consolidated Statements of Cash Flows | (US dollars in thousands) | Year Ended December 31, 2025",
+        "Cash generated from operating activities | $ 1,904,981",
+        "Depreciation and depletion | 305,167",
+        "Mineral stream interests | (1,341,369)"
+      ],
+      "observations": [
+        {
+          "component": "operating_cash_flow",
+          "role": "cfo_check",
+          "name_zh": "经营活动现金流量净额",
+          "limitation_zh": "用来核对与 SEC 汇总数据同口径同期间",
+          "raw_unit": "USD thousands",
+          "unit": "USD",
+          "raw_value": "1,904,981",
+          "value": "1904981000",
+          "conversion": "x1000",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "period_type": "annual",
+          "scope": "consolidated",
+          "excerpt_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "component": "depreciation_and_depletion",
+          "role": "depreciation",
+          "name_zh": "折旧与折耗",
+          "limitation_zh": "公司自定义科目，SEC 汇总数据里只有办公设备折旧",
+          "raw_unit": "USD thousands",
+          "unit": "USD",
+          "raw_value": "305,167",
+          "value": "305167000",
+          "conversion": "x1000",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "period_type": "annual",
+          "scope": "consolidated",
+          "excerpt_indices": [
+            0,
+            2
+          ]
+        },
+        {
+          "component": "mineral_stream_interests",
+          "role": "capex_part",
+          "name_zh": "金属流与权益金合同投入",
+          "limitation_zh": "买入金属流、权益金合同的付款，是这类公司的资本开支；不扣处置与退款收入",
+          "raw_unit": "USD thousands",
+          "unit": "USD",
+          "raw_value": "(1,341,369)",
+          "value": "1341369000",
+          "conversion": "x1000",
+          "period_start": "2025-01-01",
+          "period_end": "2025-12-31",
+          "period_type": "annual",
+          "scope": "consolidated",
+          "excerpt_indices": [
+            0,
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "cik": "0001323404",
+      "ticker": "WPM",
+      "company_name": "Wheaton Precious Metals Corp.",
+      "form": "40-F",
+      "accession": "0001193125-25-068900",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/1323404/000119312525068900/d893628dex993.htm",
+      "locator": "2024 财年，年报附件 99.3「Consolidated Statements of Cash Flows」，2024 列，单位千美元",
+      "excerpts": [
+        "Consolidated Statements of Cash Flows | (US dollars in thousands) | Year Ended December 31, 2024",
+        "Cash generated from operating activities | $ 1,027,581",
+        "Depreciation and depletion | 248,303",
+        "Mineral stream interests | (628,234)",
+        "Mineral royalty interest | (26,981)"
+      ],
+      "observations": [
+        {
+          "component": "operating_cash_flow",
+          "role": "cfo_check",
+          "name_zh": "经营活动现金流量净额",
+          "limitation_zh": "用来核对与 SEC 汇总数据同口径同期间",
+          "raw_unit": "USD thousands",
+          "unit": "USD",
+          "raw_value": "1,027,581",
+          "value": "1027581000",
+          "conversion": "x1000",
+          "period_start": "2024-01-01",
+          "period_end": "2024-12-31",
+          "period_type": "annual",
+          "scope": "consolidated",
+          "excerpt_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "component": "depreciation_and_depletion",
+          "role": "depreciation",
+          "name_zh": "折旧与折耗",
+          "limitation_zh": "公司自定义科目，SEC 汇总数据里只有办公设备折旧",
+          "raw_unit": "USD thousands",
+          "unit": "USD",
+          "raw_value": "248,303",
+          "value": "248303000",
+          "conversion": "x1000",
+          "period_start": "2024-01-01",
+          "period_end": "2024-12-31",
+          "period_type": "annual",
+          "scope": "consolidated",
+          "excerpt_indices": [
+            0,
+            2
+          ]
+        },
+        {
+          "component": "mineral_stream_interests",
+          "role": "capex_part",
+          "name_zh": "金属流与权益金合同投入",
+          "limitation_zh": "买入金属流、权益金合同的付款，是这类公司的资本开支；不扣处置与退款收入",
+          "raw_unit": "USD thousands",
+          "unit": "USD",
+          "raw_value": "(628,234)",
+          "value": "628234000",
+          "conversion": "x1000",
+          "period_start": "2024-01-01",
+          "period_end": "2024-12-31",
+          "period_type": "annual",
+          "scope": "consolidated",
+          "excerpt_indices": [
+            0,
+            3
+          ]
+        },
+        {
+          "component": "mineral_royalty_interest",
+          "role": "capex_part",
+          "name_zh": "金属流与权益金合同投入",
+          "limitation_zh": "买入金属流、权益金合同的付款，是这类公司的资本开支；不扣处置与退款收入",
+          "raw_unit": "USD thousands",
+          "unit": "USD",
+          "raw_value": "(26,981)",
+          "value": "26981000",
+          "conversion": "x1000",
+          "period_start": "2024-01-01",
+          "period_end": "2024-12-31",
+          "period_type": "annual",
+          "scope": "consolidated",
+          "excerpt_indices": [
+            0,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "cik": "0001323404",
+      "ticker": "WPM",
+      "company_name": "Wheaton Precious Metals Corp.",
+      "form": "40-F",
+      "accession": "0001193125-25-068900",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/1323404/000119312525068900/d893628dex993.htm",
+      "locator": "2023 财年，年报附件 99.3「Consolidated Statements of Cash Flows」，2023 列，单位千美元",
+      "excerpts": [
+        "Consolidated Statements of Cash Flows | (US dollars in thousands) | Year Ended December 31, 2023",
+        "Cash generated from operating activities | $ 750,809",
+        "Depreciation and depletion | 215,926",
+        "Mineral stream interests | (663,528)",
+        "Early deposit mineral stream interests | (1,000)",
+        "Mineral royalty interest | (6,833)"
+      ],
+      "observations": [
+        {
+          "component": "operating_cash_flow",
+          "role": "cfo_check",
+          "name_zh": "经营活动现金流量净额",
+          "limitation_zh": "用来核对与 SEC 汇总数据同口径同期间",
+          "raw_unit": "USD thousands",
+          "unit": "USD",
+          "raw_value": "750,809",
+          "value": "750809000",
+          "conversion": "x1000",
+          "period_start": "2023-01-01",
+          "period_end": "2023-12-31",
+          "period_type": "annual",
+          "scope": "consolidated",
+          "excerpt_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "component": "depreciation_and_depletion",
+          "role": "depreciation",
+          "name_zh": "折旧与折耗",
+          "limitation_zh": "公司自定义科目，SEC 汇总数据里只有办公设备折旧",
+          "raw_unit": "USD thousands",
+          "unit": "USD",
+          "raw_value": "215,926",
+          "value": "215926000",
+          "conversion": "x1000",
+          "period_start": "2023-01-01",
+          "period_end": "2023-12-31",
+          "period_type": "annual",
+          "scope": "consolidated",
+          "excerpt_indices": [
+            0,
+            2
+          ]
+        },
+        {
+          "component": "mineral_stream_interests",
+          "role": "capex_part",
+          "name_zh": "金属流与权益金合同投入",
+          "limitation_zh": "买入金属流、权益金合同的付款，是这类公司的资本开支；不扣处置与退款收入",
+          "raw_unit": "USD thousands",
+          "unit": "USD",
+          "raw_value": "(663,528)",
+          "value": "663528000",
+          "conversion": "x1000",
+          "period_start": "2023-01-01",
+          "period_end": "2023-12-31",
+          "period_type": "annual",
+          "scope": "consolidated",
+          "excerpt_indices": [
+            0,
+            3
+          ]
+        },
+        {
+          "component": "early_deposit_mineral_stream_interests",
+          "role": "capex_part",
+          "name_zh": "金属流与权益金合同投入",
+          "limitation_zh": "买入金属流、权益金合同的付款，是这类公司的资本开支；不扣处置与退款收入",
+          "raw_unit": "USD thousands",
+          "unit": "USD",
+          "raw_value": "(1,000)",
+          "value": "1000000",
+          "conversion": "x1000",
+          "period_start": "2023-01-01",
+          "period_end": "2023-12-31",
+          "period_type": "annual",
+          "scope": "consolidated",
+          "excerpt_indices": [
+            0,
+            4
+          ]
+        },
+        {
+          "component": "mineral_royalty_interest",
+          "role": "capex_part",
+          "name_zh": "金属流与权益金合同投入",
+          "limitation_zh": "买入金属流、权益金合同的付款，是这类公司的资本开支；不扣处置与退款收入",
+          "raw_unit": "USD thousands",
+          "unit": "USD",
+          "raw_value": "(6,833)",
+          "value": "6833000",
+          "conversion": "x1000",
+          "period_start": "2023-01-01",
+          "period_end": "2023-12-31",
+          "period_type": "annual",
+          "scope": "consolidated",
+          "excerpt_indices": [
+            0,
+            5
+          ]
+        }
+      ]
+    },
+    {
+      "cik": "0001323404",
+      "ticker": "WPM",
+      "company_name": "Wheaton Precious Metals Corp.",
+      "form": "40-F",
+      "accession": "0001193125-23-088220",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/1323404/000119312523088220/d261928dex993.htm",
+      "locator": "2022 财年，年报附件 99.3「Consolidated Statements of Cash Flows」，2022 列，单位千美元",
+      "excerpts": [
+        "Consolidated Statements of Cash Flows | (US dollars in thousands) | Year Ended December 31, 2022",
+        "Cash generated from operating activities | $ 743,424",
+        "Depreciation and depletion | 233,539",
+        "Mineral stream interests | (151,929)",
+        "Early deposit mineral stream interests | (1,500)"
+      ],
+      "observations": [
+        {
+          "component": "operating_cash_flow",
+          "role": "cfo_check",
+          "name_zh": "经营活动现金流量净额",
+          "limitation_zh": "用来核对与 SEC 汇总数据同口径同期间",
+          "raw_unit": "USD thousands",
+          "unit": "USD",
+          "raw_value": "743,424",
+          "value": "743424000",
+          "conversion": "x1000",
+          "period_start": "2022-01-01",
+          "period_end": "2022-12-31",
+          "period_type": "annual",
+          "scope": "consolidated",
+          "excerpt_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "component": "depreciation_and_depletion",
+          "role": "depreciation",
+          "name_zh": "折旧与折耗",
+          "limitation_zh": "公司自定义科目，SEC 汇总数据里只有办公设备折旧",
+          "raw_unit": "USD thousands",
+          "unit": "USD",
+          "raw_value": "233,539",
+          "value": "233539000",
+          "conversion": "x1000",
+          "period_start": "2022-01-01",
+          "period_end": "2022-12-31",
+          "period_type": "annual",
+          "scope": "consolidated",
+          "excerpt_indices": [
+            0,
+            2
+          ]
+        },
+        {
+          "component": "mineral_stream_interests",
+          "role": "capex_part",
+          "name_zh": "金属流与权益金合同投入",
+          "limitation_zh": "买入金属流、权益金合同的付款，是这类公司的资本开支；不扣处置与退款收入",
+          "raw_unit": "USD thousands",
+          "unit": "USD",
+          "raw_value": "(151,929)",
+          "value": "151929000",
+          "conversion": "x1000",
+          "period_start": "2022-01-01",
+          "period_end": "2022-12-31",
+          "period_type": "annual",
+          "scope": "consolidated",
+          "excerpt_indices": [
+            0,
+            3
+          ]
+        },
+        {
+          "component": "early_deposit_mineral_stream_interests",
+          "role": "capex_part",
+          "name_zh": "金属流与权益金合同投入",
+          "limitation_zh": "买入金属流、权益金合同的付款，是这类公司的资本开支；不扣处置与退款收入",
+          "raw_unit": "USD thousands",
+          "unit": "USD",
+          "raw_value": "(1,500)",
+          "value": "1500000",
+          "conversion": "x1000",
+          "period_start": "2022-01-01",
+          "period_end": "2022-12-31",
+          "period_type": "annual",
+          "scope": "consolidated",
+          "excerpt_indices": [
+            0,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "cik": "0001323404",
+      "ticker": "WPM",
+      "company_name": "Wheaton Precious Metals Corp.",
+      "form": "40-F",
+      "accession": "0001193125-23-088220",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/1323404/000119312523088220/d261928dex993.htm",
+      "locator": "2021 财年，年报附件 99.3「Consolidated Statements of Cash Flows」，2021 列，单位千美元",
+      "excerpts": [
+        "Consolidated Statements of Cash Flows | (US dollars in thousands) | Year Ended December 31, 2021",
+        "Cash generated from operating activities | $ 845,145",
+        "Depreciation and depletion | 256,685",
+        "Mineral stream interests | (520,891)",
+        "Early deposit mineral stream interests | (1,500)",
+        "Mineral royalty interest | (3,571)"
+      ],
+      "observations": [
+        {
+          "component": "operating_cash_flow",
+          "role": "cfo_check",
+          "name_zh": "经营活动现金流量净额",
+          "limitation_zh": "用来核对与 SEC 汇总数据同口径同期间",
+          "raw_unit": "USD thousands",
+          "unit": "USD",
+          "raw_value": "845,145",
+          "value": "845145000",
+          "conversion": "x1000",
+          "period_start": "2021-01-01",
+          "period_end": "2021-12-31",
+          "period_type": "annual",
+          "scope": "consolidated",
+          "excerpt_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "component": "depreciation_and_depletion",
+          "role": "depreciation",
+          "name_zh": "折旧与折耗",
+          "limitation_zh": "公司自定义科目，SEC 汇总数据里只有办公设备折旧",
+          "raw_unit": "USD thousands",
+          "unit": "USD",
+          "raw_value": "256,685",
+          "value": "256685000",
+          "conversion": "x1000",
+          "period_start": "2021-01-01",
+          "period_end": "2021-12-31",
+          "period_type": "annual",
+          "scope": "consolidated",
+          "excerpt_indices": [
+            0,
+            2
+          ]
+        },
+        {
+          "component": "mineral_stream_interests",
+          "role": "capex_part",
+          "name_zh": "金属流与权益金合同投入",
+          "limitation_zh": "买入金属流、权益金合同的付款，是这类公司的资本开支；不扣处置与退款收入",
+          "raw_unit": "USD thousands",
+          "unit": "USD",
+          "raw_value": "(520,891)",
+          "value": "520891000",
+          "conversion": "x1000",
+          "period_start": "2021-01-01",
+          "period_end": "2021-12-31",
+          "period_type": "annual",
+          "scope": "consolidated",
+          "excerpt_indices": [
+            0,
+            3
+          ]
+        },
+        {
+          "component": "early_deposit_mineral_stream_interests",
+          "role": "capex_part",
+          "name_zh": "金属流与权益金合同投入",
+          "limitation_zh": "买入金属流、权益金合同的付款，是这类公司的资本开支；不扣处置与退款收入",
+          "raw_unit": "USD thousands",
+          "unit": "USD",
+          "raw_value": "(1,500)",
+          "value": "1500000",
+          "conversion": "x1000",
+          "period_start": "2021-01-01",
+          "period_end": "2021-12-31",
+          "period_type": "annual",
+          "scope": "consolidated",
+          "excerpt_indices": [
+            0,
+            4
+          ]
+        },
+        {
+          "component": "mineral_royalty_interest",
+          "role": "capex_part",
+          "name_zh": "金属流与权益金合同投入",
+          "limitation_zh": "买入金属流、权益金合同的付款，是这类公司的资本开支；不扣处置与退款收入",
+          "raw_unit": "USD thousands",
+          "unit": "USD",
+          "raw_value": "(3,571)",
+          "value": "3571000",
+          "conversion": "x1000",
+          "period_start": "2021-01-01",
+          "period_end": "2021-12-31",
+          "period_type": "annual",
+          "scope": "consolidated",
+          "excerpt_indices": [
+            0,
+            5
+          ]
+        }
+      ]
+    }
+  ]
+}

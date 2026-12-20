@@ -86,6 +86,10 @@ REPLENISHMENT_UNIVERSE: Dict[str, Dict[str, Any]] = {
     "^N225": {"category": "macro_sentiment", "market": "JP", "currency": "JPY"},
     "DXY": {"category": "macro_sentiment", "market": "US", "currency": "USD"},
     "USDJPY": {"category": "macro_sentiment", "market": "JP", "currency": "JPY"},
+    # 境外公司财报换算用汇率（config/adr_ratio_registry.json 登记的币种）
+    "USDCAD": {"category": "macro_sentiment", "market": "US", "currency": "CAD"},
+    "EURUSD": {"category": "macro_sentiment", "market": "US", "currency": "USD"},
+    "USDCHF": {"category": "macro_sentiment", "market": "US", "currency": "CHF"},
     "^TNX": {"category": "macro_sentiment", "market": "US", "currency": "USD"},
 }
 

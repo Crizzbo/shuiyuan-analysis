@@ -80,13 +80,17 @@ def install_isolation(workspace):
     sys.addaudithook(guard)
 
 
-def prediction():
+def prediction(work):
     from financial_core.engines.retrospective_review_engine import HistoricalPredictionSnapshot
+
+    card = {"ticker": "AUDIT"}
+    add_briefing_quote(work, card, 100, "2026-10-16T20:00:00Z")
     return HistoricalPredictionSnapshot(
         prediction_id="AUDIT-1", prediction_date="2026-10-16", market="US",
-        ticker="AUDIT", company_name="测试样本", baseline_price=100, rating="Hold",
+        ticker="AUDIT", company_name="测试样本", baseline_price=100, rating="HOLD",
         safe_entry_trigger=85, pessimistic_floor=75, pessimistic_event="事件 A",
         neutral_fair_value=105, optimistic_target=130, optimistic_event="事件 B", tactical_action="观察",
+        baseline_source=card["quote_source_path"],
     )
 
 

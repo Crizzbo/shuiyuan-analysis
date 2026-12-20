@@ -1,6 +1,6 @@
 import type { CompanyAnalysisData } from '../../types/api'
 import { EventCard } from '../common'
-import { formatPct, changeToneClass } from '../../utils/format'
+import { FLAT_TONE_BADGE, formatPct, changeToneClass } from '../../utils/format'
 
 interface EventImpactStreamCardProps {
   eventsAnalysis: CompanyAnalysisData['events_analysis']
@@ -24,13 +24,15 @@ export function EventImpactStreamCard({
         </div>
         <div className="flex items-center gap-2">
           <span className="text-xs font-mono px-2.5 py-0.5 rounded bg-sky-50/90 dark:bg-slate-800/90 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-slate-700">
-            已匹配 {eventsAnalysis?.matched_count ?? eventsAnalysis?.total_events_count ?? 0} 篇权威事件
+            已匹配 {eventsAnalysis?.matched_count ?? eventsAnalysis?.total_events_count ?? 0} 条相关消息
           </span>
           {eventsAnalysis?.sotp_impact?.estimated_enterprise_value_delta_pct !== undefined && (
             <span className={`text-xs font-mono font-bold px-2.5 py-0.5 rounded border ${
-              eventsAnalysis.sotp_impact.estimated_enterprise_value_delta_pct >= 0
+              eventsAnalysis.sotp_impact.estimated_enterprise_value_delta_pct > 0
                 ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/35'
-                : 'bg-blue-50 dark:bg-sky-950/50 text-blue-700 dark:text-sky-300 border-blue-200 dark:border-sky-500/35'
+                : eventsAnalysis.sotp_impact.estimated_enterprise_value_delta_pct < 0
+                  ? 'bg-blue-50 dark:bg-sky-950/50 text-blue-700 dark:text-sky-300 border-blue-200 dark:border-sky-500/35'
+                  : FLAT_TONE_BADGE
             }`}>
               企业价值预估变动: {eventsAnalysis.sotp_impact.estimated_enterprise_value_delta_pct > 0 ? '+' : ''}
               {formatPct(eventsAnalysis.sotp_impact.estimated_enterprise_value_delta_pct, { digits: 2 })}
@@ -81,7 +83,7 @@ export function EventImpactStreamCard({
               <EventCard
                 key={evt.event_id}
                 id={evt.event_id}
-                title={evt.title}
+                title={evt.display_title || evt.title}
                 severity={evt.severity}
                 category={evt.category_zh}
                 verification_status={evt.verification_status}
@@ -97,7 +99,7 @@ export function EventImpactStreamCard({
         </div>
       ) : (
         <div className="p-6 text-center text-xs text-[var(--text-muted)] bg-[var(--bg-card)] rounded-xl border border-[var(--border-color)]">
-          未检测到针对当前标的的重大突发舆情或隔离事件，宏观与产业链传导保持平稳。
+          消息库里没有提到这家公司的消息。
         </div>
       )}
     </div>

@@ -27,16 +27,16 @@ export function Pagination({
   if (compact) {
     return (
       <div className="flex items-center justify-between gap-2 px-3 py-2 text-xs border-t border-sky-200/70 dark:border-sky-800/60 bg-[var(--surface-color)] select-none">
-        <span className="text-[var(--text-muted)] font-mono">
+        <span className="text-[var(--text-muted)] font-mono min-w-0">
           {totalItems !== undefined ? `共 ${formatNumber(totalItems)} ${itemName} · ` : ''}
           {safeCurrentPage} / {safeTotalPages} 页
         </span>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             disabled={safeCurrentPage <= 1}
             onClick={() => onPageChange(safeCurrentPage - 1)}
-            className="px-2.5 py-1 rounded-lg border border-sky-200/80 dark:border-sky-800/70 bg-[var(--bg-card)] text-[var(--text-primary)] hover:border-sky-400 hover:text-sky-700 dark:hover:text-sky-300 disabled:opacity-40 disabled:hover:border-[var(--border-color)] disabled:hover:text-[var(--text-primary)] cursor-pointer disabled:cursor-not-allowed transition-all"
+            className="whitespace-nowrap px-2.5 py-1 rounded-lg border border-sky-200/80 dark:border-sky-800/70 bg-[var(--bg-card)] text-[var(--text-primary)] hover:border-sky-400 hover:text-sky-700 dark:hover:text-sky-300 disabled:opacity-40 disabled:hover:border-[var(--border-color)] disabled:hover:text-[var(--text-primary)] cursor-pointer disabled:cursor-not-allowed transition-all"
           >
             上一页
           </button>
@@ -44,7 +44,7 @@ export function Pagination({
             type="button"
             disabled={safeCurrentPage >= safeTotalPages}
             onClick={() => onPageChange(safeCurrentPage + 1)}
-            className="px-2.5 py-1 rounded-lg border border-sky-200/80 dark:border-sky-800/70 bg-[var(--bg-card)] text-[var(--text-primary)] hover:border-sky-400 hover:text-sky-700 dark:hover:text-sky-300 disabled:opacity-40 disabled:hover:border-[var(--border-color)] disabled:hover:text-[var(--text-primary)] cursor-pointer disabled:cursor-not-allowed transition-all"
+            className="whitespace-nowrap px-2.5 py-1 rounded-lg border border-sky-200/80 dark:border-sky-800/70 bg-[var(--bg-card)] text-[var(--text-primary)] hover:border-sky-400 hover:text-sky-700 dark:hover:text-sky-300 disabled:opacity-40 disabled:hover:border-[var(--border-color)] disabled:hover:text-[var(--text-primary)] cursor-pointer disabled:cursor-not-allowed transition-all"
           >
             下一页
           </button>

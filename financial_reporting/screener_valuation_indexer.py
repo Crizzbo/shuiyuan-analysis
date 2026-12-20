@@ -135,6 +135,7 @@ def _extract_index_record(
             "filing_verified": is_official_filing(uf.get("filing_provenance")),
             "period": uf.get("period_end"),
             "currency": vd.get("currency"),
+            "debt_strain": uf.get("debt_strain"),
         }
         ai = AIEngineAdapter.get_analysis(
             ticker=tk,
@@ -165,6 +166,7 @@ def _extract_index_record(
             "fair_value": round(float(fair_val), 2) if isinstance(fair_val, (int, float)) and math.isfinite(fair_val) else None,
             "margin_of_safety_pct": round(float(mos), 1) if isinstance(mos, (int, float)) and math.isfinite(mos) else None,
             "valuation_model": vd.get("valuation_model"),
+            "debt_strain": uf.get("debt_strain"),
             "ev_to_ebit": mults.get("ev_to_ebit"),
             "ev_to_sales": mults.get("ev_to_sales"),
             "ev_to_fcf": mults.get("ev_to_fcf"),
@@ -202,6 +204,7 @@ def _extract_index_record(
         "fair_value": None,
         "margin_of_safety_pct": None,
         "valuation_model": None,
+        "debt_strain": None,
         "ev_to_ebit": None,
         "ev_to_sales": None,
         "ev_to_fcf": None,

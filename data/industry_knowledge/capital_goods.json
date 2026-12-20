@@ -10,15 +10,15 @@
     "description_zh": "涵盖工业高档数控母机、多关节工业机器人、大型工程机械装备、智能物流成套系统及自动化产线控制企业。"
   },
   "economic_structure": {
-    "typical_cogs_ratio": 0.65,
+    "typical_cogs_ratio": 0.63,
     "typical_markup_ratio": 1.16,
     "capex_intensity": "中等偏高",
     "operating_leverage_exposure": "高经营杠杆",
-    "typical_gross_margin_range": [0.22, 0.40]
+    "typical_gross_margin_range": [0.31, 0.41]
   },
   "financial_guardrails": {
-    "dio_healthy_days": 80.0,
-    "dio_warning_days": 140.0,
+    "dio_healthy_days": 95.0,
+    "dio_warning_days": 141.0,
     "rd_capitalization_max_allowed": 0.05,
     "top_customer_concentration_redline": 0.30,
     "debt_covenant_buffer_minimum_ratio": 0.20
@@ -61,5 +61,29 @@
       "长期应收款信用减值准备计提是否真实充分反映终端客户的分期逾期违约风险",
       "下游经销商是否存在非正常的渠道压库与厂商承诺保价回购协议"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-14",
+    "fiscal_years": [2025, 2026],
+    "gross_margin": {
+      "verified": true,
+      "sample_n": 23,
+      "tickers": ["CAT", "GEV", "ETN", "PH", "VRT", "EMR", "MMM", "BE", "ITW", "CMI", "HON", "URI", "GWW", "FAST", "PCAR", "AME", "ROK", "WAB", "FERG", "IR", "DOV", "SYM", "HUBB"],
+      "median_pct": 36.9,
+      "basis_zh": "同行 23 家 2025~2026 财年年报，毛利率中间一半只有 8 个百分点，两端各放宽，补足到 10 个百分点",
+      "widened_to_min_width": true
+    },
+    "inventory": {
+      "verified": true,
+      "sample_n": 22,
+      "tickers": ["CAT", "GEV", "ETN", "PH", "VRT", "EMR", "MMM", "BE", "ITW", "CMI", "HON", "URI", "GWW", "FAST", "AME", "ROK", "WAB", "FERG", "IR", "DOV", "SYM", "HUBB"],
+      "basis_zh": "同行 22 家 2025~2026 财年年报，健康线取中位数，警戒线取最慢的十分之一"
+    },
+    "cogs_ratio": {
+      "verified": true,
+      "basis_zh": "同行 23 家 2025~2026 财年年报毛利率中位数换算"
+    },
+    "hand_set_zh": "加价率、研发资本化上限、大客户集中度红线、债务契约缓冲为经验值，未经财报核对"
   }
 }

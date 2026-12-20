@@ -12,9 +12,12 @@ from __future__ import annotations
 import re
 from dataclasses import replace
 from datetime import date, datetime, timezone
+from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
-from financial_core.engines.company_facts_normalizer import NormalizedCompanyFacts, build_normalized_company_facts
+from financial_core.engines.company_facts_normalizer import (
+    NormalizedCompanyFacts, build_normalized_company_facts, registered_us_split_terms,
+)
 from financial_core.engines.event_radar.source_registry import load_registry
 from financial_core.engines.industry_taxonomy_bridge import IndustryTaxonomyBridge
 from financial_core.engines.knowledge_repository import KnowledgeRepository
@@ -22,13 +25,16 @@ from financial_core.engines.multi_asset_screening_engine import AssetClassClassi
 from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway
 from financial_core.engines.valuation_params import is_official_filing
 from financial_core.stock_analysis import (
-    BalanceSnapshot, Bar, BarsFact, EventItem, EventsFact, FactPack, FactState, Identity, IndustryRef, QuoteFact, RateFact,
-    RuleBook, StatementGrade, StatementsFact, ValuationFact,
+    BalanceSnapshot, Bar, BarsFact, DividendFact, EventItem, EventsFact, FactPack, FactState, Identity, IndustryRef, QuoteFact,
+    RateFact, ReportFiling, ReportsFact, RuleBook, StatementGrade, StatementsFact, ValuationFact, calendar_fact, load_calendar,
+    release_fact,
 )
+from financial_core.stock_analysis.readings import report_schedule
 from finance_tools.governance_and_pipeline.company_names import company_identity
 from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
+from financial_reporting.event_presentation import sec_display_title
 from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels
-from financial_reporting.terminal_mixins._common import _safe_read_json, resolve_verified_archive_quote_fallback
+from financial_reporting.terminal_mixins._common import _safe_read_json, resolve_verified_archive_quote_fallback, sec_ticker_cik
 from financial_reporting.valuation_anchor import corridor_anchor
 
 UNMAPPED_INDUSTRIES = ("general", "general_corporate")
@@ -40,6 +46,7 @@ STATEMENT_FIELDS = {
     "free_cash_flow": "free_cash_flow", "total_assets": "total_assets", "stockholders_equity": "stockholders_equity",
     "cash": "cash", "total_debt": "total_debt", "short_term_debt": "short_term_debt", "long_term_debt": "long_term_debt",
     "inventory": "inventory", "diluted_shares": "diluted_shares", "depreciation": "depreciation",
+    "short_term_investments": "short_term_investments",
 }
 
 
@@ -52,6 +59,7 @@ def _industry(ticker: str) -> IndustryRef:
     return IndustryRef(
         mapped=True, industry_id=record.industry_id, name=record.industry_name_zh, sector_name=record.sector_name_zh,
         gross_margin_range=(float(profile.typical_gross_margin_range[0]), float(profile.typical_gross_margin_range[1])),
+        gross_margin_not_applicable_reason=IndustryTaxonomyBridge.gross_margin_not_applicable_reason(record.industry_id),
         inventory_healthy_days=float(profile.dio_healthy_days), inventory_warning_days=float(profile.dio_warning_days),
         customer_concentration_redline=float(profile.top_customer_concentration_redline),
         rd_capitalization_max=float(profile.rd_capitalization_max_allowed),
@@ -91,10 +99,44 @@ def _bars(svc: Any, ticker: str, quote: QuoteFact, rules: RuleBook) -> BarsFact:
         ratio = quote.price / last.close
         if not rules.thresholds["bars_quote_ratio_min"] <= ratio <= rules.thresholds["bars_quote_ratio_max"]:
             return BarsFact(state=FactState.MISSING, as_of=last.date, source="日线与行情价格量级不一致，已停用")
-    return BarsFact(state=FactState.STALE if stale else FactState.AVAILABLE, bars=bars, as_of=last.date, source="日线归档")
+    split = registered_us_split_terms(ticker)
+    return BarsFact(state=FactState.STALE if stale else FactState.AVAILABLE, bars=bars, as_of=last.date, source="日线归档",
+                    splits=(split[1],) if split else ())
+
+
+_HISTORY_DIRS = (("history", "dynamic_universe", "normalized"), ("history", "strategy_execution_inputs"))  # 多年日线归档的两个位置
+
+
+def _history(data_dir: Path, ticker: str) -> BarsFact:
+    """多年日线归档（公开历史行情的本地留存，收盘价已按拆股调整）里最长的一份；只用于统计历次财报前后的涨跌。
+    归档里记录的拆股生效日一并带上，统计时跳过跨这些日子的涨跌。"""
+    name = f"{ticker}_bars.json"
+    fixed, runs = data_dir.joinpath(*_HISTORY_DIRS[0]) / name, data_dir.joinpath(*_HISTORY_DIRS[1])
+    paths = [fixed] + (sorted(runs.glob(f"*/normalized/{name}")) if runs.is_dir() else [])
+    best: Optional[Dict[str, Any]] = None
+    for path in paths:
+        payload = _safe_read_json(path, None) if path.is_file() else None
+        rows = (payload or {}).get("bars") if isinstance(payload, dict) else None
+        if rows and (best is None or len(rows) > len(best["bars"])):
+            best = payload
+    if best is None:
+        return BarsFact(state=FactState.MISSING)
+    bars = tuple(Bar(str(r["date"])[:10], float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"]),
+                     float(r.get("volume") or 0.0)) for r in best["bars"])
+    splits = tuple(str(x["date"])[:10] for x in best.get("splits") or () if x.get("date"))
+    return BarsFact(state=FactState.AVAILABLE, bars=bars, as_of=bars[-1].date, splits=splits,
+                    source=f"多年日线归档（{bars[0].date} 至 {bars[-1].date}）")
 
 
 _FILING_NUMBER = re.compile(r"\s*\(accn:\s*([^)]+)\)")  # 官方归档来源里的文件编号
+_SEC_FORM = re.compile(r"SEC EDGAR\s+(10-K|10-Q|20-F|40-F|6-K)")  # 官方归档来源里的表格名
+_SEC_FORM_ZH = {"10-K": "年报", "10-Q": "季报", "20-F": "年报", "40-F": "年报", "6-K": "临时报告"}
+
+
+def _filing_source(raw: str) -> str:
+    """官方归档来源的页面说法：美国证监会 + 表格名 + 中文类别，文件编号保留在括号里。"""
+    text = _SEC_FORM.sub(lambda m: f"美国证监会 {m.group(1)} {_SEC_FORM_ZH[m.group(1)]}", raw or "")
+    return _FILING_NUMBER.sub(r"（文件编号 \1）", text)
 _RATE_ORIGIN = re.compile(r"^[\d.]+%（(.+?)(?: · [\d-]+)?）$")  # 利率来源文字里只留出处
 
 
@@ -109,7 +151,7 @@ def _statements(nf: NormalizedCompanyFacts, official: bool) -> StatementsFact:
     prior = {key[:-6]: value for key, value in extra.items() if key.endswith("_prior")}
     return StatementsFact(
         state=FactState.AVAILABLE, grade=StatementGrade.OFFICIAL if official else StatementGrade.UNVERIFIED,
-        period_end=nf.period_end or None, source=_FILING_NUMBER.sub(r"（文件编号 \1）", nf.source_filing or ""),
+        period_end=nf.period_end or None, source=_filing_source(nf.source_filing or ""),
         balanced=nf.is_balanced, current=current, prior=prior,
         debt_basis=str(nf.normalized_table.get("total_debt_basis") or ""),
         note="" if official else "人工整理稿，未与官方原件核对",
@@ -124,11 +166,12 @@ def _latest_balance(ttm_table: Optional[Dict[str, Any]], normalize: Any) -> Opti
     nf = normalize(ttm_table)
     if nf.adr_currency_blocked or not nf.period_end:
         return None
-    picked = {"cash": nf.cash if "cash" in taken else None, "diluted_shares": nf.diluted_shares if "shares" in taken else None}
+    picked = {"cash": nf.cash if "cash" in taken else None, "diluted_shares": nf.diluted_shares if "shares" in taken else None,
+              "short_term_investments": nf.short_term_investments if "short_term_investments" in taken else None}
     if "total_debt" in taken:
         picked.update(total_debt=nf.total_debt, short_term_debt=nf.short_term_debt, long_term_debt=nf.long_term_debt)
     return BalanceSnapshot(
-        period_end=nf.period_end, source=_FILING_NUMBER.sub(r"（文件编号 \1）", str(ttm_table.get("quarter_source") or "")),
+        period_end=nf.period_end, source=_filing_source(str(ttm_table.get("quarter_source") or "")),
         items={key: float(value) for key, value in picked.items() if value is not None},
         debt_basis=str(nf.normalized_table.get("total_debt_basis") or "") if "total_debt" in taken else "",
     )
@@ -142,7 +185,7 @@ def _events(svc: Any, ticker: str, name: str, rules: RuleBook) -> EventsFact:
     for e in rows:
         counts[e["source_kind_zh"]] = counts.get(e["source_kind_zh"], 0) + 1
     items = tuple(EventItem(
-        event_id=str(e.get("event_id") or ""), title=str(e.get("title") or ""), published_date=str(e.get("published_date") or ""),
+        event_id=str(e.get("event_id") or ""), title=sec_display_title(str(e.get("title") or "")), published_date=str(e.get("published_date") or ""),
         source_name=str(e["source_publisher"]), source_kind=str(e["source_kind_zh"]),
         importance=str(e.get("severity_zh") or ""), verification=str(e.get("verification_status_zh") or ""),
         url=str(e.get("url") or "") if str(e.get("url") or "").startswith(("https://", "http://")) else "",
@@ -178,6 +221,77 @@ def _valuation(svc: Any, ticker: str, market: str, quotes_map: Dict[str, Any], a
         price=corridor.get("current_price"), free_cash_flow=facts.get("free_cash_flow"), net_debt=facts.get("net_debt"),
         shares=facts.get("diluted_shares"), enterprise_value=anchor["enterprise_value_m"], equity_value=anchor["equity_value_m"],
     )
+
+
+PERIODIC_FORMS = ("10-Q", "10-K", "20-F", "40-F")  # 定期财报；修订版（/A）与临时报告不算
+# 每股股息只读美国公司季报、年报（10-Q、10-K）里以美元计的记录；境外公司存托凭证的股息口径与股价不一定对得上，不读
+DIVIDEND_FORMS = ("10-Q", "10-K")
+DIVIDEND_CONCEPTS = ("CommonStockDividendsPerShareDeclared", "CommonStockDividendsPerShareCashPaid")  # 同一期间两者都有时取“宣派”
+QUARTER_PERIOD_DAYS = (75, 120)  # 一个季度的期间长度（日历日；含 16 周的长季度）
+ANNUAL_PERIOD_DAYS = (330, 380)  # 一个完整财年的期间长度（日历日）
+_FILINGS_CACHE: Dict[Tuple[str, int], Tuple[ReportsFact, DividendFact]] = {}
+
+
+def _dividend_fact(gaap: Dict[str, Any], ticker: str, source: str) -> DividendFact:
+    """最近一个季度与最近一个完整财年的每股股息。
+
+    同一期间取最近一次申报的数字——公司拆股后，新财报会把往期数字改成拆股后口径；
+    登记过的拆股（与估值股数共用一份登记表）在这次申报之后才生效的，按比例换成拆股后口径。
+    """
+    latest: Dict[Tuple[str, str], Tuple[str, float]] = {}
+    for name in DIVIDEND_CONCEPTS:
+        for r in ((gaap.get(name) or {}).get("units") or {}).get("USD/shares") or ():
+            val = r.get("val")
+            if r.get("form") not in DIVIDEND_FORMS or not (r.get("start") and r.get("end") and r.get("filed")) \
+                    or isinstance(val, bool) or not isinstance(val, (int, float)):
+                continue
+            period = (r["start"], r["end"])
+            if period not in latest or r["filed"] > latest[period][0]:
+                latest[period] = (r["filed"], float(val))
+    split = registered_us_split_terms(ticker)
+
+    def newest(days: Tuple[int, int]) -> Tuple[Optional[str], Optional[float], str]:
+        rows = [(end, filed, val) for (start, end), (filed, val) in latest.items()
+                if days[0] <= (date.fromisoformat(end) - date.fromisoformat(start)).days <= days[1]]
+        if not rows:
+            return None, None, ""
+        end, filed, val = max(rows)
+        if split and filed < split[1]:
+            return end, val / split[0], f"{split[1]} 起 {split[0]:g} 拆 1，拆股前申报的每股股息已按比例换成拆股后口径"
+        return end, val, ""
+
+    quarter_end, quarter, quarter_note = newest(QUARTER_PERIOD_DAYS)
+    year_end, year, year_note = newest(ANNUAL_PERIOD_DAYS)
+    if quarter is None and year is None:
+        return DividendFact(FactState.MISSING, source=source)
+    return DividendFact(FactState.AVAILABLE, quarter_per_share=quarter, quarter_end=quarter_end, year_per_share=year,
+                        year_end=year_end, split_note=quarter_note or year_note, source=source)
+
+
+def _filing_facts(data_dir: Path, ticker: str) -> Tuple[ReportsFact, DividendFact]:
+    """官方财报底账里的两样东西：历次定期财报的申报日（各科目申报记录去重后的申报日、表格、财年期别），
+    以及最近一季与最近一个完整财年的每股股息。按文件修改时间缓存。"""
+    cik = sec_ticker_cik(data_dir).get(ticker)
+    path = data_dir / "official_filings" / "sec" / f"CIK{cik:010d}.json" if cik is not None else None
+    try:
+        key = (str(path), path.stat().st_mtime_ns) if path else None
+    except OSError:
+        key = None
+    if key is None:
+        return ReportsFact(FactState.MISSING), DividendFact(FactState.MISSING)
+    if key not in _FILINGS_CACHE:
+        facts = (_safe_read_json(path, {}) or {}).get("facts") or {}
+        seen = set()
+        for namespace in facts.values():
+            for concept in namespace.values():
+                for rows in (concept.get("units") or {}).values():
+                    seen.update((r["filed"], r["form"], r["fp"]) for r in rows
+                                if r.get("form") in PERIODIC_FORMS and r.get("filed") and r.get("fp"))
+        items = tuple(ReportFiling(filed, form, period) for filed, form, period in sorted(seen))
+        source = f"美国证监会官方财报底账（CIK {cik}）"
+        _FILINGS_CACHE[key] = (ReportsFact(FactState.AVAILABLE if items else FactState.MISSING, items, source),
+                               _dividend_fact(facts.get("us-gaap") or {}, ticker, source))
+    return _FILINGS_CACHE[key]
 
 
 def build_fact_pack(svc: Any, ticker: str, rules: RuleBook) -> FactPack:
@@ -219,7 +333,7 @@ def build_fact_pack(svc: Any, ticker: str, rules: RuleBook) -> FactPack:
     if statements.grade is StatementGrade.OFFICIAL:
         statements = replace(statements, latest=_latest_balance((dossier or {}).get("trailing_twelve_months_table"), normalize))
 
-    rate, rate_day, rate_source = svc._resolve_risk_free_baseline(market, quotes_map=quotes_map, as_of_iso=as_of_iso)
+    rate, rate_day, rate_source = svc._resolve_risk_free_baseline(market, quotes_map=quotes_map)
     risk_free = RateFact(value=rate, as_of=rate_day or None, source=_RATE_ORIGIN.sub(r"\1", rate_source or ""))
 
     # 估值只在有官方财报时调用：人工整理稿不进入估值，也省去一次无效计算
@@ -228,8 +342,17 @@ def build_fact_pack(svc: Any, ticker: str, rules: RuleBook) -> FactPack:
     else:
         valuation = ValuationFact(state=FactState.MISSING, blocked_reason="官方财报")
 
+    official_statements = statements.grade is StatementGrade.OFFICIAL
+    reports, dividend = (_filing_facts(svc.data_dir, clean) if official_statements
+                         else (ReportsFact(FactState.MISSING), DividendFact(FactState.MISSING)))
+    generated_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    today = date.fromisoformat(generated_at[:10])
+    estimated = [e for e in report_schedule(reports, today, rules.convergence) if e["status"] == "upcoming"]
     return FactPack(
         identity=identity, quote=quote, bars=bars, statements=statements,
         events=_events(svc, clean, names["display_name"], rules), risk_free=risk_free, valuation=valuation,
-        industry=industry, generated_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        industry=industry, generated_at=generated_at, reports=reports, dividend=dividend,
+        calendar=calendar_fact(load_calendar(), clean, market, today, estimated),
+        history=_history(svc.data_dir, clean) if is_company else BarsFact(state=FactState.MISSING),
+        releases=release_fact(load_calendar(), clean),
     )

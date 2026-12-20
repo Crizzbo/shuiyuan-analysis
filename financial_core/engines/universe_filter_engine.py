@@ -19,6 +19,8 @@ _INDEX_YAHOO_ALIASES: Dict[str, str] = {
     "USDJPY": "USDJPY=X",
     "EURUSD": "EURUSD=X",
     "GBPUSD": "GBPUSD=X",
+    "USDCAD": "USDCAD=X",
+    "USDCHF": "USDCHF=X",
     "US10Y": "^TNX",
     "VIX": "^VIX",
     "N225": "^N225",

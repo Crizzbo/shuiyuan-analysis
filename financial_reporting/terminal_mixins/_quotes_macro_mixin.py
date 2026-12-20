@@ -27,6 +27,15 @@ from ._common import (
 )
 
 
+def _own_status(quote: Dict[str, Any]) -> Tuple[str, Optional[str]]:
+    """报价的时效状态与时点只取报价自己的字段，不拿批次时间或“前收盘基准”补位。
+
+    没有价格时为“暂无行情”、没有时点；有价格但没写状态时为“时效未知”（页面文字由时效标签表生成）。
+    """
+    if quote.get("price") is None and quote.get("raw_price") is None:
+        return "NO_QUOTE", None
+    return str(quote.get("data_status") or "UNKNOWN"), quote.get("timestamp_iso")
+
 
 class _QuotesMacroMixin:
     """宏观利率基准与经济指标读取 Mixin."""
@@ -117,12 +126,12 @@ class _QuotesMacroMixin:
             }
 
         if "jgb_10y" in macro:
-            official("jp_jgb_10y_yield", "日本 10Y 国债收益率 (MOF)", macro["jgb_10y"], macro["jgb_10y"].value,
+            official("jp_jgb_10y_yield", "日本 10 年期国债收益率", macro["jgb_10y"], macro["jgb_10y"].value,
                      "jgbcme.csv", "OFFICIAL_MOF_DAILY")
 
         if "pcr_total" in macro:
             pcr = macro["pcr_total"]
-            official("cboe_put_call_ratio", "Cboe 全市场期权看跌/看涨比 (PCR)", pcr, pcr.value,
+            official("cboe_put_call_ratio", "芝加哥期权交易所全市场看跌/看涨比", pcr, pcr.value,
                      "cboe/market_statistics/daily", "CBOE_OFFICIAL_DAILY")
             items["cboe_put_call_ratio"].update({
                 "raw_unit": "ratio",
@@ -198,14 +207,10 @@ class _QuotesMacroMixin:
         self,
         market: str,
         quotes_map: Optional[Dict[str, Any]] = None,
-        as_of_iso: Optional[str] = None,
     ) -> Tuple[Optional[float], str, str]:
         """按标的币种单一事实源解析官方无风险利率基准 (返回 decimal_rate, as_of, source_label)."""
         if quotes_map is None:
-            quotes_map, q_asof = self._read_latest_raw_quotes()
-            as_of_iso = as_of_iso or q_asof
-        else:
-            as_of_iso = as_of_iso or _utc_now_iso()
+            quotes_map, _ = self._read_latest_raw_quotes()
 
         # 官方 10 年期国债收益率优先（美国财政部 / 日本财务省，统一读数入口）；
         # 官方归档缺失时才用盘面报价，并在来源标签里写明。
@@ -219,8 +224,8 @@ class _QuotesMacroMixin:
         raw = quote.get("price") or quote.get("raw_price")
         if raw is not None and float(raw) > 0:
             rf = round(float(raw) / 100.0, 5)
-            dt_s = str(quote.get("timestamp_iso") or as_of_iso)[:10]
-            return rf, dt_s, f"{rf:.2%}（盘面报价 {name} · {dt_s}，官方归档缺失）"
+            dt_s = str(quote.get("timestamp_iso") or "")[:10]
+            return rf, dt_s, f"{rf:.2%}（盘面报价 {name} · {dt_s or '日期未提供'}，官方归档缺失）"
         return None, "", ""
 
     def get_latest_indicators(self) -> Dict[str, Any]:
@@ -241,6 +246,7 @@ class _QuotesMacroMixin:
         cboe_pcr = arch.get("cboe_put_call_ratio", {})
 
         vix_val = float(vix_q.get("price") or 0.0)
+        vix_status, vix_asof = _own_status(vix_q)
         # 10 年期美债：与期限利差同一来源（美国财政部官方收益率曲线，经宏观快照统一入口）；
         # 官方归档缺失时才用盘面报价，并在来源里写明
         ust10 = load_macro_snapshot(self.root / ARCHIVE_DB_REL).get("us_10y")
@@ -248,11 +254,12 @@ class _QuotesMacroMixin:
             tnx_val, tnx_status, tnx_asof = ust10.value, "OFFICIAL_DAILY", ust10.observation_date
             tnx_source = f"{ust10.source_zh}官方收益率曲线"
         else:
-            tnx_val, tnx_status = tnx_q.get("price"), tnx_q.get("data_status", "PREVIOUS_CLOSE")
-            tnx_asof, tnx_source = tnx_q.get("timestamp_iso", as_of_iso), "盘面报价（官方归档缺失）"
+            tnx_val = tnx_q.get("price")
+            tnx_status, tnx_asof = _own_status(tnx_q)
+            tnx_source = "盘面报价（官方归档缺失）" if tnx_val is not None else "暂无数据"
         n225vi_val = n225vi_q.get("price")
         n225vi_status = n225vi_q.get("data_status") or "NO_QUOTE"
-        n225vi_asof = n225vi_q.get("timestamp_iso") or as_of_iso
+        n225vi_asof = n225vi_q.get("timestamp_iso")
         n225vi_source = "Google Finance 授权行情"
         n225vi_sig_zh = "东京市场风险溢价监测"
         if n225vi_val is None:
@@ -264,7 +271,7 @@ class _QuotesMacroMixin:
                 if rv is not None:
                     n225vi_val = rv
                     n225vi_status = "ARCHIVED_BASELINE"
-                    n225vi_asof = str(n225_ent[1][-1].get("date") or as_of_iso)
+                    n225vi_asof = n225_ent[1][-1].get("date")
                     n225vi_source = "日经225日线 (^N225) 21日年化已实现波动率"
                     n225vi_sig_zh = "Yahoo 无隐含 VI 报价，按 ^N225 实际波动替代监测"
         n225vi_disp = f"{float(n225vi_val):.2f}" if isinstance(n225vi_val, (int, float)) else "N/A"
@@ -279,7 +286,7 @@ class _QuotesMacroMixin:
 
         sepa_indicator = {
             "id": "SEPA_BREADTH",
-            "name_zh": "SEPA 全市场第二阶段宽度",
+            "name_zh": "全市场上升阶段股票占比",
             "value": sepa_pivots if sepa_ready else None,
             "display_value": f"枢轴 {sepa_pivots} / 观察 {sepa_watch}" if sepa_ready else "待正式初筛",
             "unit": "家",
@@ -287,7 +294,7 @@ class _QuotesMacroMixin:
             "signal_zh": f"已扫描 {sepa_scanned:,} 只归档日线，入围 {sepa_total} 只" if sepa_ready else "等待全市场日线、相对强度与形态输入",
             "data_status": "ARCHIVED_BASELINE" if sepa_ready else "EMPTY",
             "as_of": sepa_updated[:10] if sepa_ready and sepa_updated else "",
-            "source": "两段式 0-Token SEPA/VCP 初筛引擎" if sepa_ready else "正式初筛运行记录",
+            "source": "全市场趋势初筛" if sepa_ready else "正式初筛运行记录",
         }
         indicators = [
             {
@@ -296,10 +303,13 @@ class _QuotesMacroMixin:
                 "value": vix_q.get("price"),
                 "display_value": f"{vix_val:.2f}" if vix_q.get("price") is not None else "N/A",
                 "unit": "点",
-                "signal": "HIGH_VOLATILITY_ALERT" if vix_val >= 25.0 else "NORMAL",
-                "signal_zh": "波动率警戒 (>=25)" if vix_val >= 25.0 else "平稳区间",
-                "data_status": vix_q.get("data_status", "PREVIOUS_CLOSE"),
-                "as_of": vix_q.get("timestamp_iso", as_of_iso),
+                "signal": "NO_QUOTE" if vix_q.get("price") is None else ("HIGH_VOLATILITY_ALERT" if vix_val >= 25.0 else "NORMAL"),
+                "signal_zh": (
+                    ("波动率警戒 (>=25)" if vix_val >= 25.0 else "平稳区间") if vix_q.get("price") is not None
+                    else ("行情已过期，不作判断" if vix_status == "STALE_BLOCKED" else "暂无行情")
+                ),
+                "data_status": vix_status,
+                "as_of": vix_asof,
                 "source": "Google Finance 授权行情",
             },
             {
@@ -309,7 +319,7 @@ class _QuotesMacroMixin:
                 "display_value": f"{tnx_val:.2f}%" if tnx_val is not None else "N/A",
                 "unit": "%",
                 "signal": "ELEVATED_RATE",
-                "signal_zh": f"无风险利率锚（{tnx_source} · {str(tnx_asof)[:10]}）",
+                "signal_zh": f"无风险利率锚（{tnx_source}{' · ' + str(tnx_asof)[:10] if tnx_asof else ''}）",
                 "data_status": tnx_status,
                 "as_of": tnx_asof,
                 "source": tnx_source,
@@ -328,26 +338,29 @@ class _QuotesMacroMixin:
                     else "N/A"
                 ),
                 "unit": "%",
-                "signal": "POSITIVE_SLOPE" if (t10y2y.get("raw_value") is None or float(t10y2y["raw_value"]) >= 0) else "INVERTED",
-                "signal_zh": (
-                    f"美国财政部官方基准 ({t10y2y.get('period_end', '历史')})"
-                    if str(t10y2y.get("data_status", "")).startswith("OFFICIAL")
-                    else f"官方归档基准 ({t10y2y.get('period_end', '历史')})"
+                "signal": (
+                    "NO_QUOTE" if t10y2y.get("raw_value") is None
+                    else ("POSITIVE_SLOPE" if float(t10y2y["raw_value"]) >= 0 else "INVERTED")
                 ),
-                "data_status": t10y2y.get("data_status", "ARCHIVED_BASELINE"),
-                "as_of": t10y2y.get("period_end", "2026-11-27"),
-                "source": t10y2y.get("source_label", "美国财政部官方经济数据归档"),
+                "signal_zh": (
+                    "暂无归档数据" if t10y2y.get("raw_value") is None
+                    else f"{'美国财政部官方基准' if str(t10y2y.get('data_status', '')).startswith('OFFICIAL') else '归档基准'}"
+                         f" ({t10y2y.get('period_end') or '日期未提供'})"
+                ),
+                "data_status": t10y2y.get("data_status", "ARCHIVED_BASELINE") if t10y2y.get("raw_value") is not None else "NO_QUOTE",
+                "as_of": t10y2y.get("period_end"),
+                "source": (t10y2y.get("source_label") or "宏观归档") if t10y2y.get("raw_value") is not None else "暂无数据",
             },
             {
                 "id": "DXY",
-                "name_zh": "美元指数 (DXY)",
+                "name_zh": "美元指数",
                 "value": dxy_q.get("price"),
                 "display_value": f"{dxy_q.get('price'):.2f}" if dxy_q.get("price") is not None else "N/A",
                 "unit": "点",
                 "signal": "FX_WATCH",
                 "signal_zh": "全球美元流动性松紧锚",
-                "data_status": dxy_q.get("data_status", "PREVIOUS_CLOSE"),
-                "as_of": dxy_q.get("timestamp_iso", as_of_iso),
+                "data_status": _own_status(dxy_q)[0],
+                "as_of": _own_status(dxy_q)[1],
                 "source": "全球金融基准行情",
             },
             {
@@ -362,8 +375,8 @@ class _QuotesMacroMixin:
                 "unit": "JPY",
                 "signal": "STALE_BLOCKED" if usdjpy_q.get("data_status") == "STALE_BLOCKED" else "NORMAL",
                 "signal_zh": "时效超期阻断 (周末闭市待补采)" if usdjpy_q.get("data_status") == "STALE_BLOCKED" else "全球美元流动性与汇率联动",
-                "data_status": usdjpy_q.get("data_status", "PREVIOUS_CLOSE"),
-                "as_of": usdjpy_q.get("timestamp_iso", as_of_iso),
+                "data_status": _own_status(usdjpy_q)[0],
+                "as_of": _own_status(usdjpy_q)[1],
                 "source": "全球外汇基准行情",
             },
             sepa_indicator,
@@ -386,9 +399,12 @@ class _QuotesMacroMixin:
                 "display_value": f"{u3.get('raw_value', '--')}% | CNY {dexchus.get('raw_value', '--')}",
                 "unit": "%",
                 "signal": "ARCHIVED_MACRO",
-                "signal_zh": f"BLS {u3.get('period_end', '2026-10')} · FX {dexchus.get('period_end', '2026-11-28')}",
-                "data_status": u3.get("data_status", "OFFICIAL_BLS_MONTHLY"),
-                "as_of": u3.get("period_end", "2026-10"),
+                "signal_zh": " · ".join(
+                    f"{tag} {item.get('period_end') or '日期未提供'}"
+                    for tag, item in (("BLS", u3), ("FX", dexchus)) if item.get("raw_value") is not None
+                ) or "暂无归档数据",
+                "data_status": (u3.get("data_status") or "UNKNOWN") if u3.get("raw_value") is not None else "NO_QUOTE",
+                "as_of": u3.get("period_end") or None,
                 "source": "BLS Public API v1 + Yahoo FX",
             },
         ]
@@ -397,12 +413,12 @@ class _QuotesMacroMixin:
             pcr_eq = cboe_pcr.get("equity_pcr")
             indicators.append({
                 "id": "CBOE_PCR",
-                "name_zh": "Cboe 期权看跌/看涨比 (PCR)",
+                "name_zh": "芝加哥期权交易所看跌/看涨比",
                 "value": pcr_v,
                 "display_value": f"{pcr_v:.2f}" + (f" (Eq {float(pcr_eq):.2f})" if pcr_eq is not None else ""),
                 "unit": "x",
                 "signal": "HEDGING_ELEVATED" if pcr_v > 1.0 else ("BULLISH_FLOW" if pcr_v < 0.7 else "BALANCED"),
-                "signal_zh": f"Cboe 官方日结 ({cboe_pcr.get('period_end', '')})",
+                "signal_zh": f"芝加哥期权交易所日结（{cboe_pcr.get('period_end', '')}）",
                 "data_status": "CBOE_OFFICIAL_DAILY",
                 "as_of": cboe_pcr.get("period_end", ""),
                 "source": "Cboe Daily Market Statistics",
@@ -460,28 +476,37 @@ class _QuotesMacroMixin:
                             "display_value": f"{effr_v:.2f}%",
                             "unit": "%",
                             "signal": "ARCHIVED_MACRO",
-                            "signal_zh": f"FRED 官方归档 ({effr_rev.get('period_end', '历史')})",
+                            "signal_zh": f"美联储经济数据库归档（{effr_rev.get('period_end') or '日期未提供'}）",
                             "data_status": "ARCHIVED_BASELINE",
-                            "as_of": str(effr_rev.get("period_end") or "2025-12-31"),
-                            "source": "FRED 官方经济数据归档",
+                            "as_of": effr_rev.get("period_end") or None,
+                            "source": "美联储经济数据库归档",
                         })
                     except (TypeError, ValueError):
                         pass
         if "JGB10Y" not in existing_ids:
-            jgb_rf, jgb_dt, _ = self._resolve_risk_free_baseline("JP", quotes_map=quotes_map, as_of_iso=as_of_iso)
-            if jgb_rf is not None:
-                jgb_pct = round(jgb_rf * 100.0, 3)
+            # 官方归档与盘面回退分开标注：以前不管取到哪一种都写“日本财务省官方归档”
+            jgb_arch = arch.get("jp_jgb_10y_yield") or {}
+            jgb_q = quotes_map.get("^JGB10Y") or quotes_map.get("JGB10Y") or {}
+            jgb_raw = jgb_q.get("price") or jgb_q.get("raw_price")
+            jgb = None
+            if jgb_arch.get("raw_value") is not None:
+                jgb = (float(jgb_arch["raw_value"]), jgb_arch["data_status"], jgb_arch.get("period_end"),
+                       f"{jgb_arch.get('source_label') or '官方'}官方归档")
+            elif jgb_raw is not None and float(jgb_raw) > 0:
+                jgb = (float(jgb_raw), *_own_status(jgb_q), "盘面报价（官方归档缺失）")
+            if jgb is not None:
+                jgb_pct, jgb_status, jgb_dt, jgb_source = jgb
                 indicators.append({
                     "id": "JGB10Y",
                     "name_zh": "日本 10 年期国债收益率 (JGB 10Y)",
-                    "value": jgb_pct,
+                    "value": round(jgb_pct, 3),
                     "display_value": f"{jgb_pct:.2f}%",
                     "unit": "%",
                     "signal": "JPY_RF_ANCHOR",
-                    "signal_zh": "日本财务省官方主权无风险锚",
-                    "data_status": "ARCHIVED_BASELINE",
+                    "signal_zh": f"日本主权无风险锚（{jgb_source}）",
+                    "data_status": jgb_status,
                     "as_of": jgb_dt,
-                    "source": "日本财务省 (MOF) 官方归档",
+                    "source": jgb_source,
                 })
                 existing_ids.add("JGB10Y")
 

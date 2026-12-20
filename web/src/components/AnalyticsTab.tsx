@@ -4,7 +4,7 @@ import type { KnowledgeOpenTarget } from '../types/api'
 import { useCompanyAnalytics } from '../hooks/useCompanyAnalytics'
 import { exportResearchMemo } from '../utils/exportResearchMemo'
 import { formatDeviceTime, formatNumber } from '../utils/format'
-import { BarChartIcon, CoinsIcon, ErrorBoundary, FreshnessBadge, RocketIcon, ShieldCheckIcon } from './common'
+import { BarChartIcon, CoinsIcon, ErrorBoundary, FreshnessBadge, PageHeader, RocketIcon, ShieldCheckIcon } from './common'
 import { AnalyticsCompareModal } from './analytics/AnalyticsCompareModal'
 import { CandidateListSidebar } from './analytics/CandidateListSidebar'
 import StockAnalysisView from './stock/StockAnalysisView'
@@ -111,49 +111,43 @@ export function AnalyticsTab({
 
   return (
     <div className="p-4 md:p-6 max-w-[1600px] mx-auto space-y-5">
-      <div className="ice-panel rounded-2xl p-5 shadow-xs flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#0284c7] via-[#0369a1] to-[#082f49] border border-[#38bdf8]/40 flex items-center justify-center text-white shadow-xs shrink-0">
-            <BarChartIcon className="w-5 h-5 text-sky-200" />
-          </div>
-          <div className="space-y-1 min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-black text-[var(--text-primary)] tracking-tight">
-                {stockView === 'new' ? '个股分析' : '标的深度投研与估值模型台'}
-              </h1>
-              <span className="text-xs px-2.5 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-bold font-mono">
-                {candidatesData?.universe_listed_total
-                  ? `上市股票 ${formatNumber(candidatesData.universe_listed_total)} 只${candidatesData.universe_extra_assets ? ` + 基金与商品 ${candidatesData.universe_extra_assets} 只` : ''}`
-                  : `全量 ${formatNumber(candidatesData?.universe_total ?? candidatesData?.total ?? 0)} 标的`}
-              </span>
-            </div>
-            <p className="text-xs text-[var(--text-muted)]">
-              {stockView === 'new'
-                ? '在左侧选一只股票，查看它的数据就绪情况、各项读数与结论'
-                : '官方财报三表平账核验 · 多阶段自由现金流折现 (DCF) · 25 项定量风险与护城河指标'}
-            </p>
-          </div>
-        </div>
-        {/* 以下状态取自原版页面的分析结果，只在原版页面显示；个股分析自己的数据就绪情况见页面内 */}
-        {stockView === 'classic' && (
-        <div className="text-xs text-[var(--text-muted)] font-mono flex flex-wrap items-center gap-2.5">
-          <span className={`font-semibold flex items-center gap-1.5 px-2.5 py-1 rounded-full border ${statusBadgeCls}`}>
-            <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse" />
-            <span>{statusBadgeText}</span>
+      <PageHeader
+        icon={<BarChartIcon />}
+        title={stockView === 'new' ? '个股分析' : '个股分析（原版页面）'}
+        badges={
+          <span className="text-xs px-2 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-semibold font-mono">
+            {candidatesData?.universe_listed_total
+              ? `上市股票 ${formatNumber(candidatesData.universe_listed_total)} 只${candidatesData.universe_extra_assets ? ` + 基金与商品 ${candidatesData.universe_extra_assets} 只` : ''}`
+              : `共 ${formatNumber(candidatesData?.universe_total ?? candidatesData?.total ?? 0)} 只`}
           </span>
-          <span>·</span>
-          <span>{activeValuation ? '多情景DCF走廊就绪' : '多资产诊断视图'}</span>
-          <span>·</span>
-          <FreshnessBadge freshness={quote?.freshness} />
-        </div>
-        )}
-      </div>
+        }
+        description={
+          stockView === 'new'
+            ? '在左侧选一只股票，查看它的数据就绪情况、各项读数与结论'
+            : '官方财报三张表互相核对、分阶段现金流折现估值、25 项风险与竞争优势指标'
+        }
+        actions={
+          /* 以下状态取自原版页面的分析结果，只在原版页面显示；个股分析自己的数据就绪情况见页面内 */
+          stockView === 'classic' ? (
+            <div className="text-xs text-[var(--text-muted)] font-mono flex flex-wrap items-center gap-2.5">
+              <span className={`font-semibold flex items-center gap-1.5 px-2.5 py-1 rounded-full border ${statusBadgeCls}`}>
+                <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse" />
+                <span>{statusBadgeText}</span>
+              </span>
+              <span>·</span>
+              <span>{activeValuation ? '多情景估值区间已算出' : '非公司类资产的诊断视图'}</span>
+              <span>·</span>
+              <FreshnessBadge freshness={quote?.freshness} />
+            </div>
+          ) : undefined
+        }
+      />
 
       <div className="lg:hidden ice-panel rounded-xl p-2.5 flex items-center justify-between shadow-2xs">
         <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
           <span className="w-2 h-2 rounded-full bg-sky-500" />
           <span>
-            当前标的: <span className="font-mono font-bold text-sky-700 dark:text-sky-300">{selectedTicker || '未选择'}</span>
+            当前股票：<span className="font-mono font-bold text-sky-700 dark:text-sky-300">{selectedTicker || '未选择'}</span>
           </span>
           {analysis?.company_name && (
             <span className="text-xs text-[var(--text-muted)] truncate max-w-[130px] sm:max-w-xs">
@@ -168,8 +162,8 @@ export function AnalyticsTab({
         >
           <span>
             {showMobileSidebar
-              ? '收起标的池 ✕'
-              : `切换标的 (${formatNumber(candidatesData?.total ?? candidatesData?.universe_total ?? 0)}家) ▼`}
+              ? '收起股票列表 ✕'
+              : `换一只股票（共 ${formatNumber(candidatesData?.total ?? candidatesData?.universe_total ?? 0)} 只）▼`}
           </span>
         </button>
       </div>
@@ -193,7 +187,7 @@ export function AnalyticsTab({
             searchQuery={analytics.searchQuery}
             currentPage={analytics.currentPage}
             loadingCandidates={analytics.loadingCandidates}
-            recollectingTicker={analytics.recollectingTicker}
+            isRecollecting={analytics.isRecollecting}
             onMarketChange={analytics.setMarketFilter}
             onAssetCategoryChange={analytics.setAssetCategoryFilter}
             onSepaStageChange={analytics.setSepaStageFilter}
@@ -246,8 +240,9 @@ export function AnalyticsTab({
               <StockAnalysisView
                 ticker={selectedTicker}
                 refreshKey={`${refreshKey ?? 0}-${analytics.dataVersion}`}
-                collecting={analytics.recollectingTicker}
+                collecting={analytics.isRecollecting(selectedTicker)}
                 onCollect={(tk) => void analytics.handleRecollectStock(tk)}
+                onOpenKnowledge={onOpenKnowledge}
               />
             ) : null
           ) : (
@@ -375,11 +370,11 @@ export function AnalyticsTab({
                 </button>
                 <button
                   type="button"
-                  disabled={analytics.recollectingTicker}
+                  disabled={analytics.isRecollecting(selectedTicker)}
                   onClick={() => void analytics.handleRecollectStock(selectedTicker)}
                   className="px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 transition-all flex items-center gap-1.5 shadow-xs"
                 >
-                  {analytics.recollectingTicker ? (
+                  {analytics.isRecollecting(selectedTicker) ? (
                     <>
                       <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
                       <span>正在调度拉取中...</span>
@@ -402,7 +397,7 @@ export function AnalyticsTab({
                 curPrice={curPrice}
                 sym={sym}
                 activeValuation={activeValuation}
-                recollectingTicker={analytics.recollectingTicker}
+                recollectingTicker={analytics.isRecollecting(analysis.ticker)}
                 onRecollectStock={analytics.handleRecollectStock}
                 isWatched={watchlist.includes(analysis.ticker)}
                 onToggleWatchlist={onToggleWatchlist}

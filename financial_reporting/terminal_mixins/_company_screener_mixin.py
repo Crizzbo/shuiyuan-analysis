@@ -128,7 +128,7 @@ class _CompanyScreenerMixin:
                 else ("行情已就绪" if has_q else (
                     "初筛就绪 · 财报已归档" if (meta and has_f)
                     else ("财报已归档 · 日线归档" if (archived_fallback and has_f)
-                    else ("OHLCV 初筛就绪" if meta else ("财报已归档" if has_f else "待补数据")))
+                    else ("日线初筛就绪" if meta else ("财报已归档" if has_f else "待补数据")))
                 ))
             )
             raw_chg = (q_obj.get("change_percent") if q_obj else meta.get("change_pct"))
@@ -347,6 +347,8 @@ class _CompanyScreenerMixin:
                 x for x in filtered
                 if kw in x["ticker"].lower() or kw in x["company_name"].lower()
             ]
+            # 代码完全相同的排第一，否则搜 ANT 先出现名字里含 ant 的 Palantir
+            filtered.sort(key=lambda x: x["ticker"].lower() != kw)
 
         val_idx = load_screener_valuation_index(self.data_dir)
         def _merge_val_with_live_price(item: Dict[str, Any], rec: Dict[str, Any]) -> Dict[str, Any]:
@@ -363,12 +365,17 @@ class _CompanyScreenerMixin:
                 for x in filtered
             ]
 
+        def _rankable_margin(item: Dict[str, Any]) -> Optional[float]:
+            """参与便宜程度排名的安全边际；没有估值或偿债吃紧的返回 None，排在有排名的公司之后。"""
+            mos = item.get("margin_of_safety_pct")
+            if item.get("valuation_status") != "OK" or item.get("debt_strain") or not isinstance(mos, (int, float)):
+                return None
+            return float(mos)
+
         def _is_value_quality(item: Dict[str, Any]) -> bool:
             return bool(
-                item.get("valuation_status") == "OK"
-                and item.get("filing_verified") is True  # 财报未经官方来源核实的估值不进价值优选
-                and isinstance(item.get("margin_of_safety_pct"), (int, float))
-                and float(item["margin_of_safety_pct"]) > 0.0
+                item.get("filing_verified") is True  # 财报未经官方来源核实的估值不进价值优选
+                and (_rankable_margin(item) or 0.0) > 0.0
                 and item.get("fundamental_rating") in ("买入", "审慎增持")
                 and (item.get("roic_minus_wacc_pct") is None or float(item["roic_minus_wacc_pct"]) > 0.0)
             )
@@ -398,18 +405,18 @@ class _CompanyScreenerMixin:
         elif sort_by == "value_quality":
             def _vq_sort_key(item: Dict[str, Any]) -> Tuple[int, int, float, float, str]:
                 s_rank = 0 if item.get("sepa_stage") == "PIVOT_READY" else (1 if item.get("sepa_stage") == "WATCHLIST" else 2)
-                vq_rank = 0 if _is_value_quality(item) else (1 if item.get("valuation_status") == "OK" else 2)
-                mos = float(item.get("margin_of_safety_pct") or -999.0)
+                mos = _rankable_margin(item)
+                vq_rank = 0 if _is_value_quality(item) else (1 if mos is not None else 2)
                 rs = float(item.get("rs_rank") or 0.0)
-                return (s_rank, vq_rank, -mos, -rs, item["ticker"])
+                return (s_rank, vq_rank, -(mos or 0.0), -rs, item["ticker"])
 
             filtered = sorted(filtered, key=_vq_sort_key)
         elif sort_by == "mos_desc":
             filtered = sorted(
                 filtered,
                 key=lambda x: (
-                    x.get("valuation_status") != "OK" or x.get("margin_of_safety_pct") is None,
-                    -(float(x.get("margin_of_safety_pct") or -999.0)),
+                    _rankable_margin(x) is None,
+                    -(_rankable_margin(x) or 0.0),
                     -(float(x.get("rs_rank") or 0.0)),
                     x["ticker"],
                 ),

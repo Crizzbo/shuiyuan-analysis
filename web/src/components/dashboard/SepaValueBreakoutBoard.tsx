@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
-import { api } from '../../services/api'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { api, ensureOk } from '../../services/api'
 import type { CandidatesData } from '../../types/api'
 import type { AnalyticsFilterPreset } from '../../App'
 import { getErrorMessage, showToast } from '../../utils/toast'
 import { mosText, trendText } from '../../utils/marketTone'
-import { ValuationIndexPill } from '../common'
+import { DebtStrainPill, LoadErrorNotice, ValuationIndexPill } from '../common'
 import { formatMoney, formatMultiple, formatPct } from '../../utils/format'
 import { valuationIndexNote, valuationIndexState } from '../../utils/valuationIndex'
 
@@ -20,6 +20,31 @@ const BUDGET_PRESETS = [
   { label: '≤10万¥', value: 100000 },
 ] as const
 
+/** 一组分段按钮：左侧小标签，右侧连在一起的按钮，选中项统一用天蓝色 */
+function SegmentGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex items-center gap-1.5" role="group" aria-label={label}>
+      <span className="text-xs text-[var(--text-muted)]">{label}</span>
+      <div className="inline-flex rounded-md border border-[var(--border-color)] bg-[var(--surface-color)] p-0.5">{children}</div>
+    </div>
+  )
+}
+
+function SegmentButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={`px-2 py-0.5 text-xs font-semibold rounded cursor-pointer transition-colors whitespace-nowrap ${
+        active ? 'bg-sky-600 text-white' : 'text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300'
+      }`}
+    >
+      {children}
+    </button>
+  )
+}
+
 export function SepaValueBreakoutBoard({
   refreshKey = 0,
   onSelectTicker,
@@ -31,6 +56,8 @@ export function SepaValueBreakoutBoard({
   const [loading, setLoading] = useState(true)
   const [refreshingIdx, setRefreshingIdx] = useState(false)
   const [data, setData] = useState<CandidatesData | null>(null)
+  const [boardError, setBoardError] = useState<string | null>(null)
+  const [reloadTick, setReloadTick] = useState(0)
 
   const fetchBoard = useCallback(
     () =>
@@ -50,33 +77,36 @@ export function SepaValueBreakoutBoard({
         sortBy: 'value_quality',
         maxBudgetJpy,
       })
-      .then((res) => {
-        if (!controller.signal.aborted) setData(res.data)
+      .then(ensureOk)
+      .then((board) => {
+        if (controller.signal.aborted) return
+        setData(board)
+        setBoardError(null)
       })
       .catch((err) => {
         if (!controller.signal.aborted) {
-          showToast({ type: 'error', title: '加载价值共振榜单失败', message: getErrorMessage(err) })
+          setBoardError(getErrorMessage(err))
         }
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
       })
     return () => controller.abort()
-  }, [market, maxBudgetJpy, valueOnly, refreshKey])
+  }, [market, maxBudgetJpy, valueOnly, refreshKey, reloadTick])
 
   const handleRebuildIndex = async () => {
     setRefreshingIdx(true)
     try {
-      const res = await api.refreshValueIndex()
+      const indexed = ensureOk(await api.refreshValueIndex())
       showToast({
         type: 'success',
-        title: '估值共振索引已刷新',
-        message: `已重新核验 ${res.data.total_indexed} 家官方财报标的`,
+        title: '估值榜已刷新',
+        message: `已按官方财报重新测算 ${indexed.total_indexed} 家公司`,
       })
-      const refreshed = await fetchBoard()
-      setData(refreshed.data)
+      setData(ensureOk(await fetchBoard()))
+      setBoardError(null)
     } catch (err) {
-      showToast({ type: 'error', title: '刷新估值索引失败', message: getErrorMessage(err) })
+      showToast({ type: 'error', title: '估值榜刷新失败', message: getErrorMessage(err) })
     } finally {
       setRefreshingIdx(false)
     }
@@ -85,7 +115,7 @@ export function SepaValueBreakoutBoard({
   const rows = data?.candidates || []
 
   return (
-    <section className="glass-panel rounded-xl p-4 sm:p-5 space-y-3" aria-label="SEPA突破与价值估值共振优选榜">
+    <section className="glass-panel rounded-xl p-4 sm:p-5 space-y-3" aria-label="趋势突破与估值共振候选榜">
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div>
           <div className="flex flex-wrap items-center gap-2">
@@ -93,66 +123,51 @@ export function SepaValueBreakoutBoard({
               价值低估且走势接近突破的股票
             </h2>
             <span className="px-2 py-0.5 rounded-full text-xs font-mono font-semibold bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
-              入选 {data?.value_quality_count ?? data?.total ?? 0} 只 · 已测算估值 {data?.value_index_size ?? 0} 只
+              入选 {data ? `${data.value_quality_count ?? data.total ?? 0} 只` : '—'} · 已测算估值 {data ? `${data.value_index_size ?? 0} 只` : '—'}
             </span>
           </div>
           <p className="text-xs text-[var(--text-muted)] mt-0.5">
             同时满足两个条件的股票：按官方财报测算的价值高于现价，且走势与形态接近突破
           </p>
         </div>
+      </div>
+
+      {/* 筛选条：市场、预算、筛选三组分段按钮，选中态统一一种颜色；刷新与跳转放在右侧 */}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2" data-testid="sepa-board-controls">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <SegmentGroup label="市场">
+            {(['ALL', 'US', 'JP'] as const).map((mkt) => (
+              <SegmentButton key={mkt} active={market === mkt} onClick={() => setMarket(mkt)}>
+                {mkt === 'ALL' ? '美日全市场' : mkt === 'US' ? '美股' : '日股'}
+              </SegmentButton>
+            ))}
+          </SegmentGroup>
+          <SegmentGroup label="预算">
+            {BUDGET_PRESETS.map((b) => (
+              <SegmentButton key={b.label} active={maxBudgetJpy === b.value} onClick={() => setMaxBudgetJpy(b.value)}>
+                {b.label}
+              </SegmentButton>
+            ))}
+          </SegmentGroup>
+          <SegmentGroup label="筛选">
+            <SegmentButton active={valueOnly} onClick={() => setValueOnly(true)}>
+              只看低估且接近突破
+            </SegmentButton>
+            <SegmentButton active={!valueOnly} onClick={() => setValueOnly(false)}>
+              全部已测算估值
+            </SegmentButton>
+          </SegmentGroup>
+        </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {(['ALL', 'US', 'JP'] as const).map((mkt) => (
-            <button
-              key={mkt}
-              type="button"
-              onClick={() => setMarket(mkt)}
-              className={`px-2 py-1 text-xs font-semibold rounded border cursor-pointer transition-all ${
-                market === mkt
-                  ? 'bg-sky-600 text-white border-sky-600'
-                  : 'bg-[var(--surface-color)] text-[var(--text-secondary)] border-[var(--border-color)] hover:text-sky-600'
-              }`}
-            >
-              {mkt === 'ALL' ? '美日全市场' : mkt === 'US' ? '美股 US' : '日股 JP'}
-            </button>
-          ))}
-
-          {BUDGET_PRESETS.map((b) => (
-            <button
-              key={b.label}
-              type="button"
-              onClick={() => setMaxBudgetJpy(b.value)}
-              className={`px-2 py-1 text-xs font-semibold rounded border cursor-pointer transition-all ${
-                maxBudgetJpy === b.value
-                  ? 'bg-indigo-600 text-white border-indigo-600'
-                  : 'bg-[var(--surface-color)] text-[var(--text-secondary)] border-[var(--border-color)] hover:text-indigo-600'
-              }`}
-            >
-              {b.label}
-            </button>
-          ))}
-
-          <button
-            type="button"
-            onClick={() => setValueOnly((v) => !v)}
-            className={`px-2 py-1 text-xs font-semibold rounded border cursor-pointer transition-all ${
-              valueOnly
-                ? 'bg-teal-600 text-white border-teal-600'
-                : 'bg-[var(--surface-color)] text-[var(--text-secondary)] border-[var(--border-color)]'
-            }`}
-          >
-            {valueOnly ? '仅看低估共振' : '显示全部已估值'}
-          </button>
-
           <button
             type="button"
             disabled={refreshingIdx}
             onClick={() => void handleRebuildIndex()}
-            className="px-2.5 py-1 text-xs font-semibold rounded border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer disabled:opacity-50"
+            className="px-2.5 py-1 text-xs font-semibold rounded-md border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer disabled:opacity-50"
           >
             {refreshingIdx ? '重算中...' : '刷新估值榜'}
           </button>
-
           {onNavigateAnalyticsPreset && (
             <>
               <button
@@ -164,9 +179,10 @@ export function SepaValueBreakoutBoard({
                     sortBy: 'q_yoy_desc',
                   })
                 }
-                className="px-2.5 py-1 text-xs font-semibold rounded bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 cursor-pointer"
+                title="到计算分析页，列出最新一季营收同比增长不低于 10% 的股票"
+                className="px-2.5 py-1 text-xs font-semibold rounded-md border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300 cursor-pointer"
               >
-                ⚡ 单季加速≥10% →
+                最新一季营收增≥10% →
               </button>
               <button
                 type="button"
@@ -177,21 +193,23 @@ export function SepaValueBreakoutBoard({
                     sortBy: 'value_quality',
                   })
                 }
-                className="px-2.5 py-1 text-xs font-semibold rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 hover:bg-sky-100 cursor-pointer"
+                title="到计算分析页，用同样的条件查看完整名单"
+                className="px-2.5 py-1 text-xs font-semibold rounded-md border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-sky-300 cursor-pointer"
               >
-                选股器展开 →
+                在选股器里看全部 →
               </button>
             </>
           )}
         </div>
       </div>
 
+      <LoadErrorNotice message={boardError} subject="候选榜" hasStaleData={rows.length > 0} onRetry={() => setReloadTick((n) => n + 1)} />
       {loading && rows.length === 0 ? (
         <div className="py-8 text-center text-xs text-[var(--text-muted)]">正在读取估值与走势筛选结果…</div>
-      ) : rows.length === 0 ? (
+      ) : boardError && !data ? null : rows.length === 0 ? (
         <div className="py-6 text-center text-xs text-[var(--text-muted)] border border-dashed border-[var(--border-color)] rounded-lg">
           {(data?.value_index_size ?? 0) === 0
-            ? '还没有测算过估值，暂时无法筛选。点右上角“刷新估值榜”，用本地已归档的官方财报测算。'
+            ? '还没有测算过估值，暂时无法筛选。点右侧的“刷新估值榜”，用本地已归档的官方财报测算。'
             : `已测算估值的 ${data?.value_index_size} 只股票里，当前条件（${market} · ${maxBudgetJpy ? `不超过 ${formatMoney(maxBudgetJpy, 'JP')}` : '不限预算'}）下没有同时满足价值低估与走势接近突破的。`}
         </div>
       ) : (
@@ -199,15 +217,15 @@ export function SepaValueBreakoutBoard({
           <table className="w-full text-xs border-collapse">
             <thead>
               <tr className="border-b border-[var(--border-color)] text-xs text-[var(--text-muted)] text-left">
-                <th className="py-2 pr-3 font-semibold">代码 / 公司 / 官方行业 (SIC)</th>
+                <th className="py-2 pr-3 font-semibold">代码 / 公司 / 官方行业</th>
                 <th className="py-2 px-2 font-semibold text-right">最新报价</th>
-                <th className="py-2 px-2 font-semibold text-right">中性 DCF</th>
+                <th className="py-2 px-2 font-semibold text-right">中性情景估值</th>
                 <th className="py-2 px-2 font-semibold text-right">安全边际</th>
-                <th className="py-2 px-2 font-semibold text-right">EV / EBIT</th>
-                <th className="py-2 px-2 font-semibold text-right">FCF 收益率</th>
-                <th className="py-2 px-2 font-semibold text-right">⚡ 单季 YoY%</th>
-                <th className="py-2 px-2 font-semibold text-right">ROIC (超额)</th>
-                <th className="py-2 px-2 font-semibold text-right">RS / 距枢轴</th>
+                <th className="py-2 px-2 font-semibold text-right">企业价值 / 营业利润</th>
+                <th className="py-2 px-2 font-semibold text-right">自由现金流收益率</th>
+                <th className="py-2 px-2 font-semibold text-right">单季营收同比</th>
+                <th className="py-2 px-2 font-semibold text-right">投入资本回报率（超额）</th>
+                <th className="py-2 px-2 font-semibold text-right">相对强度 / 距突破位</th>
                 <th className="py-2 pl-2 font-semibold text-right">基本面评级</th>
               </tr>
             </thead>
@@ -232,6 +250,7 @@ export function SepaValueBreakoutBoard({
                             枢轴就绪
                           </span>
                         )}
+                        <DebtStrainPill strain={item.debt_strain} className="text-xs" />
                         <span className="text-xs text-[var(--text-secondary)] truncate max-w-[165px]">
                           {item.company_name}
                         </span>
@@ -256,7 +275,7 @@ export function SepaValueBreakoutBoard({
                         : formatMoney(item.fair_value, item.market)}
                       {indexState === 'UNVERIFIED' && <div><ValuationIndexPill item={item} className="text-xs" /></div>}
                     </td>
-                    <td className={`py-2 px-2 text-right font-mono font-bold ${indexState === 'OK' ? mosText(mos) : 'text-[var(--text-muted)]'}`}>
+                    <td className={`py-2 px-2 text-right font-mono font-bold ${indexState === 'OK' && !item.debt_strain ? mosText(mos) : 'text-[var(--text-muted)]'}`}>
                       {formatPct(mos, { digits: 1, signed: true })}
                     </td>
                     <td className="py-2 px-2 text-right font-mono text-[var(--text-secondary)]">
@@ -268,7 +287,7 @@ export function SepaValueBreakoutBoard({
                     <td className="py-2 px-2 text-right font-mono">
                       {item.latest_quarter_yoy_pct != null ? (
                         <span
-                          title={item.latest_quarter_frame ? `10-Q ${item.latest_quarter_frame}` : undefined}
+                          title={item.latest_quarter_frame ? `季报 ${item.latest_quarter_frame}` : undefined}
                           className={
                             item.latest_quarter_yoy_pct >= 10
                               ? `${trendText(item.latest_quarter_yoy_pct)} font-bold`

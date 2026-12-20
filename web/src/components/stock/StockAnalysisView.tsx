@@ -1,32 +1,20 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../services/api'
+import type { KnowledgeOpenTarget } from '../../types/api'
 import type {
-  FactTone, ReadingVerdict, StockAnalysisData, StockReading, StockReadingGroup, StockReadingInput,
+  StockAnalysisData, StockConvergence, StockReading, StockReadingGroup, StockReadingInput,
 } from '../../types/stockAnalysis'
 import { trendText } from '../../utils/marketTone'
+import { ProspectusSummaryTable } from '../analytics/ProspectusSummaryTable'
 import { MISSING_VALUE, formatChineseAmount, formatChineseMoney, formatMoney, formatNumber, formatPct } from '../../utils/format'
+import { EventCalendarCard } from './EventCalendar'
+import { EventMovesTable } from './EventMoves'
+import { OptionCheckCard } from './OptionCheckCard'
+import { DoubtsBox, ReportDateList } from './ReportDates'
+import { FACT_TONE, STANCE_TONE, VERDICT_TONE, chip } from './tones'
 
 // 个股分析新版页面：只显示 /api/stock/analysis 给出的事实、读数与结论。
 // 判断文字、状态标签、对照口径全部来自后端；这里只负责排版与数字格式，新增读数无需改动本文件。
-
-const FACT_TONE: Record<FactTone, string> = {
-  AVAILABLE: 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800',
-  STALE: 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800',
-  MISSING: 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800/70 dark:text-slate-300 dark:border-slate-700',
-}
-
-const VERDICT_TONE: Record<ReadingVerdict, string> = {
-  GOOD: 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800',
-  NEUTRAL: 'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800',
-  WATCH: 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800',
-  ALERT: 'bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800',
-  NONE: '',
-}
-
-// 申报披露事项的看法 → 配色（与读数判断同一套颜色）
-const STANCE_TONE = { alert: VERDICT_TONE.ALERT, watch: VERDICT_TONE.WATCH, neutral: FACT_TONE.MISSING }
-
-const chip = 'inline-flex items-center px-2 py-0.5 rounded-md border text-xs font-semibold whitespace-nowrap'
 
 function formatReadingValue(r: Pick<StockReading, 'value' | 'unit' | 'detail'> | StockReadingInput, data: StockAnalysisData): string {
   const v = r.value
@@ -160,6 +148,82 @@ function ValueRange({ r, data }: { r: StockReading; data: StockAnalysisData }) {
   )
 }
 
+// 回到合理价要多久：差距从哪来 → 估值可信度 → 乐观、悲观各要多久 → 哪天能验证 → 各期限内碰到情景价的机会（可对照期权到期日）
+function ConvergenceTimeline({ c, data }: { c: StockConvergence; data: StockAnalysisData }) {
+  const cell = 'px-3 py-1.5 text-left'
+  const t = c.pace_target
+  return (
+    <div className="space-y-3">
+      {c.cause && <p><span className="font-semibold text-[var(--text-primary)]">差距从哪来：</span>{c.cause}</p>}
+      <DoubtsBox title={c.doubts_title} doubts={c.doubts} />
+      <div className="overflow-x-auto">
+        <div className="font-semibold text-[var(--text-primary)] mb-1">
+          回到{t.label} {formatMoney(t.price, data.market)}（{t.move >= 0 ? '涨' : '跌'} {formatPct(Math.abs(t.move) * 100)}）要多久
+        </div>
+        <table className="min-w-full text-[13px] border-collapse">
+          <thead>
+            <tr className="text-xs text-[var(--text-muted)] border-b border-[var(--border-color)]">
+              <th className={cell}>快慢</th>
+              <th className={cell}>假设</th>
+              {c.pace_columns.map((col) => <th key={col} className={cell}>{col}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {c.paces.map((p) => (
+              <tr key={p.label} className="border-b border-dashed border-[var(--border-color)]">
+                <td className={`${cell} font-semibold whitespace-nowrap text-[var(--text-primary)]`}>{p.label}</td>
+                <td className={cell}>{p.assumption}</td>
+                {p.points.map((x) => (
+                  <td key={x.chance} className={`${cell} tabular-nums whitespace-nowrap text-[var(--text-primary)]`}>{x.text}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="mt-1 text-xs text-[var(--text-muted)]">{c.pace_note}</p>
+      </div>
+      <div>
+        <div className="font-semibold text-[var(--text-primary)] mb-1">哪天能验证</div>
+        <ReportDateList dates={c.schedule} note={c.schedule_note} />
+      </div>
+      <div className="overflow-x-auto">
+        <table className="min-w-full text-[13px] border-collapse">
+          <thead>
+            <tr className="text-xs text-[var(--text-muted)] border-b border-[var(--border-color)]">
+              <th className={cell}>期限</th>
+              <th className={cell}>截止日</th>
+              {c.targets.map((t) => (
+                <th key={t.label} className={cell}>
+                  碰到{t.label} {formatMoney(t.price, data.market)}（{t.move >= 0 ? '涨' : '跌'} {formatPct(Math.abs(t.move) * 100)}）的机会
+                </th>
+              ))}
+              <th className={cell}>期间的验证点</th>
+            </tr>
+          </thead>
+          <tbody>
+            {c.horizons.map((h) => (
+              <tr key={h.days} className="border-b border-dashed border-[var(--border-color)]">
+                <td className={`${cell} whitespace-nowrap`}>{formatNumber(h.days)} 天</td>
+                <td className={`${cell} tabular-nums whitespace-nowrap`}>{h.until}</td>
+                {h.chances.map((x) => (
+                  <td key={x.label} className={`${cell} font-semibold tabular-nums text-[var(--text-primary)]`}>
+                    {x.text}
+                  </td>
+                ))}
+                <td className={cell}>{h.checkpoints.length ? h.checkpoints.join('、') : MISSING_VALUE}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-xs text-[var(--text-muted)]">
+        波动幅度：最近 {formatNumber(c.volatility_window)} 个交易日折算成一年约 {formatPct(c.volatility * 100, { digits: 0 })}。
+        机会只说明波动够不够大，涨还是跌要看验证点前后的事实。
+      </p>
+    </div>
+  )
+}
+
 function ReadingDetail({ r, data }: { r: StockReading; data: StockAnalysisData }) {
   const d = r.detail
   return (
@@ -168,6 +232,8 @@ function ReadingDetail({ r, data }: { r: StockReading; data: StockAnalysisData }
       {r.caveat && <p className="text-amber-700 dark:text-amber-300"><span className="font-semibold">使用限制：</span>{r.caveat}</p>}
       {r.missing.length > 0 && <p><span className="font-semibold text-[var(--text-primary)]">缺少：</span>{r.missing.join('、')}</p>}
       {r.id === 'fair_value_range' && r.state === 'COMPUTED' && <div className="pt-4"><ValueRange r={r} data={data} /></div>}
+      {d.convergence && <ConvergenceTimeline c={d.convergence} data={data} />}
+      {d.event_moves && <EventMovesTable m={d.event_moves} />}
       {d.checks && (
         <ul className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1">
           {d.checks.map((c) => (
@@ -365,9 +431,11 @@ interface StockAnalysisViewProps {
   /** 正在补这只股票的数据 */
   collecting?: boolean
   onCollect?: (ticker: string) => void
+  /** 打开知识库（事件日历里的“看机制”链接到对应的知识卡片） */
+  onOpenKnowledge?: (target?: KnowledgeOpenTarget) => void
 }
 
-export default function StockAnalysisView({ ticker, refreshKey, collecting, onCollect }: StockAnalysisViewProps) {
+export default function StockAnalysisView({ ticker, refreshKey, collecting, onCollect, onOpenKnowledge }: StockAnalysisViewProps) {
   const [data, setData] = useState<StockAnalysisData | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -403,8 +471,15 @@ export default function StockAnalysisView({ ticker, refreshKey, collecting, onCo
       ) : (
         <>
           <FactStrip data={data} collecting={collecting} onCollect={onCollect && (() => onCollect(data.ticker))} />
+          {data.prospectus && (
+            <section className="ice-panel rounded-2xl p-5">
+              <ProspectusSummaryTable data={data.prospectus} />
+            </section>
+          )}
           <ConclusionCard data={data} />
           {data.groups.map((g) => <GroupCard key={g.id} group={g} data={data} />)}
+          <EventCalendarCard data={data} onOpenKnowledge={onOpenKnowledge} />
+          <OptionCheckCard data={data} onOpenKnowledge={onOpenKnowledge} />
           <EventsCard data={data} />
           <IndustryNotes data={data} />
         </>

@@ -21,6 +21,19 @@ from typing import Any, Dict, List, Optional
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
+def _unmarked_chunk_policy() -> tuple:
+    """(是否跳过没写明真实行情的分块, 算作真实行情的 input_mode 集合)，见 valuation_params data_hygiene。"""
+    try:
+        from financial_core.engines.valuation_params import load_valuation_params
+
+        hygiene = load_valuation_params().get("data_hygiene") or {}
+    except Exception:
+        hygiene = {}
+    skip = bool(hygiene.get("skip_unmarked_screening_chunks", True))
+    modes = {str(m) for m in (hygiene.get("verified_screening_input_modes") or ["REAL_OHLCV"])}
+    return skip, modes
+
+
 @dataclass
 class QualifiedCandidate:
     """准入候选标的结构."""
@@ -86,6 +99,8 @@ class ScreeningCandidateRanker:
         processed_files = 0
         us_chunks_count = 0
         jp_chunks_count = 0
+        skip_unmarked, verified_modes = _unmarked_chunk_policy()
+        skipped_unmarked_files = 0
 
         for result_file in sorted(self.results_dir.glob("screened_*.json")):
             processed_files += 1
@@ -98,6 +113,18 @@ class ScreeningCandidateRanker:
             try:
                 content = json.loads(result_file.read_text(encoding="utf-8"))
             except Exception:
+                continue
+            input_mode = content.get("input_mode") if isinstance(content, dict) else None
+            unmarked_legacy = skip_unmarked and input_mode not in verified_modes
+            if unmarked_legacy and input_mode != "SIMULATED_HASH":
+                skipped_unmarked_files += 1
+            if input_mode == "SIMULATED_HASH" or unmarked_legacy:
+                # 行情输入是模拟的分块（scripts/run_screening_universe_batch.py），以及没写明真实行情的旧分块，不进候选池
+                processed_files -= 1
+                if "us_" in fname:
+                    us_chunks_count -= 1
+                elif "jp_" in fname:
+                    jp_chunks_count -= 1
                 continue
 
             records = content.get("records", [])
@@ -158,6 +185,7 @@ class ScreeningCandidateRanker:
             "title": "全盘初筛准入优质候选池总账 (Qualified Screening Candidates)",
             "updated_at": datetime.now(timezone.utc).isoformat(),
             "source_result_chunks_count": processed_files,
+            "skipped_unmarked_legacy_chunks_count": skipped_unmarked_files,
             "market_chunks_breakdown": {
                 "US": us_chunks_count,
                 "JP": jp_chunks_count,

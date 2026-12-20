@@ -5,7 +5,12 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
+from . import sec_filing_cost_excerpts as _filing_excerpts
+from . import sec_filing_capex_excerpts as _capex_excerpts
 from . import sec_xbrl_tags as _tags
+from .data_hygiene import data_hygiene_flag
+from .sec_edgar_collector import effective_tax_rate, fiscal_year_from_period_end
+from .valuation_params import load_valuation_params
 
 
 def _resolve_primary_filing_currency(facts: Dict[str, Any]) -> Optional[str]:
@@ -38,8 +43,26 @@ SAME_PERIOD_TOLERANCE_DAYS = 25  # 结账日相差在此以内视为同一财年
 SPLIT_SIZED_JUMP = (2.0 / 3.0, 1.5)  # 股数一年内变动超出此范围，按可能的拆股/合股处理
 
 
+MIN_FULL_YEAR_DAYS = 300  # 期间短于此不算完整财年
+YOY_GAP_DAYS = (300, 400)  # 相邻两期结账日相隔在此范围内才算同比
+
+
 def _days_apart(a: str, b: str) -> int:
     return abs((datetime.fromisoformat(a[:10]) - datetime.fromisoformat(b[:10])).days)
+
+
+def _duration_days(start: Any, end: Any) -> Optional[int]:
+    if not start or not end:
+        return None
+    try:
+        return _days_apart(str(start), str(end))
+    except ValueError:
+        return None
+
+
+def _is_consecutive_year(prev_end: str, cur_end: str) -> bool:
+    gap = _duration_days(prev_end, cur_end)
+    return gap is not None and YOY_GAP_DAYS[0] <= gap <= YOY_GAP_DAYS[1]
 
 
 def _share_counts_by_filing(namespaces: List[Dict[str, Any]], tags: Tuple[str, ...]) -> List[Tuple[str, Dict[str, float]]]:
@@ -96,11 +119,16 @@ def extract_multi_year_history(
     rev_s = _ann(collector_cls.REVENUE_TAGS)
     if not rev_s:
         return []
-    cogs_s = _ann(collector_cls.COGS_TAGS)
+    cogs_s = _ann(_tags.order_cost_tags_for_company(collector_cls.COGS_TAGS, namespaces))
     op_s = _ann(collector_cls.OP_INCOME_TAGS)
     ni_s = _ann(collector_cls.NET_INCOME_TAGS)
+    # 通常的净利润科目缺数的年份用“归属普通股股东净利润”补上（见 sec_xbrl_tags.NET_INCOME_COMMON_FALLBACK_TAGS）
+    ni_s = {**_ann(_tags.NET_INCOME_COMMON_FALLBACK_TAGS), **ni_s}
     cfo_s = _ann(collector_cls.CFO_TAGS)
     cap_s = _ann(collector_cls.CAPEX_TAGS)
+    _extra_capex_tags = _tags.capex_extra_fallback_tags(load_valuation_params()["financial_basis"])
+    cap_fallback_s = {tag: _ann((tag,)) for tag in
+                      _tags.CAPEX_COMPONENT_TAGS + _tags.CAPEX_SINGLE_TAGS + (_tags.CAPEX_SEGMENT_ADDITIONS_TAG,) + _extra_capex_tags}
     intang_s = _ann(collector_cls.INTANGIBLE_CAPEX_TAGS)
     cash_s = _ann(collector_cls.CASH_TAGS)
     debt_series: Dict[Tuple[str, ...], Any] = {}  # 有息负债各组科目的年度序列，按组缓存
@@ -118,34 +146,70 @@ def extract_multi_year_history(
     pre_s = _ann(collector_cls.PRETAX_INCOME_TAGS)
     sh_s = {**_ann(collector_cls.SHARES_TAGS, [dei], False), **_ann(collector_cls.SHARES_TAGS, namespaces, False)}
 
+    fiscal_keys = data_hygiene_flag("history_fiscal_period_keys")
     by_year: Dict[int, str] = {}
     for end_dt, (_, meta) in rev_s.items():
         if not meta.get("_is_full_year", True):
             continue
-        yr = int(str(end_dt)[:4]) if str(end_dt)[:4].isdigit() else int(meta.get("fy") or 0)
+        if fiscal_keys:
+            # 按财年编号归行：1 月头两周结账的 52/53 周财年算前一年（强生 2022-01-02 是 2021 财年），
+            # 不足 300 天的过渡期不当完整财年；同一财年有两段（改结账日后重述的 12 个月）取结账日晚的
+            dur = _duration_days(meta.get("start"), end_dt)
+            if dur is not None and dur < MIN_FULL_YEAR_DAYS:
+                continue
+            yr = fiscal_year_from_period_end(end_dt) or int(meta.get("fy") or 0)
+        else:
+            yr = int(str(end_dt)[:4]) if str(end_dt)[:4].isdigit() else int(meta.get("fy") or 0)
         if yr > 1990 and (yr not in by_year or end_dt > by_year[yr]):
             by_year[yr] = end_dt
+
+    # 营业成本与估值同一规则（config/valuation_params.json financial_basis）：只认与营业收入同一期间的数，
+    # 不拿年报里附带的单季数当全年；汇总数据只有分段成本时用年报利润表页面摘录的合计
+    fin_basis = load_valuation_params()["financial_basis"]
+    same_period_cost = bool(fin_basis["cost_of_revenue_same_period_only"])
+    excerpt_files = fin_basis["cost_of_revenue_filing_excerpt_files"] if fin_basis["cost_of_revenue_from_filing_excerpts"] else ()
+    cik = str(companyfacts.get("cik", "")).zfill(10)
 
     selected_years = sorted(by_year.keys())[-(max_years + 1):]
     rows: List[Dict[str, Any]] = []
     for yr in selected_years:
         end_dt = by_year[yr]
         rev, meta = rev_s[end_dt]
-        cogs = collector_cls._match_series_val(cogs_s, end_dt, strict=True)
+        row_cogs_s = cogs_s
+        if same_period_cost:
+            row_cogs_s = {d: vm for d, vm in cogs_s.items()
+                          if vm[1].get("_is_full_year", True) or vm[1].get("start") == meta.get("start")}
+        cogs = collector_cls._match_series_val(row_cogs_s, end_dt, strict=True)
+        if (cogs is None or cogs <= 0) and excerpt_files:
+            cogs = _filing_excerpts.cost_of_revenue(
+                cik, end_dt, rev, excerpt_files, float(fin_basis["cost_of_revenue_filing_excerpt_revenue_tolerance"]))
         gp = (rev - cogs) if (cogs is not None and cogs > 0) else None
         ebit = collector_cls._match_series_val(op_s, end_dt, strict=True)
         ni = collector_cls._match_series_val(ni_s, end_dt, strict=True)
         cfo = collector_cls._match_series_val(cfo_s, end_dt, strict=True)
-        cap = abs(collector_cls._match_series_val(cap_s, end_dt, strict=True) or 0.0)
+        cap = collector_cls._match_series_val(cap_s, end_dt, strict=True)
+        if cap is None:
+            cap, _ = _tags.fallback_capex(
+                lambda group, d=end_dt: collector_cls._match_series_val(cap_fallback_s[group[0]], d, strict=True),
+                use_segment_additions=bool(fin_basis.get("capex_from_segment_additions", False)),
+                extra_tags=_extra_capex_tags)
+        if cap is None and fin_basis.get("capex_from_filing_excerpts"):
+            cap = _capex_excerpts.capital_expenditure(
+                cik, end_dt, cfo, fin_basis.get("capex_filing_excerpt_files") or (),
+                float(fin_basis.get("capex_filing_excerpt_cfo_tolerance", 0.001)))
         icx = abs(collector_cls._match_series_val(intang_s, end_dt, strict=True) or 0.0)
-        fcf = (cfo - cap) if cfo is not None else None
+        # 资本开支未披露时自由现金流也记未披露，不把整笔经营现金流当成自由现金流
+        fcf = (cfo - abs(cap)) if (cfo is not None and cap is not None) else None
         cash = collector_cls._match_series_val(cash_s, end_dt, strict=True)
         debt = _debt_at(end_dt)
         eq = collector_cls._match_series_val(eq_s, end_dt, strict=True)
         shares = collector_cls._match_series_val(sh_s, end_dt, strict=True)
         tax_e = collector_cls._match_series_val(tax_s, end_dt, strict=True)
         pre_i = collector_cls._match_series_val(pre_s, end_dt, strict=True)
-        eff_tax = (max(0.05, min(0.40, tax_e / pre_i)) if (tax_e is not None and pre_i and pre_i > 0 and 0 <= tax_e <= pre_i * 0.6) else 0.21)
+        # 与估值同一口径：实际税率规则与区间见 sec_edgar_collector.effective_tax_rate，取不到时用美国法定税率
+        eff_tax = effective_tax_rate(tax_e, pre_i)
+        if eff_tax is None:
+            eff_tax = load_valuation_params()["cost_of_capital"]["statutory_tax_rate"]["US"]
         inv_cap = (eq + (debt or 0.0) - (cash or 0.0)) if eq is not None else None
         roic_pct = round((ebit * (1.0 - eff_tax) / inv_cap) * 100.0, 2) if (ebit is not None and inv_cap and inv_cap > 1e6) else None
         rows.append({
@@ -173,6 +237,9 @@ def extract_multi_year_history(
     share_ratios: Dict[int, float] = {}
     for idx in range(1, len(rows)):
         prev, cur = rows[idx - 1], rows[idx]
+        if fiscal_keys and not _is_consecutive_year(prev["period_end"], cur["period_end"]):
+            # 相邻两行结账日不是相隔约一年（中间缺年、改结账日的过渡期），不算同比
+            continue
         if prev["revenue"] and prev["revenue"] > 0 and cur["revenue"] is not None:
             cur["revenue_yoy_pct"] = round(((cur["revenue"] - prev["revenue"]) / prev["revenue"]) * 100.0, 2)
         if prev["free_cash_flow"] and prev["free_cash_flow"] > 0 and cur["free_cash_flow"] is not None:

@@ -1,0 +1,148 @@
+{
+  "version": "2026-12-20.2",
+  "说明": "事件日历登记表（financial_core/stock_analysis/calendar.py 读取）。只收用浏览器打开官方原文核对过的日期；每项写明原文地址与发布日期。checked_on：最近一次核对的日期；covered_until：全市场日程录到哪天为止，之后的日期未录入；market_days：个股页只列今后这么多天内的全市场事件（公司自己的事件全部列出）。kinds：事件类别，scope 为 company（这家公司自己的事件）或 market（全市场的日程）；knowledge 为对应的“交易机制与事件”知识卡片；hint 为可能怎么影响股价（一句）；全市场类别要么列出 schedule 并写 source，要么写 rule（third_friday：每月第三个星期五，遇休市提前到前一个交易日）。earnings 类别的日期由历次财报申报日推算，不在这里登记。companies：各公司自己的事件，date 为空表示日期随某件事而定，when 写触发条件；note 是这组日期的说明（来源、利益关系）。",
+  "checked_on": "2026-12-20",
+  "covered_until": "2027-06-30",
+  "market_days": 45,
+  "kinds": {
+    "index_change": {
+      "label": "指数调整生效", "scope": "company", "knowledge": "mm-index-inclusion",
+      "hint": "跟踪指数的基金多在生效前最后一个交易日收盘集中买入；生效后常部分回落，近几十年这种效应已明显变小"
+    },
+    "lockup": {
+      "label": "限售股解禁", "scope": "company", "knowledge": "mm-ipo-lockup-expiry",
+      "hint": "可以卖出的股份变多；研究发现解禁前后股价平均小幅下跌、成交量明显放大，实际卖多少由持有人决定"
+    },
+    "earnings": {
+      "label": "定期财报（按往年推算）", "scope": "company", "knowledge": "mm-earnings-implied-volatility",
+      "hint": "期权里的波动在财报前抬高、公布后迅速回落；股价可能跳空"
+    },
+    "fomc": {
+      "label": "美联储议息会议", "scope": "market", "markets": ["US", "JP"], "knowledge": "mm-fomc-meetings",
+      "when": "第二天美东下午 2:00 公布决议，2:30 主席发布会",
+      "hint": "利率预期变化会同时牵动整个市场；发布会时段的波动常比决议时段更大",
+      "source": {"name": "美联储理事会", "title": "Meeting calendars, statements, and minutes (2021-2027)", "date": "2026-12-09",
+                 "url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+                 "note": "每次会议日期在上一次会议上确认之前都是暂定"},
+      "schedule": [
+        {"date": "2027-01-27", "title": "1 月 26～27 日会议"},
+        {"date": "2027-03-17", "title": "3 月 16～17 日会议，附经济预测"},
+        {"date": "2027-04-28", "title": "4 月 27～28 日会议"},
+        {"date": "2027-06-09", "title": "6 月 8～9 日会议，附经济预测"}
+      ]
+    },
+    "cpi": {
+      "label": "美国通胀数据", "scope": "market", "markets": ["US", "JP"], "knowledge": "mm-cpi-jobs-releases",
+      "when": "美东上午 8:30，比股市开盘早一小时",
+      "hint": "数据在开盘前公布，期权开盘时直接跳到新价格，中间没有调整的机会",
+      "source": {"name": "美国劳工统计局", "title": "Schedule of Releases for the Consumer Price Index", "date": "2026",
+                 "url": "https://www.bls.gov/schedule/news_release/cpi.htm"},
+      "schedule": [
+        {"date": "2027-01-13", "title": "2026 年 12 月数据"},
+        {"date": "2027-02-11", "title": "2027 年 1 月数据"},
+        {"date": "2027-03-10", "title": "2027 年 2 月数据"},
+        {"date": "2027-04-13", "title": "2027 年 3 月数据"},
+        {"date": "2027-05-12", "title": "2027 年 4 月数据"},
+        {"date": "2027-06-10", "title": "2027 年 5 月数据"}
+      ]
+    },
+    "jobs": {
+      "label": "美国就业报告", "scope": "market", "markets": ["US", "JP"], "knowledge": "mm-cpi-jobs-releases",
+      "when": "美东上午 8:30，比股市开盘早一小时",
+      "hint": "数据在开盘前公布，期权开盘时直接跳到新价格，中间没有调整的机会",
+      "source": {"name": "美国劳工统计局", "title": "Schedule of Releases for the Employment Situation", "date": "2026",
+                 "url": "https://www.bls.gov/schedule/news_release/empsit.htm"},
+      "schedule": [
+        {"date": "2027-01-08", "title": "2026 年 12 月数据"},
+        {"date": "2027-02-05", "title": "2027 年 1 月数据"},
+        {"date": "2027-03-05", "title": "2027 年 2 月数据"},
+        {"date": "2027-04-02", "title": "2027 年 3 月数据"},
+        {"date": "2027-05-07", "title": "2027 年 4 月数据"},
+        {"date": "2027-06-04", "title": "2027 年 5 月数据"}
+      ]
+    },
+    "short_interest": {
+      "label": "卖空余额公布", "scope": "market", "markets": ["US"], "knowledge": "mm-short-interest-squeeze",
+      "when": "统计日后第 7 个营业日公布",
+      "hint": "公布的是一周多以前的卖空余额；卖空多的股票急涨时，卖空者集中买回会继续推高股价",
+      "source": {"name": "金融业监管局", "title": "Short Interest Reporting（2026～2027 年报送与公布日程）", "date": "2026",
+                 "url": "https://www.finra.org/filing-reporting/regulatory-filing-systems/short-interest"},
+      "schedule": [
+        {"date": "2026-12-24", "title": "统计日 2026-12-15 的数字"},
+        {"date": "2027-01-12", "title": "统计日 2026-12-31 的数字"},
+        {"date": "2027-01-27", "title": "统计日 2027-01-15 的数字"},
+        {"date": "2027-02-09", "title": "统计日 2027-01-29 的数字"},
+        {"date": "2027-02-24", "title": "统计日 2027-02-12 的数字"},
+        {"date": "2027-03-09", "title": "统计日 2027-02-26 的数字"},
+        {"date": "2027-03-24", "title": "统计日 2027-03-15 的数字"},
+        {"date": "2027-04-09", "title": "统计日 2027-03-31 的数字"},
+        {"date": "2027-04-26", "title": "统计日 2027-04-15 的数字"},
+        {"date": "2027-05-11", "title": "统计日 2027-04-30 的数字"},
+        {"date": "2027-05-25", "title": "统计日 2027-05-14 的数字"},
+        {"date": "2027-06-09", "title": "统计日 2027-05-28 的数字"},
+        {"date": "2027-06-25", "title": "统计日 2027-06-15 的数字"}
+      ]
+    },
+    "options_expiry": {
+      "label": "月度期权到期", "scope": "market", "markets": ["US"], "knowledge": "mm-options-expiration",
+      "rule": "third_friday", "when": "每月第三个星期五，遇休市提前到前一个交易日",
+      "hint": "到期日成交放大；持仓多的行权价附近，收盘价有被吸向行权价的现象"
+    }
+  },
+  "companies": {
+    "ANT": {
+      "note": "以下日期由 Claude 从招股书和纳斯达克公告摘录；Claude 由这家公司开发，存在利益关系，请以原文为准。解禁只是“最多可以卖出”，实际卖多少由持有人决定，承销商也可以提前放行。",
+      "events": [
+        {"date": "2026-12-21", "kind": "index_change", "title": "纳入纳斯达克 100 指数",
+         "when": "开盘前生效；跟踪基金多在上一个交易日（12-18）收盘买入",
+         "source": {"name": "纳斯达克", "title": "Anthropic, PBC to Join the Nasdaq-100 Index", "date": "2026-12-03",
+                    "url": "https://ir.nasdaq.com/news-releases/news-release-details/anthropic-pbc-join-nasdaq-100-indexr-inclusion-coincide-annual"}},
+        {"date": "2027-01-05", "kind": "lockup", "title": "最多约 3.03 亿股可以卖出（A 类约 1.74 亿、N 类约 1.29 亿）",
+         "when": "招股书日期后第 48 天，美东早上 6 点起",
+         "source": {"name": "美国证券交易委员会", "title": "Anthropic, PBC 招股书 424(b)(4)“未来可出售的股份”", "date": "2026-11-18",
+                    "url": "https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm"}},
+        {"date": "2027-01-19", "kind": "lockup", "title": "最多约 3.53 亿股可以卖出（A 类约 2.03 亿、N 类约 1.51 亿）",
+         "when": "招股书日期后第 62 天，美东早上 6 点起",
+         "source": {"name": "美国证券交易委员会", "title": "Anthropic, PBC 招股书 424(b)(4)“未来可出售的股份”", "date": "2026-11-18",
+                    "url": "https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm"}},
+        {"date": "2027-02-02", "kind": "lockup", "title": "最多约 3.53 亿股可以卖出（A 类约 2.03 亿、N 类约 1.51 亿）",
+         "when": "招股书日期后第 76 天，美东早上 6 点起",
+         "source": {"name": "美国证券交易委员会", "title": "Anthropic, PBC 招股书 424(b)(4)“未来可出售的股份”", "date": "2026-11-18",
+                    "url": "https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm"}},
+        {"date": null, "kind": "lockup", "title": "最多约 17 亿股可以卖出（A 类约 15 亿、N 类约 2.69 亿）",
+         "when": "2026 年全年业绩发布后第二个完整交易日",
+         "source": {"name": "美国证券交易委员会", "title": "Anthropic, PBC 招股书 424(b)(4)“未来可出售的股份”", "date": "2026-11-18",
+                    "url": "https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm"}},
+        {"date": null, "kind": "lockup", "title": "之后分五批，每批最多约 4.8 亿股",
+         "when": "2026 年全年业绩发布后第 13、27、41、55、69 天",
+         "source": {"name": "美国证券交易委员会", "title": "Anthropic, PBC 招股书 424(b)(4)“未来可出售的股份”", "date": "2026-11-18",
+                    "url": "https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm"}},
+        {"date": null, "kind": "lockup", "title": "最多约 30 亿股可以卖出（A 类约 27 亿、N 类约 3.36 亿），创始人从这时起最多可卖 29%",
+         "when": "2027 年一季度业绩发布后第二个完整交易日，与招股书日期后第 180 天（2027-05-17）两者取早",
+         "source": {"name": "美国证券交易委员会", "title": "Anthropic, PBC 招股书 424(b)(4)“未来可出售的股份”", "date": "2026-11-18",
+                    "url": "https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm"}}
+      ]
+    },
+    "NVDA": {
+      "releases": {
+        "说明": "例行业绩发布日：英伟达在美股收盘后发布季度业绩，同日提交含“经营业绩”一项的临时报告（8-K 第 2.02 项）。只登记 2015 年起（本地多年日线从 2015 年开始）。2023 年以前的季报常在发布后几天才提交，所以不能拿季报申报日代替。",
+        "source": {"name": "美国证监会 EDGAR", "title": "NVIDIA CORP 临时报告（8-K）列表中含第 2.02 项“经营业绩”的申报", "date": "2026-12-20",
+                    "url": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=1045810&type=8-K&dateb=&owner=include&count=40"},
+        "dates": [
+          "2015-02-11", "2015-05-07", "2015-08-06", "2015-11-05", "2016-02-17", "2016-05-12", "2016-08-11", "2016-11-10",
+          "2017-02-09", "2017-05-09", "2017-08-10", "2017-11-09", "2018-02-08", "2018-05-10", "2018-08-16", "2018-11-15",
+          "2019-02-14", "2019-05-16", "2019-08-15", "2019-11-14", "2020-02-13", "2020-05-21", "2020-08-19", "2020-11-18",
+          "2021-02-24", "2021-05-26", "2021-08-18", "2021-11-17", "2022-02-16", "2022-05-25", "2022-08-24", "2022-11-16",
+          "2023-02-22", "2023-05-24", "2023-08-23", "2023-11-21", "2024-02-21", "2024-05-22", "2024-08-28", "2024-11-20",
+          "2025-02-26", "2025-05-28", "2025-08-27", "2025-11-19", "2026-02-25", "2026-05-20", "2026-08-26", "2026-11-17"
+        ],
+        "off_cycle": [
+          {"date": "2019-01-28", "why": "下调第四季度收入预期（预计 22 亿美元，原指引 27 亿美元），例行发布在 2 月 14 日",
+           "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581019000004/pressrelease.htm"},
+          {"date": "2022-08-08", "why": "预告第二季度初步收入 67 亿美元，低于 81 亿美元的指引，例行发布在 8 月 24 日",
+           "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581022000133/pressrelease.htm"}
+        ]
+      }
+    }
+  }
+}

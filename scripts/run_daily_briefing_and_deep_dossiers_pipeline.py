@@ -38,7 +38,8 @@ if str(ROOT) not in sys.path:
 
 import jsonschema
 
-from scripts.env_discovery import get_gdrive_executable, get_edge_executable, run_cmd
+from scripts.env_discovery import get_gdrive_executable, get_edge_executable, run_cmd, upload_to_drive
+from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 from financial_reporting.quote_freshness_gateway import QuoteFreshnessGateway
 from finance_tools.data_readiness_tracker import DataReadinessTracker
 from financial_core.engines.prediction_ledger import PredictionLedger
@@ -57,14 +58,6 @@ FOLDER_US = "CONFIGURE_YOUR_OWN_CLOUD_TARGET"                    # 美股深度�
 FOLDER_JP = "CONFIGURE_YOUR_OWN_CLOUD_TARGET"                    # 日股深度档案主目录
 
 
-def resolve_cloud_id(upload_stdout: str) -> str:
-    m = re.search(r"\(ID:\s*([a-zA-Z0-9_-]+)\)", upload_stdout)
-    if m:
-        return m.group(1)
-    m = re.search(r'"id":\s*"([^"]+)"', upload_stdout)
-    if m:
-        return m.group(1)
-    return "UNKNOWN_ID"
 
 
 def load_latest_ingestion_quotes(symbols: List[str]) -> Dict[str, Dict[str, Any]]:
@@ -359,6 +352,39 @@ from scripts._daily_briefing_jp_data import BRIEFING_DATA_JP
 from scripts._daily_briefing_html import render_briefing_html
 
 
+def briefing_quote_times(report_date: str, now_utc: datetime) -> Dict[str, str]:
+    """每日研报用的行情时间：当日报告取两市此刻最近一个有行情的时刻，回溯历史报告取该日两市的收盘时刻。
+
+    时刻一律由交易所日历给出（含夏令时、提前收盘日、休市日），这里不写时刻。
+    返回 current_time_iso（时效核验的“此刻”）与两市各自的行情时间、时段说明。
+    """
+    def _local(market: str, moment: datetime) -> str:
+        # 交易所当地时间写法：日期 时:分 时区缩写
+        return moment.astimezone(ExchangeCalendarEngine.get_market_tz(market)).strftime("%Y-%m-%d %H:%M %Z")
+
+    tokyo_today = now_utc.astimezone(ExchangeCalendarEngine.get_market_tz("JP")).strftime("%Y-%m-%d")
+    if report_date in (now_utc.strftime("%Y-%m-%d"), tokyo_today):
+        times = {"current_time_iso": now_utc.isoformat()}
+        for market in ("US", "JP"):
+            status = ExchangeCalendarEngine.get_session_status(market, now_utc)
+            # 当天已开市、尚未收盘（盘中或午间休市）：研报用的是此刻的最新价；其余时候用的是最近一个交易日的收盘价
+            still_trading = status.latest_session_day != status.target_trading_day
+            moment = now_utc if still_trading else ExchangeCalendarEngine.session_close(market, status.latest_session_day)
+            label = status.session_label_zh if still_trading else "收盘基准"
+            times[f"{market.lower()}_quote_ts"] = _local(market, moment)
+            times[f"{market.lower()}_label_status"] = f"{_local(market, moment)} {label}"
+        return times
+
+    # 回溯历史报告日：以该日美股收盘时刻为“此刻”，两市都取该日收盘
+    closes = {market: ExchangeCalendarEngine.session_close(market, report_date) for market in ("US", "JP")}
+    times = {"current_time_iso": closes["US"].astimezone(timezone.utc).isoformat().replace("+00:00", "Z")}
+    for market, close in closes.items():
+        times[f"{market.lower()}_quote_ts"] = _local(market, close)
+        times[f"{market.lower()}_label_status"] = f"{_local(market, close)} 收盘基准"
+    return times
+
+
+
 
 
 def locate_or_generate_dossier_pdf(ticker: str, market: str) -> Optional[Path]:
@@ -420,40 +446,10 @@ def main():
     # -------------------------------------------------------------
     print("\n[时效门禁] 【阶段 1/5】前置执行行情数据时效性与交易时段强制核验门禁...")
     now_utc = datetime.now(timezone.utc)
-    now_jst = now_utc.astimezone(timezone(timedelta(hours=9)))
-    current_sys_date = now_utc.strftime("%Y-%m-%d")
-    current_jst_date = now_jst.strftime("%Y-%m-%d")
-    if report_date in (current_sys_date, current_jst_date):
-        current_time_iso = now_utc.isoformat()
-        sess_us = QuoteFreshnessGateway.resolve_latest_market_session("US", now_utc)
-        sess_jp = QuoteFreshnessGateway.resolve_latest_market_session("JP", now_utc)
-        us_quote_ts = f"{sess_us.trading_date} 16:00 EST"
-        us_label_status = f"{sess_us.trading_date} 16:00 EST {sess_us.session_label_zh}"
-        jp_local = now_jst
-        if jp_local.hour < 9:
-            jp_quote_ts = f"{sess_jp.trading_date} 15:30 JST"
-            jp_label_status = f"{sess_jp.trading_date} 15:30 JST 收盘基准"
-        elif jp_local.hour < 11 or (jp_local.hour == 11 and jp_local.minute < 30):
-            past_m = jp_local - timedelta(minutes=5)
-            jp_quote_ts = f"{sess_jp.trading_date} {past_m.strftime('%H:%M')} JST"
-            jp_label_status = f"{sess_jp.trading_date} {past_m.strftime('%H:%M')} JST 盘中现价"
-        elif jp_local.hour == 11 or (jp_local.hour == 12 and jp_local.minute <= 30):
-            jp_quote_ts = f"{sess_jp.trading_date} 11:30 JST"
-            jp_label_status = f"{sess_jp.trading_date} 11:30 JST 午间休市/前收盘基准"
-        elif jp_local.hour < 15 or (jp_local.hour == 15 and jp_local.minute < 30):
-            past_m = jp_local - timedelta(minutes=5)
-            jp_quote_ts = f"{sess_jp.trading_date} {past_m.strftime('%H:%M')} JST"
-            jp_label_status = f"{sess_jp.trading_date} {past_m.strftime('%H:%M')} JST 盘中现价"
-        else:
-            jp_quote_ts = f"{sess_jp.trading_date} 15:30 JST"
-            jp_label_status = f"{sess_jp.trading_date} 15:30 JST {sess_jp.session_label_zh}/当日收盘基准"
-    else:
-        # 当回溯历史指定基准日流水线时，时效时间对齐该报告日美股收盘基准 (21:00 UTC)
-        current_time_iso = f"{report_date}T21:00:00Z"
-        us_quote_ts = f"{report_date} 16:00 EST"
-        us_label_status = f"{report_date} 16:00 EST 收盘基准/盘后"
-        jp_quote_ts = f"{report_date} 15:30 JST"
-        jp_label_status = f"{report_date} 15:30 JST 当日收盘基准/盘后"
+    quote_times = briefing_quote_times(report_date, now_utc)
+    current_time_iso = quote_times["current_time_iso"]
+    us_quote_ts, us_label_status = quote_times["us_quote_ts"], quote_times["us_label_status"]
+    jp_quote_ts, jp_label_status = quote_times["jp_quote_ts"], quote_times["jp_label_status"]
 
     live_bars = load_latest_ingestion_quotes([
         "NVDA", "PLTR", "STX", "RXRX", "LLY", "AVGO", "TSM",
@@ -565,28 +561,8 @@ def main():
         print(f"    [编译成功] 纯净矢量 PDF 编译成功: {pdf_name} ({pdf_file.stat().st_size:,} 字节)")
 
         # 4. 流式上传 Google Drive 今日 PDF 专属目录
-        print(f"    [云端同步] 流式同步至 Google Drive (今日 PDF 专属目录 ID: {TARGET_PDFS_FOLDER_ID})...")
-        cid = "LOCAL_DELIVERED"
-        if GDRIVE_EXE and Path(GDRIVE_EXE).exists() and TARGET_PDFS_FOLDER_ID and TARGET_PDFS_FOLDER_ID != "CONFIGURE_YOUR_OWN_CLOUD_TARGET":
-            cmd_upload = [
-                GDRIVE_EXE,
-                "mutate",
-                "upload",
-                str(pdf_file.resolve()),
-                "--parent",
-                TARGET_PDFS_FOLDER_ID,
-                "--mime-type",
-                "application/pdf",
-            ]
-            cp_up = run_cmd(cmd_upload)
-            if cp_up.returncode == 0:
-                cid = resolve_cloud_id(cp_up.stdout)
-                print(f"    [同步成功] Google Drive 云盘同步成功: Cloud File ID: {cid}")
-            else:
-                print(f"    [离线交付] Gdrive 上传跳过或不可达: {cp_up.stderr.strip()[:100]}，已安全交付至本地")
-                cid = "LOCAL_PENDING_REMOTE_SYNC"
-        else:
-            print("    [本地交付] 云端目标未配置或处于离线模式，已安全交付至本地 reports/daily_briefings/")
+        cid, upload_note = upload_to_drive(GDRIVE_EXE, TARGET_PDFS_FOLDER_ID, pdf_file, "application/pdf")
+        print(f"    [云端同步] 今日 PDF 目录：{upload_note}")
 
         briefing_results.append({
             "market": market,
@@ -594,6 +570,7 @@ def main():
             "file_name": pdf_name,
             "local_path": str(pdf_file.relative_to(ROOT)),
             "cloud_id": cid,
+            "upload_note": upload_note,
             "pdf_size_bytes": pdf_file.stat().st_size,
             "timestamp": datetime.now(timezone.utc).isoformat()
         })
@@ -638,49 +615,10 @@ def main():
         print(f"    [编译就绪] 深度档案纯净 PDF 就绪: {dest_pdf.name} ({dest_pdf.stat().st_size:,} 字节)")
 
         # 流式双通道上传 (遵循防虚假上传与离线自适应原则)
-        print(f"    [云端管道 1/2] 上传至今日 PDF 专属目录 ({TARGET_PDFS_FOLDER_ID})...")
-        cid_daily = "LOCAL_DELIVERED"
-        if GDRIVE_EXE and Path(GDRIVE_EXE).exists() and TARGET_PDFS_FOLDER_ID and TARGET_PDFS_FOLDER_ID != "CONFIGURE_YOUR_OWN_CLOUD_TARGET":
-            cmd_up_daily = [
-                GDRIVE_EXE,
-                "mutate",
-                "upload",
-                str(dest_pdf.resolve()),
-                "--parent",
-                TARGET_PDFS_FOLDER_ID,
-                "--mime-type",
-                "application/pdf",
-            ]
-            cp_daily = run_cmd(cmd_up_daily)
-            if cp_daily.returncode == 0:
-                cid_daily = resolve_cloud_id(cp_daily.stdout)
-                print(f"    [同步成功] 今日目录同步成功: File ID: {cid_daily}")
-            else:
-                cid_daily = "LOCAL_PENDING_REMOTE_SYNC"
-        else:
-            print("    [本地交付] 今日目录未配置云端目标或处于离线模式，已安全交付本地")
-
-        print(f"    [云端管道 2/2] 上传至 {mkt} 深度档案主目录 ({mkt_folder_id})...")
-        cid_master = "LOCAL_DELIVERED"
-        if GDRIVE_EXE and Path(GDRIVE_EXE).exists() and mkt_folder_id and mkt_folder_id != "CONFIGURE_YOUR_OWN_CLOUD_TARGET":
-            cmd_up_master = [
-                GDRIVE_EXE,
-                "mutate",
-                "upload",
-                str(dest_pdf.resolve()),
-                "--parent",
-                mkt_folder_id,
-                "--mime-type",
-                "application/pdf",
-            ]
-            cp_master = run_cmd(cmd_up_master)
-            if cp_master.returncode == 0:
-                cid_master = resolve_cloud_id(cp_master.stdout)
-                print(f"    [同步成功] 主资产池同步成功: File ID: {cid_master}")
-            else:
-                cid_master = "LOCAL_PENDING_REMOTE_SYNC"
-        else:
-            print("    [本地交付] 主资产池未配置云端目标或处于离线模式，已安全交付本地")
+        cid_daily, note_daily = upload_to_drive(GDRIVE_EXE, TARGET_PDFS_FOLDER_ID, dest_pdf, "application/pdf")
+        cid_master, note_master = upload_to_drive(GDRIVE_EXE, mkt_folder_id, dest_pdf, "application/pdf")
+        print(f"    [云端管道 1/2] 今日 PDF 目录：{note_daily}")
+        print(f"    [云端管道 2/2] {mkt} 深度档案主目录：{note_master}")
 
         dossier_results.append({
             "ticker": ticker,
@@ -690,6 +628,7 @@ def main():
             "pdf_size_bytes": dest_pdf.stat().st_size,
             "cloud_id_daily": cid_daily,
             "cloud_id_master": cid_master,
+            "upload_notes": [note_daily, note_master],
             "timestamp": datetime.now(timezone.utc).isoformat()
         })
 
@@ -739,7 +678,7 @@ def main():
         prog_ledger[d["ticker"]] = {
             "market": d["market"],
             "name": d["name_zh"],
-            "status": "UPLOADED" if d["cloud_id_master"] not in ("LOCAL_DELIVERED", "LOCAL_PENDING_REMOTE_SYNC") else "RENDERED_LOCAL",
+            "status": "UPLOADED" if d["cloud_id_master"] else "RENDERED_LOCAL",
             "cloud_id": d["cloud_id_master"],
             "pdf_size": d["pdf_size_bytes"],
             "timestamp": d["timestamp"]

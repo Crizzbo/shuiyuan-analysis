@@ -451,10 +451,16 @@ class _SchedulerScreeningMixin:
             extract_vcp_contractions,
         )
 
+        from financial_core.engines.market_adaptive_params import SepaAdaptiveParams
+
         bench_skip = {"SPY", "QQQ", "DIA", "IWM", "^VIX", "^N225", "1306", "1306.T", "DGS10", "EFFR", "JGB10Y"}
         stage_a_pool: List[Dict[str, Any]] = []
         diagnostics: Dict[str, Dict[str, Any]] = {}
         all_1y_returns: List[float] = []
+        # 趋势模板门槛与个股页同一份（SepaAdaptiveParams 默认值）；200 日线一个月前的值需要至少 220 根日线
+        trend_cfg = SepaAdaptiveParams()
+        min_bars_for_slope = 220
+        above_ma200_count = 0
 
         for market in ("US", "JP"):
             for item, records in self._archived_records(f"{market}_DAILY"):
@@ -497,11 +503,13 @@ class _SchedulerScreeningMixin:
                 ma50 = fmean(closes[-50:])
                 ma150 = fmean(closes[-150:])
                 ma200 = fmean(closes[-200:])
-                ma200_20d_ago = fmean(closes[-220:-20]) if len(closes) >= 220 else ma200
+                ma200_20d_ago = fmean(closes[-220:-20]) if len(closes) >= min_bars_for_slope else None
                 low_52w = min(b["low"] for b in bars_list)
                 high_52w = max(b["high"] for b in bars_list)
                 ret_1y = (last_c / closes[0] - 1.0) if closes[0] > 0 else 0.0
                 all_1y_returns.append(ret_1y)
+                if last_c > ma200:
+                    above_ma200_count += 1
 
                 if has_full_ohlcv:
                     prior_vols = [b["volume"] for b in bars_list[-51:-1] if b["volume"] > 0]
@@ -514,11 +522,13 @@ class _SchedulerScreeningMixin:
                         "volume_vs_prior_50d": bars_list[-1]["volume"] / avg_v50 if avg_v50 > 0 else 1.0,
                     }
 
+                # 日线不足 220 根时无法判断 200 日线是否上行，不算通过（不再拿当前值顶替一个月前的值）
                 is_stage2_trend = (
-                    last_c > ma50 > ma150 > ma200
-                    and ma200 >= ma200_20d_ago * 0.998
-                    and last_c >= low_52w * 1.25
-                    and last_c >= high_52w * 0.75
+                    ma200_20d_ago is not None
+                    and last_c > ma50 > ma150 > ma200
+                    and ma200 > ma200_20d_ago
+                    and last_c >= low_52w * (1.0 + trend_cfg.pct_min_gain_from_52w_low)
+                    and last_c >= high_52w * (1.0 - trend_cfg.pct_max_pullback_from_52w_high)
                 )
                 if is_stage2_trend:
                     pullback_pct = max(0.0, ((high_52w - last_c) / high_52w) * 100.0) if high_52w > 0 else 0.0
@@ -687,6 +697,15 @@ class _SchedulerScreeningMixin:
                     "JP": jp_screened,
                 },
                 "total_qualified_count": len(all_qual),
+                # 漏斗各层都来自本次筛选的同一批股票，层层包含：扫描 ⊇ 站上 200 日线 ⊇ 趋势模板 ⊇ 相对强度达标 ⊇ 临近突破
+                "funnel": {
+                    "scanned": len(all_1y_returns),
+                    "above_ma200": above_ma200_count,
+                    "trend_template": len(stage_a_pool),
+                    "rs_threshold": trend_cfg.num_min_rs_rank,
+                    "rs_pass": sum(1 for c in all_qual if (c.get("rs_rank") or 0) >= trend_cfg.num_min_rs_rank),
+                    "pivot_ready": sum(1 for c in pivot_ready_out if (c.get("rs_rank") or 0) >= trend_cfg.num_min_rs_rank),
+                },
                 "tier0_pivot_ready_count": len(pivot_ready_out),
                 "tier1_watchlist_count": len(watchlist_out),
                 "asset_category_breakdown": {

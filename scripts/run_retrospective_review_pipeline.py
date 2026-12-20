@@ -40,25 +40,15 @@ from financial_core.engines.prediction_ledger import PredictionLedger
 from financial_reporting.quote_freshness_gateway import QuoteFreshnessGateway
 
 try:
-    from scripts.env_discovery import get_gdrive_executable, get_edge_executable, run_cmd
+    from scripts.env_discovery import get_gdrive_executable, get_edge_executable, run_cmd, upload_to_drive
 except ImportError:
-    from env_discovery import get_gdrive_executable, get_edge_executable, run_cmd
+    from env_discovery import get_gdrive_executable, get_edge_executable, run_cmd, upload_to_drive
 
 GDRIVE_EXE = get_gdrive_executable()
 EDGE_EXE = get_edge_executable()
 
 TARGET_DAILY_FOLDER_ID = "CONFIGURE_YOUR_OWN_CLOUD_TARGET" # 2026-10-15 每日目录
 ARCH_FOLDER_ID = "CONFIGURE_YOUR_OWN_CLOUD_TARGET"         # 系统架构与全景报告目录
-
-
-def resolve_cloud_id(upload_stdout):
-    m = re.search(r"\(ID:\s*([a-zA-Z0-9_-]+)\)", upload_stdout)
-    if m:
-        return m.group(1)
-    m = re.search(r'"id":\s*"([^"]+)"', upload_stdout)
-    if m:
-        return m.group(1)
-    return "UNKNOWN_ID"
 
 
 def get_historical_predictions_and_outcomes(ledger=None):
@@ -773,44 +763,15 @@ def main():
         pdf_size = 0
 
     # 4. 同步至 Google Drive
-    cloud_id_daily = "LOCAL_NO_GDRIVE"
-    cloud_id_arch = "LOCAL_NO_GDRIVE"
-    if GDRIVE_EXE and pdf_file_daily.exists():
-        print(f"\n[云端同步] 【阶段 4/4】正在同步 Google Drive 云盘目录...")
-
-        # 4.1 每日目录
-        print(f"  -> 上传至 每日行情分析 / 2026-10-15 (ID: {TARGET_DAILY_FOLDER_ID})...")
-        cmd_up_daily = [
-            GDRIVE_EXE,
-            "mutate",
-            "upload",
-            str(pdf_file_daily.resolve()),
-            "--parent",
-            TARGET_DAILY_FOLDER_ID,
-            "--mime-type",
-            "application/pdf",
-        ]
-        cp_daily = run_cmd(cmd_up_daily)
-        cloud_id_daily = resolve_cloud_id(cp_daily.stdout)
-        print(f"  [完成] 今日目录同步成功! File ID: {cloud_id_daily}")
-
-        # 4.2 架构目录
-        print(f"  -> 上传至 系统架构与量化逻辑全景总报告 (ID: {ARCH_FOLDER_ID})...")
-        cmd_up_arch = [
-            GDRIVE_EXE,
-            "mutate",
-            "upload",
-            str(pdf_file_arch.resolve()),
-            "--parent",
-            ARCH_FOLDER_ID,
-            "--mime-type",
-            "application/pdf",
-        ]
-        cp_arch = run_cmd(cmd_up_arch)
-        cloud_id_arch = resolve_cloud_id(cp_arch.stdout)
-        print(f"  [完成] 架构目录同步成功! File ID: {cloud_id_arch}")
+    # 4. 云盘同步：只采信实际上传回执，拿不到文件编号就记为未上传
+    print("\n[云端同步] 【阶段 4/4】同步云盘目录...")
+    if pdf_file_daily.exists():
+        cloud_id_daily, note_daily = upload_to_drive(GDRIVE_EXE, TARGET_DAILY_FOLDER_ID, pdf_file_daily, "application/pdf")
+        cloud_id_arch, note_arch = upload_to_drive(GDRIVE_EXE, ARCH_FOLDER_ID, pdf_file_arch, "application/pdf")
     else:
-        print(f"\n[云端同步] 【阶段 4/4】未配置有效 gdrive CLI 或未生成 PDF，本地文件已完整保存。")
+        cloud_id_daily, note_daily = cloud_id_arch, note_arch = None, "未上传：PDF 未生成"
+    print(f"  -> 每日目录：{note_daily}")
+    print(f"  -> 架构目录：{note_arch}")
 
     # 5. 归档收据
     receipt_dir = ROOT / "data" / "audits" / "drive-deep-analysis-20261012"
@@ -818,7 +779,7 @@ def main():
     receipt_file = receipt_dir / "retrospective_review_20261015_receipt.json"
 
     receipt_data = {
-        "title": "2026-10-15 美日股历史研判与盘面结果全景复盘反思云端同步收据",
+        "title": "2026-10-15 美日股历史研判与盘面结果全景复盘反思执行收据",
         "executed_at": datetime.now(timezone.utc).isoformat(),
         "pdf_file_name": pdf_file_daily.name,
         "pdf_size_bytes": pdf_size,
@@ -828,13 +789,13 @@ def main():
                 "folder_name": "每日行情分析 / 2026-10-15",
                 "folder_id": TARGET_DAILY_FOLDER_ID,
                 "file_cloud_id": cloud_id_daily,
-                "view_link": f"https://example.invalid/configure-your-own-cloud"
+                "upload_note": note_daily,
             },
             {
                 "folder_name": "系统架构与量化逻辑全景总报告",
                 "folder_id": ARCH_FOLDER_ID,
                 "file_cloud_id": cloud_id_arch,
-                "view_link": f"https://example.invalid/configure-your-own-cloud"
+                "upload_note": note_arch,
             }
         ]
     }

@@ -228,12 +228,10 @@ class _SchedulerExecutionMixin:
                     break
 
         if new_archive_rows:
-            try:
-                with self._connect() as conn:
-                    conn.executemany("INSERT OR REPLACE INTO market_archive VALUES (?,?,?)", new_archive_rows)
-                self._invalidate_caches(archive_changed=True)
-            except Exception:
-                pass
+            # 写库失败不吞：向上抛，由调度器把整次任务记为失败（返回的“新归档 N 个”才可信）
+            with self._connect() as conn:
+                conn.executemany("INSERT OR REPLACE INTO market_archive VALUES (?,?,?)", new_archive_rows)
+            self._invalidate_caches(archive_changed=True)
         if failed_codes:
             self._record_dead_symbols(failed_codes, target_date_str)
 
@@ -395,12 +393,10 @@ class _SchedulerExecutionMixin:
                         saved_item = {**saved_item, "summary": self._build_archive_summary(recs)}
                     new_archive_rows.append((market, item["id"], json.dumps(saved_item, ensure_ascii=False)))
         if new_archive_rows:
-            try:
-                with self._connect() as conn:
-                    conn.executemany("INSERT OR REPLACE INTO market_archive VALUES (?,?,?)", new_archive_rows)
-                self._invalidate_caches(archive_changed=True)
-            except Exception:
-                pass
+            # 写库失败不吞：向上抛，由调度器把整次任务记为失败（返回的“新归档 N 个”才可信）
+            with self._connect() as conn:
+                conn.executemany("INSERT OR REPLACE INTO market_archive VALUES (?,?,?)", new_archive_rows)
+            self._invalidate_caches(archive_changed=True)
 
         # Stage 2 (真实全市场 >500 标的): 以 20 只/请求的 spark_batch 极速横扫 800 只活跃普通股/ETF
         sweep_summary: Dict[str, Any] = {}
@@ -430,12 +426,10 @@ class _SchedulerExecutionMixin:
             if m_item.get("status") == "collected" and m_item.get("record_count", 0) > 0 and m_item.get("id")
         ]
         if macro_rows:
-            try:
-                with self._connect() as conn:
-                    conn.executemany("INSERT OR REPLACE INTO market_archive VALUES (?,?,?)", macro_rows)
-                self._invalidate_caches(archive_changed=True)
-            except Exception:
-                pass
+            # 写库失败不吞：向上抛，由调度器把整次任务记为失败（返回的“新归档 N 个”才可信）
+            with self._connect() as conn:
+                conn.executemany("INSERT OR REPLACE INTO market_archive VALUES (?,?,?)", macro_rows)
+            self._invalidate_caches(archive_changed=True)
 
         error_symbols = {row["id"] for row in stock_results if row.get("status") in {"failed", "rate_limited", "quota_exhausted", "upstream_error"}}
         error_symbols.update(sweep_summary.get("failed_codes", []))
@@ -740,6 +734,7 @@ class _SchedulerExecutionMixin:
                         "calculations": results, "missing_count": gaps}
 
     def _execute_incremental_collect(self, run):
+        """补数清单核对：只统计清单里还有几项等待官方原文，不下载、不归档。"""
         path = project_path("data/browser-search/replenishment_tasks.json")
         if not path.is_file():
             return "BLOCKED", {"message": "缺少官方原文补数清单"}
@@ -773,8 +768,11 @@ class _SchedulerExecutionMixin:
             if extra:
                 shards.extend(collector.create_shards(tickers_filter=extra, chunk_size=40))
             res = collector.collect_all(shards=shards, max_workers=4, dry_run=False)
-            msg = f"已通过公开批量接口同步 {res.successful_tickers}/{res.total_tickers} 只重点标的与宏观指数最新报价"
-            status = "SUCCESS" if res.successful_tickers > 0 and res.failed_tickers == 0 else ("PARTIAL_SUCCESS" if res.successful_tickers > 0 else "BLOCKED")
+            msg = f"已同步 {res.successful_tickers}/{res.total_tickers} 只重点标的与宏观指数最新报价"
+            if res.failed_shards:
+                msg += f"；{res.failed_shards}/{res.total_shards} 个分片失败：{res.errors[0] if res.errors else '原因未记录'}"
+            clean = res.failed_tickers == 0 and res.failed_shards == 0
+            status = "SUCCESS" if res.successful_tickers > 0 and clean else ("PARTIAL_SUCCESS" if res.successful_tickers > 0 else "BLOCKED")
             return status, {
                 "message": msg,
                 "total_tickers": res.total_tickers,
@@ -860,15 +858,17 @@ class _SchedulerExecutionMixin:
         }
 
     def _execute_stock_dossier_collect(self, run):
-        """精准执行单票全维度数据收集与自动估值（行情、OHLCV日线、三表平账、DCF走廊、事件穿透）."""
+        """单只股票补数：拉取近一年日线，再按本地官方财报重算估值；状态如实反映日线是否拉到、估值是否算出."""
         slot = run.get("slot") or ""
         clean_ticker = (slot.split(":")[1] if slot.startswith("manual:") else slot).strip().upper()
         if not clean_ticker:
             return "BLOCKED", {"message": "任务缺少目标股票代码"}
         try:
-            self.sync_symbol_ohlcv(clean_ticker, refresh=True)
-        except Exception:
-            pass
+            synced = self.sync_symbol_ohlcv(clean_ticker, refresh=True)
+            sync_note = "" if synced.get("status") == "collected" and synced.get("record_count", 0) > 0 else \
+                f"日线没有更新（{synced.get('status') or '无结果'}{'：' + str(synced['error']) if synced.get('error') else ''}）"
+        except Exception as exc:  # 拉取失败照常估值，但状态与消息如实写明沿用旧日线
+            sync_note = f"日线没有更新（{type(exc).__name__}: {exc}）"
         from financial_reporting.watersource_terminal_service import WatersourceTerminalService
         from financial_reporting.data_collection_gateway import UnifiedDataCollectionGateway
 
@@ -881,9 +881,11 @@ class _SchedulerExecutionMixin:
             c = v.get("valuation_corridor") or {}
             cur_p = c.get("current_price")
             fair = c.get("base_fair_value", {}).get("value_per_share")
-            msg = f"{clean_ticker} · 个股分析全维度数据拉取就绪 · 现价 ${cur_p} · 公允价值 ${fair} · 平账自检通过"
-            self._record_item(run, "SUCCESS", msg)
-            return "SUCCESS", {
+            status = "PARTIAL_SUCCESS" if sync_note else "SUCCESS"
+            msg = (f"{clean_ticker} · {sync_note + '，按本地已有数据估值' if sync_note else '日线已更新'}"
+                   f" · 现价 {cur_p} · 中性估值 {fair}")
+            self._record_item(run, status, msg)
+            return status, {
                 "message": msg,
                 "ticker": clean_ticker,
                 "price": cur_p,
@@ -892,7 +894,8 @@ class _SchedulerExecutionMixin:
             }
         elif dossier:
             raw = dossier.get("raw_financials_table") or {}
-            msg = f"{clean_ticker} · 官方三表与商业档案已核验归档 · 待实时交易时段或无风险利率对齐"
+            reason = (val_res.get("error") or {}).get("message") or f"估值接口返回 {code}"
+            msg = f"{clean_ticker} · 本地有官方财报档案，但估值没有算出来：{reason}" + (f"；{sync_note}" if sync_note else "")
             self._record_item(run, "PARTIAL_SUCCESS", msg)
             return "PARTIAL_SUCCESS", {
                 "message": msg,
@@ -900,7 +903,8 @@ class _SchedulerExecutionMixin:
                 "filing": raw.get("source"),
             }
         else:
-            msg = f"{clean_ticker} · 已加入官方原文增量补数队列，等待公开监管或交易所归档"
+            msg = (f"{clean_ticker} · 本地没有这家公司的官方财报档案，算不出估值；需先补官方原文"
+                   + (f"；{sync_note}" if sync_note else ""))
             self._record_item(run, "BLOCKED", msg)
             return "BLOCKED", {
                 "message": msg,

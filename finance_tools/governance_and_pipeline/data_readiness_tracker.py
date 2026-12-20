@@ -30,7 +30,8 @@ _READINESS_CACHE: Dict[str, Any] = {}
 _QUOTE_OBSERVATIONS: Dict[str, Dict[str, Optional[Tuple[str, datetime]]]] = {}
 _QUOTE_FILE_PATTERN = re.compile(r"^\d{8}T\d{6}_\d+Z_([A-Za-z0-9_.^=-]+)_market_quote\.json$")
 _UNREADABLE = object()
-_VALID_QUOTE_SOURCES = frozenset({
+# 可信的逐只报价来源（唯一名单）：完备度统计与日报入账核验共用，新增采集来源只改这里
+VALID_QUOTE_SOURCES = frozenset({
     "google_finance_verified_quote",
     "verified_market_quote_ingestion",
     "google_sheets_concurrent_collector",
@@ -93,7 +94,7 @@ def _quote_observation(path: Path) -> Any:
     except (OSError, ValueError):
         return _UNREADABLE
     try:
-        if payload.get("source") not in _VALID_QUOTE_SOURCES or is_excluded_quote(path, payload):
+        if payload.get("source") not in VALID_QUOTE_SOURCES or is_excluded_quote(path, payload):
             return None
         quote = payload.get("quotes", {}).get(ticker)
         if not isinstance(quote, dict) or quote.get("ticker") != ticker or quote.get("is_valid") is not True:

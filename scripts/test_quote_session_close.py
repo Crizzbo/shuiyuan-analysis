@@ -21,6 +21,9 @@ from data_ingestion.providers import fetch_yahoo_spark_batch  # noqa: E402
 from finance_tools.governance_and_pipeline import concurrent_sheets_quote_collector as csq  # noqa: E402
 from finance_tools.governance_and_pipeline._concurrent_sheets_stream_mixin import SheetShard  # noqa: E402
 from finance_tools.governance_and_pipeline.market_quote_verifier import MarketQuoteVerifier  # noqa: E402
+from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine  # noqa: E402
+from financial_core.engines.quote_freshness_gateway import QuoteFreshnessGateway  # noqa: E402
+from financial_reporting.quote_freshness_label import freshness_label, load_freshness_labels  # noqa: E402
 from scripts.test_support.fixtures import project_temp  # noqa: E402
 
 NY = ZoneInfo("America/New_York")
@@ -146,6 +149,64 @@ class TestCollectorStampsTheBarsOwnSession(unittest.TestCase):
         plain = verifier.archive_verified_quote("AAPL", "Apple", 346.85, "USD", quote_timestamp_iso="2026-12-03T21:00:00Z",
                                                 market="US", time_slug="20261204T033853_000000Z")
         self.assertNotIn("extended_hours_price", json.loads((self.tmp / plain.source_file).read_text(encoding="utf-8"))["quotes"]["AAPL"])
+
+
+
+class TestClosedMarketDoesNotLabelCloseAsIntraday(unittest.TestCase):
+    """收盘后查看当天的收盘价：标为前收盘基准，不标盘中。
+
+    背景：2026-12-15 东京时间 19:00 查看，东京电子 15:30 的收盘价仍显示“盘中”，而页头的交易时段写的是“闭市”。
+    原因是判断“现在处在哪个时段”时，“已闭市”与报价状态“前收盘基准”共用一个值，
+    收盘后的夜间被当成“没有进入新时段”，报价就按它自己的采样时刻标成了盘中。
+    """
+
+    @staticmethod
+    def _status(market, quote_local, now_local):
+        zone = TOKYO if market == "JP" else NY
+        quote = datetime.fromisoformat(quote_local).replace(tzinfo=zone).astimezone(timezone.utc)
+        now = datetime.fromisoformat(now_local).replace(tzinfo=zone).astimezone(timezone.utc)
+        return QuoteFreshnessGateway.verify_quote(
+            100.0, "$", quote.isoformat(), market, current_time_iso=now.isoformat(), max_staleness_hours=96.0,
+        ).session_status
+
+    def test_close_price_seen_at_night_is_previous_close(self):
+        self.assertEqual(self._status("JP", "2026-12-15T15:30", "2026-12-15T19:00"), "previous_close_baseline")
+        self.assertEqual(self._status("US", "2026-12-14T16:00", "2026-12-14T21:00"), "previous_close_baseline")
+        # 盘后时段的报价，到了夜间同样只是基准
+        self.assertEqual(self._status("JP", "2026-12-15T16:30", "2026-12-15T19:00"), "previous_close_baseline")
+        self.assertEqual(self._status("US", "2026-12-14T17:30", "2026-12-14T22:00"), "previous_close_baseline")
+
+    def test_page_label_for_the_reported_case(self):
+        status = self._status("JP", "2026-12-15T15:30", "2026-12-15T19:00")
+        data_status = "PREVIOUS_CLOSE" if status == "previous_close_baseline" else "FRESH"
+        label = freshness_label(data_status, "2026-12-15T06:30:00Z", "JP", load_freshness_labels())
+        self.assertEqual(label["text_zh"], "前收盘基准 · 2026-12-15")
+
+    def test_quotes_inside_their_own_session_keep_their_session(self):
+        for market, quote, now, expected in (
+            ("JP", "2026-12-15T14:00", "2026-12-15T14:05", "regular_trading"),
+            ("JP", "2026-12-15T10:00", "2026-12-15T13:00", "regular_trading"),  # 早盘报价，午盘仍在交易
+            ("JP", "2026-12-15T15:30", "2026-12-15T15:30", "regular_trading"),  # 收盘那一刻
+            ("US", "2026-12-14T11:00", "2026-12-14T11:02", "regular_trading"),
+            ("US", "2026-12-14T06:10", "2026-12-14T06:20", "pre_market"),
+            ("US", "2026-12-14T16:30", "2026-12-14T16:40", "after_hours"),
+        ):
+            with self.subTest(market=market, quote=quote, now=now):
+                self.assertEqual(self._status(market, quote, now), expected)
+
+    def test_never_intraday_once_the_calendar_says_the_session_is_over(self):
+        """与页头交易时段用的交易所日历对照：日历说常规时段已结束，收盘价就不能再标盘中。"""
+        for market, zone, day, close in (("JP", TOKYO, "2026-12-15", "15:30"), ("US", NY, "2026-12-14", "16:00")):
+            close_minutes = int(close[:2]) * 60 + int(close[3:])
+            for clock_minutes in range(close_minutes, 24 * 60, 30):  # 从收盘那一刻到当天 23:30 前后
+                hour, minute = divmod(clock_minutes, 60)
+                now_local = f"{day}T{hour:02d}:{minute:02d}"
+                now_utc = datetime.fromisoformat(now_local).replace(tzinfo=zone).astimezone(timezone.utc)
+                phase = ExchangeCalendarEngine.get_session_status(market, now_utc).session_phase
+                status = self._status(market, f"{day}T{close}", now_local)
+                with self.subTest(market=market, now=now_local, phase=phase):
+                    if phase != "REGULAR_TRADING":
+                        self.assertEqual(status, "previous_close_baseline")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,171 @@
+{
+  "version": "2026-12-14.5",
+  "说明": "手工行业归类（2026-12-14 起，用户选定）：已下载 SEC 年报、但底账没有官方行业代码（SEC SIC）或 GICS 的公司，按主营业务手工归入知识库行业，参照同类标普 500 公司的 GICS 归法（如生命科学工具归医疗器械、光伏逆变器归资本品）。不是官方行业代码，页面与知识库来源会注明“含手工归类”。归类只决定公司页的行业和同行名单，不改官方登记。enabled 设为 false 恢复只认官方归类。日立（HTHIY）与爱德万测试（ATEYY）在 SEC 的年报停在 2011、2014 年，不归类，以免旧年报混进行业样本（两家按东证代码 6501、6857 对比）。 2026-12-14.2 起（用户定）：也用来纠正 GICS 与主营业务不符的少数公司。Vistra（VST）、Constellation（CEG）在 GICS 里是“电力公用事业”，但电价随批发市场走、不受费率监管，归入市场化发电，与 NRG 同组；Talen（TLN）同理。Marsh McLennan（MMC）与纽约梅隆银行（BK）没有 GICS 行，分别归入保险与资产管理及托管。 2026-12-14.3 起：派拉蒙天舞（PSKY，旧代码 SKYD）是 2025 年新设的合并后公司，底账没有行业代码，按主营（电视、电影、流媒体）归入媒体娱乐。 2026-12-14.4 起：Petrobras 优先股存托凭证（PBR-A）与普通股存托凭证（PBR）同一家公司，同归油气。",
+  "enabled": true,
+  "industries": {
+    "midstream": [
+      "LNG",
+      "ENB"
+    ],
+    "banks": [
+      "BNS",
+      "MUFG",
+      "BBVA",
+      "SAN",
+      "BMO",
+      "TD",
+      "RY",
+      "SMFG",
+      "HSBC",
+      "ITUB",
+      "HDB",
+      "MFG",
+      "UBS",
+      "NU"
+    ],
+    "transport_logistics": [
+      "CNI",
+      "CP",
+      "LYFT"
+    ],
+    "aerospace_defense": [
+      "HEI"
+    ],
+    "capital_goods": [
+      "AER",
+      "ENPH",
+      "SEDG",
+      "RUN",
+      "ARRY",
+      "FLNC",
+      "STEM",
+      "SYM"
+    ],
+    "oil_gas": [
+      "IMO",
+      "SU",
+      "BP",
+      "TTE",
+      "CNQ",
+      "PBR",
+      "PBR-A",
+      "EQNR",
+      "SHEL"
+    ],
+    "household_personal": [
+      "UL",
+      "ELF"
+    ],
+    "mining": [
+      "BHP",
+      "RIO",
+      "VALE",
+      "SCCO",
+      "CCJ"
+    ],
+    "food_beverage": [
+      "DEO",
+      "CELH"
+    ],
+    "digital_platforms": [
+      "MTCH",
+      "BIDU",
+      "PINS",
+      "SNAP"
+    ],
+    "pharma": [
+      "AZN",
+      "NVS",
+      "SNY",
+      "GSK",
+      "RPRX"
+    ],
+    "it_services": [
+      "INOD"
+    ],
+    "biotech": [
+      "NBIX",
+      "ALNY"
+    ],
+    "business_services": [
+      "RELX",
+      "TRI",
+      "WCN"
+    ],
+    "asset_management": [
+      "BN",
+      "BAM",
+      "BK",
+      "BNY"
+    ],
+    "media_entertainment": [
+      "NTES",
+      "RBLX",
+      "ROKU",
+      "SPOT",
+      "PSKY",
+      "SKYD"
+    ],
+    "tobacco": [
+      "BTI"
+    ],
+    "software": [
+      "DOCU",
+      "HUBS",
+      "MDB",
+      "TWLO",
+      "NET",
+      "S",
+      "SHOP",
+      "IOT",
+      "TEAM",
+      "GTLB",
+      "OKTA",
+      "TTD",
+      "ESTC",
+      "ZS",
+      "PATH",
+      "DT",
+      "BILL",
+      "U",
+      "GLBE",
+      "MNDY",
+      "RBRK"
+    ],
+    "retail": [
+      "JD",
+      "BABA",
+      "SE",
+      "PDD",
+      "CPNG",
+      "ONON"
+    ],
+    "staples_retail": [
+      "CART"
+    ],
+    "medical_devices": [
+      "GH",
+      "NTRA",
+      "NVCR",
+      "TEM",
+      "TXG",
+      "QDEL"
+    ],
+    "merchant_power": [
+      "VST",
+      "CEG",
+      "TLN"
+    ],
+    "insurance": [
+      "MMC"
+    ]
+  },
+  "jpx_reit_segment": {
+    "enabled": true,
+    "segment": "REIT・ベンチャーファンド・カントリーファンド・インフラファンド",
+    "exclude_name_keywords": [
+      "インフラ"
+    ],
+    "说明": "东证上市清单里，日本房地产投资信托（J-REIT）没有 33 业种代码（写作“-”），原先全部落到通用综合行业。2026-12-14 起：东证把它们列在“REIT・ベンチャーファンド・カントリーファンド・インフラファンド”这一市场区分里，名称里不含“インフラ”的按房地产信托（equity_reit）处理；名称含“インフラ”的是太阳能等基础设施基金，不按房地产信托估值，仍留在通用行业。来源：东证上市公司一览（data/universe/jpx_company_tickers.json 的 market_segment 与 name 两栏）。enabled 设为 false 恢复原样。"
+  }
+}

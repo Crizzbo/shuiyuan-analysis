@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../services/api'
 import type { KlineGapItem, MarketArchiveItem, MarketReconciliationMap } from '../../types/api'
-import { getErrorMessage, showToast } from '../../utils/toast'
-import { CheckIcon, InfoCircleIcon, LightBulbIcon, ZapIcon } from '../common'
-import { formatNumber } from '../../utils/format'
+import { getErrorMessage } from '../../utils/toast'
+import { CheckIcon, InfoCircleIcon, LightBulbIcon, LoadErrorNotice, ZapIcon } from '../common'
+import { MISSING_VALUE, formatNumber } from '../../utils/format'
 
 interface KlineCalibrationPanelProps {
   reconciliation: MarketReconciliationMap | null
@@ -26,6 +26,7 @@ export function KlineCalibrationPanel({
   const [gapItems, setGapItems] = useState<KlineGapItem[]>([])
   const [gapTotal, setGapTotal] = useState(0)
   const [gapTotalPages, setGapTotalPages] = useState(1)
+  const [gapError, setGapError] = useState<string | null>(null)
 
   const loadGaps = useCallback(
     async (signal?: AbortSignal) => {
@@ -41,14 +42,18 @@ export function KlineCalibrationPanel({
           },
           signal
         )
-        if (!signal?.aborted && res.ok && res.data) {
+        if (signal?.aborted) return
+        if (res.ok && res.data) {
           setGapItems(res.data.items || [])
           setGapTotal(res.data.total ?? 0)
           setGapTotalPages(res.data.total_pages ?? 1)
+          setGapError(null)
+        } else {
+          setGapError(res.error?.message || '请求没有成功')
         }
       } catch (err) {
         if (!signal?.aborted) {
-          showToast({ type: 'error', title: '加载 K 线缺口明细失败', message: getErrorMessage(err) })
+          setGapError(getErrorMessage(err))
         }
       } finally {
         if (!signal?.aborted) setGapLoading(false)
@@ -82,43 +87,43 @@ export function KlineCalibrationPanel({
           className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-sky-600 hover:bg-sky-500 text-white shadow-2xs cursor-pointer transition-all inline-flex items-center gap-1 shrink-0"
         >
           <ZapIcon className="w-3 h-3" />
-          <span>立即后台增量补偿 (US+JP)</span>
+          <span>立即在后台补齐美股与日股</span>
         </button>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {(['us', 'jp'] as const).map((market) => {
           const data = reconciliation?.[market]
-          const fallbackUniverse = market === 'us' ? 10445 : 4447
-          const corePct = data?.core_coverage_rate_pct ?? data?.coverage_rate_pct ?? 0
-          const coreTotal = data?.core_universe_count ?? 0
-          const coreMatched = data?.core_matched_count ?? 0
-          const totalArchived = (data?.matched_count ?? 0) + (data?.no_trade_count ?? 0)
-          const metrics = [
-            ['核心池总数', coreTotal],
-            ['核心已最新', coreMatched],
+          // 没有对账读数时各项显示“—”，不拿 0 或写死的全市场家数顶替
+          const known = data != null
+          const corePct = data?.core_coverage_rate_pct ?? data?.coverage_rate_pct ?? null
+          const totalArchived = known ? (data?.matched_count ?? 0) + (data?.no_trade_count ?? 0) : null
+          const metrics: ReadonlyArray<readonly [string, number | null | undefined]> = [
+            ['核心池总数', data?.core_universe_count],
+            ['核心已最新', data?.core_matched_count],
             ['全盘目标日归档', totalArchived],
-            ['全市场索引', data?.universe_count ?? fallbackUniverse],
-            ['平账差额', data?.balance_diff ?? 0],
-          ] as const
+            ['全市场索引', data?.universe_count],
+            ['平账差额', data?.balance_diff],
+          ]
+          const balanced = typeof data?.is_balanced === 'boolean' ? data.is_balanced : null
 
           return (
             <div key={market} className="ice-block rounded-xl p-4 shadow-2xs space-y-3">
               <div className="flex justify-between items-center pb-2 border-b border-[var(--border-color)]">
                 <div className="flex items-center gap-2">
                   <span className="font-bold text-sm text-[var(--text-primary)]">
-                    {market === 'us' ? '美股日线时序自动保鲜' : '日股日线时序自动保鲜'}
+                    {market === 'us' ? '美股日线补齐' : '日股日线补齐'}
                   </span>
                   <span className={`text-xs px-2 py-0.5 rounded border font-bold ${
-                    corePct >= 80
+                    corePct != null && corePct >= 80
                       ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200/70 dark:border-emerald-500/30'
                       : 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border-sky-200/70 dark:border-sky-500/30'
                   }`}>
-                    核心覆盖 {corePct}%
+                    核心覆盖 {corePct != null ? `${corePct}%` : MISSING_VALUE}
                   </span>
                 </div>
                 <span className="text-xs text-[var(--text-muted)] font-mono">
-                  目标日: {data?.target_trading_day || '最新交易日'}
+                  目标日: {data?.target_trading_day || MISSING_VALUE}
                 </span>
               </div>
 
@@ -127,7 +132,7 @@ export function KlineCalibrationPanel({
                   <div key={label} className="bg-[var(--surface-color)]/80 p-2 rounded-lg border border-[var(--border-color)]/70">
                     <div className="text-xs text-[var(--text-muted)] truncate">{label}</div>
                     <div className="text-sm font-bold font-mono text-[var(--text-primary)] mt-0.5">
-                      {typeof val === 'number' ? formatNumber(val) : val}
+                      {typeof val === 'number' ? formatNumber(val) : MISSING_VALUE}
                     </div>
                   </div>
                 ))}
@@ -136,12 +141,14 @@ export function KlineCalibrationPanel({
               <div className="space-y-1.5 pt-1 border-t border-[var(--border-color)]/50">
                 <div className="text-xs text-[var(--text-secondary)] leading-relaxed flex flex-wrap items-center justify-between gap-2">
                   <span>
-                    状态: {data?.is_balanced !== false ? '自动队列运行正常 · 优先覆盖重仓与指数' : '存在未映射标的'} · 全盘覆盖 {(data?.coverage_rate_pct ?? 0)}%
+                    状态: {balanced === null ? '暂无对账读数' : balanced ? '各项家数对得上' : '有股票还没对上'} · 全盘覆盖 {data?.coverage_rate_pct != null ? `${data.coverage_rate_pct}%` : MISSING_VALUE}
                   </span>
                   <span className={`text-xs font-mono inline-flex items-center gap-1 ${
-                    data?.is_balanced !== false ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'
+                    balanced === null ? 'text-[var(--text-muted)]' : balanced ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'
                   }`}>
-                    {data?.is_balanced !== false ? (
+                    {balanced === null ? (
+                      <span>平账检验: {MISSING_VALUE}</span>
+                    ) : balanced ? (
                       <>
                         <CheckIcon className="w-3 h-3" />
                         <span>平账检验: 差额为0</span>
@@ -157,7 +164,7 @@ export function KlineCalibrationPanel({
                 <p className="text-xs text-[var(--text-secondary)] leading-relaxed bg-[var(--surface-color)]/70 p-2 rounded-lg border border-[var(--border-color)]/60 flex items-start gap-1.5">
                   <LightBulbIcon className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
                   <span>
-                    <strong>全自动策略说明</strong>：调度器已解除“早间90分钟窗口”限制并关闭无效空代码重抓，服务运行期间自动优先补齐目标日（{data?.target_trading_day || '最新交易日'}）核心观察标的，其余全市场万家标的在后台按批次渐进扩充。
+                    <strong>怎么更新</strong>：服务开着时会先补齐目标日（{data?.target_trading_day || '未提供'}）核心观察股票的日线，其余股票在后台分批补上。
                   </span>
                 </p>
 
@@ -207,7 +214,7 @@ export function KlineCalibrationPanel({
                 {gt === 'GAPS' && '存在缺口 (<200日)'}
                 {gt === 'MISSING' && '零K线缺失'}
                 {gt === 'UNDER_200' && '不足200日'}
-                {gt === 'READY' && 'SEPA已就绪 (>=200日)'}
+                {gt === 'READY' && '已满 200 日'}
                 {gt === 'ALL' && '全市场'}
               </button>
             ))}
@@ -242,11 +249,17 @@ export function KlineCalibrationPanel({
               className="px-2.5 py-1 text-xs rounded-lg border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-primary)] font-mono w-44"
             />
             <span className="text-xs text-[var(--text-muted)] font-mono">
-              命中 {formatNumber(gapTotal)} 家
+              命中 {gapError && gapItems.length === 0 ? '—' : formatNumber(gapTotal)} 家
             </span>
           </div>
         </div>
 
+        <LoadErrorNotice
+          message={gapError}
+          subject="日线缺口清单"
+          hasStaleData={gapItems.length > 0}
+          onRetry={() => void loadGaps()}
+        />
         <div className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] divide-y divide-[var(--border-color)]/50 font-mono text-xs overflow-hidden">
           {gapLoading && gapItems.length === 0 ? (
             <div className="py-6 text-center text-[var(--text-muted)] font-sans">
@@ -290,7 +303,7 @@ export function KlineCalibrationPanel({
                         : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/35'
                     }`}
                   >
-                    {item.gap_status === 'READY' ? 'SEPA就绪' : item.gap_status === 'UNDER_200' ? '不足200日' : '完全缺失'}
+                    {item.gap_status === 'READY' ? '已满 200 日' : item.gap_status === 'UNDER_200' ? '不足200日' : '完全缺失'}
                   </span>
                 </div>
               </div>
@@ -304,7 +317,9 @@ export function KlineCalibrationPanel({
             ))
           ) : (
             <div className="py-6 text-center text-[var(--text-muted)] font-sans">
-              当前筛选条件下无匹配 K 线记录，可切换“全市场”或调整关键词查看。
+              {gapError
+                ? '日线缺口清单没有读到，暂时无法显示'
+                : '当前筛选条件下无匹配 K 线记录，可切换“全市场”或调整关键词查看。'}
             </div>
           )}
         </div>

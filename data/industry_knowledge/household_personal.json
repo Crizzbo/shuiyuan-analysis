@@ -17,8 +17,8 @@
     "typical_gross_margin_range": [0.45, 0.60]
   },
   "financial_guardrails": {
-    "dio_healthy_days": 55.0,
-    "dio_warning_days": 95.0,
+    "dio_healthy_days": 69.0,
+    "dio_warning_days": 174.0,
     "rd_capitalization_max_allowed": 0.05,
     "top_customer_concentration_redline": 0.20,
     "debt_covenant_buffer_minimum_ratio": 0.15
@@ -61,5 +61,28 @@
       "向大型商超客户支付的年度阶梯销售返利 (Rebates) 冲减营业收入的会计处理充分性与合规性",
       "电商大促爆发期虚假刷单退货与实际留存签收率的真实性核验"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-14",
+    "fiscal_years": [2025, 2026],
+    "gross_margin": {
+      "verified": true,
+      "sample_n": 9,
+      "tickers": ["PG", "UL", "CL", "EL", "KVUE", "KMB", "CHD", "CLX", "ELF"],
+      "median_pct": 50.2,
+      "basis_zh": "同行 9 家 2025~2026 财年年报，毛利率中间一半"
+    },
+    "inventory": {
+      "verified": true,
+      "sample_n": 9,
+      "tickers": ["PG", "UL", "CL", "EL", "KVUE", "KMB", "CHD", "CLX", "ELF"],
+      "basis_zh": "同行 9 家 2025~2026 财年年报，健康线取中位数，警戒线取最慢的十分之一"
+    },
+    "cogs_ratio": {
+      "verified": true,
+      "basis_zh": "同行 9 家 2025~2026 财年年报毛利率中位数换算"
+    },
+    "hand_set_zh": "加价率、研发资本化上限、大客户集中度红线、债务契约缓冲为经验值，未经财报核对"
   }
 }

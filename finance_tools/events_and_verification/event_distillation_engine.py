@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 import html
 import json
 import logging
@@ -37,6 +38,43 @@ SEC_8K_ITEM_MAP: Dict[str, Tuple[str, str, str]] = {
 # 使用者自己的自选与持仓不受此限，由 severity_for_audience 放开。
 FOCUS_TIERS = frozenset({"TIER_0", "TIER_1", "TIER_2"})
 OUT_OF_FOCUS_SEVERITY_CAP = "P2"
+
+
+# 对大盘的方向（config/news_sources.json 的 market_direction）：
+# negative 坏消息、uncertain 方向不明、routine 例行（按日程的财报、央行公告）、positive 好消息
+_NEWS_SOURCES_PATH = Path(__file__).resolve().parents[2] / "config" / "news_sources.json"
+_STANCE_DIRECTION = {"alert": "negative", "watch": "uncertain", "neutral": "routine"}
+
+
+@lru_cache(maxsize=1)
+def _direction_rules() -> Dict[str, Any]:
+    try:
+        raw = json.loads(_NEWS_SOURCES_PATH.read_text(encoding="utf-8")).get("market_direction") or {}
+    except (OSError, ValueError):
+        raw = {}
+    compiled: Dict[str, Any] = {"tighten_p1": bool(raw.get("tighten_p1"))}
+    for key in ("negative_title_patterns", "positive_title_patterns", "bis_rule_title_patterns", "bis_routine_title_patterns"):
+        compiled[key] = [re.compile(p, re.IGNORECASE) for p in raw.get(key) or []]
+    return compiled
+
+
+def _any_match(patterns: List[Any], text: str) -> bool:
+    return any(p.search(text) for p in patterns)
+
+
+def title_direction(title: str) -> str:
+    """按标题词判断方向：坏消息词优先，其次好消息词，都不命中为方向不明。"""
+    rules = _direction_rules()
+    if _any_match(rules["negative_title_patterns"], title):
+        return "negative"
+    if _any_match(rules["positive_title_patterns"], title):
+        return "positive"
+    return "uncertain"
+
+
+def _routine_unless_negative(title: str) -> str:
+    """按日程发布的例行消息记例行；标题里有坏消息词（如紧急、违约）仍记坏消息。"""
+    return "negative" if _any_match(_direction_rules()["negative_title_patterns"], title) else "routine"
 
 
 def severity_for_audience(view: Dict[str, Any], followed_tickers: Collection[str] = ()) -> str:
@@ -162,12 +200,14 @@ class EventDistillationEngine:
         severity = "P2"
         segments = ["公司治理与证券合规"]
         item_zh_list = []
+        stances = set()
 
         if items_found:
             for item_num, item_desc in items_found:
                 num_clean = item_num.strip()
                 if num_clean in SEC_8K_ITEM_MAP:
                     zh_name, item_sev, item_seg = SEC_8K_ITEM_MAP[num_clean]
+                    stances.add(load_registry().filing_items[num_clean].stance)
                     item_zh_list.append(f"Item {num_clean} ({zh_name})")
                     if item_sev == "P0":
                         severity = "P0"
@@ -214,7 +254,18 @@ class EventDistillationEngine:
             "filing_form": form_type,
             "filing_items": [num.strip() for num, _desc in items_found],
             "clean_content": self.clean_html_text(content),
+            "market_direction": self._filing_direction(form_type, stances, title),
         }
+
+    @staticmethod
+    def _filing_direction(form_type: str, stances: set, title: str) -> str:
+        """申报对大盘的方向：定期报告记例行；8-K 按披露事项的 stance，取最需警惕的那项。"""
+        if form_type.upper().startswith(("10-K", "10-Q")):
+            return _routine_unless_negative(title)
+        for stance in ("alert", "watch"):
+            if stance in stances:
+                return _STANCE_DIRECTION[stance]
+        return _routine_unless_negative(title) if stances else "uncertain"
 
     def _official_release(
         self,
@@ -254,32 +305,47 @@ class EventDistillationEngine:
         t_low, s_low = title.lower(), source.lower()
         cb = EventCategory.CENTRAL_BANK_LIQUIDITY
         if "boj.or.jp" in s_low or re.search(r"\bboj\b|bank of japan", s_low) or "日本银行" in title:
-            if re.search(r"monetary policy|statement", t_low) or "货币政策" in title:
+            is_speech = bool(re.search(r"\bspeech\b|\baddress\b", t_low) or "讲话" in title or "演讲" in title)
+            if is_speech and _direction_rules()["tighten_p1"]:
+                # tighten_p1：官员讲话即使标题提到货币政策也只是讲话，不按货币政策公告记重要关注
+                kind, sev = "官员讲话", "P2"
+            elif re.search(r"monetary policy|statement", t_low) or "货币政策" in title:
                 kind, sev = "货币政策公告", "P1"
-            elif re.search(r"\bspeech\b|\baddress\b", t_low) or "讲话" in title or "演讲" in title:
+            elif is_speech:
                 kind, sev = "官员讲话", "P2"
             elif re.search(r"\baccounts\b|balance sheet", t_low):
                 kind, sev = "账户与资产负债数据", "P2"
             else:
                 kind, sev = "发布", "P2"
-            return self._official_release(title, content, publisher="日本央行", category=cb,
-                                          entities=["日本央行 (BoJ)"], segments=["日本宏观流动性", "日元汇率"],
-                                          severity=sev, kind=kind)
+            res = self._official_release(title, content, publisher="日本央行", category=cb,
+                                         entities=["日本央行 (BoJ)"], segments=["日本宏观流动性", "日元汇率"],
+                                         severity=sev, kind=kind)
+            res["market_direction"] = _routine_unless_negative(title)
+            return res
         if "ecb.europa.eu" in s_low or "european central bank" in t_low:
             kind = "官员讲话" if ":" in title else "发布"
-            return self._official_release(title, content, publisher="欧洲央行", category=cb,
-                                          entities=["欧洲央行 (ECB)"], segments=["欧元区货币市场"],
-                                          severity="P2", kind=kind)
+            res = self._official_release(title, content, publisher="欧洲央行", category=cb,
+                                         entities=["欧洲央行 (ECB)"], segments=["欧元区货币市场"],
+                                         severity="P2", kind=kind)
+            res["market_direction"] = _routine_unless_negative(title)
+            return res
         if "federalreserve.gov" in s_low or re.search(r"\bfomc\b|federal reserve", t_low):
             if re.search(r"\bfomc\b.*statement|monetary policy", t_low):
                 kind, sev = "货币政策公告", "P1"
             elif "minutes" in t_low:
-                kind, sev = "议息会议纪要", "P1"
+                # tighten_p1：只有议息会议（FOMC）纪要算重要关注，贴现率会议等其他纪要降为行业动态
+                is_fomc = bool(re.search(r"\bfomc\b|federal open market committee", t_low))
+                if is_fomc or not _direction_rules()["tighten_p1"]:
+                    kind, sev = "议息会议纪要", "P1"
+                else:
+                    kind, sev = "会议纪要", "P2"
             else:
                 kind, sev = "发布", "P2"
-            return self._official_release(title, content, publisher="美联储", category=cb,
-                                          entities=["美联储 (Federal Reserve)"], segments=["美元流动性", "无风险利率"],
-                                          severity=sev, kind=kind)
+            res = self._official_release(title, content, publisher="美联储", category=cb,
+                                         entities=["美联储 (Federal Reserve)"], segments=["美元流动性", "无风险利率"],
+                                         severity=sev, kind=kind)
+            res["market_direction"] = _routine_unless_negative(title)
+            return res
         return None
 
     def parse_corporate_tech_event(
@@ -300,10 +366,22 @@ class EventDistillationEngine:
             return self._official_release(title, content, publisher="美国证监会", category=EventCategory.STATE_POLICY,
                                           entities=["美国证监会 (SEC)"], segments=["证券监管"])
         if "federalregister.gov" in s_low and "industry-and-security" in s_low:
-            return self._official_release(title, content, publisher="美国商务部工业与安全局",
-                                          category=EventCategory.GEOPOLITICAL,
-                                          entities=["美国商务部工业与安全局 (BIS)"], segments=["出口管制"],
-                                          severity="P1", kind="联邦公报")
+            rules = _direction_rules()
+            sev, direction = "P1", "negative"
+            if rules["tighten_p1"]:
+                # 规则类公报（实体清单、出口管理条例修订）才算重要关注；表格收集、开会通知等例行公报降为行业动态
+                if _any_match(rules["bis_rule_title_patterns"], title):
+                    sev, direction = "P1", "negative"
+                elif _any_match(rules["bis_routine_title_patterns"], title):
+                    sev, direction = "P2", "routine"
+                else:
+                    sev, direction = "P1", "uncertain"
+            res = self._official_release(title, content, publisher="美国商务部工业与安全局",
+                                         category=EventCategory.GEOPOLITICAL,
+                                         entities=["美国商务部工业与安全局 (BIS)"], segments=["出口管制"],
+                                         severity=sev, kind="联邦公报")
+            res["market_direction"] = direction
+            return res
         return None
 
     def distill_single_event(
@@ -322,14 +400,17 @@ class EventDistillationEngine:
                or self.parse_central_bank_event(title, content, source)
                or self.parse_corporate_tech_event(title, content, source))
         if res:
+            res.setdefault("market_direction", title_direction(title))
             return res
 
         source_clean = re.sub(r"https?://(?:www\.)?([^/]+).*", r"\1", source)
         category = keyword_category(title) or fallback_category
-        return self._official_release(
+        res = self._official_release(
             title, content, publisher=source_clean,
             category=EventCategory(category) if category in _CATEGORY_VALUES else EventCategory.OTHER_MACRO,
             entities=mentioned_companies(title) or [source_clean], segments=["综合"])
+        res["market_direction"] = title_direction(title)
+        return res
 
 
 _CATEGORY_VALUES = {c.value for c in EventCategory}

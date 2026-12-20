@@ -10,15 +10,15 @@
     "description_zh": "涵盖拥有全球重磅专利药物、完善商业化销售网络及多元疾病管线的大型跨国制药集团。"
   },
   "economic_structure": {
-    "typical_cogs_ratio": 0.32,
+    "typical_cogs_ratio": 0.27,
     "typical_markup_ratio": 1.32,
     "capex_intensity": "中等偏高",
     "operating_leverage_exposure": "高经营杠杆",
-    "typical_gross_margin_range": [0.65, 0.85]
+    "typical_gross_margin_range": [0.68, 0.78]
   },
   "financial_guardrails": {
-    "dio_healthy_days": 110.0,
-    "dio_warning_days": 190.0,
+    "dio_healthy_days": 232.0,
+    "dio_warning_days": 330.0,
     "rd_capitalization_max_allowed": 0.05,
     "top_customer_concentration_redline": 0.35,
     "debt_covenant_buffer_minimum_ratio": 0.20
@@ -61,5 +61,29 @@
       "处方药销售从毛额到净额 (Gross-to-Net, GTN) 调整中渠道折扣、医疗回扣计提的合理性与充分性",
       "重大药品不良反应事件引发的未决集体诉讼潜在赔付责任预计负债计提审计"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-14",
+    "fiscal_years": [2025],
+    "gross_margin": {
+      "verified": true,
+      "sample_n": 12,
+      "tickers": ["LLY", "JNJ", "MRK", "NVS", "AZN", "NVO", "PFE", "BMY", "SNY", "GSK", "ZTS", "VTRS"],
+      "median_pct": 73.4,
+      "basis_zh": "同行 12 家 2025 财年年报，毛利率中间一半只有 5 个百分点，两端各放宽，补足到 10 个百分点",
+      "widened_to_min_width": true
+    },
+    "inventory": {
+      "verified": true,
+      "sample_n": 12,
+      "tickers": ["LLY", "JNJ", "MRK", "NVS", "AZN", "NVO", "PFE", "BMY", "SNY", "GSK", "ZTS", "VTRS"],
+      "basis_zh": "同行 12 家 2025 财年年报，健康线取中位数，警戒线取最慢的十分之一"
+    },
+    "cogs_ratio": {
+      "verified": true,
+      "basis_zh": "同行 12 家 2025 财年年报毛利率中位数换算"
+    },
+    "hand_set_zh": "加价率、研发资本化上限、大客户集中度红线、债务契约缓冲为经验值，未经财报核对"
   }
 }

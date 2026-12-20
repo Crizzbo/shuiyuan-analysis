@@ -26,7 +26,7 @@ if hasattr(sys.stdout, "reconfigure"):
         pass
 
 ROOT = Path(__file__).resolve().parents[1]
-from scripts.env_discovery import get_gdrive_executable, get_edge_executable
+from scripts.env_discovery import get_gdrive_executable, get_edge_executable, upload_to_drive
 
 GDRIVE_EXE = get_gdrive_executable()
 EDGE_EXE = get_edge_executable() or "msedge.exe"
@@ -40,18 +40,6 @@ PDF_PATH = DIR_20261015 / "2026-10-15_水源投研系统全量金融定价模型
 
 FOLDER_TODAY_REVIEW = "CONFIGURE_YOUR_OWN_CLOUD_TARGET"
 FOLDER_ARCH_DOCS = "CONFIGURE_YOUR_OWN_CLOUD_TARGET"
-
-
-def run_gdrive(args):
-    cmd = [GDRIVE_EXE] + list(args)
-    res = subprocess.run(
-        cmd,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
-    return res.stdout.strip(), res.stderr.strip(), res.returncode
 
 
 def generate_markdown_content() -> str:
@@ -430,28 +418,10 @@ def main():
     print("\n[云端同步] [4/4] 正在调用 Google Drive CLI 上传至云端审阅目录...")
 
     # 目标 1: 今日审阅目录 (CONFIGURE_YOUR_OWN_CLOUD_TARGET)
-    print(f"  -> 上传至今日审阅目录 (ID: {FOLDER_TODAY_REVIEW})...")
-    out1, err1, code1 = run_gdrive(["mutate", "upload", str(PDF_PATH.resolve()), "--parent", FOLDER_TODAY_REVIEW, "--json"])
-    cloud_id_today = None
-    if code1 == 0 and out1:
-        m = re.search(r"\(ID:\s*([a-zA-Z0-9_-]+)\)", out1)
-        if m:
-            cloud_id_today = m.group(1)
-        print(f"     [完成] 上传成功！Cloud File ID: {cloud_id_today}")
-    else:
-        print(f"     [警告] 上传返回: {out1} | 错误: {err1}")
-
-    # 目标 2: 系统架构报告专有目录 (CONFIGURE_YOUR_OWN_CLOUD_TARGET)
-    print(f"  -> 上传至架构白皮书目录 (ID: {FOLDER_ARCH_DOCS})...")
-    out2, err2, code2 = run_gdrive(["mutate", "upload", str(PDF_PATH.resolve()), "--parent", FOLDER_ARCH_DOCS, "--json"])
-    cloud_id_arch = None
-    if code2 == 0 and out2:
-        m = re.search(r"\(ID:\s*([a-zA-Z0-9_-]+)\)", out2)
-        if m:
-            cloud_id_arch = m.group(1)
-        print(f"     [完成] 上传成功！Cloud File ID: {cloud_id_arch}")
-    else:
-        print(f"     [警告] 上传返回: {out2} | 错误: {err2}")
+    cloud_id_today, note_today = upload_to_drive(GDRIVE_EXE, FOLDER_TODAY_REVIEW, PDF_PATH)
+    print(f"  -> 今日审阅目录：{note_today}")
+    cloud_id_arch, note_arch = upload_to_drive(GDRIVE_EXE, FOLDER_ARCH_DOCS, PDF_PATH)
+    print(f"  -> 架构白皮书目录：{note_arch}")
 
     # 5. 记录执行收据
     receipt = {
@@ -461,11 +431,11 @@ def main():
         "pdf_size_bytes": PDF_PATH.stat().st_size,
         "today_review_folder_id": FOLDER_TODAY_REVIEW,
         "today_review_cloud_id": cloud_id_today,
-        "today_review_url": f"https://example.invalid/configure-your-own-cloud" if cloud_id_today else None,
+        "today_review_upload_note": note_today,
         "arch_folder_id": FOLDER_ARCH_DOCS,
         "arch_cloud_id": cloud_id_arch,
-        "arch_url": f"https://example.invalid/configure-your-own-cloud" if cloud_id_arch else None,
-        "status": "SUCCESS"
+        "arch_upload_note": note_arch,
+        "status": "SUCCESS" if cloud_id_today and cloud_id_arch else "PARTIAL_SUCCESS"
     }
 
     receipt_path = DIR_20261015 / "pricing_models_whitepaper_receipt.json"
@@ -495,8 +465,7 @@ def main():
             print(f"  [警告] 审计底账追加失败: {e}")
 
     print("\n" + "=" * 70)
-    print("[完成] 白皮书生成与 Google Drive 同步全流程成功完成！")
-    print(f"今日审阅直通链接: https://example.invalid/configure-your-own-cloud")
+    print(f"[完成] 白皮书已生成；云盘同步：{note_today}；{note_arch}")
     print("=" * 70)
 
 

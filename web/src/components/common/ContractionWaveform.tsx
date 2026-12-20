@@ -1,5 +1,5 @@
 import React, { useId, useMemo } from 'react'
-import { formatPct, formatPrice, changeToneClass } from '../../utils/format'
+import { changeDirection, formatPct, formatPrice, changeToneClass } from '../../utils/format'
 
 export interface ContractionWaveformProps {
   contractions?: Array<{ drop_pct: number; duration_days: number }>
@@ -106,8 +106,8 @@ export const ContractionWaveform: React.FC<ContractionWaveformProps> = ({
     )
   }
 
-  const isUp = chartGeom.periodPct >= 0
-  const strokeColor = isUp ? '#dc2626' : '#2563eb'
+  const dir = changeDirection(chartGeom.periodPct) ?? 'flat'
+  const strokeColor = dir === 'up' ? '#dc2626' : dir === 'down' ? '#2563eb' : '#64748b'
   const badgeLabel =
     status === 'HISTORICAL_ARCHIVE_SERIES'
       ? '历史归档K线'
@@ -131,9 +131,9 @@ export const ContractionWaveform: React.FC<ContractionWaveformProps> = ({
       {/* 顶部标题与状态标签 */}
       <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
         <div className="flex items-center gap-1.5 font-bold text-[var(--text-primary)]">
-          <span className={`w-2 h-2 rounded-full ${isUp ? 'bg-rose-500' : 'bg-blue-500'}`} />
+          <span className={`w-2 h-2 rounded-full ${dir === 'up' ? 'bg-rose-500' : dir === 'down' ? 'bg-blue-500' : 'bg-slate-400'}`} />
           <span className="font-mono">{vcpCode || `${cleanSeries.length}D`}</span>
-          <span className={`text-xs font-mono font-bold ${changeToneClass(isUp)}`}>
+          <span className={`text-xs font-mono font-bold ${changeToneClass(dir)}`}>
             {formatPct(chartGeom.periodPct, { digits: 1, signed: true })}
           </span>
         </div>

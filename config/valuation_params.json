@@ -1,16 +1,48 @@
 {
-  "version": "2026-12-12.1",
+  "version": "2026-12-17.2",
   "说明": "个股现金流折现估值的全部假设参数（单一来源）。由 financial_core/engines/valuation_params.py 读取；估值结果与每日分析快照都记录本版本号。修改任何数值都必须同时升版本号。",
   "calibration_status": "部分校准（2026-12-04.5）：美股增长路径与三种情景改按 SEC 官方年报历史规律表（config/valuation_base_rates.json，含留出检验与幸存者偏差说明）；三种情景只改变经营结果，折现率与永续增速统一（2026-12-04.5 起，此前四项假设同向叠加使区间过宽）；中性公允价的风险溢价每日由全市场价格反推（只计官方财报的公司）；贝塔收缩、成熟期折现为方法修正；日股增长路径、杠杆与折现率加减项仍为旧经验值，未经回测拟合。2026-12-05.1 起周期行业不外推商品价格带来的营收增长、保守情景按周期中位现金流（见 cyclical 节，主观规则，非统计结果）。",
   "forecast_years": 10,
   "maintenance_capex": {
-    "说明": "2026-12-06.2 起：资本开支超过折旧摊销的 capex_to_depreciation_trigger 倍、营业利润为正、且不属周期行业时，超出折旧的部分视为扩张投入，估值只按折旧扣维持性开支（自由现金流加回资本开支 − 折旧），当年现金转化率也按调整后现金流计算。用于 AI 数据中心等扩张高峰期的公司，避免把高峰期开支当成永远持续。倍数为主观规则，非统计结果；若扩张投入带不来相应增长，估值偏高，日报注明。报表自由现金流已超过净利润 skip_when_fcf_over_net_income 倍（放贷、营运资金驱动，随后按稳态现金转化收敛）的不调整，与股东自由现金流收敛规则同一倍数。",
+    "说明": "2026-12-06.2 起：资本开支超过折旧摊销的 capex_to_depreciation_trigger 倍、营业利润为正、且不属周期行业时，超出折旧的部分视为扩张投入，估值只按折旧扣维持性开支（自由现金流加回资本开支 − 折旧），加回之后现金转化率路径不高于当年值（cap_conversion_at_start_after_add_back，2026-12-14.6 起：历史规律表按未调整的报表现金流统计，转化率回升里本来就含资本开支回落，加回后再回升一次会重复计入；回落照常）。用于 AI 数据中心等扩张高峰期的公司，避免把高峰期开支当成永远持续。倍数为主观规则，非统计结果；若扩张投入带不来相应增长，估值偏高，日报注明。报表自由现金流已超过净利润 skip_when_fcf_over_net_income 倍（放贷、营运资金驱动，随后按稳态现金转化收敛）的不调整，与股东自由现金流收敛规则同一倍数。",
+    "cyclical_add_back_industries": ["mining"],
+    "cyclical_add_back_说明": "2026-12-14.19 起（用户定）：周期行业一般不加回扩张期资本开支；这里列出的行业照常加回。矿业（含钢铁、砂石建材）的新矿与扩产属于扩张投入，资源消耗部分已按折旧扣除；此前不加回时 FCX 只按扣掉约 23 亿美元扩张开支后的现金流估值。清空列表恢复旧做法",
     "capex_to_depreciation_trigger": 1.5,
-    "skip_when_fcf_over_net_income": 3.5
+    "skip_when_fcf_over_net_income": 3.5,
+    "cap_conversion_at_start_after_add_back": true
+  },
+  "owner_fcf": {
+    "deduct_recurring_intangible_capex": {"enabled": true, "years": 3, "max_to_min": 2.0, "说明": "2026-12-14.37 起：近 3 年年报每年都有无形资产投入、最大不超过最小的 2 倍时（康卡斯特软件开发每年约 26 亿到 33 亿美元），当作维持业务的支出从现金流里扣，不再要求折旧超过资本开支 3.5 倍。频谱、牌照这类一次性收购金额忽大忽小，不算。enabled 设为 false 恢复旧做法"},
+    "说明": "股东自由现金流校准的阈值（2026-12-14.10 起从代码移入参数文件，数值未变，主观规则，非统计结果）。依次：折旧摊销超过资本开支 intangible_trigger_depreciation_to_capex 倍时扣经常性无形资产投入；股权激励超过自由现金流 sbc_deduct_above_fcf_share 时全额扣减（2026-12-14.11 起为 0，即一律全额扣减：股权激励是给员工的真实成本，原 18% 门槛使相近公司估值跨门槛相差近两成；市场校准用同一现金流，同样扣减）；扣完仍超过净利润 maintenance_capex.skip_when_fcf_over_net_income 倍、且折旧摊销低于自由现金流 converge_depreciation_below_fcf_share 时，按 max(净利润 × converge_net_income_multiple + 折旧超出资本开支部分, 净利润 × converge_net_income_floor_multiple) 收敛。",
+    "intangible_trigger_depreciation_to_capex": 3.5,
+    "sbc_deduct_above_fcf_share": 0.0,
+    "converge_depreciation_below_fcf_share": 0.25,
+    "converge_net_income_multiple": 1.25,
+    "converge_net_income_floor_multiple": 2.0
+  },
+  "terminal_reinvestment": {
+    "说明": "2026-12-14.9 起：永续增长需要持续投入，终值所用现金流不高于末年税后营业利润 ×（1 − 永续增速 ÷ 新增投资回报率）（价值驱动公式，McKinsey《Valuation》）。新增投资回报率取永续期折现率与公司现有投入资本回报率中较高者：有竞争优势的公司按现有回报，回报低于资本成本的按资本成本（新增投资不毁损价值）。税后营业利润 = 营业利润 ×（1 − 有效税率），随营收增速增长（没有营收路径时随现金流增速）。用于企业自由现金流折现的三种情景、市场估值回落参考价与反推增速；银行保险的剩余收益模型、用户自填增速或现金流、营业利润不为正时不用。综合分析页的固定期限折现与蒙特卡洛按中性情景终值现金流被下调的比例同样下调。",
+    "enabled": true,
+    "add_back_acquired_amortization": true,
+    "add_back_acquired_amortization_说明": "2026-12-14.25 起（用户定）：上限所用税后营业利润按营业利润加回无形资产摊销（XBRL AmortizationOfIntangibleAssets，主要是收购所得的客户关系、技术等）计算，现有投入资本回报率同一口径。这部分摊销是会计费用，维持现有业务不需要再花钱；不加回时医疗器械等收购较多的公司终值现金流只剩第 10 年现金流的约 55%。设为 false 恢复按报表营业利润",
+    "return_on_new_capital_excludes_goodwill": true,
+    "return_on_new_capital_excludes_goodwill_说明": "2026-12-14.25 起（用户定）：新增投资回报率用的现有投入资本回报率按投入资本（股东权益 + 净负债）扣除商誉计算：商誉是过去收购的溢价，内生增长的新增投资不需要再付这笔钱。扣除后投入资本不为正或回购使净资产失真时沿用含商誉的回报率。主观取舍，制药、资本品等收购较多的行业估值会明显升高。设为 false 恢复含商誉",
+    "goodwill_kept_industries": ["managed_care"],
+    "goodwill_kept_tickers": ["CVS"],
+    "goodwill_kept_说明": "2026-12-14.27 起（用户定）：管理式医疗靠预收保费运转，扣掉商誉后投入资本很小（联合健康算出约 54%），永续期再投资上限几乎不起作用，这些公司新增投资回报率仍按含商誉的投入资本计。CVS 归在医疗服务，但旗下安泰是管理式医疗，按代码列入。清空两个名单恢复一律扣商誉"
   },
   "financial_basis": {
     "说明": "2026-12-06.1 起：美股估值优先用最近四个季度（年报全年 + 本财年至今 − 上年同期，取自同一份 SEC 官方底账里的季报），资产负债表、现金、负债与股本取最新季报当日数据。年报之后尚无季报、季报科目对不齐或资产负债表不平账时沿用年报。三年营收增速与财务造假筛查仍按年报。计算见 financial_core/engines/sec_trailing_twelve_months.py。",
     "use_trailing_twelve_months": true,
+    "suite_financials_use_operating_cash_flow": true,
+    "suite_financials_use_operating_cash_flow_说明": "2026-12-14.37 起：综合分析页（25 项指标）对银行、保险、托管与券商，年报没单列资本开支时与个股估值页一样按经营现金流列示，不再整页空白；个股页按剩余收益估值时，剩余收益一项直接取那一份估值。设为 false 恢复旧做法",
+    "core_lines_same_period_only": true,
+    "ttm_earnings_anchor_fallback": {
+      "enabled": true,
+      "max_ratio": 0.7,
+      "说明": "2026-12-14.37 起：最近四个季度营业利润不到上一财年全年的这个比例时（年报为正），营业利润和净利润改用上一财年全年数，自由现金流仍按最近四个季度。默沙东 2026 年上半年一次记了 138 亿收购在研项目费用、吉利德 122 亿、辉瑞 43 亿无形资产减值，按四个季度算利润率被压低，默沙东估值只有股价的四分之一。设 enabled 为 false 恢复旧做法"
+    },
+    "core_lines_same_period_only_说明": "2026-12-14.37 起：营业利润、净利润、经营现金流、存货与稀释股数只认与营业收入同一结账日（相差不超过 25 天）的数，取不到时营业利润按税前利润加利息推算，其余留空或走原有推算。此前会借最近 400 天内的数，迪尔 2025 财年没单列营业利润，用了 2024 财年的 90.39 亿且标成年报原值。设为 false 恢复旧做法",
     "min_days_after_annual": 60,
     "max_days_after_annual": 300,
     "date_tolerance_days": 10,
@@ -18,19 +50,291 @@
     "annual_match_tolerance": 0.01,
     "annual_match_说明": "季报营收所用科目的年报全年数与年报估值表营收相差超过此比例，视为口径不一致，沿用年报",
     "share_cover_max_ratio": 2.0,
-    "share_cover_说明": "2026-12-06.3 起：季报稀释股本与同一份季报封面流通股相差超过此倍数，视为申报单位错误，改用封面流通股（WAT 2026 年季报把 9,820 万股申报成 982 亿股，曾使美股市场反推风险溢价从 2.8% 跌到 0.9%）。2026-12-06.4 起沿用年报时同样核对：年报稀释股本与年报之后最新报告封面流通股相差超过此倍数（拆股、合股、单位错误，例 BKNG 1 拆 25）时按封面流通股计"
+    "share_cover_说明": "2026-12-06.3 起：季报稀释股本与同一份季报封面流通股相差超过此倍数，视为申报单位错误，改用封面流通股（WAT 2026 年季报把 9,820 万股申报成 982 亿股，曾使美股市场反推风险溢价从 2.8% 跌到 0.9%）。2026-12-06.4 起沿用年报时同样核对：年报稀释股本与年报之后最新报告封面流通股相差超过此倍数（拆股、合股、单位错误，例 BKNG 1 拆 25）时按封面流通股计",
+    "no_debt_max_interest_to_assets": 0.002,
+    "no_debt_说明": "2026-12-14.1 起：年报没有任何有息负债科目时，利息费用不超过总资产的此比例（含未披露利息）才按没有有息负债计；利息更多说明有债务只是没列出来，记为未披露，估值等待补全，不再按 0 负债算（AES 年报不列有息负债却有 14 亿美元利息，曾按净现金公司估值）",
+    "cost_of_revenue_same_period_only": true,
+    "cost_of_revenue_same_period_说明": "2026-12-14.4 起：营业收入取到本财年全年数时，营业成本也只认同一财年的全年数，不再借用相邻年份或年报里附带的单季数（GE 2025 年报没有全年营业成本，曾借用 2024 年第四季 67.6 亿美元，毛利率算成 85%、存货周转 640 天）。取不到时改按不含折旧口径或“营业收入 − 毛利”推算，仍没有就记为未披露。设为 false 恢复旧做法",
+    "cost_of_revenue_from_same_line_operating_costs": true,
+    "cost_of_revenue_same_line_说明": "2026-12-14.5 起：本年年报不再报营业成本、改报“营业成本与费用”（OperatingCostsAndExpenses）时，只有往年年报里这两个科目是同一个数，才把它当营业成本接着用（CCL、DOC 2025 年报属此类）。这个科目在不少公司指全部经营费用（如西南航空、CSX），往年对不上的一律不用。设为 false 恢复旧做法",
+    "cost_of_revenue_from_filing_excerpts": true,
+    "cost_of_revenue_filing_excerpt_files": ["data/browser-search/sec-cost-of-revenue-reviewed-20261214.json"],
+    "cost_of_revenue_filing_excerpt_revenue_tolerance": 0.001,
+    "cost_of_revenue_filing_excerpt_说明": "2026-12-14.6 起：SEC 汇总数据里本年只有分段营业成本（如产品、服务各一行）、没有合计数时，营业成本取上列文件里从官方年报利润表页面抄录的分段成本合计。摘录里的同期总营收须与 SEC 汇总数据的营业收入相差不超过上述比例才用，上一年的成本也按同一份摘录。目前收录通用电气、开利、雷神、通用动力、诺斯罗普、亨廷顿英格尔斯、德事隆 2024、2025 财年；西方石油利润表没有单一营业成本行，未收录。设为 false 恢复旧做法（记为营业成本未披露）",
+    "capex_from_segment_additions": true,
+    "capex_from_segment_additions_说明": "2026-12-14.13 起：现金流量表的资本开支主科目、分项科目都没有数时（公司用自定义科目，SEC 汇总数据里没有），用分部披露的“长期资产增加额”合计（SegmentExpenditureAdditionToLongLivedAssets）当资本开支，输出注明所用科目。2021 年以来两者都有的 639 组年报里 87% 相差不到 5%，中位数相同；它按权责发生制统计，个别公司偏高。补上 CMS、VLO、ED、URI、RL、TPL。另把“机器设备购置”（PaymentsToAcquireMachineryAndEquipment，7 组全部与主科目相同）加入单项科目。设为 false 恢复旧做法（记为未披露，估值等待补全）",
+    "capex_extra_fallback_tags": ["PaymentsForFlightEquipment", "AdditionsOtherThanThroughBusinessCombinationsPropertyPlantAndEquipment"],
+    "capex_extra_fallback_tags_说明": "2026-12-14.30 起：主科目、分项科目、分部长期资产增加额都没有数时，再按顺序试这两个科目。“飞机购置付款”是飞机租赁公司（AER）现金流量表的资本开支行；“非企业合并新增固定资产”是国际准则公司（VALE 等）固定资产附注里的本年新增，按权责发生制统计，在 47 组两者都有的年报里与现金流量表购建固定资产之比中位 1.06（中间八成 0.93–1.50，偏高）。设为空表恢复旧做法",
+    "depreciation_extra_tags": ["DepreciationAndAmortisationExpense", "AdjustmentsForDepreciationAndAmortisationExpense"],
+    "depreciation_extra_tags_说明": "2026-12-14.30 起：折旧科目在原有四个之后再试国际准则的“折旧摊销费用”与现金流量表“折旧摊销调整”（不含减值的那两个），补上 VALE、CNQ、TM、SHEL 等国际准则公司的折旧（此前记为未披露）。设为空表恢复旧做法",
+    "capex_from_filing_excerpts": true,
+    "capex_filing_excerpt_files": ["data/browser-search/sec-capex-reviewed-20261214.json", "data/browser-search/sec-capex-reviewed-20261217.json"],
+    "capex_filing_excerpt_cfo_tolerance": 0.001,
+    "capex_from_filing_excerpts_说明": "2026-12-14.30 起：资本开支用公司自定义科目、SEC 汇总数据里没有时，取上列文件里从官方年报现金流量表页面抄录的资本开支（康菲、菲利普斯 66、NextEra 2023–2025 财年）；2026-12-17.1 起加入惠顿贵金属 2021–2025 财年，它买金属流合同的付款和折耗都用自定义科目，折旧也取自摘录。摘录里的同期经营现金流须与 SEC 汇总数据相差不超过上述比例才用。“最近四个季度”口径此时沿用年报。设为 false 恢复旧做法",
+    "capex_from_depreciation_proxy": {
+      "enabled": true,
+      "default_ratio": 1.03,
+      "by_industry": {"autos": 0.83, "biotech": 1.54, "capital_goods": 0.81, "health_services": 0.67, "housing_durables": 1.19, "it_services": 0.54, "mining": 1.25, "payments": 0.51, "regulated_utilities": 2.39, "restaurants": 1.34, "semiconductors": 1.47, "staples_retail": 1.53, "transport_logistics": 1.55, "travel_leisure": 0.85},
+      "说明": "2026-12-14.30 起：资本开支在年报和摘录里都取不到、但有折旧和经营现金流的非金融公司（不含房地产信托），估值时按“折旧 × 资本开支/折旧比”估资本开支，自由现金流 = 经营现金流 − 估计值，诊断里注明是估计。比值由 scripts/calibrate_industry_params.py --write 从 SEC 年报算出（本行业比值的留一误差不高于全市场时才用行业比值，依据见估值参数页）。估计值不再按扩张期加回。设 enabled 为 false 恢复旧做法（记为未披露，估值等待补全）"
+    },
+    "lessor_revenue_adds_lease_income": true,
+    "depreciation_tag_sanity_check": true,
+    "depreciation_min_share_of_largest": 0.5,
+    "net_income_excludes_minority_interest": true,
+    "net_income_minority_说明": "2026-12-14.18 起：年报没有申报归属母公司股东的净利润（NetIncomeLoss），只申报了合并净利润（ProfitLoss，含少数股东）时，减去少数股东损益（NetIncomeLossAttributableToNoncontrollingInterest）。自由港 2025 年报只有合并净利润 41.5 亿美元，其中 19.5 亿归少数股东，此前市盈率、回报率按 41.5 亿算。最近四个季度口径同样减去，少数股东损益季报对不上时沿用年报。设为 false 恢复旧做法",
+    "depreciation_tag_说明": "2026-12-14.17 起：最新年报里排在前面的折旧科目不到同期最大折旧科目的一半时，改用大的那个（折旧合计不会小于其中一项）。瓦莱罗 2025 年报 DepreciationAndAmortization 只有 6,300 万美元，同期 Depreciation 23 亿、DepreciationAmortizationAndAccretionNet 31.6 亿。季报按同一科目。设为 false 恢复按固定顺序取第一个",
+    "lessor_revenue_说明": "2026-12-14.4 起：年报没有总营收科目、只列客户合同收入，而同期租赁收入比它还大时（出租型公司），营业收入按两者相加（CPT 2025 年报只列 1,297 万美元合同收入和 15.7 亿美元租金收入，曾按 1,297 万美元算营收）。设为 false 恢复旧做法"
+  },
+  "reit": {
+    "说明": "权益型房地产信托（equity_reit）按运营现金流（FFO）估值，见 financial_core/engines/reit_and_relative_valuation.py。",
+    "ffo_excludes_property_gains": true,
+    "ffo_deducts_preferred_dividends": true,
+    "ffo_deducts_preferred_dividends_说明": "2026-12-14.37 起：FFO 扣优先股股息，按普通股股东的 FFO 估每股价值（公共存储 PSA 年度优先股股息 1.95 亿美元）。少数股东应占的折旧年报多不单列，仍未扣。设为 false 恢复旧做法",
+    "ffo_excludes_property_gains_说明": "2026-12-14.14 起：FFO 按美国房地产信托协会口径扣出售房产收益、加回房产减值（此前直接用净利润 + 折旧摊销，出售房产多的年份虚高，如 CPT 2025 年出售收益 2.61 亿美元）。科目见 sec_xbrl_tags.REAL_ESTATE_SALE_GAIN_TAGS。设为 false 恢复旧做法",
+    "allow_missing_capex": true,
+    "allow_missing_capex_说明": "2026-12-14.14 起：房地产信托不用自由现金流估值，资本开支用公司自定义科目（SEC 汇总数据里没有）时不再停估（此前 PLD、PSA、DLR、FRT、ESS、REG、ARE 因此显示“等待补全”）。设为 false 恢复旧做法",
+    "market_multiple_caps": {"enabled": true, "conservative": 13.48, "base": 14.3, "optimistic": 20.38, "source_zh": "Nareit 2026-10-30 上市房地产信托 12 家市价/FFO", "evidence_file": "data/browser-search/nareit-reitwatch-pffo-20261030.json", "说明": "2026-12-14.32 起：三档市价/FFO 倍数各不超过上市同类的市价倍数。数据：美国房地产信托协会（Nareit）月报 REITWatch 2026 年 11 月号，价格日 2026-10-30，本系统已下载年报的 12 家（写字楼、工业、零售、住宅）按 2026 年 FFO 预测算的市价倍数：下四分位 13.48 倍作保守上限，中位数 14.3 倍作基准上限，最高 20.38 倍（安博 PLD）作乐观上限。原因：按股权成本减增速倒推，多数公司落在 4.5% 资本化率下限，即 22 倍左右，比同类市价中位数高五成左右；FFO 没扣维持性资本开支，直接资本化会偏高。市场倍数用的是预测 FFO，本系统用上一年实际 FFO，所以上限略偏保守。只用于美国公司；手动改了折现率时不封顶。enabled 设为 false 恢复不封顶。"},
+    "multiple_from_cost_of_equity": true,
+    "multiple_from_cost_of_equity_说明": "2026-12-14.32 起打开（用户“全部做完”，按建议取默认）：为 true 时基准市价/运营现金流倍数 = 1 ÷（股权成本 − 增速），股权成本与其他公司同一套贝塔和市场风险溢价，增速不超过永续增速；保守、乐观各加减 1.4、1.0 个百分点。为 false 沿用经验资本化率（无风险利率 + 2.8% − 增速，增速最高 4.5%，基准倍数常到 20 倍以上）"
+  },
+  "equity_claims": {
+    "deduct_minority_interest": true,
+    "deduct_preferred_equity": true,
+    "说明": "2026-12-14.17 起（用户定）：自由现金流折现算的是全公司的价值，合并报表里含少数股东的份额，优先股也排在普通股前面，折算每股价值时与净负债一起扣除（科目 MinorityInterest、PreferredStockValue 等，见 sec_xbrl_tags）。此前未扣，FCX 少数股东权益 118.7 亿美元（约每股 8 美元）、WFC 优先股 166 亿美元都算进了普通股价值。少数股东权益没有单列科目时，用报表股东权益（含少数股东与夹层权益）减母公司股东权益（StockholdersEquity）的差额，母公司股东权益须与总权益同一时点。设为 false 恢复旧做法"
+  },
+  "residual_income": {
+    "说明": "2026-12-14.17 起：银行、保险等按账面净资产与回报（剩余收益）估值的参数，此前写在代码里，数值不变。trailing_roe_bounds 为当前回报率的上下限；长期回报率 = 当前回报率 × terminal_roe_trailing_weight + 股权成本 × terminal_roe_ke_weight，限在 terminal_roe_bounds 内（权重和 0.95，略低于 1，主观规则）；预测期每年向长期回报率靠拢 fade_per_year；retention 为利润留存比例。model_routing 的规则可以覆盖其中几项。use_common_equity 为 true 时账面净资产只算普通股东部分（扣优先股与少数股东），净利润同时扣优先股股息（科目 PreferredStockDividendsAndOtherAdjustments 等，年报数），设为 false 恢复用含少数股东的权益合计",
+    "trailing_roe_bounds": [
+      -0.15,
+      0.28
+    ],
+    "terminal_roe_trailing_weight": 0.45,
+    "terminal_roe_ke_weight": 0.5,
+    "terminal_roe_bounds": [
+      0.02,
+      0.18
+    ],
+    "fade_per_year": 0.18,
+    "retention": 0.65,
+    "use_common_equity": true
+  },
+  "model_routing": {
+    "enabled": true,
+    "说明": "2026-12-14.17 起（用户定）：同一知识库行业里按细分业务选估值处理，见 financial_core/engines/valuation_profile.py。只改估值方法，不改公司页的行业、同行和行业常态。匹配顺序：排除名单、代码名单、标普 500 的 GICS 细分行业；只写行业的规则适用整个行业。cyclical 为是否按周期行业（不外推价格周期、用周期中位现金流）；residual_income 为是否按账面净资产与回报（剩余收益）估值；financial_balance_sheet 为是否按金融公司资产负债表处理（不要求列出有息负债，存托凭证核对只看营收）。设为 false 恢复按行业默认处理",
+    "profiles": [
+      {
+        "id": "refining",
+        "name_zh": "炼油与成品油销售",
+        "match": {
+          "industries": [
+            "midstream"
+          ],
+          "gics_sub_industries": [
+            "Oil & Gas Refining & Marketing"
+          ],
+          "tickers": [
+            "DK",
+            "PBF",
+            "CVI",
+            "DINO",
+            "PARR"
+          ]
+        },
+        "cyclical": true,
+        "terminal_growth": 0.01,
+        "current_weight_in_base": 0.0,
+        "terminal_growth_说明": "2026-12-14.19 起（用户定）：成品油长期需求不随经济同步增长，永续增速按 1%（市场默认 2.5%）；中性情景的起算现金流按近五年平均（当前现金流权重 0），不把裂解价差高位当常态，乐观情景仍按当前现金流。删去这两项恢复按周期行业默认",
+        "说明": "炼油利润随裂解价差大起大落，与收过路费的管道公司不同，按周期行业估值（此前 VLO、MPC 按管道公司估出现价的 3.8 倍、5 倍）"
+      },
+      {
+        "id": "memory_storage",
+        "name_zh": "存储芯片与硬盘",
+        "match": {
+          "tickers": [
+            "MU",
+            "SNDK",
+            "WDC",
+            "STX"
+          ]
+        },
+        "cyclical": true,
+        "说明": "2026-12-14.20 起（用户定）：存储芯片和硬盘价格随供需大起大落，营收常在一两年内翻倍或腰斩，按周期行业估值，不外推高峰期的营收增速（此前 MU 按近 3 年营收增速 104% 外推，估出现价的 4 倍）"
+      },
+      {
+        "id": "insurance_broker",
+        "name_zh": "保险经纪",
+        "match": {
+          "industries": [
+            "insurance"
+          ],
+          "gics_sub_industries": [
+            "Insurance Brokers"
+          ],
+          "tickers": [
+            "MMC",
+            "RYAN"
+          ]
+        },
+        "residual_income": false,
+        "financial_balance_sheet": false,
+        "说明": "保险经纪收佣金、不承担承保风险，账面净资产大多是收购商誉，按自由现金流估值（此前按剩余收益估，AON 只估出现价的四成）"
+      },
+      {
+        "id": "balance_sheet_financial",
+        "name_zh": "托管银行与券商",
+        "match": {
+          "industries": [
+            "asset_management"
+          ],
+          "gics_sub_industries": [
+            "Investment Banking & Brokerage"
+          ],
+          "tickers": [
+            "STT",
+            "BK",
+            "BNY",
+            "NTRS"
+          ]
+        },
+        "residual_income": true,
+        "financial_balance_sheet": true,
+        "说明": "托管银行和券商的经营现金流混着客户存款与保证金，自由现金流没有意义，按账面净资产与回报估值，与银行相同。纯资产管理公司（如 BLK）仍按自由现金流。纽约梅隆 2024 年起交易代码由 BK 改为 BNY（2026-12-14.37 补上，此前按自由现金流估）"
+      },
+      {
+        "id": "specialty_chemicals",
+        "name_zh": "工业气体与特种化学品",
+        "match": {
+          "industries": [
+            "chemicals"
+          ],
+          "gics_sub_industries": [
+            "Industrial Gases",
+            "Specialty Chemicals"
+          ],
+          "tickers": [
+            "RPM",
+            "AXTA"
+          ],
+          "exclude_tickers": [
+            "LYB",
+            "ALB"
+          ]
+        },
+        "cyclical": false,
+        "说明": "工业气体靠长期供气合同、涂料和清洁化学品靠品牌和服务定价，利润不随商品价格大起大落，不按周期行业压低。LYB（大宗石化）、ALB（锂）虽列特种化学品，仍按周期行业。大宗化学品、化肥仍按周期行业"
+      },
+      {
+        "id": "regulated_utility",
+        "name_zh": "受监管公用事业",
+        "match": {
+          "industries": [
+            "regulated_utilities"
+          ]
+        },
+        "residual_income": true,
+        "financial_balance_sheet": false,
+        "residual_income_params": {
+          "terminal_roe_trailing_weight": 1.0,
+          "terminal_roe_ke_weight": 0.0,
+          "terminal_roe_bounds": [
+            0.06,
+            0.12
+          ]
+        },
+        "说明": "受监管公用事业按监管机构核定的回报率在资产基数上赚钱，资本开支大多是扩大资产基数、之后按核定回报收费，自由现金流常年为负，按自由现金流估会严重偏低（此前 SRE 估出现价的两成）。改按账面净资产与回报估值；核定回报长期稳定，长期回报率按当前回报率，限在 6%~12%（美国核定股本回报率多在 9%~11%），不向股权成本收敛"
+      }
+    ]
+  },
+  "listing": {
+    "block_non_common_securities": true,
+    "block_non_common_securities_说明": "2026-12-14.16 起：美股代码按 SEC 代码规则识别为优先股、权证、单位、认购权的（如 BAC-PB、DUK-PA、T-PA）不估值，提示去看普通股（此前 BAC-PB 按美国银行普通股算出 27.7~58.8 的区间，25 美元的优先股显示为深度低估）。设为 false 恢复旧做法"
+  },
+  "data_hygiene": {
+    "说明": "旧的模拟数据怎么处理。初筛结果分块由 finance_tools/screening/screening_candidate_ranker.py 汇总成候选池。",
+    "skip_unmarked_screening_chunks": true,
+    "skip_unmarked_screening_chunks_说明": "2026-12-14.36 起：data/screening/results 下的初筛分块只有写明行情输入是真实日线（input_mode 在 verified_screening_input_modes 里）才进候选池。此前只跳过标了 SIMULATED_HASH 的分块，2026-11 以前没写标记的旧模拟分块仍会被汇总。设为 false 恢复旧做法",
+    "verified_screening_input_modes": ["REAL_OHLCV"],
+    "verified_screening_input_modes_说明": "算作真实行情输入的标记；初筛批处理以后写真实日线分块时写 input_mode = REAL_OHLCV",
+    "history_fiscal_period_keys": true,
+    "history_fiscal_period_keys_说明": "2026-12-14.37 起：多年年报走势按财年归行，1 月头两周结账的 52/53 周财年算前一年（如强生 2022-01-02 是 2021 财年）；不足 300 天的期间不当完整财年，相邻两期结账日相隔 300 到 400 天才算同比。此前按结账日的日历年归行，一年里出现两期、丢一个财年，同比跨约 728 天。设为 false 恢复旧做法",
+    "fiscal_year_from_period_end": true,
+    "fiscal_year_from_period_end_说明": "2026-12-14.37 起：三表截面的财年按资产负债表结账日推算（1 月头两周结账算前一年），不再用报送年报的财年标签（Federal Realty 2025-12-31 曾标成 2024）。设为 false 恢复旧做法",
+    "dedupe_events_by_title_time": true,
+    "dedupe_events_by_title_time_说明": "2026-12-14.37 起：同一来源、同一发布时间、标题相同的新闻当作同一条：采集时跳过，读取时只显示一条（优先有核验凭据、有文章链接的）。已入库的重复可在本机运行 scripts/dedupe_event_radar.py 清理（默认只列出，加 --apply 删除）。设为 false 恢复旧做法",
+    "history_cash_flow_fx": true,
+    "history_cash_flow_fx_说明": "2026-12-14.37 起：周期行业按近几年年报自由现金流平均作周期中位时，境外公司（如帝国石油按加元申报）的历史数先按与当年数同一汇率换成显示币种，再与当年数比较。此前历史数按申报币种直接比，加元当美元算。设为 false 恢复旧做法",
+    "quarter_short_term_investments_when_annual_missing": true,
+    "quarter_short_term_investments_when_annual_missing_说明": "2026-12-14.37 起：年报没取到短期投资、最近季报用标准科目列示时，按季末数与现金一起抵减有息负债（英伟达 2026 财年年报有价证券用公司自定义科目，季报改用标准科目，季末 341 亿美元此前没算进净现金）；短期投资科目增加“流动债务证券”。设为 false 恢复旧做法"
+  },
+  "capital_structure": {
+    "exclude_captive_finance_debt": true,
+    "interest_addback_cap_at_debt_rate": true,
+    "interest_addback_cap_at_debt_rate_说明": "2026-12-14.37 起：现金流加回的税后利息，按不超过“有息负债 × 税前债务成本”的利息计。报表利息含金融子公司借款（迪尔金融）或其他不计入有息负债的利息时，全额加回会把没扣的债务的利息也算成股东现金。设为 false 恢复旧做法：全额加回",
+    "说明": "2026-12-14.35 起：汽车公司旗下金融子公司（GM Financial）的借款用于发放车贷和经营租赁，由对应应收款偿还，算净负债时从合并有息负债里扣除（登记与年报出处见 config/captive_finance_debt.json）。此前把 1,140 亿美元金融借款当成制造业务负债，净负债/市值 140%，触发高杠杆下调永续增速、抬高债务成本。2026-12-17.1 起：支付平台（美客多）的自由现金流按公司自己披露的口径计，扣掉用户存款与放贷净支出；此前按最近四季净利润的 2 倍估 37.8 亿美元，公司披露口径只有 12.1 亿。设为 false 恢复旧做法"
+  },
+  "corporate_actions": {
+    "registered_splits": true,
+    "us_splits": {
+      "SNDK": {
+        "ratio": 8,
+        "effective": "2026-11-19",
+        "max_pre_split_shares": 500000000,
+        "source": "闪迪 2026 年 10 月公告 8 拆 1，11 月 19 日生效（MarketWatch 2026-10-29 报道）"
+      }
+    },
+    "说明": "2026-12-14.38 起：登记过的美股拆股，最新财报期在生效日之前、财报股数仍是拆股前口径（不超过 max_pre_split_shares）时，股数按比例换成拆股后口径，与拆股后的股价一致；公司报出拆股后的财报后自动不再换算。此前闪迪 8 拆 1 后股价约 86 美元、财报股数仍是 1.46 亿股，隐含市盈率约 1 倍，被当成股数失真拦截。设为 false 恢复旧做法"
+  },
+  "adr": {
+    "说明": "在美上市的境外公司（申报 20-F、40-F）一份美国上市证券对应几股普通股。登记表见 config/adr_ratio_registry.json，折算见 financial_core/engines/adr_fx_normalizer.py。",
+    "apply_same_currency_ratio": true,
+    "apply_same_currency_ratio_说明": "2026-12-14.15 起：财报本来就用美元的境外公司（如 HSBC、BHP、SHEL、BP）也按登记的换股比例把普通股数折成存托凭证份数（此前只在财报币种不是美元时折算，HSBC 每份存托凭证 = 5 股、BHP = 2 股却按 1 股算，每份价值被低估成五分之一、二分之一）。设为 false 恢复旧做法",
+    "block_unregistered_foreign_filers": true,
+    "block_unregistered_foreign_filers_说明": "2026-12-14.15 起：申报 20-F、40-F 但没进登记表的公司暂不估值，提示换股比例未登记（此前默认按 1 份 = 1 股算，比例不是 1 的公司每份价值会差几倍）。场外交易、代码 5 个字母且以 F 结尾的是普通股本身，不受影响。设为 false 恢复旧做法",
+    "add_registered_other_share_classes": true,
+    "add_registered_other_share_classes_说明": "2026-12-14.33 起：登记表写明公司另有同权股份（如 Petrobras 的 5,446,501,379 股优先股，来源为 2025 年 20-F 封面）时，股数按两类合计再折成存托凭证份数（此前只算普通股，每份价值高估约 1.73 倍）。设为 false 恢复旧做法",
+    "share_check_financials_revenue_only": true,
+    "share_check_financials_revenue_only_说明": "2026-12-14.15 起：境外银行、保险做市值与财报量级核对时只比营收，不比现金和经营现金流（银行现金常超过市值，HSBC 按正确股数折算后被误拦）。设为 false 恢复旧做法"
   },
   "discount": {
     "说明": "折现率与永续增速。中性情景折现率 = max(永续增速+最小间隔, 市场隐含回报下的加权资本成本)；市场估值回落参考价另受“无风险利率+资产风险溢价”下限约束。",
     "terminal_growth": {"US": 0.025, "JP": 0.015},
     "min_gap_over_terminal_growth": 0.015,
+    "user_rate_keeps_terminal_spread": true,
+    "user_rate_keeps_terminal_spread_说明": "2026-12-14.37 起：手填折现率替换预测期折现率，成熟期折现率按自动算出的两者差同幅移动（不低于永续增速加最小间隔）。此前手填后成熟期也按同一个数，照填页面显示的苹果 7.7% 得到 189.25，自动估值是 173.62。设为 false 恢复旧做法",
     "asset_risk_spread": {"US": 0.038, "JP": 0.042},
-    "low_risk_industries": ["utilities", "equity_reit"],
+    "low_risk_industries": ["utilities", "regulated_utilities", "equity_reit"],
+    "low_risk_industries_说明": "按估值用的行业代号匹配。2026-12-14.3 起补上 regulated_utilities：此前只写了板块名 utilities，受监管公用事业从未命中低风险档。",
     "low_risk_asset_spread": 0.030
   },
   "growth": {
     "说明": "预测期增长路径：优先用户输入；美股有近三年营收增速时改用历史规律表（config/valuation_base_rates.json，三种情景取 25%/50%/75% 分位，并含现金转化率逐年回归），本节其余规则只用于日股与缺营收增速的公司的中性路径；都没有时用下方兜底路径。",
     "blend_weight": {"revenue": 0.65, "fcf": 0.35},
+    "revenue_growth_by_margin": false,
+    "revenue_growth_by_margin_说明": "2026-12-14.21 起（用户定）：美股历史规律路径的营收增速按本公司营业利润率分档查表（config/valuation_base_rates.json 的 revenue_growth_by_margin 一节，近 3 年平均营业利润率分低于 10%、10%~20%、20% 以上三档），档间按利润率插值；估值端用当年营业利润率。留出检验：分档后系统性偏低从 1.96 降到 1.51 个百分点/年，绝对误差基本不变（3.93 对 3.87）。设为 false 恢复不分档的表。2026-12-14.22 起（用户定）关闭：标普 100 对照里偏低最多的行业不动、准确度无提升",
+    "suite_fallback_from_base_rates": true,
+    "suite_fallback_说明": "2026-12-14.31 起：综合分析页（25 项指标）在个股页没有现金流折现估值时，增长路径改用与个股估值同一份历史规律表的中性营收路径（含行业修正、第 6–10 年过渡，不含现金转化率回归），不再用“近 3 年营收增速 × 0.6 + 自由现金流增速 × 0.4”的三档折算。个股页有估值时两边本来就取同一份。日股与缺营收增速的公司不变。设为 false 恢复旧做法",
+    "fade_end_over_terminal": 0.01,
+    "fade_end_not_above_explicit": true,
+    "fade_end_not_above_explicit_说明": "2026-12-14.37 起：第 6–10 年过渡终点不高于第 1–5 年营收增速（但不低于永续增速），前五年慢的公司（奥驰亚、3M、UPS 等）后五年不再反而加速。设为 false 恢复旧做法：一律过渡到永续增速加 fade_end_over_terminal",
+    "fade_end_over_terminal_说明": "2026-12-14.23 起：美股历史规律路径第 6–10 年营收增速直线过渡的终点 = 永续增速 + 本值，第 11 年起按永续增速。0 为原做法（第 10 年即等于永续增速）。依据：2010–2016 基准年公司第 6–10 年实际营收增速（按当期 CPI 扣通胀后换算到 2.3% 通胀）中位比原路径高约 1.2 个百分点/年，过渡到永续增速加 1 个百分点时多数增速组偏差接近 0；样本只含仍在申报的公司，实际偏差应更小。2026-12-14.24 起（用户定）设为 0.01",
+    "industry_bias_correction": {
+      "enabled": true,
+      "by_industry": {"asset_management": -0.0027, "biotech": -0.02, "health_services": -0.0024, "media_entertainment": -0.014, "medical_devices": -0.0136, "mining": -0.0034, "payments": -0.0141, "retail": -0.0061, "semiconductors": -0.02, "software": -0.02, "travel_leisure": 0.0137},
+      "说明": "2026-12-14.28 起：美股历史规律路径第 1–5 年营收增速按行业修正（正数下调、负数上调，三个情景同幅）。全市场规律表用到某些行业时系统性偏高或偏低：由 scripts/calibrate_industry_params.py 用 SEC 年报逐行业留出检验，至少 5 家公司、两段时期偏差同向、修正后检验误差明显下降的行业才采用，修正值按公司数向 0 收缩、不超过 ±2 个百分点；各行业的样本、检验误差与结论见 config/industry_param_evidence.json。已按自身增速出发的行业不叠加。enabled 设为 false 恢复不修正"
+    },
+    "own_trailing_growth": {
+      "industries": ["telecom"],
+      "说明": "2026-12-14.27 起（用户定）：这些成熟行业的美股历史规律路径，中性情景第 1–5 年营收增速从公司自身近 3 年营收增速出发（不高于同类公司中位，不低于永续增速），保守与乐观情景同幅下调，第 6 年起照常过渡。依据：全市场规律让近 3 年增速约 1% 的公司向约 4% 回升，但威瑞森 2017–2025 年营收每年约 1.1%，电信几家都在 0% 到 4% 之间。清空名单恢复全市场规律"
+    },
+    "conversion_start_after_owner_adjustments": true,
+    "persistent_conversion": {
+      "enabled": true,
+      "years": 5,
+      "min_start_conversion": 1.5,
+      "min_margin_ratio": 0.6,
+      "说明": "2026-12-14.34 起：当年现金转化率（股东自由现金流 ÷ 税后营业利润）不低于 1.5，且近 5 年年报自由现金流都为正、自由现金流率最低与最高之比不低于 0.6、当年也在这一区间附近的美股公司，转化率不按全市场规律回落，现金流随营收增长。依据：派拓网络 2022–2026 财年自由现金流率一直在 33% 到 39%（预收订阅款、收购摊销压低利润），全市场规律却让转化率 10 年内从 4.19 跌到 1.19，现金流头两年各掉 28% 和 50%。enabled 设为 false 恢复旧做法"
+    },
+    "conversion_start_说明": "2026-12-14.20 起（用户定）：现金转化率路径的起点改按扣无形资产投入、扣股权激励、营运资金收敛之后的股东自由现金流计算，与路径作用的现金流同一口径。此前起点按调整前的报表现金流计算，报表现金流远超利润的公司（如 MRK 已按净利润收敛、PANW 与 NOW 已扣股权激励）在校准里压过一次，转化率路径又压一次。设为 false 恢复旧做法",
     "declining_survivorship_discount": {
       "说明": "美股历史规律路径下，近三年营收负增长的公司：历史样本不含下滑后退市的公司，“恢复”统计偏乐观；中性情景营收增速改取 25% 与 50% 分位的加权（主观折扣，非统计结果），保守情景仍用 25% 分位。",
       "trailing_cagr_below": 0.0,
@@ -58,31 +362,64 @@
     "fallback_paths": [
       {"tickers": ["NVDA", "AMD", "PLTR", "TSLA"], "rates": [0.22, 0.18, 0.14, 0.10, 0.06]},
       {"tickers": ["AAPL", "MSFT", "GOOGL", "META", "AVGO", "TSM", "8035", "6857"], "rates": [0.13, 0.11, 0.09, 0.07, 0.05]},
-      {"industries": ["autos", "oil_gas", "metals_mining", "chemicals", "transport_logistics"], "rates": [0.045, 0.038, 0.032, 0.025, 0.020]},
+      {"industries": ["autos", "oil_gas", "mining", "metals_mining", "chemicals", "transport_logistics"], "rates": [0.045, 0.038, 0.032, 0.025, 0.020]},
       {"rates": [0.08, 0.07, 0.055, 0.045, 0.035]}
     ]
   },
+  "relative_multiple": {
+    "说明": "综合分析页“相对估值乘数”模型的行业 EV/EBITDA 锚。先按估值用的行业代号查 by_industry，查不到再按该行业所属板块查 by_sector，都没有用 default；再按第一年增长率加减。2026-12-14.3 起从代码移到这里，并补上板块查找与 mining：此前表里写的是板块名（utilities、consumer_staples）和 gold_mining，与行业代号对不上，公用事业、必需消费和采矿一律按默认 15.5 倍。经验值，未经统计校准。",
+    "by_industry": {
+      "semiconductors": 24.0, "ai_data_center_liquid_cooling": 22.0, "software": 24.0, "digital_platforms": 22.0,
+      "cybersecurity": 25.0, "cloud_infrastructure": 23.0, "biotech": 18.0, "pharma": 15.5, "medical_devices": 18.5,
+      "aerospace_defense": 16.5, "equity_reit": 16.0, "capital_goods": 14.0, "telecom": 9.5, "autos": 9.0,
+      "chemicals": 10.5, "oil_gas": 8.0, "gold_mining": 9.5, "mining": 9.5, "banks": 10.0
+    },
+    "by_sector": {"consumer_staples": 15.0, "utilities": 11.5},
+    "default": 15.5,
+    "high_growth_at": 0.15,
+    "high_growth_adjust": 2.5,
+    "low_growth_at": 0.04,
+    "low_growth_adjust": -1.5
+  },
   "cyclical": {
     "说明": "周期行业（营收主要随商品价格涨跌）：近 3 年营收增速反映的是价格周期而非公司扩张，历史规律表查表时改用 assumed_trailing_cagr（营收大致持平那一档）；保守情景的现金流基数改用近 mid_cycle_years 年报表自由现金流的平均（周期中位），中性情景用当前与周期中位的加权（current_weight_in_base 为当前现金流的权重，0.5 即中间值，不押注商品价格一直停在高位），乐观情景用当前现金流；仅当周期中位低于当前现金流时采用，且至少要有 min_years 年历史。主观规则，未经统计校准。",
-    "industries": ["mining", "metals_mining", "oil_gas", "chemicals"],
+    "industries": ["mining", "metals_mining", "oil_gas", "chemicals", "semi_equipment", "energy_services"],
+    "industries_说明": "2026-12-14.29 起（用户定）：半导体设备、油服列入。依据：SEC 年报逐行业检验中两者营收单年降超 10% 的年份占比与利润率波动都达到周期行业标准（见 config/industry_param_evidence.json 与估值参数页）。化工数据上不像周期行业，此前用户决定保留。",
     "assumed_trailing_cagr": 0.025,
     "mid_cycle_years": 5,
     "min_years": 3,
     "current_weight_in_base": 0.5,
+    "two_sided": true,
+    "same_basis_mid_cycle": true,
+    "two_sided_说明": "2026-12-14.17 起（用户定）：周期中位现金流此前只在当前现金流高于中位时用（只往下压），低谷时照样按低谷现金流估。two_sided 为 true 时低谷也用：保守情景用当前现金流，乐观情景用周期中位，中性按 current_weight_in_base 加权。same_basis_mid_cycle 为 true 时周期中位按报表自由现金流平均后，再加上本年估值对报表自由现金流所做的同一调整（扣股权激励等），两者同一口径（此前拿调整后的当前值与未调整的历史平均比）。设为 false 恢复旧做法",
     "benchmark_说明": "2026-12-06.5 起：公司页与日报的行业对比中，周期行业毛利率主要随商品价格涨跌，偏离行业常态带多反映价格周期，只列数、不判断定价权或成本挤压；process_inventory_industries 的库存含矿石堆场、浸出堆与在制金属，天数由开采与冶炼工艺决定，不按积压判断。主观规则，非统计结果。",
     "benchmark_gross_margin_note_zh": "周期行业毛利主要随商品价格涨跌，偏离常态多反映价格周期，不据此判断定价权或成本挤压",
     "process_inventory_industries": ["mining", "metals_mining"],
     "benchmark_inventory_note_zh": "矿山库存含矿石堆场、浸出堆与在制金属，天数由开采与冶炼工艺决定，不按积压判断"
   },
   "leverage": {
-    "说明": "高杠杆判定：极高杠杆或中度杠杆且增长偏弱时，抬高折现率下限并压低永续增速。",
+    "说明": "高杠杆判定：极高杠杆或中度杠杆且增长偏弱时，压低永续增速。2026-12-14.4 起不再把折现率抬到“无风险利率+extreme_spread/moderate_spread”的硬下限（discount_floor_enabled=false；两项利差保留备查）：硬下限直接替掉算出的资本成本，风险溢价与贝塔的变化都传不到估值里。杠杆风险改由债务成本承担（cost_of_capital.cost_of_debt.coverage_spreads）。受监管公用事业的债务成本另用公用事业利差表。exempt_industries 列出的行业、以及按账面净资产估值的金融公司不按本节判高杠杆（2026-12-14.37 起）。",
+    "discount_floor_enabled": false,
+    "exempt_industries": [
+      "regulated_utilities"
+    ],
+    "exempt_industries_说明": "2026-12-14.37 起：受监管公用事业不按本节判高杠杆。电价按批准的资产回报定，负债高是行业常态，此前杜克、南方电力、NextEra 被压到 1.5% 永续增速。清空列表恢复旧做法",
+    "exempt_book_value_models": true,
+    "exempt_book_value_models_说明": "2026-12-14.37 起：按账面净资产估值的银行、托管银行与券商不按净负债判高杠杆。负债是它们的经营原料，此前高盛、大摩被压到 1.5%，摩根大通却不受影响。设为 false 恢复旧做法",
+    "moderate_uses_reported_growth": true,
+    "moderate_uses_reported_growth_说明": "2026-12-14.37 起：中度杠杆是否“增长偏弱”按公司实际近 3 年营收增速判断。此前周期行业的增速先被改写成假定的 2.5%，凡中度杠杆的周期公司都算增长偏弱。设为 false 恢复旧做法",
     "extreme_net_debt_to_market_cap": 1.0,
     "extreme_net_debt_to_operating_income": 4.5,
     "moderate_net_debt_to_market_cap": 0.65,
     "moderate_max_revenue_cagr": 0.06,
     "extreme_spread": 0.048,
     "moderate_spread": 0.035,
-    "terminal_growth_cap": 0.015
+    "terminal_growth_cap": 0.015,
+    "debt_strain": {
+      "说明": "2026-12-17.2 起（用户定）：营业利润不到利息的设定倍数、且净负债超过市值的设定倍数时标“偿债吃紧”：合理价照常显示，但不说“低估”、不给买入类评级、不参与便宜程度排名（列表页、公司页、自选榜与日报同一结论）。缺利息、营业利润或净负债时不下结论；按账面净资产估值的银行、券商不判（利息主要付给储户，与高杠杆规则同样豁免）。起因：2026-12-14.4 起债务成本随偿债能力抬高、取消折现率硬下限后，Bausch Health（净负债为市值 5.5 倍、营业利润为利息 1.1 倍）合理价由 6.2 升到 54.5，债务成本只反映借钱更贵，反映不了可能还不上。主观规则，未经历史样本校准",
+      "min_interest_coverage": 2.0,
+      "max_net_debt_to_market_cap": 1.0
+    }
   },
   "scenarios": {
     "说明": "保守与乐观情景只改变经营结果，折现率与永续增速三个情景统一用中性值（2026-12-04.5 起；此前四项假设同向叠加，乐观价常是悲观价的 7~8 倍，区间失去参考意义）。美股历史规律路径取营收增速与现金转化率的 25%/75% 分位；其他路径（日股、缺营收增速、用户自定义）在中性路径上借用同一张美股历史规律表的好坏幅度（25%/75% 分位相对中位的差，跨市场借用，未经本市场统计校准）；银行保险按比例缩放 ROE 路径。"
@@ -102,7 +439,103 @@
       "min_prior_variance": 0.01,
       "default_prior_variance": 0.16,
       "mean_reversion_weight": 0.33,
-      "final_bounds": [0.5, 2.0]
+      "final_bounds": [0.5, 2.0],
+      "relever": {
+        "说明": "2026-12-14.5 起：负债越重，股东承担的波动越大。收缩目标（行业或全市场平均）与回归目标（市场整体贝塔 1）都按 Hamada 公式 βL = βU ×（1 + (1 − 税率) × 有息负债/市值）换算到本公司的负债水平；实测回归贝塔已含本公司杠杆，不调整。行业平均按校准时该行业成员负债/市值中位数去杠杆（旧校准文件没有这一项时不换算行业平均）；全市场与默认平均按全市场负债水平去杠杆：优先取当日市场校准成分股的合计有息负债/合计市值（风险溢价就是按这个组合反推的），没有校准时用 market_debt_to_equity（经验值，未经统计校准）。2026-12-14.12 起回归目标不再换算（见 relever_reversion_target）。",
+        "enabled": true,
+        "exempt_industries": ["banks", "insurance"],
+        "exempt_说明": "银行、保险的负债是经营原料（存款、保单准备金），不是融资杠杆，不换算。",
+        "market_debt_to_equity": {"US": 0.20, "JP": 0.35},
+        "relever_reversion_target": false,
+        "relever_reversion_target_说明": "2026-12-14.12 起为 false：实测贝塔再向 1 回归时，目标就是 1，不再按本公司负债放大（Blume 的经验规律是股权贝塔向 1 靠拢；按负债放大会把高负债公司拉向 1.6 以上，与没有行情时的行业贝塔口径不一致）。改回 true 恢复旧口径。"
+      },
+      "industry_asset_beta": {
+        "说明": "2026-12-14.7 起：本公司日线不足、没有自身回归贝塔时，不再用全市场平均按本公司负债放大（高负债的公用事业、电信会被放大到 1.6 以上），改用行业平均：当日市场校准有该行业成员时用其实测平均（按行业负债中位数换算到本公司负债），否则用这张表的行业去杠杆贝塔按本公司负债换算；再与实测贝塔一样向 1 回归 mean_reversion_weight（2026-12-14.8 起），永续期也按同一贝塔。表值取自 Damodaran 美国行业去杠杆贝塔（2026 年 1 月数据，未按现金修正），按本项目行业代号对应，对应关系与多行平均为主观取舍，见 sources。银行、保险不换算杠杆，不用此表。表里没有的行业沿用全市场平均。2026-12-14.12 起（apply_to_measured）有实测贝塔时也用这个行业贝塔：实测值向它收缩，永续期贝塔取它向 1 回归后的值，不再用全市场平均按本公司负债放大。",
+        "apply_to_measured": true,
+        "source": "Damodaran Online, Betas by Sector (US), January 2026",
+        "by_industry": {
+          "oil_gas": 0.42,
+          "energy_services": 0.74,
+          "midstream": 0.47,
+          "mining": 0.96,
+          "chemicals": 0.58,
+          "packaging": 0.72,
+          "capital_goods": 1.01,
+          "aerospace_defense": 0.85,
+          "transport_logistics": 0.76,
+          "business_services": 0.77,
+          "construction": 1.09,
+          "autos": 1.15,
+          "retail": 0.83,
+          "restaurants": 0.77,
+          "travel_leisure": 0.77,
+          "housing_durables": 0.7,
+          "food_beverage": 0.54,
+          "household_personal": 0.72,
+          "staples_retail": 0.8,
+          "tobacco": 0.68,
+          "pharma": 0.89,
+          "biotech": 1.03,
+          "medical_devices": 0.83,
+          "health_services": 0.62,
+          "managed_care": 0.69,
+          "asset_management": 0.53,
+          "payments": 0.74,
+          "software": 1.23,
+          "semiconductors": 1.49,
+          "semi_equipment": 1.35,
+          "hardware": 1.31,
+          "it_services": 0.92,
+          "telecom": 0.37,
+          "digital_platforms": 1.24,
+          "media_entertainment": 0.65,
+          "regulated_utilities": 0.25,
+          "merchant_power": 0.39,
+          "equity_reit": 0.39,
+          "real_estate_services": 0.81
+        },
+        "sources": {
+          "oil_gas": "Oil/Gas (Integrated) 0.27 与 (Production and Exploration) 0.56 平均",
+          "energy_services": "Oilfield Svcs/Equip.",
+          "midstream": "Oil/Gas Distribution",
+          "mining": "Metals & Mining",
+          "chemicals": "Chemical Basic/Diversified/Specialty 平均",
+          "packaging": "Packaging & Container",
+          "capital_goods": "Machinery 与 Electrical Equipment 平均",
+          "aerospace_defense": "Aerospace/Defense",
+          "transport_logistics": "Transportation/Trucking/Railroads/Air Transport 平均",
+          "business_services": "Business & Consumer Services",
+          "construction": "Engineering/Construction",
+          "autos": "Auto & Truck 与 Auto Parts 平均",
+          "retail": "Retail General/Special Lines/Distributors 平均",
+          "restaurants": "Restaurant/Dining",
+          "travel_leisure": "Hotel/Gaming 与 Recreation 平均",
+          "housing_durables": "Homebuilding 与 Furn/Home Furnishings 平均",
+          "food_beverage": "Food Processing/Beverage Soft/Alcoholic 平均",
+          "household_personal": "Household Products",
+          "staples_retail": "Retail (Grocery and Food)",
+          "tobacco": "Tobacco",
+          "pharma": "Drugs (Pharmaceutical)",
+          "biotech": "Drugs (Biotechnology)",
+          "medical_devices": "Healthcare Products",
+          "health_services": "Hospitals 与 Healthcare Support Services 平均",
+          "managed_care": "Healthcare Support Services",
+          "asset_management": "Investments & Asset Management",
+          "payments": "Information Services（支付网络按信息服务，不按放贷类非银金融）",
+          "software": "Software (System & Application)",
+          "semiconductors": "Semiconductor",
+          "semi_equipment": "Semiconductor Equip",
+          "hardware": "Computers/Peripherals",
+          "it_services": "Computer Services",
+          "telecom": "Telecom Services/Wireless/Cable TV 平均",
+          "digital_platforms": "Software (Internet) 1.55 与 Advertising 0.93 平均（互联网平台收入以广告为主）",
+          "media_entertainment": "Entertainment/Broadcasting/Advertising 平均",
+          "regulated_utilities": "Utility General 0.15/Water 0.28/Power 0.31 平均",
+          "merchant_power": "Power 与 Green & Renewable Energy 平均",
+          "equity_reit": "R.E.I.T.",
+          "real_estate_services": "Real Estate (Operations & Services)"
+        }
+      }
     },
     "small_cap_premium": [
       {"market_cap_usd_below": 1000000000.0, "add": 0.010, "notice": true},
@@ -116,16 +549,25 @@
       "min_spread_over_risk_free": 0.005,
       "max_spread_over_risk_free": 0.08,
       "fallback_spread_over_risk_free": 0.010,
-      "fallback_floor": {"US": 0.050, "JP": 0.025}
+      "fallback_floor": {"US": 0.050, "JP": 0.025},
+      "coverage_spreads": {
+        "说明": "2026-12-14.4 起：税前债务成本 = max(报表利息 ÷ 有息负债, 无风险利率 + 按利息覆盖倍数查得的信用利差)，再限定在 min/max_spread_over_risk_free 之间。覆盖倍数 = 营业利润 ÷ 利息费用；每行 [覆盖倍数下限, 利差]，从高到低取第一档满足的。default 参照 Damodaran 大型公司合成评级表（近年水平，取整），by_industry 的受监管公用事业同一信用档对应的覆盖倍数更低（经验值，未经统计校准）。",
+        "default": [[8.5, 0.0059], [6.5, 0.0070], [5.5, 0.0092], [4.25, 0.0107], [3.0, 0.0121], [2.5, 0.0147], [2.25, 0.0194], [2.0, 0.0221], [1.75, 0.0286], [1.5, 0.0348], [1.25, 0.0421], [0.8, 0.0515], [0.65, 0.0820], [0.2, 0.1120], [-1000000.0, 0.1400]],
+        "by_industry": {
+          "regulated_utilities": [[5.0, 0.0059], [4.0, 0.0070], [3.5, 0.0092], [3.0, 0.0107], [2.5, 0.0121], [2.0, 0.0147], [1.75, 0.0194], [1.5, 0.0221], [1.25, 0.0286], [1.0, 0.0348], [0.8, 0.0421], [0.5, 0.0515], [-1000000.0, 0.0820]]
+        }
+      }
     }
   },
   "market_implied": {
-    "说明": "每日用全市场成分股的预测现金流与当前企业价值，反推市场整体要求的回报率；减去无风险利率即中性价使用的风险溢价。",
+    "说明": "每日用全市场成分股的预测现金流与当前企业价值，反推市场整体（股东加债权人）要求的回报率；再按各成分股估值所用的市值、有息负债与税后债务成本，把它换成股东要求的回报，减去无风险利率即中性价使用的风险溢价（2026-12-14.2 起；此前直接拿整体回报减无风险利率，溢价偏低）。",
     "min_constituents": 30,
     "solve_bounds": [0.02, 0.30],
     "erp_bounds": [0.005, 0.10],
     "max_age_days": 7,
     "admitted_filing_provenances": ["SEC_EDGAR_COMPANYFACTS"],
-    "admitted_filing_provenances_说明": "只有三表来自这些官方底账的公司才计入反推；人工整理的档案（如“代码_中文名.pdf”）不计入，以免录入错误放大到整个市场的估值。将来接入东证官方披露后在此追加。"
+    "admitted_filing_provenances_说明": "只有三表来自这些官方底账的公司才计入反推；人工整理的档案（如“代码_中文名.pdf”）不计入，以免录入错误放大到整个市场的估值。将来接入东证官方披露后在此追加。",
+    "apply_terminal_reinvestment_cap": true,
+    "apply_terminal_reinvestment_cap_说明": "2026-12-14.26 起（用户定）：反推市场回报时，终值现金流按个股估值同一规则设永续期再投资上限（参数 terminal_reinvestment）：不高于末年税后营业利润 ×（1 − 永续增速 ÷ 新增投资回报率），新增投资回报率取试算折现率与公司现有投入资本回报率中较高者。此前反推不设上限、个股估值设上限，两边口径不一致。设为 false 恢复不设上限"
   }
 }

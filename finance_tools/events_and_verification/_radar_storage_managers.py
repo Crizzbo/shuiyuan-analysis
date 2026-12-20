@@ -7,6 +7,7 @@
 4. 市场时段自适应调度 (盘前 5 分钟、盘中 15 分钟、休市 60 分钟).
 """
 
+from contextlib import closing
 from datetime import datetime, timezone, timedelta
 import json
 import logging
@@ -27,6 +28,7 @@ from financial_core.engines.event_radar_engine import (
     StructuredEventSummary,
 )
 from .event_distillation_engine import EventDistillationEngine
+from financial_core.engines.event_radar.event_dedupe import normalize_title, title_time_key
 
 logger = logging.getLogger(__name__)
 
@@ -269,17 +271,39 @@ class RadarDatabaseManager:
 
             conn.commit()
 
+    # 重复入库同一事件时更新的字段；已人工核验（有 verified_at 或已是 Confirmed_Fact）的事件，
+    # 核验相关字段保留原值，凭据路径 / 摘要 / 核验时间不在插入列里，始终不动
+    _UPSERT_PLAIN_COLUMNS = (
+        "collected_at", "published_at", "source_name", "category", "title", "micro_physical_impact",
+        "involved_entities", "affected_business_segments", "estimated_duration", "severity_level", "url", "raw_content",
+    )
+    _UPSERT_VERIFICATION_COLUMNS = (
+        "requires_deep_analysis", "credibility_tier", "credibility_score", "verification_status", "verification_note",
+    )
+
+    @classmethod
+    def _upsert_set_clause(cls) -> str:
+        verified = "(radar_events.verified_at IS NOT NULL OR radar_events.verification_status = 'Confirmed_Fact')"
+        parts = [f"{c} = excluded.{c}" for c in cls._UPSERT_PLAIN_COLUMNS]
+        parts += [f"{c} = CASE WHEN {verified} THEN radar_events.{c} ELSE excluded.{c} END"
+                  for c in cls._UPSERT_VERIFICATION_COLUMNS]
+        return ", ".join(parts)
+
     def insert_event(self, summary: StructuredEventSummary, item: RawNewsItem, collected_at: str) -> None:
+        set_clause = self._upsert_set_clause()
         with sqlite3.connect(self.db_path) as conn:
             cursor = conn.cursor()
-            cursor.execute("""
-                INSERT OR REPLACE INTO radar_events (
+            # 不用 INSERT OR REPLACE：它会先删旧行再插入，人工核验留下的凭据与核验时间会被清空
+            cursor.execute(f"""
+                INSERT INTO radar_events (
                     event_id, raw_hash, collected_at, published_at, source_name,
                     category, title, micro_physical_impact, involved_entities,
                     affected_business_segments, estimated_duration, severity_level,
                     requires_deep_analysis, url, raw_content,
                     credibility_tier, credibility_score, verification_status, verification_note
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(raw_hash) DO UPDATE SET {set_clause}
+                ON CONFLICT(event_id) DO UPDATE SET {set_clause}
             """, (
                 summary.event_id,
                 item.raw_hash,
@@ -302,6 +326,21 @@ class RadarDatabaseManager:
                 getattr(summary, "verification_note", "主流财经通讯社通告"),
             ))
             conn.commit()
+
+    def find_title_time_duplicate(self, title: str, published_at: str, source_name: str) -> Optional[str]:
+        """已入库的同一来源、同一发布时间、规范化标题相同的事件 ID；没有返回 None（规则见 event_dedupe）。"""
+        key = title_time_key(title, published_at, source_name)
+        if key is None:
+            return None
+        with closing(sqlite3.connect(self.db_path)) as conn:
+            rows = conn.execute(
+                "SELECT event_id, title FROM radar_events WHERE TRIM(published_at) = ? AND TRIM(source_name) = ?",
+                (key[1], key[2]),
+            ).fetchall()
+        for event_id, stored_title in rows:
+            if normalize_title(stored_title) == key[0]:
+                return str(event_id)
+        return None
 
     def insert_cycle(self, cycle_report: Dict[str, Any]) -> None:
         with sqlite3.connect(self.db_path) as conn:

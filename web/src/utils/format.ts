@@ -5,6 +5,8 @@
  * 2. 面向用户的分级、状态、筛选项、提示和失败原因统一使用自然中文语义
  */
 
+import { TONE_BADGE, TONE_TEXT } from './marketTone'
+
 /**
  * 消息的重要级别：名称、说明与样式只在这里定义一次，事件页的卡片、筛选项与各处徽章共用。
  * 名称与说明须与 config/news_sources.json 的 importance_levels 一致（scripts/test_dashboard_honesty.py 核对）。
@@ -190,12 +192,42 @@ export function formatPct(v: number | null | undefined, { digits = 1, signed = f
   return body === MISSING_VALUE ? body : `${body}%`
 }
 
+/** 涨跌方向：正为涨、负为跌、恰好为 0 为平；缺值为 null（不着涨跌色） */
+export type ChangeDirection = 'up' | 'down' | 'flat'
+
+export function changeDirection(v: number | null | undefined): ChangeDirection | null {
+  if (v === null || v === undefined || !Number.isFinite(v)) return null
+  return v > 0 ? 'up' : v < 0 ? 'down' : 'flat'
+}
+
 /**
- * 涨跌文字色（红涨蓝跌）：全站唯一入口，颜色定义在 index.css 的 --tone-rise-text / --tone-fall-text。
- * 传数字时按是否不小于 0 判断，传布尔值时 true 为涨。
+ * 后端只给了“是否上涨”（0 也算上涨）时，用读数本身把恰好为 0 的改成“平”。
+ * value 可以是数字或“+0.00%”这样的文字；读不出数字时按 isUp 判断。
  */
-export function changeToneClass(up: number | boolean): string {
-  return (typeof up === 'number' ? up >= 0 : up) ? 'text-rise' : 'text-fall'
+export function directionFromFlag(isUp: boolean | null | undefined, value?: number | string | null): ChangeDirection | null {
+  if (isUp === null || isUp === undefined) return null
+  const num = typeof value === 'string' ? Number.parseFloat(value) : value
+  if (num === 0) return 'flat'
+  return isUp ? 'up' : 'down'
+}
+
+/** 平（恰好为 0）的文字色与徽章：与 utils/marketTone.ts 的“持平为灰”同一套颜色 */
+export const FLAT_TONE_TEXT = TONE_TEXT.flat
+export const FLAT_TONE_BADGE = TONE_BADGE.flat
+
+/**
+ * 涨跌文字色（红涨蓝跌，0 为中性灰）：全站唯一入口，颜色定义在 index.css 的 --tone-rise-text / --tone-fall-text。
+ * 传数字时正为涨、负为跌、恰好为 0 为平；传布尔值时 true 为涨；也可直接传方向。
+ */
+export function changeToneClass(up: number | boolean | ChangeDirection): string {
+  const dir: ChangeDirection =
+    typeof up === 'boolean' ? (up ? 'up' : 'down') : typeof up === 'number' ? (changeDirection(up) ?? 'flat') : up
+  return dir === 'up' ? 'text-rise' : dir === 'down' ? 'text-fall' : FLAT_TONE_TEXT
+}
+
+/** 涨跌徽章底色（与 changeToneClass 同一套判断）：涨 flame-badge、跌 frost-badge、平为中性灰 */
+export function changeBadgeClass(dir: ChangeDirection): string {
+  return dir === 'up' ? 'flame-badge' : dir === 'down' ? 'frost-badge' : FLAT_TONE_BADGE
 }
 
 /** 倍数（估值倍数、量比等）：12.3x；缺值“—”。 */

@@ -37,7 +37,8 @@ SEC_TICKERS = {"0": {"cik_str": 37996, "ticker": "F", "title": "FORD"},
 def _valued():
     return {"valuation_model": "MULTISTAGE_FCFF_DCF",
             "underlying_facts": {"filing_provenance": "SEC_EDGAR_COMPANYFACTS", "net_debt": 50.0, "market_equity": 2000.0,
-                                 "risk_free_rate": 0.04},
+                                 "market_debt": 150.0, "risk_free_rate": 0.04},
+            "capital_cost_wacc": {"after_tax_cost_of_debt_pct": 3.8},
             "valuation_corridor": {"base_fair_value": {"terminal_growth_pct": 2.5,
                                                        "forecast": [{"cash_flow": 100.0}, {"cash_flow": 120.0}]}}}
 

@@ -100,11 +100,20 @@ class ResearchSafetyRegressionTests(unittest.TestCase):
         self.assertIsNone(profile.market_cap)
 
     def test_exchange_date_and_session_transition(self):
+        # 交易日按交易所当地日期算：冬令时纽约盘后 19:10 已是世界标准时间次日 00:10，仍属当天、仍在盘后时段
         result = QuoteFreshnessGateway.verify_quote(
-            100, "USD", "2026-10-16 19:59 EDT", "US", "2026-10-17T00:01:00Z"
+            100, "USD", "2026-12-14 19:10 EST", "US", "2026-12-15T00:30:00Z"
         )
         self.assertTrue(result.is_fresh_today)
         self.assertEqual(result.session_status, "after_hours")
+        # 盘后时段在 20:00 结束，之后同一天的盘后报价只能作为收盘基准。
+        # 这一条原先断言 20:01 查看 19:59 的报价仍是“盘后、当日新鲜”；那是把“已闭市”当成“没有进入新时段”的结果，
+        # 同一个缺陷让收盘后的夜间把当天收盘价标成盘中（见 test_quote_session_close.py）。
+        result = QuoteFreshnessGateway.verify_quote(
+            100, "USD", "2026-10-16 19:59 EDT", "US", "2026-10-17T00:01:00Z"
+        )
+        self.assertFalse(result.is_fresh_today)
+        self.assertEqual(result.session_status, "previous_close_baseline")
         for timestamp, now in (
             ("2026-10-16 08:00 EDT", "2026-10-16T14:00:00Z"),
             ("2026-10-16 10:00 EDT", "2026-10-16T21:00:00Z"),

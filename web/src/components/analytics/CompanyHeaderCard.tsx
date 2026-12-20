@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { AutomatedValuationData, CompanyAnalysisData, KnowledgeOpenTarget } from '../../types/api'
-import { formatDeviceTime, formatMoney, formatMultiple, formatNumber, formatPct, changeToneClass } from '../../utils/format'
+import { FLAT_TONE_BADGE, formatDeviceTime, formatMoney, formatMultiple, formatNumber, formatPct, changeToneClass } from '../../utils/format'
 import { showToast } from '../../utils/toast'
 import { FreshnessBadge, InfoTooltip, RefreshIcon, Sparkline } from '../common'
 import { mosText } from '../../utils/marketTone'
@@ -230,9 +230,11 @@ export function CompanyHeaderCard({
                 {dayChgPct !== null && (
                   <span
                     className={`text-xs px-1.5 py-0.2 rounded font-mono font-bold border ${
-                      dayChgPct >= 0
+                      dayChgPct > 0
                         ? 'flame-badge text-rose-600 dark:text-rose-400'
-                        : 'frost-badge text-blue-600 dark:text-sky-400'
+                        : dayChgPct < 0
+                          ? 'frost-badge text-blue-600 dark:text-sky-400'
+                          : FLAT_TONE_BADGE
                     }`}
                   >
                     {formatPct(dayChgPct, { digits: 2, signed: true })}

@@ -1,0 +1,1128 @@
+{
+ "schema_version": "1.0.0",
+ "observed_at": "2026-12-14T00:00:00Z",
+ "archive_kind": "manual_browser_visible_excerpt",
+ "说明": "AI 浏览器打开 SEC 官方年报的 XBRL 报表页（R*.htm），逐行抄录利润表可见数字。SEC 汇总数据（companyfacts）里这几家 2025 年只有总营收，营业成本只按产品、服务分段申报，没有合计数。只有 role 为 cost_of_revenue_part 的数相加作营业成本；采集时须与同期 revenue_check 的总营收一致才用。",
+ "sources": [
+  {
+   "cik": "0000040545",
+   "ticker": "GE",
+   "company_name": "GE Aerospace (General Electric Co)",
+   "form": "10-K",
+   "accession": "0000040545-26-000008",
+   "source_url": "https://www.sec.gov/Archives/edgar/data/40545/000004054526000008/R3.htm",
+   "locator": "2025 财年 10-K，XBRL 报表页 R3「STATEMENT OF OPERATIONS」，金额单位百万美元，12 Months Ended 列",
+   "excerpts": [
+    "STATEMENT OF OPERATIONS - USD ($) $ in Millions | 12 Months Ended | Dec. 31, 2025 Dec. 31, 2024 Dec. 31, 2023",
+    "Total revenue 45,855 38,702 35,348",
+    "Equipment / Revenues / Sales $ 12,159 $ 10,274 $ 9,318",
+    "Equipment / Costs and expenses / Cost of sales 12,382 10,341 9,900",
+    "Services / Revenues / Sales 30,163 24,847 22,641",
+    "Services / Costs and expenses / Cost of sales $ 16,586 $ 13,967 $ 13,039",
+    "Insurance revenue (Note 12) $ 3,533 $ 3,581 $ 3,389",
+    "Insurance losses, annuity benefits and other costs (Note 12) 2,449 2,429 2,886"
+   ],
+   "observations": [
+    {
+     "component": "total_revenue",
+     "role": "revenue_check",
+     "name_zh": "营业总收入",
+     "limitation_zh": "利润表分设备、服务两段列示销售成本；营业成本按两段合计，口径与公司 2024 年及以前申报的 CostOfGoodsAndServicesSold 相同（2024 年 10,341 + 13,967 = 24,308）。总营收含保险收入，保险赔付成本不计入营业成本",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "45,855",
+     "value": "45855000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "consolidated_total_revenue_incl_insurance",
+     "excerpt_indices": [
+      0,
+      1
+     ]
+    },
+    {
+     "component": "cost_of_sales_equipment",
+     "role": "cost_of_revenue_part",
+     "name_zh": "设备销售成本",
+     "limitation_zh": "利润表分设备、服务两段列示销售成本；营业成本按两段合计，口径与公司 2024 年及以前申报的 CostOfGoodsAndServicesSold 相同（2024 年 10,341 + 13,967 = 24,308）。总营收含保险收入，保险赔付成本不计入营业成本",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "12,382",
+     "value": "12382000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "equipment",
+     "excerpt_indices": [
+      0,
+      3
+     ]
+    },
+    {
+     "component": "cost_of_sales_services",
+     "role": "cost_of_revenue_part",
+     "name_zh": "服务销售成本",
+     "limitation_zh": "利润表分设备、服务两段列示销售成本；营业成本按两段合计，口径与公司 2024 年及以前申报的 CostOfGoodsAndServicesSold 相同（2024 年 10,341 + 13,967 = 24,308）。总营收含保险收入，保险赔付成本不计入营业成本",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "16,586",
+     "value": "16586000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "services",
+     "excerpt_indices": [
+      0,
+      5
+     ]
+    },
+    {
+     "component": "total_revenue",
+     "role": "revenue_check",
+     "name_zh": "营业总收入",
+     "limitation_zh": "利润表分设备、服务两段列示销售成本；营业成本按两段合计，口径与公司 2024 年及以前申报的 CostOfGoodsAndServicesSold 相同（2024 年 10,341 + 13,967 = 24,308）。总营收含保险收入，保险赔付成本不计入营业成本",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "38,702",
+     "value": "38702000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "consolidated_total_revenue_incl_insurance",
+     "excerpt_indices": [
+      0,
+      1
+     ]
+    },
+    {
+     "component": "cost_of_sales_equipment",
+     "role": "cost_of_revenue_part",
+     "name_zh": "设备销售成本",
+     "limitation_zh": "利润表分设备、服务两段列示销售成本；营业成本按两段合计，口径与公司 2024 年及以前申报的 CostOfGoodsAndServicesSold 相同（2024 年 10,341 + 13,967 = 24,308）。总营收含保险收入，保险赔付成本不计入营业成本",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "10,341",
+     "value": "10341000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "equipment",
+     "excerpt_indices": [
+      0,
+      3
+     ]
+    },
+    {
+     "component": "cost_of_sales_services",
+     "role": "cost_of_revenue_part",
+     "name_zh": "服务销售成本",
+     "limitation_zh": "利润表分设备、服务两段列示销售成本；营业成本按两段合计，口径与公司 2024 年及以前申报的 CostOfGoodsAndServicesSold 相同（2024 年 10,341 + 13,967 = 24,308）。总营收含保险收入，保险赔付成本不计入营业成本",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "13,967",
+     "value": "13967000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "services",
+     "excerpt_indices": [
+      0,
+      5
+     ]
+    }
+   ]
+  },
+  {
+   "cik": "0001783180",
+   "ticker": "CARR",
+   "company_name": "Carrier Global Corp",
+   "form": "10-K",
+   "accession": "0001783180-26-000008",
+   "source_url": "https://www.sec.gov/Archives/edgar/data/1783180/000178318026000008/R3.htm",
+   "locator": "2025 财年 10-K，XBRL 报表页 R3「CONSOLIDATED STATEMENT OF OPERATIONS」，金额单位百万美元，12 Months Ended 列",
+   "excerpts": [
+    "CONSOLIDATED STATEMENT OF OPERATIONS - USD ($) shares in Millions, $ in Millions | 12 Months Ended | Dec. 31, 2025 Dec. 31, 2024 Dec. 31, 2023",
+    "Net sales / Total Net sales $ 21,747 $ 22,486 $ 18,951",
+    "Product / Net sales / Total Net sales $ 19,173 $ 19,990 $ 16,665",
+    "Product / Costs and expenses / Cost of goods sold (14,232) (14,580) (12,002)",
+    "Service / Net sales / Total Net sales 2,574 2,496 2,286",
+    "Service / Costs and expenses / Cost of goods sold $ (1,891) $ (1,925) $ (1,787)",
+    "Research and development (625) (686) (493)",
+    "Selling, general and administrative (3,092) (3,197) (2,607)",
+    "Total Costs and expenses (19,840) (20,388) (16,889)"
+   ],
+   "observations": [
+    {
+     "component": "total_revenue",
+     "role": "revenue_check",
+     "name_zh": "营业总收入",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：14,232 + 1,891 + 625 + 3,092 = 19,840，与成本费用合计一致；2024 年 14,580 + 1,925 = 16,505，与公司申报的全年营业成本相同",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "21,747",
+     "value": "21747000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "consolidated_net_sales",
+     "excerpt_indices": [
+      0,
+      1
+     ]
+    },
+    {
+     "component": "cost_of_goods_sold_product",
+     "role": "cost_of_revenue_part",
+     "name_zh": "产品销售成本",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：14,232 + 1,891 + 625 + 3,092 = 19,840，与成本费用合计一致；2024 年 14,580 + 1,925 = 16,505，与公司申报的全年营业成本相同",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "14,232",
+     "value": "14232000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "product",
+     "excerpt_indices": [
+      0,
+      3
+     ]
+    },
+    {
+     "component": "cost_of_goods_sold_service",
+     "role": "cost_of_revenue_part",
+     "name_zh": "服务销售成本",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：14,232 + 1,891 + 625 + 3,092 = 19,840，与成本费用合计一致；2024 年 14,580 + 1,925 = 16,505，与公司申报的全年营业成本相同",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "1,891",
+     "value": "1891000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "service",
+     "excerpt_indices": [
+      0,
+      5
+     ]
+    },
+    {
+     "component": "total_revenue",
+     "role": "revenue_check",
+     "name_zh": "营业总收入",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：14,232 + 1,891 + 625 + 3,092 = 19,840，与成本费用合计一致；2024 年 14,580 + 1,925 = 16,505，与公司申报的全年营业成本相同",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "22,486",
+     "value": "22486000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "consolidated_net_sales",
+     "excerpt_indices": [
+      0,
+      1
+     ]
+    },
+    {
+     "component": "cost_of_goods_sold_product",
+     "role": "cost_of_revenue_part",
+     "name_zh": "产品销售成本",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：14,232 + 1,891 + 625 + 3,092 = 19,840，与成本费用合计一致；2024 年 14,580 + 1,925 = 16,505，与公司申报的全年营业成本相同",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "14,580",
+     "value": "14580000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "product",
+     "excerpt_indices": [
+      0,
+      3
+     ]
+    },
+    {
+     "component": "cost_of_goods_sold_service",
+     "role": "cost_of_revenue_part",
+     "name_zh": "服务销售成本",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：14,232 + 1,891 + 625 + 3,092 = 19,840，与成本费用合计一致；2024 年 14,580 + 1,925 = 16,505，与公司申报的全年营业成本相同",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "1,925",
+     "value": "1925000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "service",
+     "excerpt_indices": [
+      0,
+      5
+     ]
+    }
+   ]
+  },
+  {
+   "cik": "0000101829",
+   "ticker": "RTX",
+   "company_name": "RTX Corp",
+   "form": "10-K",
+   "accession": "0000101829-26-000006",
+   "source_url": "https://www.sec.gov/Archives/edgar/data/101829/000010182926000006/R3.htm",
+   "locator": "2025 财年 10-K，XBRL 报表页 R3「Consolidated Statement of Operations」，金额单位百万美元，12 Months Ended 列",
+   "excerpts": [
+    "Consolidated Statement of Operations - USD ($) shares in Millions, $ in Millions | 12 Months Ended | Dec. 31, 2025 Dec. 31, 2024 Dec. 31, 2023",
+    "Net sales: / Net Sales $ 88,603 $ 80,738 $ 68,920",
+    "Products / Costs and expenses: / Cost of Sales 53,780 50,768 43,425",
+    "Services / Costs and expenses: / Cost of Sales $ 17,034 $ 14,560 $ 13,406",
+    "Research and development 2,807 2,934 2,805",
+    "Selling, general, and administrative 6,095 5,806 5,809",
+    "Total costs and expenses 79,716 74,068 65,445"
+   ],
+   "observations": [
+    {
+     "component": "total_revenue",
+     "role": "revenue_check",
+     "name_zh": "营业总收入",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：53,780 + 17,034 + 2,807 + 6,095 = 79,716，与成本费用合计一致（2024 年 74,068 同样对上）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "88,603",
+     "value": "88603000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "consolidated_total_revenue",
+     "excerpt_indices": [
+      0,
+      1
+     ]
+    },
+    {
+     "component": "cost_of_sales_products",
+     "role": "cost_of_revenue_part",
+     "name_zh": "产品销售成本",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：53,780 + 17,034 + 2,807 + 6,095 = 79,716，与成本费用合计一致（2024 年 74,068 同样对上）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "53,780",
+     "value": "53780000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "products",
+     "excerpt_indices": [
+      0,
+      2
+     ]
+    },
+    {
+     "component": "cost_of_sales_services",
+     "role": "cost_of_revenue_part",
+     "name_zh": "服务销售成本",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：53,780 + 17,034 + 2,807 + 6,095 = 79,716，与成本费用合计一致（2024 年 74,068 同样对上）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "17,034",
+     "value": "17034000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "services",
+     "excerpt_indices": [
+      0,
+      3
+     ]
+    },
+    {
+     "component": "total_revenue",
+     "role": "revenue_check",
+     "name_zh": "营业总收入",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：53,780 + 17,034 + 2,807 + 6,095 = 79,716，与成本费用合计一致（2024 年 74,068 同样对上）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "80,738",
+     "value": "80738000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "consolidated_total_revenue",
+     "excerpt_indices": [
+      0,
+      1
+     ]
+    },
+    {
+     "component": "cost_of_sales_products",
+     "role": "cost_of_revenue_part",
+     "name_zh": "产品销售成本",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：53,780 + 17,034 + 2,807 + 6,095 = 79,716，与成本费用合计一致（2024 年 74,068 同样对上）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "50,768",
+     "value": "50768000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "products",
+     "excerpt_indices": [
+      0,
+      2
+     ]
+    },
+    {
+     "component": "cost_of_sales_services",
+     "role": "cost_of_revenue_part",
+     "name_zh": "服务销售成本",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：53,780 + 17,034 + 2,807 + 6,095 = 79,716，与成本费用合计一致（2024 年 74,068 同样对上）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "14,560",
+     "value": "14560000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "services",
+     "excerpt_indices": [
+      0,
+      3
+     ]
+    }
+   ]
+  },
+  {
+   "cik": "0000040533",
+   "ticker": "GD",
+   "company_name": "General Dynamics Corp",
+   "form": "10-K",
+   "accession": "0000040533-26-000006",
+   "source_url": "https://www.sec.gov/Archives/edgar/data/40533/000004053326000006/R3.htm",
+   "locator": "2025 财年 10-K，XBRL 报表页 R3「Consolidated Statement of Earnings」，金额单位百万美元，12 Months Ended 列",
+   "excerpts": [
+    "Consolidated Statement of Earnings - USD ($) $ in Millions | 12 Months Ended | Dec. 31, 2025 Dec. 31, 2024 Dec. 31, 2023",
+    "Revenue: / Revenue $ 52,550 $ 47,716 $ 42,272",
+    "Products / Operating costs and expenses: / Cost of sales (27,965) (24,332) (20,591)",
+    "Services / Operating costs and expenses: / Cost of sales $ (16,634) $ (16,020) $ (15,009)",
+    "General and administrative (G&A) (2,595) (2,568) (2,427)",
+    "Operating costs and expenses, Total (47,194) (42,920) (38,027)"
+   ],
+   "observations": [
+    {
+     "component": "total_revenue",
+     "role": "revenue_check",
+     "name_zh": "营业总收入",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：27,965 + 16,634 + 2,595 = 47,194，与经营成本费用合计一致（2024 年 42,920 同样对上）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "52,550",
+     "value": "52550000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "consolidated_total_revenue",
+     "excerpt_indices": [
+      0,
+      1
+     ]
+    },
+    {
+     "component": "cost_of_sales_products",
+     "role": "cost_of_revenue_part",
+     "name_zh": "产品销售成本",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：27,965 + 16,634 + 2,595 = 47,194，与经营成本费用合计一致（2024 年 42,920 同样对上）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "27,965",
+     "value": "27965000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "products",
+     "excerpt_indices": [
+      0,
+      2
+     ]
+    },
+    {
+     "component": "cost_of_sales_services",
+     "role": "cost_of_revenue_part",
+     "name_zh": "服务销售成本",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：27,965 + 16,634 + 2,595 = 47,194，与经营成本费用合计一致（2024 年 42,920 同样对上）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "16,634",
+     "value": "16634000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "services",
+     "excerpt_indices": [
+      0,
+      3
+     ]
+    },
+    {
+     "component": "total_revenue",
+     "role": "revenue_check",
+     "name_zh": "营业总收入",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：27,965 + 16,634 + 2,595 = 47,194，与经营成本费用合计一致（2024 年 42,920 同样对上）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "47,716",
+     "value": "47716000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "consolidated_total_revenue",
+     "excerpt_indices": [
+      0,
+      1
+     ]
+    },
+    {
+     "component": "cost_of_sales_products",
+     "role": "cost_of_revenue_part",
+     "name_zh": "产品销售成本",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：27,965 + 16,634 + 2,595 = 47,194，与经营成本费用合计一致（2024 年 42,920 同样对上）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "24,332",
+     "value": "24332000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "products",
+     "excerpt_indices": [
+      0,
+      2
+     ]
+    },
+    {
+     "component": "cost_of_sales_services",
+     "role": "cost_of_revenue_part",
+     "name_zh": "服务销售成本",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：27,965 + 16,634 + 2,595 = 47,194，与经营成本费用合计一致（2024 年 42,920 同样对上）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "16,020",
+     "value": "16020000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "services",
+     "excerpt_indices": [
+      0,
+      3
+     ]
+    }
+   ]
+  },
+  {
+   "cik": "0001133421",
+   "ticker": "NOC",
+   "company_name": "Northrop Grumman Corp",
+   "form": "10-K",
+   "accession": "0001133421-26-000003",
+   "source_url": "https://www.sec.gov/Archives/edgar/data/1133421/000113342126000003/R3.htm",
+   "locator": "2025 财年 10-K，XBRL 报表页 R3「Consolidated Statements of Earnings and Comprehensive Income」，金额单位百万美元，12 Months Ended 列",
+   "excerpts": [
+    "Consolidated Statements of Earnings and Comprehensive Income - USD ($) shares in Millions, $ in Millions | 12 Months Ended | Dec. 31, 2025 Dec. 31, 2024 Dec. 31, 2023",
+    "Revenues $ 41,954 $ 41,033 $ 39,290",
+    "Product [Member] / Cost of Product and Service Sold 27,280 26,188 26,226",
+    "Service [Member] / Cost of Product and Service Sold 6,361 6,483 6,513",
+    "General and administrative expenses 4,033 3,992 4,014",
+    "Total operating costs and expenses 37,674 36,663 36,753"
+   ],
+   "observations": [
+    {
+     "component": "total_revenue",
+     "role": "revenue_check",
+     "name_zh": "营业总收入",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：27,280 + 6,361 + 4,033 = 37,674，与经营成本费用合计一致（2024 年 36,663 同样对上）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "41,954",
+     "value": "41954000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "consolidated_total_revenue",
+     "excerpt_indices": [
+      0,
+      1
+     ]
+    },
+    {
+     "component": "cost_of_sales_product",
+     "role": "cost_of_revenue_part",
+     "name_zh": "产品销售成本",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：27,280 + 6,361 + 4,033 = 37,674，与经营成本费用合计一致（2024 年 36,663 同样对上）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "27,280",
+     "value": "27280000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "product",
+     "excerpt_indices": [
+      0,
+      2
+     ]
+    },
+    {
+     "component": "cost_of_sales_service",
+     "role": "cost_of_revenue_part",
+     "name_zh": "服务销售成本",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：27,280 + 6,361 + 4,033 = 37,674，与经营成本费用合计一致（2024 年 36,663 同样对上）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "6,361",
+     "value": "6361000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "service",
+     "excerpt_indices": [
+      0,
+      3
+     ]
+    },
+    {
+     "component": "total_revenue",
+     "role": "revenue_check",
+     "name_zh": "营业总收入",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：27,280 + 6,361 + 4,033 = 37,674，与经营成本费用合计一致（2024 年 36,663 同样对上）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "41,033",
+     "value": "41033000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "consolidated_total_revenue",
+     "excerpt_indices": [
+      0,
+      1
+     ]
+    },
+    {
+     "component": "cost_of_sales_product",
+     "role": "cost_of_revenue_part",
+     "name_zh": "产品销售成本",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：27,280 + 6,361 + 4,033 = 37,674，与经营成本费用合计一致（2024 年 36,663 同样对上）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "26,188",
+     "value": "26188000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "product",
+     "excerpt_indices": [
+      0,
+      2
+     ]
+    },
+    {
+     "component": "cost_of_sales_service",
+     "role": "cost_of_revenue_part",
+     "name_zh": "服务销售成本",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：27,280 + 6,361 + 4,033 = 37,674，与经营成本费用合计一致（2024 年 36,663 同样对上）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "6,483",
+     "value": "6483000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "service",
+     "excerpt_indices": [
+      0,
+      3
+     ]
+    }
+   ]
+  },
+  {
+   "cik": "0001501585",
+   "ticker": "HII",
+   "company_name": "Huntington Ingalls Industries Inc",
+   "form": "10-K",
+   "accession": "0001501585-26-000006",
+   "source_url": "https://www.sec.gov/Archives/edgar/data/1501585/000150158526000006/R3.htm",
+   "locator": "2025 财年 10-K，XBRL 报表页 R3「Consolidated Statements of Operations and Comprehensive Income (Loss)」，金额单位百万美元，12 Months Ended 列",
+   "excerpts": [
+    "Consolidated Statements of Operations and Comprehensive Income (Loss) - USD ($) shares in Millions, $ in Millions | 12 Months Ended | Dec. 31, 2025 Dec. 31, 2024 Dec. 31, 2023",
+    "Sales and service revenues $ 12,484 $ 11,535 $ 11,454",
+    "Product [Member] / Cost of sales and service revenues / Cost of sales and services revenues 7,081 6,500 6,467",
+    "Service [Member] / Cost of sales and service revenues / Cost of sales and services revenues $ 3,818 $ 3,585 $ 3,341",
+    "Income (loss) from operating investments, net 46 49 37",
+    "Other income and gains, net 3 9 120",
+    "General and administrative expenses 977 973 1,022",
+    "Operating income (loss) 657 535 781"
+   ],
+   "observations": [
+    {
+     "component": "total_revenue",
+     "role": "revenue_check",
+     "name_zh": "营业总收入",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：12,484 − 7,081 − 3,818 + 46 + 3 − 977 = 657，与营业利润一致（2024 年 535 同样对上）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "12,484",
+     "value": "12484000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "consolidated_total_revenue",
+     "excerpt_indices": [
+      0,
+      1
+     ]
+    },
+    {
+     "component": "cost_of_sales_product",
+     "role": "cost_of_revenue_part",
+     "name_zh": "产品销售成本",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：12,484 − 7,081 − 3,818 + 46 + 3 − 977 = 657，与营业利润一致（2024 年 535 同样对上）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "7,081",
+     "value": "7081000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "product",
+     "excerpt_indices": [
+      0,
+      2
+     ]
+    },
+    {
+     "component": "cost_of_sales_service",
+     "role": "cost_of_revenue_part",
+     "name_zh": "服务销售成本",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：12,484 − 7,081 − 3,818 + 46 + 3 − 977 = 657，与营业利润一致（2024 年 535 同样对上）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "3,818",
+     "value": "3818000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "service",
+     "excerpt_indices": [
+      0,
+      3
+     ]
+    },
+    {
+     "component": "total_revenue",
+     "role": "revenue_check",
+     "name_zh": "营业总收入",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：12,484 − 7,081 − 3,818 + 46 + 3 − 977 = 657，与营业利润一致（2024 年 535 同样对上）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "11,535",
+     "value": "11535000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "consolidated_total_revenue",
+     "excerpt_indices": [
+      0,
+      1
+     ]
+    },
+    {
+     "component": "cost_of_sales_product",
+     "role": "cost_of_revenue_part",
+     "name_zh": "产品销售成本",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：12,484 − 7,081 − 3,818 + 46 + 3 − 977 = 657，与营业利润一致（2024 年 535 同样对上）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "6,500",
+     "value": "6500000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "product",
+     "excerpt_indices": [
+      0,
+      2
+     ]
+    },
+    {
+     "component": "cost_of_sales_service",
+     "role": "cost_of_revenue_part",
+     "name_zh": "服务销售成本",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：12,484 − 7,081 − 3,818 + 46 + 3 − 977 = 657，与营业利润一致（2024 年 535 同样对上）",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "3,585",
+     "value": "3585000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "service",
+     "excerpt_indices": [
+      0,
+      3
+     ]
+    }
+   ]
+  },
+  {
+   "cik": "0000217346",
+   "ticker": "TXT",
+   "company_name": "Textron Inc",
+   "form": "10-K",
+   "accession": "0000217346-26-000006",
+   "source_url": "https://www.sec.gov/Archives/edgar/data/217346/000021734626000006/R3.htm",
+   "locator": "2025 财年 10-K，XBRL 报表页 R3「Consolidated Statements of Operations」，金额单位百万美元，12 Months Ended 列",
+   "excerpts": [
+    "Consolidated Statements of Operations - USD ($) $ in Millions | 12 Months Ended | Jan. 03, 2026 Dec. 28, 2024 Dec. 30, 2023",
+    "Revenues / Total revenues $ 14,799 $ 13,702 $ 13,683",
+    "Product / Costs, expenses and other / Total cost of sales 10,608 9,403 9,206",
+    "Service / Costs, expenses and other / Total cost of sales 1,496 1,797 1,629",
+    "Research and development costs 521 491 570",
+    "Selling and administrative expense 1,173 1,156 1,225",
+    "Interest expense, net 126 97 77",
+    "Special charges 4 78 126",
+    "Non-service components of pension and postretirement income, net (266) (263) (237)",
+    "Total costs, expenses and other 13,662 12,759 12,596",
+    "Finance group / Revenues / Total revenues 75 50 55"
+   ],
+   "observations": [
+    {
+     "component": "total_revenue",
+     "role": "revenue_check",
+     "name_zh": "营业总收入",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：10,608 + 1,496 + 521 + 1,173 + 126 + 4 − 266 = 13,662，与成本费用合计一致（2024 年 12,759 同样对上）。总营收含金融子公司收入（2025 年 7,500 万美元），其成本不在销售成本里，影响很小",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "14,799",
+     "value": "14799000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-12-29",
+     "period_end": "2026-01-03",
+     "period_type": "annual",
+     "scope": "consolidated_total_revenue",
+     "excerpt_indices": [
+      0,
+      1
+     ]
+    },
+    {
+     "component": "cost_of_sales_product",
+     "role": "cost_of_revenue_part",
+     "name_zh": "产品销售成本",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：10,608 + 1,496 + 521 + 1,173 + 126 + 4 − 266 = 13,662，与成本费用合计一致（2024 年 12,759 同样对上）。总营收含金融子公司收入（2025 年 7,500 万美元），其成本不在销售成本里，影响很小",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "10,608",
+     "value": "10608000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-12-29",
+     "period_end": "2026-01-03",
+     "period_type": "annual",
+     "scope": "product",
+     "excerpt_indices": [
+      0,
+      2
+     ]
+    },
+    {
+     "component": "cost_of_sales_service",
+     "role": "cost_of_revenue_part",
+     "name_zh": "服务销售成本",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：10,608 + 1,496 + 521 + 1,173 + 126 + 4 − 266 = 13,662，与成本费用合计一致（2024 年 12,759 同样对上）。总营收含金融子公司收入（2025 年 7,500 万美元），其成本不在销售成本里，影响很小",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "1,496",
+     "value": "1496000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-12-29",
+     "period_end": "2026-01-03",
+     "period_type": "annual",
+     "scope": "service",
+     "excerpt_indices": [
+      0,
+      3
+     ]
+    },
+    {
+     "component": "total_revenue",
+     "role": "revenue_check",
+     "name_zh": "营业总收入",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：10,608 + 1,496 + 521 + 1,173 + 126 + 4 − 266 = 13,662，与成本费用合计一致（2024 年 12,759 同样对上）。总营收含金融子公司收入（2025 年 7,500 万美元），其成本不在销售成本里，影响很小",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "13,702",
+     "value": "13702000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2023-12-31",
+     "period_end": "2024-12-28",
+     "period_type": "annual",
+     "scope": "consolidated_total_revenue",
+     "excerpt_indices": [
+      0,
+      1
+     ]
+    },
+    {
+     "component": "cost_of_sales_product",
+     "role": "cost_of_revenue_part",
+     "name_zh": "产品销售成本",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：10,608 + 1,496 + 521 + 1,173 + 126 + 4 − 266 = 13,662，与成本费用合计一致（2024 年 12,759 同样对上）。总营收含金融子公司收入（2025 年 7,500 万美元），其成本不在销售成本里，影响很小",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "9,403",
+     "value": "9403000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2023-12-31",
+     "period_end": "2024-12-28",
+     "period_type": "annual",
+     "scope": "product",
+     "excerpt_indices": [
+      0,
+      2
+     ]
+    },
+    {
+     "component": "cost_of_sales_service",
+     "role": "cost_of_revenue_part",
+     "name_zh": "服务销售成本",
+     "limitation_zh": "利润表分产品、服务两段列示销售成本；营业成本按两段合计。核对：10,608 + 1,496 + 521 + 1,173 + 126 + 4 − 266 = 13,662，与成本费用合计一致（2024 年 12,759 同样对上）。总营收含金融子公司收入（2025 年 7,500 万美元），其成本不在销售成本里，影响很小",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "1,797",
+     "value": "1797000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2023-12-31",
+     "period_end": "2024-12-28",
+     "period_type": "annual",
+     "scope": "service",
+     "excerpt_indices": [
+      0,
+      3
+     ]
+    }
+   ]
+  },
+  {
+   "cik": "0000797468",
+   "ticker": "OXY",
+   "company_name": "Occidental Petroleum Corp",
+   "form": "10-K",
+   "accession": "0001628280-26-009059",
+   "source_url": "https://www.sec.gov/Archives/edgar/data/797468/000162828026009059/R5.htm",
+   "locator": "2025 财年 10-K，XBRL 报表页 R5「Consolidated Statements of Operations」，金额单位百万美元，12 Months Ended 列",
+   "excerpts": [
+    "Consolidated Statements of Operations - USD ($) $ in Millions | 12 Months Ended | Dec. 31, 2025 Dec. 31, 2024 Dec. 31, 2023",
+    "Net sales $ 21,593 $ 22,019 $ 23,156",
+    "Oil and gas lease operating expense 4,681 4,738 4,677",
+    "Transportation and gathering expense 1,660 1,608 1,481",
+    "Purchased commodities and midstream cost of sales 176 431 2,116",
+    "Selling, general and administrative expense 986 960 987",
+    "Other operating and non-operating expense 1,556 1,319 1,165",
+    "Taxes other than on income 1,030 1,039 1,087",
+    "Depreciation, depletion and amortization 7,533 6,951 6,449",
+    "Exploration expense 249 275 441",
+    "Total 19,023 18,930 19,595"
+   ],
+   "observations": [
+    {
+     "component": "total_revenue",
+     "role": "revenue_check",
+     "name_zh": "营业总收入",
+     "limitation_zh": "2026-12-14 起按“前三项合计、不含折旧”录入（用户定的九项之一，取当时建议的默认做法）：利润表没有单一营业成本行，营业成本取油气开采作业费、运输集输费、外购商品及中游销售成本三项之和；折旧摊销、勘探费、税金、管理费等另列，不计入。成本合计 19,023 还含本摘录未抄的利息等项，不作合计核对",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "21,593",
+     "value": "21593000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "consolidated_total_revenue",
+     "excerpt_indices": [
+      0,
+      1
+     ]
+    },
+    {
+     "component": "lease_operating_expense",
+     "role": "cost_of_revenue_part",
+     "name_zh": "油气开采作业费",
+     "limitation_zh": "2026-12-14 起按“前三项合计、不含折旧”录入（用户定的九项之一，取当时建议的默认做法）：利润表没有单一营业成本行，营业成本取油气开采作业费、运输集输费、外购商品及中游销售成本三项之和；折旧摊销、勘探费、税金、管理费等另列，不计入。成本合计 19,023 还含本摘录未抄的利息等项，不作合计核对",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "4,681",
+     "value": "4681000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "oil_and_gas",
+     "excerpt_indices": [
+      0,
+      2
+     ]
+    },
+    {
+     "component": "transportation_and_gathering",
+     "role": "cost_of_revenue_part",
+     "name_zh": "运输集输费",
+     "limitation_zh": "2026-12-14 起按“前三项合计、不含折旧”录入（用户定的九项之一，取当时建议的默认做法）：利润表没有单一营业成本行，营业成本取油气开采作业费、运输集输费、外购商品及中游销售成本三项之和；折旧摊销、勘探费、税金、管理费等另列，不计入。成本合计 19,023 还含本摘录未抄的利息等项，不作合计核对",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "1,660",
+     "value": "1660000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "oil_and_gas",
+     "excerpt_indices": [
+      0,
+      3
+     ]
+    },
+    {
+     "component": "purchased_commodities",
+     "role": "cost_of_revenue_part",
+     "name_zh": "外购商品及中游销售成本",
+     "limitation_zh": "2026-12-14 起按“前三项合计、不含折旧”录入（用户定的九项之一，取当时建议的默认做法）：利润表没有单一营业成本行，营业成本取油气开采作业费、运输集输费、外购商品及中游销售成本三项之和；折旧摊销、勘探费、税金、管理费等另列，不计入。成本合计 19,023 还含本摘录未抄的利息等项，不作合计核对",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "176",
+     "value": "176000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2025-01-01",
+     "period_end": "2025-12-31",
+     "period_type": "annual",
+     "scope": "midstream",
+     "excerpt_indices": [
+      0,
+      4
+     ]
+    },
+    {
+     "component": "total_revenue",
+     "role": "revenue_check",
+     "name_zh": "营业总收入",
+     "limitation_zh": "2026-12-14 起按“前三项合计、不含折旧”录入（用户定的九项之一，取当时建议的默认做法）：利润表没有单一营业成本行，营业成本取油气开采作业费、运输集输费、外购商品及中游销售成本三项之和；折旧摊销、勘探费、税金、管理费等另列，不计入。成本合计 19,023 还含本摘录未抄的利息等项，不作合计核对",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "22,019",
+     "value": "22019000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "consolidated_total_revenue",
+     "excerpt_indices": [
+      0,
+      1
+     ]
+    },
+    {
+     "component": "lease_operating_expense",
+     "role": "cost_of_revenue_part",
+     "name_zh": "油气开采作业费",
+     "limitation_zh": "2026-12-14 起按“前三项合计、不含折旧”录入（用户定的九项之一，取当时建议的默认做法）：利润表没有单一营业成本行，营业成本取油气开采作业费、运输集输费、外购商品及中游销售成本三项之和；折旧摊销、勘探费、税金、管理费等另列，不计入。成本合计 19,023 还含本摘录未抄的利息等项，不作合计核对",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "4,738",
+     "value": "4738000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "oil_and_gas",
+     "excerpt_indices": [
+      0,
+      2
+     ]
+    },
+    {
+     "component": "transportation_and_gathering",
+     "role": "cost_of_revenue_part",
+     "name_zh": "运输集输费",
+     "limitation_zh": "2026-12-14 起按“前三项合计、不含折旧”录入（用户定的九项之一，取当时建议的默认做法）：利润表没有单一营业成本行，营业成本取油气开采作业费、运输集输费、外购商品及中游销售成本三项之和；折旧摊销、勘探费、税金、管理费等另列，不计入。成本合计 19,023 还含本摘录未抄的利息等项，不作合计核对",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "1,608",
+     "value": "1608000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "oil_and_gas",
+     "excerpt_indices": [
+      0,
+      3
+     ]
+    },
+    {
+     "component": "purchased_commodities",
+     "role": "cost_of_revenue_part",
+     "name_zh": "外购商品及中游销售成本",
+     "limitation_zh": "2026-12-14 起按“前三项合计、不含折旧”录入（用户定的九项之一，取当时建议的默认做法）：利润表没有单一营业成本行，营业成本取油气开采作业费、运输集输费、外购商品及中游销售成本三项之和；折旧摊销、勘探费、税金、管理费等另列，不计入。成本合计 19,023 还含本摘录未抄的利息等项，不作合计核对",
+     "raw_unit": "USD_millions",
+     "unit": "USD",
+     "raw_value": "431",
+     "value": "431000000",
+     "conversion": "millions_times_1000000",
+     "period_start": "2024-01-01",
+     "period_end": "2024-12-31",
+     "period_type": "annual",
+     "scope": "midstream",
+     "excerpt_indices": [
+      0,
+      4
+     ]
+    }
+   ]
+  }
+ ]
+}

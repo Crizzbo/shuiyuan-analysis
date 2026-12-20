@@ -362,6 +362,7 @@ class TestMultiAssetScreeningEngine(unittest.TestCase):
                     },
                 ],
             }
+            mock_results["input_mode"] = "REAL_OHLCV"
             res_file = results_dir / "screened_chunk_001.json"
             res_file.write_text(json.dumps(mock_results), encoding="utf-8")
 

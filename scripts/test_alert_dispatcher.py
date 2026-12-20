@@ -10,11 +10,11 @@
 """
 
 import json
-import os
 import shutil
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -23,31 +23,8 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from finance_tools.alert_dispatcher import (
-    ACTION_ZH_MAP,
-    AlertDispatcher,
-    COMPANY_TICKER_MAP,
-)
-from financial_core.engines.sotp_event_penetration_engine import (
-    BusinessSegment,
-    CompanySotpProfile,
-    EnterpriseEventImpactResult,
-    SegmentCausalImpact,
-    SotpEventPenetrationEngine,
-)
-
-
-class _FixtureSotpAnalyzer:
-    """测试用分析器：从测试样本构造业务分部档案，经参数注入告警分发器。"""
-
-    def __init__(self, dispatcher: AlertDispatcher) -> None:
-        self._dispatcher = dispatcher
-
-    def get_company_sotp_profile(self, ticker: str):
-        from scripts.test_support.sotp_fixtures import SYNTHETIC_PROFILES
-
-        raw = SYNTHETIC_PROFILES.get(ticker)
-        return self._dispatcher._build_profile_from_synthetic_dict(raw, ticker) if raw else None
+from finance_tools.alert_dispatcher import AlertDispatcher
+from scripts.test_support.sotp_fixtures import make_sotp_test_analyzer
 
 
 class TestAlertDispatcher(unittest.TestCase):
@@ -159,9 +136,9 @@ class TestAlertDispatcher(unittest.TestCase):
         if sotp_results:
             self.assertEqual(sotp_results[0].recommended_action, "BLOCKED_BY_RUMOR_CIRCUIT_BREAKER")
 
-    def test_corroborated_event_sotp_penetration(self):
-        """测试权威信源准入后自动触发 SOTP 因果穿透测算."""
-        corroborated_event = {
+    @staticmethod
+    def _corroborated_event():
+        return {
             "event_id": "EVT_CORROBORATED_01",
             "title": "关键化学单体化工厂火灾爆炸全线停工",
             "category": "Physical_Plant_Disruption",
@@ -176,23 +153,59 @@ class TestAlertDispatcher(unittest.TestCase):
             "published_at": datetime.now(timezone.utc).isoformat(),
         }
 
-        # 正式代码不再自带合成样本：没有分析器时如实返回空结果
-        self.assertEqual(self.dispatcher.execute_sotp_penetration(corroborated_event), [])
-        sotp_results = self.dispatcher.execute_sotp_penetration(
-            corroborated_event, sotp_analyzer=_FixtureSotpAnalyzer(self.dispatcher)
-        )
-        self.assertGreaterEqual(len(sotp_results), 1)
-        res_tsm = sotp_results[0]
+    def test_corroborated_event_sotp_penetration(self):
+        """模拟正式档案边界已通过本地证据验核，保留情景估计及待复核状态。"""
+        corroborated_event = self._corroborated_event()
+        profile = make_sotp_test_analyzer(self).get_company_sotp_profile("TSM")
+        analyzer = MagicMock()
+        analyzer.get_company_sotp_profile.return_value = replace(profile, data_origin="official")
+        res_tsm, = self.dispatcher.execute_sotp_penetration(corroborated_event, sotp_analyzer=analyzer)
         self.assertEqual(res_tsm.ticker, "TSM")
         self.assertLess(res_tsm.total_operating_income_impact, 0)
         self.assertLess(res_tsm.eps_impact, 0)
 
         # 验证卡片格式化不含崩溃字符且逻辑清晰
-        card = self.dispatcher.format_alert_card(corroborated_event, sotp_results)
+        card = self.dispatcher.format_alert_card(corroborated_event, [res_tsm])
         self.assertIn("Taiwan Semiconductor Manufacturing Co", card)
         self.assertIn("ΔEPS", card)
         self.assertIn("库存抵御缓冲", card)
         self.assertIn("权威信源准入", card)
+        self.assertIn("假设与影响待复核", card)
+
+        for result in (replace(res_tsm, data_origin="synthetic"), replace(res_tsm, evidence_status="unverified")):
+            card = self.dispatcher.format_alert_card(corroborated_event, [result])
+            self.assertNotIn("ΔEPS", card)
+
+        for status, expected in ((None, "待核验"), ("Debunked", "已辟谣")):
+            with self.subTest(status=status):
+                event = {**corroborated_event, "verification_status": status}
+                self.assertEqual(self.dispatcher.execute_sotp_penetration(event, sotp_analyzer=analyzer), [])
+                card = self.dispatcher.format_alert_card(event, [res_tsm])
+                self.assertIn(expected, card)
+                self.assertNotIn("ΔEPS", card)
+
+    def test_event_only_alert_when_sotp_evidence_is_unavailable(self):
+        """正式告警保留事件，未核验的分部资料无法进入损益测算。"""
+        profile = make_sotp_test_analyzer(self).get_company_sotp_profile("TSM")
+        for label, candidate in (
+            ("missing", None),
+            ("synthetic", profile),
+            ("unverified", replace(profile, data_origin="official", evidence_status="unverified")),
+        ):
+            with self.subTest(label=label):
+                event = {**self._corroborated_event(), "event_id": label}
+                analyzer = None
+                if candidate is not None:
+                    analyzer = MagicMock()
+                    analyzer.get_company_sotp_profile.return_value = candidate
+                with patch.object(self.dispatcher, "_safe_print_card") as emit:
+                    dispatched = self.dispatcher.dispatch_event_alert(event, sotp_analyzer=analyzer)
+                self.assertTrue(dispatched["dispatched"])
+                self.assertEqual(dispatched["sotp_penetrated_count"], 0)
+                card, = emit.call_args.args
+                self.assertIn(event["title"], card)
+                self.assertIn("暂无可发布的测算", card)
+                self.assertNotIn("ΔEPS", card)
 
     def test_file_log_persistence(self):
         """测试告警记录持久化至日志底账."""

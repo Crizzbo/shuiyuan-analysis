@@ -20,8 +20,8 @@ import os
 from pathlib import Path
 import re
 import shutil
-import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import time
 from typing import Optional, List, Dict, Any, Tuple
 
@@ -45,9 +45,9 @@ from financial_core.engines.prediction_ledger import PredictionLedger
 from financial_core.engines.exchange_calendar_engine import ExchangeCalendarEngine
 from financial_core.engines.retrospective_review_engine import HistoricalPredictionSnapshot
 from data_ingestion.core import project_path
-from finance_tools.governance_and_pipeline.data_readiness_tracker import is_excluded_quote
-from scripts.env_discovery import get_gdrive_executable, get_edge_executable
-from scripts.run_batch_dossier_pipeline import upload_report_pdf
+from finance_tools.governance_and_pipeline.data_readiness_tracker import VALID_QUOTE_SOURCES, is_excluded_quote
+from scripts.convert_html_to_pdf import convert_html_to_pdf as compile_html_to_pdf, is_complete_pdf
+from scripts.env_discovery import get_gdrive_executable, get_edge_executable, upload_to_drive
 
 
 def safe_rel_path(p: Path) -> str:
@@ -101,30 +101,39 @@ def validate_briefing_schema(data: dict) -> None:
         raise jsonschema.ValidationError(f"非法报告日期格式: {r_date}，必须严格为 YYYY-MM-DD，严防路径片段穿越", validator="pattern")
 
 
-def compile_html_to_pdf(html_path: Path, pdf_path: Path, browser_path: str) -> bool:
-    """使用无头浏览器编译高质量矢量 PDF (无页眉页脚、无截断、纯净暗色背景)."""
-    start_time = time.time()
-    if pdf_path.exists():
+def _pdf_digest(path: Path) -> Optional[str]:
+    if not path.is_file():
+        return None
+    content = path.read_bytes()
+    return sha256(content).hexdigest() if is_complete_pdf(content) else None
+
+
+def _write_receipt(path: Path, payload: dict) -> None:
+    """在同一磁盘替换，避免中断后重试读到半份收据。"""
+    with TemporaryDirectory(dir=path.parent) as tmp:
+        scratch = Path(tmp) / path.name
+        scratch.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        scratch.replace(path)
+
+
+def _ready_pdf_digest(html_path: Path, pdf_path: Path, browser_path: Optional[str]) -> Optional[str]:
+    """通过 HTML 和实际 PDF 的指纹复用同一份产物。"""
+    stamp = pdf_path.with_name(f".{pdf_path.name}.render-receipt")
+    html_sha256 = sha256(html_path.read_bytes()).hexdigest()
+    digest = _pdf_digest(pdf_path)
+    if digest and stamp.is_file():
         try:
-            pdf_path.unlink()
-        except Exception:
-            pass
-    cmd = [
-        browser_path,
-        "--headless=new",
-        "--disable-gpu",
-        "--no-sandbox",
-        "--disable-dev-shm-usage",
-        "--run-all-compositor-stages-before-draw",
-        f"--print-to-pdf={str(pdf_path.resolve())}",
-        "--no-pdf-header-footer",
-        str(html_path.resolve()),
-    ]
-    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", timeout=60)
-    if res.returncode != 0 or not pdf_path.is_file():
-        return False
-    # 严格断言 PDF 为本次调用新生成且具备有效体积
-    return pdf_path.stat().st_mtime >= start_time - 1.0 and pdf_path.stat().st_size > 1000
+            proof = json.loads(stamp.read_text(encoding="utf-8"))
+        except ValueError:
+            proof = None
+        if proof == {"html_sha256": html_sha256, "pdf_sha256": digest}:
+            return digest
+    if browser_path is None or not compile_html_to_pdf(html_path, pdf_path, browser_path):
+        return None
+    digest = _pdf_digest(pdf_path)
+    if digest:
+        _write_receipt(stamp, {"html_sha256": html_sha256, "pdf_sha256": digest})
+    return digest
 
 
 def render_briefing_html(data: dict) -> str:
@@ -373,7 +382,7 @@ def render_briefing_html(data: dict) -> str:
 """
 
 
-VERDICT_COLOR = {"BUY": "#34d399", "HOLD": "#fbbf24", "REDUCE": "#f87171", "RELATIVE": "#a78bfa",
+VERDICT_COLOR = {"BUY": "#34d399", "HOLD": "#fbbf24", "REDUCE": "#f87171", "RELATIVE": "#a78bfa", "DEBT_STRAINED": "#fb923c",
                  "NO_VALUATION": "#94a3b8", "NEEDS_FILING": "#94a3b8"}
 
 
@@ -432,7 +441,7 @@ def _verify_card(card: dict, market: str, now: str) -> float:
     else:
         quote = payload.get("quotes", {}).get(ticker)
         trusted = (isinstance(quote, dict) and quote.get("is_valid") is True
-                   and payload.get("source") in ("google_finance_verified_quote", "verified_market_quote_ingestion")
+                   and payload.get("source") in VALID_QUOTE_SOURCES
                    and not is_excluded_quote(path, payload))
     if (not trusted or quote.get("ticker") != ticker or quote.get("currency") != currency
             or quote.get("market", market) != market):
@@ -460,6 +469,8 @@ def run_pipeline(market: str = "ALL", as_of_date: Optional[str] = None, render_p
                  input_dir: Optional[Path] = None, current_time_iso: Optional[str] = None,
                  drive_folders: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """执行云端无头每日行情自动化流水线主流程。"""
+    from scripts.daily_briefing_input import resolve_briefing_input_path
+
     now = current_time_iso or datetime.now(timezone.utc).isoformat()
     today_str = as_of_date or now[:10]
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", today_str):
@@ -504,7 +515,7 @@ def run_pipeline(market: str = "ALL", as_of_date: Optional[str] = None, render_p
     for mkt in markets_to_run:
         if report_day != ExchangeCalendarEngine.resolve_target_trading_day(mkt, datetime.fromisoformat(now.replace("Z", "+00:00"))):
             raise ValueError(f"{mkt} 报告日期与最新已完成交易日不一致")
-        source = input_dir / f"{mkt}_briefing_input.json"
+        source = resolve_briefing_input_path(input_dir / f"{mkt}_briefing_input.json")
         if not source.is_file():
             raise ValueError(f"{mkt} 缺少当期日报输入 {source.name}")
         data = json.loads(source.read_text(encoding="utf-8"))
@@ -560,59 +571,66 @@ def run_pipeline(market: str = "ALL", as_of_date: Optional[str] = None, render_p
         else:
             print(f"    [提示] 试运行模式 (dry_run=True)，跳过本地文件落盘。")
 
-        pdf_compiled = False
-        if browser_exe and not dry_run:
-            pdf_compiled = compile_html_to_pdf(html_file, pdf_file, browser_exe)
-            if pdf_compiled:
-                print(f"    [编译成功] 无头浏览器编译 PDF 成功: {pdf_file.name} ({pdf_file.stat().st_size:,} 字节)")
-            else:
-                print(f"    [提示] PDF 编译跳过或未完成，HTML 交互看板可直接用于打印与预览。")
-        else:
-            print(f"    [提示] 无头浏览器不可用或试运行，跳过 PDF 编译。")
+        digest = _ready_pdf_digest(html_file, pdf_file, browser_exe) if render_pdf and not dry_run else None
+        if digest:
+            print(f"    [文件就绪] PDF 已核验: {pdf_file.name} ({pdf_file.stat().st_size:,} 字节)")
+        elif render_pdf and not dry_run:
+            receipt["status"] = "PARTIAL_SUCCESS"
+            print("    [待完成] 缺少通过核验的 PDF，已保留 HTML 与 JSON。")
 
         # 工位 5: 云端流式同步或优雅交付
         print(f"  [5/5] 执行流式云端分发与交付...")
         cloud_status = "DRY_RUN_MOCK" if dry_run else "LOCAL_ARCHIVED_PENDING_REMOTE_SYNC"
         cloud_id = None
         parent_id = drive_folders.get(mkt)
-        if not dry_run and parent_id:
-            if gdrive_exe and pdf_compiled:
-                digest = sha256(pdf_file.read_bytes()).hexdigest()
+        if parent_id and not dry_run:
+            cloud_status = "UPLOAD_PENDING"
+            if digest:
                 remote_receipt = out_dir / f"{mkt}_drive_{parent_id}_{digest}.json"
                 if remote_receipt.is_file():
-                    cloud_id = json.loads(remote_receipt.read_text(encoding="utf-8")).get("file_id")
-                else:
-                    cloud_id = upload_report_pdf(gdrive_exe, parent_id, pdf_file)
+                    proof = json.loads(remote_receipt.read_text(encoding="utf-8"))
+                    cloud_id = proof.get("file_id")
+                    if (proof.get("parent_id"), proof.get("pdf_sha256")) != (parent_id, digest) or not (
+                        isinstance(cloud_id, str) and re.fullmatch(r"[A-Za-z0-9_-]+", cloud_id)
+                    ):
+                        raise ValueError(f"{mkt} 日报云端交付收据损坏，需核对已上传文件")
+                elif gdrive_exe:
+                    cloud_id, upload_note = upload_to_drive(gdrive_exe, parent_id, pdf_file)
+                    print(f"    [{mkt}] {upload_note}")
                     if cloud_id:
-                        with remote_receipt.open("x", encoding="utf-8") as stream:
-                            json.dump({"file_id": cloud_id, "parent_id": parent_id, "pdf_sha256": digest}, stream)
-                cloud_status = "UPLOADED" if cloud_id else "UPLOAD_FAILED"
+                        _write_receipt(remote_receipt, {"file_id": cloud_id, "parent_id": parent_id, "pdf_sha256": digest})
+                    else:
+                        cloud_status = "UPLOAD_FAILED"
+                if cloud_id:
+                    cloud_status = "UPLOADED"
             if not cloud_id:
                 receipt["status"] = "PARTIAL_SUCCESS"
+        pdf_status = "VERIFIED" if digest else ("PENDING" if render_pdf and not dry_run else "SKIPPED")
         receipt["artifacts_generated"].append({
             "market": mkt,
             "html_path": safe_rel_path(html_file),
             "json_path": safe_rel_path(json_file),
-            "pdf_path": safe_rel_path(pdf_file) if pdf_compiled else None,
+            "pdf_path": safe_rel_path(pdf_file) if digest else None,
+            "pdf_status": pdf_status,
             "cloud_delivery_status": cloud_status,
             "cloud_id": cloud_id,
         })
-        print(f"    [交付完成] {mkt} 成果物安全交付至: {safe_rel_path(out_dir)}")
+        print(f"    [交付状态] {mkt} PDF: {pdf_status}，云端: {cloud_status}")
 
     elapsed = round(time.time() - start_time, 2)
     receipt["duration_seconds"] = elapsed
     if not dry_run:
         # 美股与日股的交易日可能相同（同一目录），单市场运行时收据按市场分开，避免互相覆盖
         receipt_file = out_dir / ("pipeline_execution_receipt.json" if market == "ALL" else f"{market}_pipeline_execution_receipt.json")
-        receipt_file.write_text(json.dumps(receipt, ensure_ascii=False, indent=2), encoding="utf-8")
+        _write_receipt(receipt_file, receipt)
         print(f"\n======================================================================")
-        print(f"[流水线完成] 云端流水线执行完毕，耗时 {elapsed}s，成果物与防伪收据已完全落盘")
+        print(f"[流水线结果] 状态 {receipt['status']}，耗时 {elapsed}s，交付收据已落盘")
         print(f"======================================================================\n")
 
     return receipt
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description="云端无头每日行情自动化调度流水线")
     parser.add_argument("--market", choices=["US", "JP", "ALL"], default="ALL", help="目标市场 (默认 ALL)")
     parser.add_argument("--as-of", dest="as_of", default=None, help="分析基准日期 (YYYY-MM-DD)")
@@ -621,14 +639,15 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="试运行模式，不进行写入与上链")
     args = parser.parse_args()
 
-    run_pipeline(
+    receipt = run_pipeline(
         market=args.market,
         as_of_date=args.as_of,
         render_pdf=not args.no_pdf,
         dry_run=args.dry_run,
         input_dir=project_path(args.input_dir) if args.input_dir else None,
     )
+    return 0 if receipt["status"] == "SUCCESS" else 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

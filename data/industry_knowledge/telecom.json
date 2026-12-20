@@ -61,5 +61,26 @@
       "存费送机与合约机分期绑销业务中多重履约义务的交易价格拆分与收入跨期匹配审验",
       "铁塔租赁长期合同使用权资产与租赁负债折现计量的会计处理充分性审查"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-14",
+    "fiscal_years": [2025],
+    "gross_margin": {
+      "verified": false,
+      "not_applicable": true,
+      "sample_n": 1,
+      "basis_zh": "本行业不比毛利率：电信公司按网络运营、人工、折旧等性质列示费用，多数年报不单列营业成本，毛利率不适用"
+    },
+    "inventory": {
+      "verified": false,
+      "sample_n": 1,
+      "basis_zh": "未经财报核对（样本不足）"
+    },
+    "cogs_ratio": {
+      "verified": false,
+      "basis_zh": "未经财报核对，与毛利率参考区间保持一致"
+    },
+    "hand_set_zh": "加价率、研发资本化上限、大客户集中度红线、债务契约缓冲为经验值，未经财报核对"
   }
 }

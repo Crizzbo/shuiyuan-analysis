@@ -10,11 +10,11 @@
     "description_zh": "涵盖市政与工商业固废特许清运与现代填埋场、第三方质量检验认证 (TIC)、人力资源外包及综合征信数据服务企业。"
   },
   "economic_structure": {
-    "typical_cogs_ratio": 0.55,
+    "typical_cogs_ratio": 0.49,
     "typical_markup_ratio": 1.15,
     "capex_intensity": "中等偏高",
     "operating_leverage_exposure": "中等经营杠杆",
-    "typical_gross_margin_range": [0.30, 0.45]
+    "typical_gross_margin_range": [0.42, 0.60]
   },
   "financial_guardrails": {
     "dio_healthy_days": 0.0,
@@ -61,5 +61,27 @@
       "市政特许经营权无形资产摊销期限与实际特许合同剩余年限的匹配性审验",
       "检验认证服务中检测服务实际完工进度与期末收入权责发生制确认核验"
     ]
+  },
+  "benchmark_source": {
+    "method_zh": "规模最大的同行最近一个完整财年官方年报（SEC 10-K/20-F），按 config/industry_peer_exclusions.json 的 knowledge_benchmarks 节计算",
+    "generated_on": "2026-12-14",
+    "fiscal_years": [2025, 2026],
+    "gross_margin": {
+      "verified": true,
+      "sample_n": 13,
+      "tickers": ["ADP", "WM", "CTAS", "RSG", "RELX", "WCN", "PAYX", "VLTO", "VRSK", "BR", "EFX", "ROL", "LDOS"],
+      "median_pct": 50.7,
+      "basis_zh": "同行 13 家 2025~2026 财年年报，毛利率中间一半"
+    },
+    "inventory": {
+      "verified": false,
+      "sample_n": 6,
+      "basis_zh": "本行业不设存货周转基准"
+    },
+    "cogs_ratio": {
+      "verified": true,
+      "basis_zh": "同行 13 家 2025~2026 财年年报毛利率中位数换算"
+    },
+    "hand_set_zh": "加价率、研发资本化上限、大客户集中度红线、债务契约缓冲为经验值，未经财报核对"
   }
 }
